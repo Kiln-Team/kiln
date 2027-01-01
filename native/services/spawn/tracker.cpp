@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <ctime>
 #include <deque>
 #include <fstream>
 #include <sstream>
@@ -231,7 +232,9 @@ void open(const std::filesystem::path& file, const std::string& world_key, const
     g_key = world_key;
     g_save = save_file;
     g_records.clear();
-    g_next = 1;
+    // Without a file (memory_only): serials no sidecar has (they begin at the time, a million a second), so adopt changes none
+    // that a mod may hold by then. Below 2^53: the sidecar's readers may take them as doubles.
+    g_next = file.empty() ? static_cast<uint64_t>(std::time(nullptr)) << 20 : 1;
     std::ifstream f(file, std::ios::binary);
     if (f) {
         try {
@@ -255,6 +258,25 @@ void open(const std::filesystem::path& file, const std::string& world_key, const
         }
     }
     g_open = true;
+}
+
+bool memory_only() {
+    std::lock_guard lock(g_mu);
+    return g_open && g_file.empty();
+}
+
+void adopt(const std::filesystem::path& file, const std::string& world_key, const std::string& save_file) {
+    std::vector<Record> made = snapshot();
+    open(file, world_key, save_file);
+    std::lock_guard lock(g_mu);
+    for (Record& r : made) {
+        if (std::any_of(g_records.begin(), g_records.end(), [&](const Record& o) { return o.serial == r.serial; }))
+            r.serial = g_next++;  // only if the clock was set back since the file's records were made
+        else
+            g_next = std::max(g_next, r.serial + 1);
+        g_records.push_back(std::move(r));
+    }
+    if (!made.empty()) write_locked(true);
 }
 
 void rekey(const std::filesystem::path& file, const std::string& world_key, const std::string& save_file) {

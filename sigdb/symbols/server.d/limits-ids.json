@@ -1,0 +1,1421 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Static witnesses for the item and recipe ID maps (rows 192 and 193). The item loader uses the aborting Init. Its rehash and both recipe paths use fallible Create. The two features qualify layout and call targets independently, without enabling a writer.",
+  "symbols": {
+    "@content/ItemRegistryFind.map_find": {
+      "comment": "Full 46-byte body of ItemRegistryFind: passes registry + itemmap.reg_offset (0x38) to ItemIdMapFind and immediately dereferences the returned ItemInfo** slot without caching the bucket address.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemRegistryFind",
+            "size": 46
+          },
+          "pattern": "89 4C 24 08 48 83 EC 28 85 C9 74 1B 48 8D 4A {content/itemmap.reg_offset:d8} 48 8D 54 24 30 E8 {content/ItemIdMapFind:rel32} 48 85 C0 74 08 48 8B 00 48 83 C4 28 C3 33 C0 48 83 C4 28 C3"
+        }
+      ]
+    },
+    "@content/ItemIdMapFind.body": {
+      "comment": "Full 143-byte body of HashMap<ItemId, ItemInfo*>::find (zero varying bytes across all 13 builds): checks count != 0, probes (key & (cap - 1)) linearly with wraparound, stops only on a clear occupancy bit (no iteration cap, so filling every bucket hangs), and returns &values[slot].",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapFind",
+            "size": 143
+          },
+          "pattern": "48 89 5C 24 08 48 89 7C 24 10 83 79 {content/itemmap.count:d8} 00 4C 8B C9 48 8B 59 {content/itemmap.cap:d8} 74 53 44 8B 1A 48 8D 43 FF 48 8B 79 {content/itemmap.bits:d8} 49 23 C3 48 8B D0 0F B6 C8 48 C1 EA 06 4C 8B 04 D7 49 D3 E8 41 F6 C0 01 74 2E 4D 8B 51 {content/itemmap.keys:d8} 45 39 1C 82 74 31 48 8D 48 01 33 C0 48 3B CB 48 0F 42 C1 48 8B D0 0F B6 C8 48 C1 EA 06 4C 8B 04 D7 49 D3 E8 41 F6 C0 01 75 D6 33 C0 48 8B 5C 24 08 48 8B 7C 24 10 C3 48 3B C3 73 EE 49 8B 49 {content/itemmap.values:d8} 48 8B 5C 24 08 48 8B 7C 24 10 48 8D 04 C1 C3"
+        }
+      ]
+    },
+    "@content/ItemRegistryUpdate.item_map_init": {
+      "comment": "ItemRegistryUpdate initial allocation of ItemRegistry+0x38: passes allocator = [registry+0], count = ItemRegistryResource.itemRefs.count ([r14+4]), and allowGrow = 1 (41 B1 01) to void aborting ItemIdMapInit.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemRegistryUpdate",
+            "size": 1024
+          },
+          "pattern": "41 8B 5E 04 48 8D 4E {content/itemmap.reg_offset:d8} 48 8B 16 44 8B C3 41 B1 01 E8 {content/ItemIdMapInit:rel32}"
+        }
+      ]
+    },
+    "@content/ItemIdMapInit.entry": {
+      "comment": "Entry of void ItemIdMapInit: resets existing buffers via ItemIdMapDestroy, rounds max(16, count) up to power of two with 2x buckets, and calls BitArray resize with allowFail = 0 (aborting path; Kiln must call fallible ItemIdMapCreate instead).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapInit",
+            "size": 140
+          },
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 56 57 41 54 41 56 41 57 48 83 EC 30 45 0F B6 F9 4D 8B F0 48 8B F2 48 8B F9 E8 {content/ItemIdMapDestroy:rel32} 41 BA 10 00 00 00 4D 3B F2 4D 0F 47 D6 45 33 E4 4D 85 D2 74 09 49 8D 42 FF 49 85 C2 74 2B 49 0F BD D2 44 89 64 24 60 B9 40 00 00 00 74 0E B8 3F 00 00 00 2B C2 75 07 4D 8B D4 EB 0D 8B C1 2B C8 41 BA 01 00 00 00 49 D3 E2 4B 8D 2C 12 44 88 64 24 20 4C 8B C5 48 8D 4F {content/itemmap.bits:d8} 45 33 C9 48 8B D6 E8 {content/ItemIdMapResizeBits:rel32}"
+        }
+      ]
+    },
+    "@content/ItemIdMapInit.tail": {
+      "comment": "Tail of void ItemIdMapInit: writes values (+0x40), half-load limit (+0x50), allocator (+0x00), returns void, and traps with 0x2a on null allocator or OOM.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapInit",
+            "size": 432
+          },
+          "pattern": "48 89 47 {content/itemmap.values:d8} 48 89 5F 48 45 84 FF 74 0A D1 ED 89 6F {content/itemmap.limit:d8} 48 89 37 EB 04 44 89 77 {content/itemmap.limit:d8} 48 8B 5C 24 68 48 8B 6C 24 70 48 83 C4 30 41 5F 41 5E 41 5C 5F 5E C3 48 8D 15 ?? ?? ?? ?? 33 C9 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? C7 00 2A 00 00 00 E8 ?? ?? ?? ?? CC"
+        }
+      ]
+    },
+    "@content/ItemRegistryUpdate.item_map_insert": {
+      "comment": "ItemRegistryUpdate phase-1 insert into ItemRegistry+0x38: calls ItemIdMapInsert and compares returned slot against cap (+0x48 = 0x38 + 0x10) before writing values (+0x78 = 0x38 + 0x40).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemRegistryUpdate",
+            "size": 320
+          },
+          "pattern": "8B 07 48 8D 4E {content/itemmap.reg_offset:d8} 48 8B D7 41 89 46 28 E8 {content/ItemIdMapInsert:rel32} 4C 8B C0 48 3B 46 48 73 48 48 8B 4E 78 4C 8B C8 48 8B D0 41 83 E1 3F 48 C1 EA 06 4C 8D 1C C1 48 8B 4E 40 4C 8D 14 D1 41 8B C9 49 8B 12 48 8B C2 48 D3 E8 A8 01 75 17 4C 0F AB CA 49 89 12 FF 86 8C 00 00 00 48 8B 4E 60 8B 07 42 89 04 81 49 89 3B"
+        }
+      ]
+    },
+    "@content/ItemIdMapInsert.rehash": {
+      "comment": "ItemIdMapInsert returns an existing slot before testing the limit. On a new key at the limit it requests four times the bucket count below 0x20000 buckets and twice the count otherwise.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapInsert",
+            "size": 194
+          },
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 4C 8B 51 10 33 DB 44 8B 1A 4C 8B FA 41 8B F3 48 8B F9 44 8B C3 49 8D 6A FF 48 23 F5 4D 85 D2 0F 84 D3 00 00 00 4C 8B 71 08 4D 8D 0C 30 4C 23 CD 49 8B C1 41 0F B6 C9 48 C1 E8 06 49 8B 14 C6 48 D3 EA F6 C2 01 74 18 48 8B 47 28 46 39 1C 88 74 16 49 FF C0 4D 3B C2 0F 83 9B 00 00 00 EB CA 8B 4F {content/itemmap.limit:d8} 39 4F {content/itemmap.count:d8} 73 1C 49 8B C1 48 8B 5C 24 40 48 8B 6C 24 48 48 8B 74 24 50 48 83 C4 20 41 5F 41 5E 5F C3 49 81 FA 00 00 02 00 4B 8D 04 12 4A 8D 14 95 00 00 00 00 48 8B CF 48 0F 43 D0 E8 {content/ItemIdMapRehash:rel32} 4C 8B 4F {content/itemmap.cap:d8} 84 C0 74 BD"
+        }
+      ]
+    },
+    "@content/ItemIdMapRehash.helpers": {
+      "comment": "ItemIdMapRehash resizes an empty map in place. With entries it calls fallible ItemIdMapCreate, migrates on success and releases temporary storage inline.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapRehash",
+            "size": 99
+          },
+          "pattern": "40 55 57 41 57 48 8D 6C 24 B9 48 81 EC 90 00 00 00 4C 8B FA 48 8B F9 48 8B 11 48 85 D2 75 0E 32 C0 48 81 C4 90 00 00 00 41 5F 5F 5D C3 83 79 54 00 48 89 9C 24 B0 00 00 00 0F 85 2E 01 00 00 4C 89 B4 24 C0 00 00 00 45 33 C9 4D 8B C7 48 89 B4 24 B8 00 00 00 48 83 C1 08 C6 44 24 20 01 E8 {content/ItemIdMapResizeBits:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapRehash",
+            "size": 279
+          },
+          "pattern": "4C 8B 47 10 48 B8 F8 FF FF FF FF FF FF 1F 48 8B 4F 08 49 83 C0 3F 49 C1 E8 03 33 D2 4C 23 C0 E8 {content/ItemIdMapZeroBits:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapRehash",
+            "size": 542
+          },
+          "pattern": "8B 47 {content/itemmap.cap:d8} D1 E8 89 47 {content/itemmap.limit:d8} B0 01 E9 62 FF FF FF 0F 57 C0 49 D1 EF 33 DB 66 0F 7F 45 E7 0F 57 C9 48 89 5D FF 4D 8B C7 48 89 5D F7 41 B1 01 66 0F 7F 45 07 48 8D 4D E7 66 0F 7F 4D 17 66 0F 7F 45 27 48 89 5D 37 E8 {content/ItemIdMapCreate:rel32} 84 C0 75 05 40 32 FF EB 0F 48 8D 55 E7 48 8B CF E8 {content/ItemIdMapMigrate:rel32} 40 B7 01 4C 8B 55 EF 89 5D 3B 4D 85 D2 74 17 48 8B 4D FF 45 33 C0 49 8B D2 48 8B 01 FF 50 10 4C 8B D3 48 89 5D EF 48 8B 55 0F 0F 57 C0 66 0F 7F 45 F7 48 85 D2 74 0D 48 8B 4D 07 E8 {content/ItemIdMapFree:rel32} 4C 8B 55 EF 48 8B 55 27 0F 57 C0 66 0F 7F 45 07 48 89 5D 17 48 85 D2 74 0D 48 8B 4D 1F E8 {content/ItemIdMapFree:rel32}"
+        }
+      ]
+    },
+    "@content/ItemIdMapMigrate.body": {
+      "comment": "Migration consumes the source. Check the copy, clearing of the old bit, decrement of the source count and exchange of the header fields.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapMigrate",
+            "size": 202
+          },
+          "pattern": "40 53 56 48 83 EC 28 48 89 6C 24 40 48 8B D9 4C 89 74 24 50 48 8B F2 4C 89 7C 24 20 4C 8D 79 08 49 8B CF E8 ?? ?? ?? ?? 4C 8D 76 08 48 8B E8 48 3B 43 10 0F 83 96 00 00 00 48 89 7C 24 48 66 90 48 8B 43 {content/itemmap.keys:d8} 48 8B CE 48 8D 3C A8 48 8B D7 E8 {content/ItemIdMapInsert:rel32} 48 8B 4B {content/itemmap.values:d8} 4C 8B C8 48 8B 56 {content/itemmap.values:d8} 48 8B 0C E9 48 89 0C C2 48 8B D0 49 8B 0E 48 C1 EA 06 4C 8D 04 D1 48 8B D0 49 8B 08 83 E2 3F 48 0F AB D1 49 89 08 FF 46 {content/itemmap.count:d8} 48 8B 4E {content/itemmap.keys:d8} 8B 07 42 89 04 89 48 8B CD 49 8B 07 48 C1 E9 06 48 8D 14 C8 48 8B CD 48 8B 02 83 E1 3F 48 0F B3 C8 49 8B CF 48 89 02 48 8B D5 FF 4B 54 E8 ?? ?? ?? ?? 48 8B E8 48 3B 43 10 0F 82 76 FF FF FF"
+        },
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapMigrate",
+            "size": 428
+          },
+          "pattern": "8B 4B {content/itemmap.count:d8} 8B 46 {content/itemmap.count:d8} 89 43 {content/itemmap.count:d8} 8B 46 {content/itemmap.limit:d8} 89 4E {content/itemmap.count:d8} 8B 4B {content/itemmap.limit:d8} 89 43 {content/itemmap.limit:d8} 48 8B 06 89 4E {content/itemmap.limit:d8} 48 8B 0B 48 89 03 48 89 0E 48 83 C4 28 5E 5B C3"
+        }
+      ]
+    },
+    "@content/ItemIdMapCreate.entry": {
+      "comment": "ItemIdMapCreate first destroys the old arrays, rounds the request up from a minimum of 16 to a power of two, doubles it for buckets and allows bit allocation to fail.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapCreate",
+            "size": 190
+          },
+          "pattern": "48 89 5C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 83 EC 30 45 0F B6 E1 4D 8B F8 48 8B F2 48 8B D9 E8 {content/ItemIdMapDestroy:rel32} 41 BA 10 00 00 00 4D 3B FA 4D 0F 47 D7 45 33 ED 4D 85 D2 74 09 49 8D 42 FF 49 85 C2 74 2B 49 0F BD D2 44 89 6C 24 60 B9 40 00 00 00 74 0E B8 3F 00 00 00 2B C2 75 07 4D 8B D5 EB 0D 8B C1 2B C8 41 BA 01 00 00 00 49 D3 E2 4B 8D 3C 12 48 89 6C 24 68 4C 8B C7 C6 44 24 20 01 45 33 C9 48 8D 4B {content/itemmap.bits:d8} 48 8B D6 E8 {content/ItemIdMapResizeBits:rel32} 84 C0 0F 84 F4 00 00 00 4C 8B 43 10 48 B8 F8 FF FF FF FF FF FF 1F 48 8B 4B 08 49 83 C0 3F 49 C1 E8 03 33 D2 4C 23 C0 E8 {content/ItemIdMapZeroBits:rel32}"
+        }
+      ]
+    },
+    "@content/ItemIdMapCreate.arrays": {
+      "comment": "Check key/value sizes, both fallible allocator calls, the half-load limit and cleanup of partial allocations on failure.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapCreate",
+            "size": 385
+          },
+          "pattern": "48 8B 53 {content/itemmap.keys:d8} 48 8D 2C BD 00 00 00 00 48 85 D2 74 09 48 8B 4B 20 E8 {content/ItemIdMapFree:rel32} 4C 89 6B 28 4C 89 6B 30 48 89 73 20 48 85 ED 74 31 48 85 F6 0F 84 9C 00 00 00 4C 8D 4C 24 60 44 88 6C 24 60 41 B8 04 00 00 00 48 8B D5 48 8B CE E8 {content/ItemIdMapTryAlloc:rel32} 48 89 43 28 48 85 C0 74 78 48 89 6B 30 48 8B 53 {content/itemmap.values:d8} 48 8D 2C FD 00 00 00 00 48 85 D2 74 09 48 8B 4B 38 E8 {content/ItemIdMapFree:rel32} 4C 89 6B 40 4C 89 6B 48 48 89 73 38 48 85 ED 74 2D 48 85 F6 74 44 4C 8D 4C 24 60 44 88 6C 24 60 41 B8 08 00 00 00 48 8B D5 48 8B CE E8 {content/ItemIdMapTryAlloc:rel32} 48 89 43 40 48 85 C0 74 20 48 89 6B 48 45 84 E4 74 0C D1 EF B0 01 48 89 33 89 7B {content/itemmap.limit:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapCreate",
+            "size": 523
+          },
+          "pattern": "EB 6B 41 8B FF 44 89 7B 50 B0 01 EB 60 48 8B 53 08 48 85 D2 74 11 48 8B 4B 18 45 33 C0 48 8B 01 FF 50 10 4C 89 6B 08 4C 89 6B 10 4C 89 6B 18 48 8B 53 28 48 85 D2 74 09 48 8B 4B 20 E8 {content/ItemIdMapFree:rel32} 4C 89 6B 20 4C 89 6B 28 4C 89 6B 30 48 8B 53 40 48 85 D2 74 09 48 8B 4B 38 E8 {content/ItemIdMapFree:rel32} 4C 89 6B 38 32 C0 4C 89 6B 40 4C 89 6B 48 48 8B 6C 24 68 48 8B 5C 24 70 48 8B 74 24 78 48 83 C4 30 41 5F 41 5E 41 5D 41 5C 5F C3"
+        }
+      ]
+    },
+    "@content/ItemIdMapDestroy.body": {
+      "comment": "ItemIdMapDestroy releases the bit array through the allocator at +0x18 and the key and value arrays through the allocators at +0x20 and +0x38. It clears the 0x58-byte header.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapDestroy",
+            "size": 144
+          },
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 33 F6 48 8B D9 39 71 {content/itemmap.count:d8} 74 03 89 71 {content/itemmap.count:d8} 48 8B 51 {content/itemmap.bits:d8} 48 85 D2 74 11 48 8B 49 18 45 33 C0 48 8B 01 FF 50 10 48 89 73 {content/itemmap.bits:d8} 48 89 73 {content/itemmap.cap:d8} 48 89 73 18 48 8B 53 {content/itemmap.keys:d8} 48 85 D2 74 09 48 8B 4B 20 E8 {content/ItemIdMapFree:rel32} 48 89 73 20 48 89 73 {content/itemmap.keys:d8} 48 89 73 30 48 8B 53 {content/itemmap.values:d8} 48 85 D2 74 09 48 8B 4B 38 E8 {content/ItemIdMapFree:rel32} 48 89 73 38 48 89 73 {content/itemmap.values:d8} 48 89 73 48 48 89 33 89 73 {content/itemmap.limit:d8} 48 8B 5C 24 30 48 8B 74 24 38 48 83 C4 20 5F C3"
+        }
+      ]
+    },
+    "content/ItemRegistryDestroy": {
+      "comment": "ItemRegistry::destroy(ItemRegistry*): destroys all seven embedded hash maps, releases resource handles, and frees the ItemRegistry block through its allocator at +0x00.",
+      "find": [
+        {
+          "pattern": "48 8B C4 41 56 48 83 EC 50 4C 8B F1 48 85 C9 0F 84 21 02 00 00 48 89 58 08 48 81 C1 F0 00 00 00 48 89 68 10 48 89 70 18 48 89 78 F0 4C 89 60 E8 4C 89 68 E0 4C 89 78 D8 E8"
+        }
+      ]
+    },
+    "@content/ItemRegistryDestroy.item_map": {
+      "comment": "The item registry passes +0x38 to Destroy (+0xc3), then to the member destructor (+0x1ce).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemRegistryDestroy",
+            "size": 576
+          },
+          "pattern": "49 8D 8E E8 00 00 00 E8 ?? ?? ?? ?? 49 8D 4E {content/itemmap.reg_offset:d8} E8 {content/ItemIdMapDestroy:rel32} 49 8D 8E 90 00 00 00 E8"
+        },
+        {
+          "scope": {
+            "symbol": "content/ItemRegistryDestroy",
+            "size": 576
+          },
+          "pattern": "49 8D 8E 90 00 00 00 E8 ?? ?? ?? ?? 49 8D 4E {content/itemmap.reg_offset:d8} E8 {content/ItemIdMapDtor:rel32} 49 8B 4E 18"
+        }
+      ]
+    },
+    "@content/ItemIdMapDtor.body": {
+      "comment": "Full 125-byte body of ~HashMap<ItemId, ItemInfo*>: calls ItemIdMapDestroy and defensively frees/zeroes values, keys, and bits.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapDtor",
+            "size": 125
+          },
+          "pattern": "48 89 5C 24 08 57 48 83 EC 20 48 8B D9 E8 {content/ItemIdMapDestroy:rel32} 48 8B 53 {content/itemmap.values:d8} 48 85 D2 74 09 48 8B 4B 38 E8 {content/ItemIdMapFree:rel32} 33 FF 48 89 7B 38 48 89 7B {content/itemmap.values:d8} 48 89 7B 48 48 8B 53 {content/itemmap.keys:d8} 48 85 D2 74 09 48 8B 4B 20 E8 {content/ItemIdMapFree:rel32} 48 89 7B 20 48 89 7B {content/itemmap.keys:d8} 48 89 7B 30 48 8B 53 {content/itemmap.bits:d8} 48 85 D2 74 11 48 8B 4B 18 45 33 C0 48 8B 01 FF 50 10 48 89 7B {content/itemmap.bits:d8} 48 89 7B 18 48 89 7B {content/itemmap.cap:d8} 48 8B 5C 24 30 48 83 C4 20 5F C3"
+        }
+      ]
+    },
+    "@content/RecipeFind.body": {
+      "comment": "Full 163-byte body of RecipeFind (zero varying bytes across all 13 builds): reads count (+0x9c), cap (+0x58), bits (+0x50), keys (+0x70), values (+0x88) directly from RecipeRegistry+0x48, probes linearly with wraparound, stops only on clear bit, and immediately dereferences RecipeInfo* without caching a bucket address.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeFind",
+            "size": 163
+          },
+          "pattern": "48 89 5C 24 08 48 89 7C 24 10 8B C1 4C 8B D2 85 C9 74 60 83 BA {content/recipemap.reg_count:d32} 00 48 8B 5A {content/recipemap.reg_cap:d8} 74 53 48 8B 7A {content/recipemap.reg_bits:d8} 4C 8D 43 FF 4C 23 C0 49 8B D0 41 0F B6 C8 48 C1 EA 06 4C 8B 0C D7 49 D3 E9 41 F6 C1 01 74 30 4D 8B 5A {content/recipemap.reg_keys:d8} 43 39 04 83 74 33 49 8D 48 01 45 33 C0 48 3B CB 4C 0F 42 C1 49 8B D0 41 0F B6 C8 48 C1 EA 06 4C 8B 0C D7 49 D3 E9 41 F6 C1 01 75 D4 33 C0 48 8B 5C 24 08 48 8B 7C 24 10 C3 4C 3B C3 73 EE 49 8B 82 {content/recipemap.reg_values:d32} 4A 8D 04 C0 48 85 C0 74 DE 48 8B 00 48 8B 5C 24 08 48 8B 7C 24 10 C3"
+        }
+      ]
+    },
+    "@content/RecipeFinishLoading.recipe_map_create": {
+      "comment": "RecipeFinishLoading initial allocation of RecipeRegistry+0x48: passes count = RecipeRegistryResource.recipes.count ([rbx+0x0c]), allowGrow = 1 (41 B1 01), allocator = [rdi], and calls fallible bool RecipeIdMapCreate.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeFinishLoading",
+            "size": 256
+          },
+          "pattern": "44 8B 43 0C 41 B1 01 48 8B 17 48 89 AC 24 88 00 00 00 48 8D 6F {content/recipemap.reg_offset:d8} 48 8B CD 48 89 B4 24 90 00 00 00 E8 {content/RecipeIdMapCreate:rel32} 84 C0 0F 84 3D 02 00 00"
+        }
+      ]
+    },
+    "@content/RecipeFinishLoading.recipe_map_insert": {
+      "comment": "RecipeFinishLoading loop insert into RecipeRegistry+0x48: hashes RecipeInfo.recipeId (+0x10) via RecipeIdMapInsert, compares slot against cap (+0x10), and writes values (+0x40).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeFinishLoading",
+            "size": 403
+          },
+          "pattern": "49 8D 3C 04 48 8B CD 48 8D 57 10 E8 {content/RecipeIdMapInsert:rel32} 4C 8B C0 48 3B 45 {content/recipemap.cap:d8} 73 46 48 8B 4D {content/recipemap.values:d8} 4C 8B C8 48 8B D0 41 83 E1 3F 48 C1 EA 06 4C 8D 14 C1 48 8B 4D 08 4C 8D 1C D1 41 8B C9 49 8B 13 48 8B C2 48 D3 E8 A8 01 75 15 4C 0F AB CA 49 89 13 FF 45 54 48 8B 4D 28 8B 47 10 42 89 04 81 49 89 3A"
+        }
+      ]
+    },
+    "@content/RecipeIdMapInsert.rehash": {
+      "comment": "RecipeIdMapInsert returns an existing slot before testing the limit. On a new key at the limit it requests four times the bucket count below 0x20000 buckets and twice the count otherwise.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapInsert",
+            "size": 194
+          },
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 4C 8B 51 10 33 DB 44 8B 1A 4C 8B FA 41 8B F3 48 8B F9 44 8B C3 49 8D 6A FF 48 23 F5 4D 85 D2 0F 84 D3 00 00 00 4C 8B 71 08 4D 8D 0C 30 4C 23 CD 49 8B C1 41 0F B6 C9 48 C1 E8 06 49 8B 14 C6 48 D3 EA F6 C2 01 74 18 48 8B 47 28 46 39 1C 88 74 16 49 FF C0 4D 3B C2 0F 83 9B 00 00 00 EB CA 8B 4F {content/recipemap.limit:d8} 39 4F {content/recipemap.count:d8} 73 1C 49 8B C1 48 8B 5C 24 40 48 8B 6C 24 48 48 8B 74 24 50 48 83 C4 20 41 5F 41 5E 5F C3 49 81 FA 00 00 02 00 4B 8D 04 12 4A 8D 14 95 00 00 00 00 48 8B CF 48 0F 43 D0 E8 {content/RecipeIdMapRehash:rel32} 4C 8B 4F {content/recipemap.cap:d8} 84 C0 74 BD"
+        }
+      ]
+    },
+    "@content/RecipeIdMapRehash.helpers": {
+      "comment": "RecipeIdMapRehash resizes an empty map in place. With entries it calls fallible RecipeIdMapCreate, migrates on success and releases temporary storage inline.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapRehash",
+            "size": 99
+          },
+          "pattern": "40 55 57 41 57 48 8D 6C 24 B9 48 81 EC 90 00 00 00 4C 8B FA 48 8B F9 48 8B 11 48 85 D2 75 0E 32 C0 48 81 C4 90 00 00 00 41 5F 5F 5D C3 83 79 54 00 48 89 9C 24 B0 00 00 00 0F 85 2E 01 00 00 4C 89 B4 24 C0 00 00 00 45 33 C9 4D 8B C7 48 89 B4 24 B8 00 00 00 48 83 C1 08 C6 44 24 20 01 E8 {content/RecipeIdMapResizeBits:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapRehash",
+            "size": 279
+          },
+          "pattern": "4C 8B 47 10 48 B8 F8 FF FF FF FF FF FF 1F 48 8B 4F 08 49 83 C0 3F 49 C1 E8 03 33 D2 4C 23 C0 E8 {content/RecipeIdMapZeroBits:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapRehash",
+            "size": 542
+          },
+          "pattern": "8B 47 {content/recipemap.cap:d8} D1 E8 89 47 {content/recipemap.limit:d8} B0 01 E9 62 FF FF FF 0F 57 C0 49 D1 EF 33 DB 66 0F 7F 45 E7 0F 57 C9 48 89 5D FF 4D 8B C7 48 89 5D F7 41 B1 01 66 0F 7F 45 07 48 8D 4D E7 66 0F 7F 4D 17 66 0F 7F 45 27 48 89 5D 37 E8 {content/RecipeIdMapCreate:rel32} 84 C0 75 05 40 32 FF EB 0F 48 8D 55 E7 48 8B CF E8 {content/RecipeIdMapMigrate:rel32} 40 B7 01 4C 8B 55 EF 89 5D 3B 4D 85 D2 74 17 48 8B 4D FF 45 33 C0 49 8B D2 48 8B 01 FF 50 10 4C 8B D3 48 89 5D EF 48 8B 55 0F 0F 57 C0 66 0F 7F 45 F7 48 85 D2 74 0D 48 8B 4D 07 E8 {content/RecipeIdMapFree:rel32} 4C 8B 55 EF 48 8B 55 27 0F 57 C0 66 0F 7F 45 07 48 89 5D 17 48 85 D2 74 0D 48 8B 4D 1F E8 {content/RecipeIdMapFree:rel32}"
+        }
+      ]
+    },
+    "@content/RecipeIdMapMigrate.body": {
+      "comment": "Migration consumes the source. Check the copy, clearing of the old bit, decrement of the source count and exchange of the header fields.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapMigrate",
+            "size": 202
+          },
+          "pattern": "40 53 56 48 83 EC 28 48 89 6C 24 40 48 8B D9 4C 89 74 24 50 48 8B F2 4C 89 7C 24 20 4C 8D 79 08 49 8B CF E8 ?? ?? ?? ?? 4C 8D 76 08 48 8B E8 48 3B 43 10 0F 83 96 00 00 00 48 89 7C 24 48 66 90 48 8B 43 {content/recipemap.keys:d8} 48 8B CE 48 8D 3C A8 48 8B D7 E8 {content/RecipeIdMapInsert:rel32} 48 8B 4B {content/recipemap.values:d8} 4C 8B C8 48 8B 56 {content/recipemap.values:d8} 48 8B 0C E9 48 89 0C C2 48 8B D0 49 8B 0E 48 C1 EA 06 4C 8D 04 D1 48 8B D0 49 8B 08 83 E2 3F 48 0F AB D1 49 89 08 FF 46 {content/recipemap.count:d8} 48 8B 4E {content/recipemap.keys:d8} 8B 07 42 89 04 89 48 8B CD 49 8B 07 48 C1 E9 06 48 8D 14 C8 48 8B CD 48 8B 02 83 E1 3F 48 0F B3 C8 49 8B CF 48 89 02 48 8B D5 FF 4B 54 E8 ?? ?? ?? ?? 48 8B E8 48 3B 43 10 0F 82 76 FF FF FF"
+        },
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapMigrate",
+            "size": 428
+          },
+          "pattern": "8B 4B {content/recipemap.count:d8} 8B 46 {content/recipemap.count:d8} 89 43 {content/recipemap.count:d8} 8B 46 {content/recipemap.limit:d8} 89 4E {content/recipemap.count:d8} 8B 4B {content/recipemap.limit:d8} 89 43 {content/recipemap.limit:d8} 48 8B 06 89 4E {content/recipemap.limit:d8} 48 8B 0B 48 89 03 48 89 0E 48 83 C4 28 5E 5B C3"
+        }
+      ]
+    },
+    "@content/RecipeIdMapCreate.entry": {
+      "comment": "RecipeIdMapCreate first destroys the old arrays, rounds the request up from a minimum of 16 to a power of two, doubles it for buckets and allows bit allocation to fail.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapCreate",
+            "size": 190
+          },
+          "pattern": "48 89 5C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 83 EC 30 45 0F B6 E1 4D 8B F8 48 8B F2 48 8B D9 E8 {content/RecipeIdMapDestroy:rel32} 41 BA 10 00 00 00 4D 3B FA 4D 0F 47 D7 45 33 ED 4D 85 D2 74 09 49 8D 42 FF 49 85 C2 74 2B 49 0F BD D2 44 89 6C 24 60 B9 40 00 00 00 74 0E B8 3F 00 00 00 2B C2 75 07 4D 8B D5 EB 0D 8B C1 2B C8 41 BA 01 00 00 00 49 D3 E2 4B 8D 3C 12 48 89 6C 24 68 4C 8B C7 C6 44 24 20 01 45 33 C9 48 8D 4B {content/recipemap.bits:d8} 48 8B D6 E8 {content/RecipeIdMapResizeBits:rel32} 84 C0 0F 84 F4 00 00 00 4C 8B 43 10 48 B8 F8 FF FF FF FF FF FF 1F 48 8B 4B 08 49 83 C0 3F 49 C1 E8 03 33 D2 4C 23 C0 E8 {content/RecipeIdMapZeroBits:rel32}"
+        }
+      ]
+    },
+    "@content/RecipeIdMapCreate.arrays": {
+      "comment": "Check key/value sizes, both fallible allocator calls, the half-load limit and cleanup of partial allocations on failure.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapCreate",
+            "size": 385
+          },
+          "pattern": "48 8B 53 {content/recipemap.keys:d8} 48 8D 2C BD 00 00 00 00 48 85 D2 74 09 48 8B 4B 20 E8 {content/RecipeIdMapFree:rel32} 4C 89 6B 28 4C 89 6B 30 48 89 73 20 48 85 ED 74 31 48 85 F6 0F 84 9C 00 00 00 4C 8D 4C 24 60 44 88 6C 24 60 41 B8 04 00 00 00 48 8B D5 48 8B CE E8 {content/RecipeIdMapTryAlloc:rel32} 48 89 43 28 48 85 C0 74 78 48 89 6B 30 48 8B 53 {content/recipemap.values:d8} 48 8D 2C FD 00 00 00 00 48 85 D2 74 09 48 8B 4B 38 E8 {content/RecipeIdMapFree:rel32} 4C 89 6B 40 4C 89 6B 48 48 89 73 38 48 85 ED 74 2D 48 85 F6 74 44 4C 8D 4C 24 60 44 88 6C 24 60 41 B8 08 00 00 00 48 8B D5 48 8B CE E8 {content/RecipeIdMapTryAlloc:rel32} 48 89 43 40 48 85 C0 74 20 48 89 6B 48 45 84 E4 74 0C D1 EF B0 01 48 89 33 89 7B {content/recipemap.limit:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapCreate",
+            "size": 523
+          },
+          "pattern": "EB 6B 41 8B FF 44 89 7B 50 B0 01 EB 60 48 8B 53 08 48 85 D2 74 11 48 8B 4B 18 45 33 C0 48 8B 01 FF 50 10 4C 89 6B 08 4C 89 6B 10 4C 89 6B 18 48 8B 53 28 48 85 D2 74 09 48 8B 4B 20 E8 {content/RecipeIdMapFree:rel32} 4C 89 6B 20 4C 89 6B 28 4C 89 6B 30 48 8B 53 40 48 85 D2 74 09 48 8B 4B 38 E8 {content/RecipeIdMapFree:rel32} 4C 89 6B 38 32 C0 4C 89 6B 40 4C 89 6B 48 48 8B 6C 24 68 48 8B 5C 24 70 48 8B 74 24 78 48 83 C4 30 41 5F 41 5E 41 5D 41 5C 5F C3"
+        }
+      ]
+    },
+    "@content/RecipeIdMapDestroy.body": {
+      "comment": "RecipeIdMapDestroy releases the bit array through the allocator at +0x18 and the key and value arrays through the allocators at +0x20 and +0x38. It clears the 0x58-byte header.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapDestroy",
+            "size": 144
+          },
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 33 F6 48 8B D9 39 71 {content/recipemap.count:d8} 74 03 89 71 {content/recipemap.count:d8} 48 8B 51 {content/recipemap.bits:d8} 48 85 D2 74 11 48 8B 49 18 45 33 C0 48 8B 01 FF 50 10 48 89 73 {content/recipemap.bits:d8} 48 89 73 {content/recipemap.cap:d8} 48 89 73 18 48 8B 53 {content/recipemap.keys:d8} 48 85 D2 74 09 48 8B 4B 20 E8 {content/RecipeIdMapFree:rel32} 48 89 73 20 48 89 73 {content/recipemap.keys:d8} 48 89 73 30 48 8B 53 {content/recipemap.values:d8} 48 85 D2 74 09 48 8B 4B 38 E8 {content/RecipeIdMapFree:rel32} 48 89 73 38 48 89 73 {content/recipemap.values:d8} 48 89 73 48 48 89 33 89 73 {content/recipemap.limit:d8} 48 8B 5C 24 30 48 8B 74 24 38 48 83 C4 20 5F C3"
+        }
+      ]
+    },
+    "content/RecipeRegistryDestroy": {
+      "comment": "RecipeRegistry::destroy(RecipeRegistry*): destroys workshops (+0xf8), recipes (+0x48), and categories (+0xa0) maps, releases resource handles, and frees the RecipeRegistry block through its allocator at +0x00.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 53 48 8D 68 A1 48 81 EC 88 00 00 00 48 8B D9 48 85 C9 0F 84 2A 01 00 00 48 89 70 08 48 81 C1 F8 00 00 00 48 89 78 10 4C 89 70 18 4C 89 78 E8 0F 29 70 D8 E8"
+        }
+      ]
+    },
+    "@content/RecipeRegistryDestroy.recipe_map": {
+      "comment": "The recipe registry passes +0x48 to Destroy (+0x40), then to the member destructor (+0xe9).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeRegistryDestroy",
+            "size": 352
+          },
+          "pattern": "48 8D 4B {content/recipemap.reg_offset:d8} E8 {content/RecipeIdMapDestroy:rel32} 48 8B 4B 18 45 33 FF"
+        },
+        {
+          "scope": {
+            "symbol": "content/RecipeRegistryDestroy",
+            "size": 352
+          },
+          "pattern": "48 8D 8B A0 00 00 00 E8 ?? ?? ?? ?? 48 8D 4B {content/recipemap.reg_offset:d8} E8 {content/RecipeIdMapDtor:rel32} 48 8B 4B 18"
+        }
+      ]
+    },
+    "@content/RecipeIdMapDtor.body": {
+      "comment": "Full 125-byte body of ~HashMap<RecipeId, RecipeInfo*>: calls RecipeIdMapDestroy and defensively frees/zeroes values, keys, and bits.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapDtor",
+            "size": 125
+          },
+          "pattern": "48 89 5C 24 08 57 48 83 EC 20 48 8B D9 E8 {content/RecipeIdMapDestroy:rel32} 48 8B 53 {content/recipemap.values:d8} 48 85 D2 74 09 48 8B 4B 38 E8 {content/RecipeIdMapFree:rel32} 33 FF 48 89 7B 38 48 89 7B {content/recipemap.values:d8} 48 89 7B 48 48 8B 53 {content/recipemap.keys:d8} 48 85 D2 74 09 48 8B 4B 20 E8 {content/RecipeIdMapFree:rel32} 48 89 7B 20 48 89 7B {content/recipemap.keys:d8} 48 89 7B 30 48 8B 53 {content/recipemap.bits:d8} 48 85 D2 74 11 48 8B 4B 18 45 33 C0 48 8B 01 FF 50 10 48 89 7B {content/recipemap.bits:d8} 48 89 7B 18 48 89 7B {content/recipemap.cap:d8} 48 8B 5C 24 30 48 83 C4 20 5F C3"
+        }
+      ]
+    },
+    "@content/ItemIdMapCreate.allocator": {
+      "comment": "Array allocation uses flag 4. The bit resize maps allowFail to that flag and can return false. Array release uses the allocator with flag zero.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapTryAlloc",
+            "size": 30
+          },
+          "pattern": "48 83 EC 38 41 0F B6 01 4C 8B 09 88 44 24 20 4D 8B 51 08 41 B1 04 41 FF D2 48 83 C4 38 C3"
+        },
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapResizeBits",
+            "size": 28
+          },
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 30 48 8B D9 33 F6 48 8B 49 10"
+        },
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapResizeBits",
+            "size": 239
+          },
+          "pattern": "44 0F B6 4C 24 70 41 B8 10 00 00 00 49 8B 06 49 8B CE 48 C1 EA 03 41 C0 E1 02 49 23 D4 40 88 74 24 20 FF 50 08 48 8B F0 48 85 C0 75 0E 38 44 24 70 0F 84 A8 00 00 00 32 C0 EB 6A"
+        },
+        {
+          "scope": {
+            "symbol": "content/ItemIdMapFree",
+            "size": 10
+          },
+          "pattern": "48 8B 01 45 33 C0 48 FF 60 10"
+        }
+      ]
+    },
+    "@content/RecipeIdMapCreate.allocator": {
+      "comment": "Array allocation uses flag 4. The bit resize maps allowFail to that flag and can return false. Array release uses the allocator with flag zero.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapTryAlloc",
+            "size": 30
+          },
+          "pattern": "48 83 EC 38 41 0F B6 01 4C 8B 09 88 44 24 20 4D 8B 51 08 41 B1 04 41 FF D2 48 83 C4 38 C3"
+        },
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapResizeBits",
+            "size": 28
+          },
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 30 48 8B D9 33 F6 48 8B 49 10"
+        },
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapResizeBits",
+            "size": 239
+          },
+          "pattern": "44 0F B6 4C 24 70 41 B8 10 00 00 00 49 8B 06 49 8B CE 48 C1 EA 03 41 C0 E1 02 49 23 D4 40 88 74 24 20 FF 50 08 48 8B F0 48 85 C0 75 0E 38 44 24 70 0F 84 A8 00 00 00 32 C0 EB 6A"
+        },
+        {
+          "scope": {
+            "symbol": "content/RecipeIdMapFree",
+            "size": 10
+          },
+          "pattern": "48 8B 01 45 33 C0 48 FF 60 10"
+        }
+      ]
+    },
+    "@content/LootRegistryCreate.loot_map": {
+      "comment": "The random-loot registry's create: the allocator goes to registry+0 and to ItemIdMapInit's twin, which makes the map at +0x40 once, for a fixed number of entries (0x1400) and not growable (r9b = 0), so that the map's own +0 stays 0.",
+      "find": [
+        {
+          "pattern": "48 89 3B 0F 10 44 24 40 48 89 73 08 0F 11 44 24 60 E8 ?? ?? ?? ?? 45 33 C9 41 B8 ?? ?? 00 00 48 8B D7 8B 08 89 4B 10 48 8D 4B {content/lootmap.reg_offset:d8} E8 {content/LootIdMapInit:rel32}"
+        }
+      ]
+    },
+    "@content/LootIdMapInit.entry": {
+      "comment": "Entry of the loot map's void init: the same code as ItemIdMapInit, with the loot map's own destroy.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootIdMapInit",
+            "size": 140
+          },
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 56 57 41 54 41 56 41 57 48 83 EC 30 45 0F B6 F9 4D 8B F0 48 8B F2 48 8B F9 E8 {content/LootIdMapDestroy:rel32} 41 BA 10 00 00 00 4D 3B F2 4D 0F 47 D6 45 33 E4 4D 85 D2 74 09 49 8D 42 FF 49 85 C2 74 2B 49 0F BD D2 44 89 64 24 60 B9 40 00 00 00 74 0E B8 3F 00 00 00 2B C2 75 07 4D 8B D4 EB 0D 8B C1 2B C8 41 BA 01 00 00 00 49 D3 E2 4B 8D 2C 12 44 88 64 24 20 4C 8B C5 48 8D 4F {content/lootmap.bits:d8} 45 33 C9 48 8B D6 E8 {content/LootIdMapResizeBits:rel32}"
+        }
+      ]
+    },
+    "@content/LootIdMapInit.tail": {
+      "comment": "Tail of the loot map's init: growable maps get half the slots as their limit and the allocator at +0; this one gets the number asked for as its limit and keeps 0 at +0.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootIdMapInit",
+            "size": 432
+          },
+          "pattern": "48 89 47 {content/lootmap.values:d8} 48 89 5F 48 45 84 FF 74 0A D1 ED 89 6F {content/lootmap.limit:d8} 48 89 37 EB 04 44 89 77 {content/lootmap.limit:d8} 48 8B 5C 24 68 48 8B 6C 24 70 48 83 C4 30 41 5F 41 5E 41 5C 5F 5E C3 48 8D 15 ?? ?? ?? ?? 33 C9 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? C7 00 2A 00 00 00 E8 ?? ?? ?? ?? CC"
+        }
+      ]
+    },
+    "@content/LootIdMapDestroy.body": {
+      "comment": "The loot map's destroy, the same code as ItemIdMapDestroy: the bits through the allocator at +0x18, the keys and values through +0x20 and +0x38, then the 0x58-byte header cleared.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootIdMapDestroy",
+            "size": 144
+          },
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 33 F6 48 8B D9 39 71 {content/lootmap.count:d8} 74 03 89 71 {content/lootmap.count:d8} 48 8B 51 {content/lootmap.bits:d8} 48 85 D2 74 11 48 8B 49 18 45 33 C0 48 8B 01 FF 50 10 48 89 73 {content/lootmap.bits:d8} 48 89 73 {content/lootmap.cap:d8} 48 89 73 18 48 8B 53 {content/lootmap.keys:d8} 48 85 D2 74 09 48 8B 4B 20 E8 {content/LootIdMapFree:rel32} 48 89 73 20 48 89 73 {content/lootmap.keys:d8} 48 89 73 30 48 8B 53 {content/lootmap.values:d8} 48 85 D2 74 09 48 8B 4B 38 E8 {content/LootIdMapFree:rel32} 48 89 73 38 48 89 73 {content/lootmap.values:d8} 48 89 73 48 48 89 33 89 73 {content/lootmap.limit:d8} 48 8B 5C 24 30 48 8B 74 24 38 48 83 C4 20 5F C3"
+        }
+      ]
+    },
+    "content/LootRegistryDestroy": {
+      "comment": "The random-loot registry's destroy: both of its maps, its resource handle, then the 0xF0-byte block through the allocator at +0.",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 30 48 8B D9 48 85 C9 0F 84 CD 00 00 00 48 89 6C 24 40 48 83 C1 40 48 89 74 24 48 48 89 7C 24 50 4C 89 74 24 58 E8"
+        }
+      ]
+    },
+    "@content/LootRegistryDestroy.loot_map": {
+      "comment": "It passes +0x40 to the map's destroy (+0x2a), then to its member destructor (+0x8b).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootRegistryDestroy",
+            "size": 64
+          },
+          "pattern": "48 83 C1 {content/lootmap.reg_offset:d8} 48 89 74 24 48 48 89 7C 24 50 4C 89 74 24 58 E8 {content/LootIdMapDestroy:rel32} 48 8D 8B 98 00 00 00 E8"
+        },
+        {
+          "scope": {
+            "symbol": "content/LootRegistryDestroy",
+            "size": 192
+          },
+          "pattern": "48 8D 8B 98 00 00 00 E8 ?? ?? ?? ?? 48 8D 4B {content/lootmap.reg_offset:d8} E8 {content/LootIdMapDtor:rel32} 48 8B 4B 18"
+        }
+      ]
+    },
+    "@content/LootIdMapDtor.body": {
+      "comment": "Full 125-byte body of the loot map's member destructor.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootIdMapDtor",
+            "size": 125
+          },
+          "pattern": "48 89 5C 24 08 57 48 83 EC 20 48 8B D9 E8 {content/LootIdMapDestroy:rel32} 48 8B 53 {content/lootmap.values:d8} 48 85 D2 74 09 48 8B 4B 38 E8 {content/LootIdMapFree:rel32} 33 FF 48 89 7B 38 48 89 7B {content/lootmap.values:d8} 48 89 7B 48 48 8B 53 {content/lootmap.keys:d8} 48 85 D2 74 09 48 8B 4B 20 E8 {content/LootIdMapFree:rel32} 48 89 7B 20 48 89 7B {content/lootmap.keys:d8} 48 89 7B 30 48 8B 53 {content/lootmap.bits:d8} 48 85 D2 74 11 48 8B 4B 18 45 33 C0 48 8B 01 FF 50 10 48 89 7B {content/lootmap.bits:d8} 48 89 7B 18 48 89 7B {content/lootmap.cap:d8} 48 8B 5C 24 30 48 83 C4 20 5F C3"
+        }
+      ]
+    },
+    "@content/LootSingleRoll.candidates": {
+      "comment": "One random-loot pick (server 27410843 0x170430, client 27410447 0x3ceaf0) sets up its list of candidates on its stack: the address of 1,024 inline entries, the grow callback, allocator 0, count 0, capacity 1,024, and then asks LootItems for every item that can be random loot. Each one whose labels match is pushed; the 1,025th calls the callback, and a list with no allocator stops the game there ('No allocator set in BaseDynamicArray').",
+      "find": [
+        {
+          "pattern": "48 8D 85 ?? ?? 00 00 48 89 85 ?? ?? 00 00 48 8D 4C 24 ?? 48 8D 05 {content/LootCandidatesPolicy:rel32} 48 89 9D ?? ?? 00 00 48 89 85 ?? ?? 00 00 48 89 9D ?? ?? 00 00 48 C7 85 ?? ?? 00 00 {content/lootcand.room:d32} 88 9D ?? ?? 00 00 48 8B 52 18 E8 {content/LootItems:rel32}"
+        }
+      ]
+    },
+    "@content/LootContainerFill.candidates": {
+      "comment": "The fill of a container with random loot (server 27410843 0x1700c0) sets up the same list with the same callback. These two are the only users of the callback.",
+      "find": [
+        {
+          "pattern": "48 8D 85 ?? ?? 00 00 48 89 85 ?? ?? 00 00 48 8D 4C 24 ?? 48 8D 05 {content/LootCandidatesPolicy:rel32} 48 89 B5 ?? ?? 00 00 48 89 85 ?? ?? 00 00 48 89 B5 ?? ?? 00 00 48 C7 85 ?? ?? 00 00 {content/lootcand.room:d32} 40 88 B5 ?? ?? 00 00 48 8B 52 18 E8 {content/LootItems:rel32}"
+        }
+      ]
+    },
+    "@content/LootCandidatesPolicy.tail": {
+      "comment": "The callback (capacity doubles until the wanted count fits) ends by calling on: `movzx r8d, r9b; jmp ChangeCapacity`.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootCandidatesPolicy",
+            "size": 80
+          },
+          "pattern": "49 3B D0 77 05 41 0F B6 C2 C3 45 0F B6 C1 E9 {content/LootCandidatesGrow:rel32}"
+        }
+      ]
+    },
+    "@content/LootCandidatesGrow.body": {
+      "comment": "The one function that changes the candidate list's capacity (server 27410843 0x1715f0, client 27410447 0x3cfcb0): capacity +0x10, the allocator word +0x20 (bit 0: it may grow), 12-byte entries from +0x28 on, 1,024 of them inline; past that `newCapacity * 12` bytes, 16-byte aligned, through the allocator. With no allocator the game stops.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootCandidatesGrow",
+            "size": 400
+          },
+          "pattern": "40 56 57 41 57 48 83 EC 30 4C 8B 79 {content/lootcand.cap:d8} 48 8B F2 48 8B F9 49 3B D7 75 0B B0 01 48 83 C4 30 41 5F 5F 5E C3 48 89 6C 24 28 4C 89 74 24 20 4D 85 FF 74 09 F6 41 {content/lootcand.alloc:d8} 01 49 8B D7 74 05 BA {content/lootcand.room:d32} 48 39 71 08 4C 8B F6 48 8B 29 4C 0F 42 71 08 48 89 5C 24 60 49 81 FF {content/lootcand.room:d32} 77 22 48 3B F2 77 1D 33 DB 4C 89 71 08 48 85 F6 48 89 71 {content/lootcand.cap:d8} 48 8D 41 {content/lootcand.buf:d8} 48 0F 45 D8 48 89 19 E9 ?? ?? ?? ?? 48 85 F6 75 04 33 DB EB 75 48 3B F2 77 06 48 8D 59 {content/lootcand.buf:d8} EB 6A 48 8B 41 {content/lootcand.alloc:d8} 48 8B C8 48 83 E1 FE 75 0B 45 84 C0 0F 84 ?? ?? ?? ?? EB 39 A8 01 75 0B 45 84 C0 0F 84 ?? ?? ?? ?? EB 2A 48 8D 14 76 48 C1 E2 02 45 84 C0 41 B8 10 00 00 00 74 1E 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 ?? ?? ?? ?? 48 8B D8 48 85 C0 75 ?? 32 C0 E9 ?? ?? ?? ?? 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 {content/LootCandidatesAlloc:rel32} 48 8B D8"
+        }
+      ]
+    },
+    "@content/LootCandidatesGrow.free": {
+      "comment": "It frees the old entries when they were not the inline ones, through the allocator word without its bit 0.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootCandidatesGrow",
+            "size": 400
+          },
+          "pattern": "48 85 ED 74 ?? 49 81 FF {content/lootcand.room:d32} 76 ?? 48 8B 4F {content/lootcand.alloc:d8} 48 8B D5 48 83 E1 FE E8 {content/LootCandidatesFree:rel32} 48 89 1F"
+        }
+      ]
+    },
+    "@content/LootCandidatesAlloc.slot": {
+      "comment": "The engine helper it allocates through: `call [vtbl + alloc_slot]` (this, size, align, mode 0, flag byte). Kiln's allocator puts its allocate there.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootCandidatesAlloc",
+            "size": 48
+          },
+          "pattern": "40 53 48 83 EC 30 41 0F B6 01 49 8B D9 4C 8B 11 45 33 C9 88 44 24 20 41 FF 52 {content/lootcand.alloc_slot:d8} 48 85 C0"
+        }
+      ]
+    },
+    "@content/LootCandidatesFree.slot": {
+      "comment": "The engine helper the list is freed through: `jmp [vtbl + free_slot]` (this, pointer, flag byte 0). Kiln's allocator puts its free there.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootCandidatesFree",
+            "size": 16
+          },
+          "pattern": "48 8B 01 45 33 C0 48 FF 60 {content/lootcand.free_slot:d8}"
+        }
+      ]
+    },
+    "content/LootShufflePick": {
+      "comment": "Draws again from the same candidates by shuffle bag (server 27410843 0x94c1c0, client 27410447 0xeb46d0): (out, request), where request is {scratch, candidates, count, ...}. Both rolls call it when the picked item has a shuffle bag.",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 50 10 48 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC C8 00 00 00 4C 8B 72 {content/lootpick.count:d8} 45 33 ED 48 8B 3A 48 8B F2 0F 29 70 A8 4C 8B E1"
+        }
+      ]
+    },
+    "@content/LootShufflePick.set4": {
+      "comment": "It makes each of the scratch's four bit sets as long as there are candidates. The fourth, at +0x1f8, goes in with the allocator it has at +0x208.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootShufflePick",
+            "size": 640
+          },
+          "pattern": "48 8B 97 08 02 00 00 48 8D 8F {content/lootpick.set4:d32} 45 33 C9 44 88 6C 24 20 4D 8B C6 E8 {content/LootBitsResize:rel32} 4C 8B 97 00 02 00 00"
+        }
+      ]
+    },
+    "content/LootShuffleCreate": {
+      "comment": "Makes the shuffle scratch (0x2f0 bytes) of a server world with the same allocator as the random-loot registry, right after it.",
+      "find": [
+        {
+          "pattern": "41 54 41 55 41 57 48 83 EC 60 48 8B 01 4C 8B EA 41 B1 08 C6 44 24 20 00 BA F0 02 00 00 41 B8 08 00 00 00 4C 8B F9 FF 50 08"
+        }
+      ]
+    },
+    "@content/LootShuffleCreate.set4": {
+      "comment": "The fourth bit set gets 1,024 inline bits and allocator 0.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootShuffleCreate",
+            "size": 512
+          },
+          "pattern": "49 89 8C 24 08 02 00 00 49 89 84 24 {content/lootpick.set4:d32} 49 C7 84 24 00 02 00 00 {content/lootbits.room:d32}"
+        }
+      ]
+    },
+    "@content/LootShuffleCreate.allocator": {
+      "comment": "The scratch keeps its allocator in its first field, and the first bit set is given it (rdx) at once; the second and third follow the same way. Nothing gives it to the fourth.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootShuffleCreate",
+            "size": 512
+          },
+          "pattern": "4D 89 3C 24 4D 89 6C 24 08 E8 {content/LootBitsResize:rel32} 4D 8B 44 24 28"
+        }
+      ]
+    },
+    "@content/LootBitsResize.allocator": {
+      "comment": "A bit set's resize (set, allocator, bits): the allocator it has is at +0x10; another one frees the set first.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootBitsResize",
+            "size": 64
+          },
+          "pattern": "48 8B 49 {content/lootbits.alloc:d8} 49 8B F8 48 8B F2 48 3B CA 74 0F 48 8B CB E8"
+        }
+      ]
+    },
+    "@content/LootBitsResize.room": {
+      "comment": "More than 1,024 bits need the allocator; with none the game stops ('Allocator not set in BitArray').",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootBitsResize",
+            "size": 160
+          },
+          "pattern": "48 81 FF {content/lootbits.room:d32} 76 51 48 85 C9 75 0C 38 4C 24 70 0F 84"
+        }
+      ]
+    },
+    "@content/LootBitsResize.inline": {
+      "comment": "Up to 1,024 bits live in the set itself, from +0x18 on.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootBitsResize",
+            "size": 256
+          },
+          "pattern": "48 8D 6B {content/lootbits.buf:d8} 48 8B F5 48 8B 13 48 85 D2"
+        }
+      ]
+    },
+    "content/LootShuffleDtor": {
+      "comment": "The scratch's member destructor frees the fourth set's bits through its own allocator when they are not the inline ones.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B D9 48 81 C1 90 02 00 00 E8 ?? ?? ?? ?? 48 8B 93 {content/lootpick.set4:d32} 48 8D BB 08 02 00 00 33 F6 48 85 D2 74 1F 48 8D 83 10 02 00 00 48 3B D0 74 0C 48 8B 0F 45 33 C0 48 8B 01 FF 50 10"
+        }
+      ]
+    },
+    "@content/LootSingleRoll.release": {
+      "comment": "The single roll ends with the same function and capacity 0. It is its only other caller.",
+      "find": [
+        {
+          "pattern": "45 33 C0 41 88 1F 33 D2 E8 {content/LootCandidatesGrow:rel32} 45 33 C0 48 89 9D ?? ?? 00 00 33 D2 48 89 9D ?? ?? 00 00"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "content/itemmap.reg_offset": {
+      "min_votes": 5,
+      "comment": "ItemRegistry offset of HashMap<ItemId, ItemInfo*> (0x38)"
+    },
+    "content/itemmap.bits": {
+      "min_votes": 7,
+      "comment": "HashMap<ItemId, ItemInfo*> bits pointer offset (+0x08)"
+    },
+    "content/itemmap.cap": {
+      "min_votes": 5,
+      "comment": "HashMap<ItemId, ItemInfo*> power-of-two bucket capacity offset (+0x10)"
+    },
+    "content/itemmap.keys": {
+      "min_votes": 8,
+      "comment": "HashMap<ItemId, ItemInfo*> u32 keys array pointer offset (+0x28)"
+    },
+    "content/itemmap.values": {
+      "min_votes": 9,
+      "comment": "HashMap<ItemId, ItemInfo*> ItemInfo* values array pointer offset (+0x40)"
+    },
+    "content/itemmap.limit": {
+      "min_votes": 10,
+      "comment": "HashMap<ItemId, ItemInfo*> half-load threshold offset (+0x50)"
+    },
+    "content/itemmap.count": {
+      "min_votes": 9,
+      "comment": "HashMap<ItemId, ItemInfo*> occupied count offset (+0x54)"
+    },
+    "content/recipemap.reg_offset": {
+      "min_votes": 3,
+      "comment": "RecipeRegistry offset of HashMap<RecipeId, RecipeInfo*> (0x48)"
+    },
+    "content/recipemap.reg_bits": {
+      "value": 80,
+      "comment": "RecipeRegistry offset of recipes_map.bits (0x48 + 0x08 = 0x50). Require this single RecipeFind capture to match the embedded map layout."
+    },
+    "content/recipemap.reg_cap": {
+      "value": 88,
+      "comment": "RecipeRegistry offset of recipes_map.capacity (0x48 + 0x10 = 0x58). Require this single RecipeFind capture to match the embedded map layout."
+    },
+    "content/recipemap.reg_keys": {
+      "value": 112,
+      "comment": "RecipeRegistry offset of recipes_map.keys (0x48 + 0x28 = 0x70). Require this single RecipeFind capture to match the embedded map layout."
+    },
+    "content/recipemap.reg_values": {
+      "value": 136,
+      "comment": "RecipeRegistry offset of recipes_map.values (0x48 + 0x40 = 0x88). Require this single RecipeFind capture to match the embedded map layout."
+    },
+    "content/recipemap.reg_count": {
+      "value": 156,
+      "comment": "RecipeRegistry offset of recipes_map.count (0x48 + 0x54 = 0x9c). Require this single RecipeFind capture to match the embedded map layout."
+    },
+    "content/recipemap.bits": {
+      "min_votes": 5,
+      "comment": "HashMap<RecipeId, RecipeInfo*> bits pointer offset (+0x08)"
+    },
+    "content/recipemap.cap": {
+      "min_votes": 5,
+      "comment": "HashMap<RecipeId, RecipeInfo*> power-of-two bucket capacity offset (+0x10)"
+    },
+    "content/recipemap.keys": {
+      "min_votes": 7,
+      "comment": "HashMap<RecipeId, RecipeInfo*> u32 keys array pointer offset (+0x28)"
+    },
+    "content/recipemap.values": {
+      "min_votes": 8,
+      "comment": "HashMap<RecipeId, RecipeInfo*> RecipeInfo* values array pointer offset (+0x40)"
+    },
+    "content/recipemap.limit": {
+      "min_votes": 8,
+      "comment": "HashMap<RecipeId, RecipeInfo*> half-load threshold offset (+0x50)"
+    },
+    "content/recipemap.count": {
+      "min_votes": 8,
+      "comment": "HashMap<RecipeId, RecipeInfo*> occupied count offset (+0x54)"
+    },
+    "content/lootmap.reg_offset": {
+      "min_votes": 3,
+      "comment": "Random-loot map: random-loot registry offset of its HashMap<ItemId, LootableItemInfo*> (0x40)"
+    },
+    "content/lootmap.bits": {
+      "min_votes": 5,
+      "comment": "Random-loot map: its bits pointer (+0x08)"
+    },
+    "content/lootmap.cap": {
+      "min_votes": 2,
+      "comment": "Random-loot map: its power-of-two slots (+0x10)"
+    },
+    "content/lootmap.keys": {
+      "min_votes": 4,
+      "comment": "Random-loot map: its u32 keys (+0x28)"
+    },
+    "content/lootmap.values": {
+      "min_votes": 5,
+      "comment": "Random-loot map: its pointers (+0x40)"
+    },
+    "content/lootmap.limit": {
+      "min_votes": 3,
+      "comment": "Random-loot map: its limit (+0x50)"
+    },
+    "content/lootmap.count": {
+      "min_votes": 2,
+      "comment": "Random-loot map: its entry count (+0x54)"
+    },
+    "content/lootcand.cap": {
+      "min_votes": 2,
+      "comment": "Random-loot roll: the candidate list's capacity (+0x10)"
+    },
+    "content/lootcand.alloc": {
+      "min_votes": 3,
+      "comment": "Random-loot roll: its allocator word (+0x20; bit 0: it may grow)"
+    },
+    "content/lootcand.room": {
+      "min_votes": 5,
+      "comment": "Random-loot roll: the candidates it holds inline (1,024)"
+    },
+    "content/lootcand.buf": {
+      "min_votes": 2,
+      "comment": "Random-loot roll: its inline entries (+0x28)"
+    },
+    "content/lootcand.alloc_slot": {
+      "min_votes": 1,
+      "comment": "Random-loot roll: the engine allocator interface's allocate slot (8)"
+    },
+    "content/lootcand.free_slot": {
+      "min_votes": 1,
+      "comment": "Random-loot roll: its free slot (0x10)"
+    },
+    "content/lootpick.count": {
+      "min_votes": 1,
+      "comment": "Random-loot roll: how many candidates a shuffle pick's request has (+0x10)"
+    },
+    "content/lootpick.set4": {
+      "min_votes": 3,
+      "comment": "Random-loot roll: the shuffle scratch's fourth bit set (+0x1f8)"
+    },
+    "content/lootbits.alloc": {
+      "min_votes": 1,
+      "comment": "Random-loot roll: a bit set's allocator (+0x10)"
+    },
+    "content/lootbits.room": {
+      "min_votes": 2,
+      "comment": "Random-loot roll: the bits it holds inline (1,024)"
+    },
+    "content/lootbits.buf": {
+      "min_votes": 1,
+      "comment": "Random-loot roll: its inline bits (+0x18)"
+    }
+  },
+  "features": {
+    "content.item_map": {
+      "comment": "Item ID map layout, native insert and rehash, allocation failure and teardown witnesses.",
+      "symbols": [
+        "content/ItemRegistryFind",
+        "@content/ItemRegistryFind.map_find",
+        "content/ItemIdMapFind",
+        "@content/ItemIdMapFind.body",
+        "content/ItemRegistryUpdate",
+        "@content/ItemRegistryUpdate.item_map_init",
+        "content/ItemIdMapInit",
+        "@content/ItemIdMapInit.entry",
+        "@content/ItemIdMapInit.tail",
+        "@content/ItemRegistryUpdate.item_map_insert",
+        "content/ItemIdMapInsert",
+        "@content/ItemIdMapInsert.rehash",
+        "content/ItemIdMapRehash",
+        "@content/ItemIdMapRehash.helpers",
+        "content/ItemIdMapMigrate",
+        "@content/ItemIdMapMigrate.body",
+        "content/ItemIdMapCreate",
+        "@content/ItemIdMapCreate.entry",
+        "@content/ItemIdMapCreate.arrays",
+        "content/ItemIdMapDestroy",
+        "@content/ItemIdMapDestroy.body",
+        "content/ItemRegistryDestroy",
+        "@content/ItemRegistryDestroy.item_map",
+        "content/ItemIdMapDtor",
+        "@content/ItemIdMapDtor.body",
+        "content/ItemIdMapTryAlloc",
+        "content/ItemIdMapFree",
+        "content/ItemIdMapResizeBits",
+        "content/ItemIdMapZeroBits",
+        "@content/ItemIdMapCreate.allocator"
+      ],
+      "constants": [
+        "content/itemmap.reg_offset",
+        "content/itemmap.bits",
+        "content/itemmap.cap",
+        "content/itemmap.keys",
+        "content/itemmap.values",
+        "content/itemmap.limit",
+        "content/itemmap.count"
+      ],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f",
+            "steam_build": 26404334,
+            "constants": {
+              "content/itemmap.reg_offset": 56,
+              "content/itemmap.bits": 8,
+              "content/itemmap.cap": 16,
+              "content/itemmap.keys": 40,
+              "content/itemmap.values": 64,
+              "content/itemmap.limit": 80,
+              "content/itemmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+            "steam_build": 26430253,
+            "constants": {
+              "content/itemmap.reg_offset": 56,
+              "content/itemmap.bits": 8,
+              "content/itemmap.cap": 16,
+              "content/itemmap.keys": 40,
+              "content/itemmap.values": 64,
+              "content/itemmap.limit": 80,
+              "content/itemmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {
+              "content/itemmap.reg_offset": 56,
+              "content/itemmap.bits": 8,
+              "content/itemmap.cap": 16,
+              "content/itemmap.keys": 40,
+              "content/itemmap.values": 64,
+              "content/itemmap.limit": 80,
+              "content/itemmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+            "steam_build": 27094742,
+            "constants": {
+              "content/itemmap.reg_offset": 56,
+              "content/itemmap.bits": 8,
+              "content/itemmap.cap": 16,
+              "content/itemmap.keys": 40,
+              "content/itemmap.values": 64,
+              "content/itemmap.limit": 80,
+              "content/itemmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": {
+              "content/itemmap.reg_offset": 56,
+              "content/itemmap.bits": 8,
+              "content/itemmap.cap": 16,
+              "content/itemmap.keys": 40,
+              "content/itemmap.values": 64,
+              "content/itemmap.limit": 80,
+              "content/itemmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
+            "constants": {
+              "content/itemmap.reg_offset": 56,
+              "content/itemmap.bits": 8,
+              "content/itemmap.cap": 16,
+              "content/itemmap.keys": 40,
+              "content/itemmap.values": 64,
+              "content/itemmap.limit": 80,
+              "content/itemmap.count": 84
+            }
+          }
+        ]
+      }
+    },
+    "content.recipe_map": {
+      "comment": "Recipe ID map layout, native insert and rehash, allocation failure and teardown witnesses.",
+      "symbols": [
+        "content/RecipeFind",
+        "@content/RecipeFind.body",
+        "content/RecipeFinishLoading",
+        "@content/RecipeFinishLoading.recipe_map_create",
+        "@content/RecipeFinishLoading.recipe_map_insert",
+        "content/RecipeIdMapInsert",
+        "@content/RecipeIdMapInsert.rehash",
+        "content/RecipeIdMapRehash",
+        "@content/RecipeIdMapRehash.helpers",
+        "content/RecipeIdMapMigrate",
+        "@content/RecipeIdMapMigrate.body",
+        "content/RecipeIdMapCreate",
+        "@content/RecipeIdMapCreate.entry",
+        "@content/RecipeIdMapCreate.arrays",
+        "content/RecipeIdMapDestroy",
+        "@content/RecipeIdMapDestroy.body",
+        "content/RecipeRegistryDestroy",
+        "@content/RecipeRegistryDestroy.recipe_map",
+        "content/RecipeIdMapDtor",
+        "@content/RecipeIdMapDtor.body",
+        "content/RecipeIdMapTryAlloc",
+        "content/RecipeIdMapFree",
+        "content/RecipeIdMapResizeBits",
+        "content/RecipeIdMapZeroBits",
+        "@content/RecipeIdMapCreate.allocator"
+      ],
+      "constants": [
+        "content/recipemap.reg_offset",
+        "content/recipemap.reg_bits",
+        "content/recipemap.reg_cap",
+        "content/recipemap.reg_keys",
+        "content/recipemap.reg_values",
+        "content/recipemap.reg_count",
+        "content/recipemap.bits",
+        "content/recipemap.cap",
+        "content/recipemap.keys",
+        "content/recipemap.values",
+        "content/recipemap.limit",
+        "content/recipemap.count"
+      ],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f",
+            "steam_build": 26404334,
+            "constants": {
+              "content/recipemap.reg_offset": 72,
+              "content/recipemap.reg_bits": 80,
+              "content/recipemap.reg_cap": 88,
+              "content/recipemap.reg_keys": 112,
+              "content/recipemap.reg_values": 136,
+              "content/recipemap.reg_count": 156,
+              "content/recipemap.bits": 8,
+              "content/recipemap.cap": 16,
+              "content/recipemap.keys": 40,
+              "content/recipemap.values": 64,
+              "content/recipemap.limit": 80,
+              "content/recipemap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+            "steam_build": 26430253,
+            "constants": {
+              "content/recipemap.reg_offset": 72,
+              "content/recipemap.reg_bits": 80,
+              "content/recipemap.reg_cap": 88,
+              "content/recipemap.reg_keys": 112,
+              "content/recipemap.reg_values": 136,
+              "content/recipemap.reg_count": 156,
+              "content/recipemap.bits": 8,
+              "content/recipemap.cap": 16,
+              "content/recipemap.keys": 40,
+              "content/recipemap.values": 64,
+              "content/recipemap.limit": 80,
+              "content/recipemap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {
+              "content/recipemap.reg_offset": 72,
+              "content/recipemap.reg_bits": 80,
+              "content/recipemap.reg_cap": 88,
+              "content/recipemap.reg_keys": 112,
+              "content/recipemap.reg_values": 136,
+              "content/recipemap.reg_count": 156,
+              "content/recipemap.bits": 8,
+              "content/recipemap.cap": 16,
+              "content/recipemap.keys": 40,
+              "content/recipemap.values": 64,
+              "content/recipemap.limit": 80,
+              "content/recipemap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+            "steam_build": 27094742,
+            "constants": {
+              "content/recipemap.reg_offset": 72,
+              "content/recipemap.reg_bits": 80,
+              "content/recipemap.reg_cap": 88,
+              "content/recipemap.reg_keys": 112,
+              "content/recipemap.reg_values": 136,
+              "content/recipemap.reg_count": 156,
+              "content/recipemap.bits": 8,
+              "content/recipemap.cap": 16,
+              "content/recipemap.keys": 40,
+              "content/recipemap.values": 64,
+              "content/recipemap.limit": 80,
+              "content/recipemap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": {
+              "content/recipemap.reg_offset": 72,
+              "content/recipemap.reg_bits": 80,
+              "content/recipemap.reg_cap": 88,
+              "content/recipemap.reg_keys": 112,
+              "content/recipemap.reg_values": 136,
+              "content/recipemap.reg_count": 156,
+              "content/recipemap.bits": 8,
+              "content/recipemap.cap": 16,
+              "content/recipemap.keys": 40,
+              "content/recipemap.values": 64,
+              "content/recipemap.limit": 80,
+              "content/recipemap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
+            "constants": {
+              "content/recipemap.reg_offset": 72,
+              "content/recipemap.reg_bits": 80,
+              "content/recipemap.reg_cap": 88,
+              "content/recipemap.reg_keys": 112,
+              "content/recipemap.reg_values": 136,
+              "content/recipemap.reg_count": 156,
+              "content/recipemap.bits": 8,
+              "content/recipemap.cap": 16,
+              "content/recipemap.keys": 40,
+              "content/recipemap.values": 64,
+              "content/recipemap.limit": 80,
+              "content/recipemap.count": 84
+            }
+          }
+        ]
+      }
+    },
+    "content.loot_map": {
+      "comment": "Random-loot map: made once by its registry for a fixed number of entries, not growable; layout and teardown witnesses.",
+      "symbols": [
+        "content/LootFind",
+        "@content/LootFind.fields",
+        "@content/LootRegistryCreate.loot_map",
+        "content/LootIdMapInit",
+        "@content/LootIdMapInit.entry",
+        "@content/LootIdMapInit.tail",
+        "content/LootIdMapDestroy",
+        "@content/LootIdMapDestroy.body",
+        "content/LootRegistryDestroy",
+        "@content/LootRegistryDestroy.loot_map",
+        "content/LootIdMapDtor",
+        "@content/LootIdMapDtor.body",
+        "content/LootIdMapFree",
+        "content/LootIdMapResizeBits"
+      ],
+      "constants": [
+        "content/lootmap.reg_offset",
+        "content/lootmap.bits",
+        "content/lootmap.cap",
+        "content/lootmap.keys",
+        "content/lootmap.values",
+        "content/lootmap.limit",
+        "content/lootmap.count"
+      ],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f",
+            "steam_build": 26404334,
+            "constants": {
+              "content/lootmap.reg_offset": 64,
+              "content/lootmap.bits": 8,
+              "content/lootmap.cap": 16,
+              "content/lootmap.keys": 40,
+              "content/lootmap.values": 64,
+              "content/lootmap.limit": 80,
+              "content/lootmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+            "steam_build": 26430253,
+            "constants": {
+              "content/lootmap.reg_offset": 64,
+              "content/lootmap.bits": 8,
+              "content/lootmap.cap": 16,
+              "content/lootmap.keys": 40,
+              "content/lootmap.values": 64,
+              "content/lootmap.limit": 80,
+              "content/lootmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {
+              "content/lootmap.reg_offset": 64,
+              "content/lootmap.bits": 8,
+              "content/lootmap.cap": 16,
+              "content/lootmap.keys": 40,
+              "content/lootmap.values": 64,
+              "content/lootmap.limit": 80,
+              "content/lootmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+            "steam_build": 27094742,
+            "constants": {
+              "content/lootmap.reg_offset": 64,
+              "content/lootmap.bits": 8,
+              "content/lootmap.cap": 16,
+              "content/lootmap.keys": 40,
+              "content/lootmap.values": 64,
+              "content/lootmap.limit": 80,
+              "content/lootmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": {
+              "content/lootmap.reg_offset": 64,
+              "content/lootmap.bits": 8,
+              "content/lootmap.cap": 16,
+              "content/lootmap.keys": 40,
+              "content/lootmap.values": 64,
+              "content/lootmap.limit": 80,
+              "content/lootmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
+            "constants": {
+              "content/lootmap.reg_offset": 64,
+              "content/lootmap.bits": 8,
+              "content/lootmap.cap": 16,
+              "content/lootmap.keys": 40,
+              "content/lootmap.values": 64,
+              "content/lootmap.limit": 80,
+              "content/lootmap.count": 84
+            }
+          }
+        ]
+      }
+    },
+    "content.loot_candidates": {
+      "comment": "A random-loot roll can have more than 1,024 candidates: its list gets Kiln's allocator when it has to grow, and the fourth bit set of the shuffle scratch the allocator the other three have. Needs kiln.gate.functions.",
+      "symbols": [
+        "@content/LootSingleRoll.candidates",
+        "content/LootCandidatesPolicy",
+        "content/LootItems",
+        "@content/LootContainerFill.candidates",
+        "@content/LootSingleRoll.release",
+        "content/LootCandidatesGrow",
+        "@content/LootCandidatesPolicy.tail",
+        "@content/LootCandidatesGrow.body",
+        "content/LootCandidatesAlloc",
+        "@content/LootCandidatesGrow.free",
+        "content/LootCandidatesFree",
+        "@content/LootCandidatesAlloc.slot",
+        "@content/LootCandidatesFree.slot",
+        "content/LootShufflePick",
+        "@content/LootShufflePick.set4",
+        "content/LootBitsResize",
+        "content/LootShuffleCreate",
+        "@content/LootShuffleCreate.set4",
+        "@content/LootShuffleCreate.allocator",
+        "@content/LootBitsResize.allocator",
+        "@content/LootBitsResize.room",
+        "@content/LootBitsResize.inline",
+        "content/LootShuffleDtor"
+      ],
+      "constants": [
+        "content/lootcand.cap",
+        "content/lootcand.alloc",
+        "content/lootcand.room",
+        "content/lootcand.buf",
+        "content/lootcand.alloc_slot",
+        "content/lootcand.free_slot",
+        "content/lootpick.count",
+        "content/lootpick.set4",
+        "content/lootbits.alloc",
+        "content/lootbits.room",
+        "content/lootbits.buf"
+      ],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f",
+            "steam_build": 26404334,
+            "constants": {
+              "content/lootcand.cap": 16,
+              "content/lootcand.alloc": 32,
+              "content/lootcand.room": 1024,
+              "content/lootcand.buf": 40,
+              "content/lootcand.alloc_slot": 8,
+              "content/lootcand.free_slot": 16,
+              "content/lootpick.count": 16,
+              "content/lootpick.set4": 504,
+              "content/lootbits.alloc": 16,
+              "content/lootbits.room": 1024,
+              "content/lootbits.buf": 24
+            }
+          },
+          {
+            "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+            "steam_build": 26430253,
+            "constants": {
+              "content/lootcand.cap": 16,
+              "content/lootcand.alloc": 32,
+              "content/lootcand.room": 1024,
+              "content/lootcand.buf": 40,
+              "content/lootcand.alloc_slot": 8,
+              "content/lootcand.free_slot": 16,
+              "content/lootpick.count": 16,
+              "content/lootpick.set4": 504,
+              "content/lootbits.alloc": 16,
+              "content/lootbits.room": 1024,
+              "content/lootbits.buf": 24
+            }
+          },
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {
+              "content/lootcand.cap": 16,
+              "content/lootcand.alloc": 32,
+              "content/lootcand.room": 1024,
+              "content/lootcand.buf": 40,
+              "content/lootcand.alloc_slot": 8,
+              "content/lootcand.free_slot": 16,
+              "content/lootpick.count": 16,
+              "content/lootpick.set4": 504,
+              "content/lootbits.alloc": 16,
+              "content/lootbits.room": 1024,
+              "content/lootbits.buf": 24
+            }
+          },
+          {
+            "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+            "steam_build": 27094742,
+            "constants": {
+              "content/lootcand.cap": 16,
+              "content/lootcand.alloc": 32,
+              "content/lootcand.room": 1024,
+              "content/lootcand.buf": 40,
+              "content/lootcand.alloc_slot": 8,
+              "content/lootcand.free_slot": 16,
+              "content/lootpick.count": 16,
+              "content/lootpick.set4": 504,
+              "content/lootbits.alloc": 16,
+              "content/lootbits.room": 1024,
+              "content/lootbits.buf": 24
+            }
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": {
+              "content/lootcand.cap": 16,
+              "content/lootcand.alloc": 32,
+              "content/lootcand.room": 1024,
+              "content/lootcand.buf": 40,
+              "content/lootcand.alloc_slot": 8,
+              "content/lootcand.free_slot": 16,
+              "content/lootpick.count": 16,
+              "content/lootpick.set4": 504,
+              "content/lootbits.alloc": 16,
+              "content/lootbits.room": 1024,
+              "content/lootbits.buf": 24
+            }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
+            "constants": {
+              "content/lootcand.cap": 16,
+              "content/lootcand.alloc": 32,
+              "content/lootcand.room": 1024,
+              "content/lootcand.buf": 40,
+              "content/lootcand.alloc_slot": 8,
+              "content/lootcand.free_slot": 16,
+              "content/lootpick.count": 16,
+              "content/lootpick.set4": 504,
+              "content/lootbits.alloc": 16,
+              "content/lootbits.room": 1024,
+              "content/lootbits.buf": 24
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -532,7 +532,7 @@ The numbers:
 | 8 knowledge operations per line | the server pushes at most 9, with "heard" | build error |
 | 6,050 live world entries and 11,000 live entries per player | the game's run-time knowledge maps | Kiln should warn once per world at 85% (5,143 world or 9,350 player entries) and once at full capacity. It checks the world and the fullest valid player map. It should name the largest confirmed mod contributors. Static definitions alone should never trigger a warning or prevent a start. A quest costs 4 player objects + 3 to 5 per step + 1 per line (quests-sample 50, NpcSample 17) |
 | new Extern (named) queries | not built: step and line requirements are single objects | – |
-| template table 13,000 (12,454 game templates on Patch #2 builds, 12,269 before); 16,384 when mods need more (since 0.2.0-dev.33.29, [template room](gamedata.md#template-room)) | inline in ecs storage (`docs/re/gamedata.md`) | shared with kiln.gamedata clones; one per step with a place |
+| template table 13,000 (12,454 game templates on Patch #2 builds, 12,269 before); it grows when mods need more, up to 65,534 (since 1.0.6, [template room](gamedata.md#template-room)) | inline in ecs storage (`docs/re/gamedata.md`) | shared with kiln.gamedata clones; one per step with a place |
 | water | the voxel surface does not say where water is | a site can be a lake bed: name a place, or check the map |
 
 ## The roster's size (since 0.2.0-dev.29)

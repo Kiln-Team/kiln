@@ -341,7 +341,8 @@ function DeckSwitchDialog({ s, target, onClose }: { s: UpdateStatus; target: Upd
     setBusy(true);
     try {
       const next = await runSwitch(qc, s, target, restore);
-      if (next) qc.setQueryData(["update_status"], next);
+      if (next === "stay") onClose();
+      else if (next) qc.setQueryData(["update_status"], next);
     } finally { setBusy(false); }
   };
   const r = kind === "back" && s.beforeBeta && s.install.inPlace ? restoreWords(s.beforeBeta.taken) : null;

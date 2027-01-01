@@ -1902,9 +1902,20 @@ inline constexpr KilnSigArg kParams_Content_ItemRegistryUpdate[] = {
     {{"arg3", 4}, KILN_SIG_U64, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Content_LootCandidatesGrow[] = {
+    {{"list", 4}, KILN_SIG_PTR, 8u},
+    {{"newCapacity", 11}, KILN_SIG_U64, 8u},
+    {{"canFail", 7}, KILN_SIG_U8, 1u},
+};
+
 inline constexpr KilnSigArg kParams_Content_LootItems[] = {
     {{"out", 3}, KILN_SIG_PTR, 8u},
     {{"lootRegistry", 12}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Content_LootShufflePick[] = {
+    {{"out", 3}, KILN_SIG_PTR, 8u},
+    {{"request", 7}, KILN_SIG_PTR, 8u},
 };
 
 inline constexpr KilnSigArg kParams_Content_LocaLookup[] = {
@@ -1974,6 +1985,11 @@ inline constexpr KilnSigArg kParams_Gamedata_PerkMapCreate[] = {
 
 inline constexpr KilnSigArg kParams_Gamedata_PerkMapDestroy[] = {
     {{"map", 3}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Gamedata_TemplateMapGrow[] = {
+    {{"map", 3}, KILN_SIG_PTR, 8u},
+    {{"slots", 5}, KILN_SIG_U64, 8u},
 };
 
 inline constexpr KilnSigArg kParams_Assets_ResourceInit[] = {
@@ -6315,7 +6331,9 @@ inline constexpr FuncDesc kFunctions[] = {
     {"core.waitWorldJobs", "Wait World Jobs", "WaitWorldJobs", "", 0x00360107u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"content.defaultInventoryAcquire", "Default Inventory Acquire", "content/DefaultInventoryAcquire", "content.drops", 0x00360108u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"content.itemRegistryUpdate", "Item Registry Update", "content/ItemRegistryUpdate", "", 0x00360109u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
+    {"content.lootCandidatesGrow", "Loot Candidates Grow", "content/LootCandidatesGrow", "content.loot_candidates", 0x00360553u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 3u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
     {"content.lootItems", "Loot Items", "content/LootItems", "content.loot_new", 0x0036010au, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"content.lootShufflePick", "Loot Shuffle Pick", "content/LootShufflePick", "content.loot_candidates", 0x00360554u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"content.locaLookup", "Loca Lookup", "content/LocaLookup", "", 0x0036010bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"content.locaRecord", "Loca Record", "content/LocaRecord", "content.loca", 0x0036010cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"content.locaSlotFind", "Loca Slot Find", "content/LocaSlotFind", "content.loca_tables", 0x0036010du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
@@ -6328,6 +6346,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"gamedata.getBuffType", "Get Buff Type", "gamedata/GetBuffType", "", 0x00360113u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"gamedata.perkMapCreate", "Perk Map Create", "gamedata/PerkMapCreate", "gamedata.perk_map_layout", 0x00360259u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
     {"gamedata.perkMapDestroy", "Perk Map Destroy", "gamedata/PerkMapDestroy", "gamedata.perk_map_free", 0x0036025cu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"gamedata.templateMapGrow", "Template Map Grow", "gamedata/TemplateMapGrow", "gamedata.template_map_grow", 0x00360555u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
     {"limits.giftRange", "Gift Range Squared", "limits/GiftRange", "", 0x00360114u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 0u, 0u, KILN_SIG_F32, 4u, false, nullptr, 0u},
     {"assets.resourceInit", "Resource Service Init", "assets/ResourceInit", "", 0x00360115u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_S8, 1u, false, nullptr, 0u},
     {"assets.resourceByKey", "Resource By Key", "assets/ResourceByKey", "assets.resources", 0x00360116u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
@@ -7324,7 +7343,9 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 1u, kParams_Core_WaitWorldJobs, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Content_DefaultInventoryAcquire, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Content_ItemRegistryUpdate, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Content_LootCandidatesGrow, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Content_LootItems, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Content_LootShufflePick, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Content_LocaLookup, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Content_LocaRecord, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Content_LocaSlotFind, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
@@ -7337,6 +7358,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_Gamedata_GetBuffType, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Gamedata_PerkMapCreate, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Gamedata_PerkMapDestroy, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Gamedata_TemplateMapGrow, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_F32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Assets_ResourceInit, KILN_SIG_S8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Assets_ResourceByKey, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},

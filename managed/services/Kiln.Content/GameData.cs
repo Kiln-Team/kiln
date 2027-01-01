@@ -778,11 +778,11 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
     /// <see cref="Content.Templates"/> and <see cref="Content.Sequences"/> only: the room left for creatures in the running
     /// world. A creature definition takes one place in the world's template table, and each action sequence a mod adds
     /// (a creature with a body of its own has several) one id in the world's action sequence map. The game's own fill most
-    /// of both. Since 0.2.0-dev.33.29, on a game build Kiln has checked, a world whose mods need more gets a larger template
-    /// table before its first template (it does not grow after that), and its action sequence map grows whenever mods need
-    /// more. <see cref="CapacityInfo.Expanded"/> says that this world has the larger table, or a map that has grown.
-    /// <see cref="CapacityInfo.Capacity"/> is the room of the table this world has; for a map that can still grow it is what
-    /// it can grow to. <see cref="CapacityInfo.GameUsed"/> is the game's own, <see cref="CapacityInfo.KilnUsed"/> what mods Kiln runs
+    /// of both. On a game build Kiln has checked both grow whenever mods need more: the action sequence map since
+    /// 0.2.0-dev.33.29, the template table since 1.0.6, up to the 65,534 templates a save can number.
+    /// <see cref="CapacityInfo.Expanded"/> says that this world's table or map has grown.
+    /// <see cref="CapacityInfo.Capacity"/> is what the table can grow to; where it cannot grow (any more), the room it has.
+    /// <see cref="CapacityInfo.GameUsed"/> is the game's own, <see cref="CapacityInfo.KilnUsed"/> what mods Kiln runs
     /// added, <see cref="CapacityInfo.Reserved"/> what other loaders added (EML, ShroudForge). The numbers are those of the
     /// last count: a world's tables are counted shortly after they fill and again when a count changes. Before that and
     /// between worlds the answer is not ready (<c>NotReady</c>); <c>UnknownExternal</c> when another loader changed the
@@ -1835,6 +1835,10 @@ internal static unsafe partial class GameDataMissing
 
     private static bool HasServerWorld => !Kiln.Client.IsClient || Kiln.Client.IsHosting;
 
+    /// <summary>A game client's hosted world Kiln cannot name (the game has not loaded it yet, or it is an adventure): nothing
+    /// is recorded for it. A server's new world has no name until its first save and keeps its record in memory until then.</summary>
+    internal static bool HostedWorldUnnamed => Kiln.Client.IsClient && (!Saves.WorldDataReady || Saves.WorldId is null);
+
     private static void Subscribe()
     {
         if (_handle != 0) return;
@@ -2030,7 +2034,7 @@ internal static unsafe partial class GameDataMissing
                 else if (rec.Clones.Count > 0 && !defs.Any(d => d.IsPlaceholder))
                     Log(LogLevel.Info, $"world {world}: {rec.Clones.Count} perk / buff clone(s) recorded, all defined");
             }
-            Update(rec, defs);
+            if (!HostedWorldUnnamed) Update(rec, defs);
             _lastProbe = probe.HasSignal ? probe.ToSnapshot() : null;
         }
         catch
@@ -2164,6 +2168,7 @@ internal static unsafe partial class GameDataMissing
         _updated = rec;
         _live.Clear();
         BeginUnsure();
+        var all = new TemplatesByName(defs);
         for (var i = 0; i < defs.Count; i++)
         {
             var d = defs[i];
@@ -2173,7 +2178,7 @@ internal static unsafe partial class GameDataMissing
             unchecked { sig += EntryHash(d); }
             if (placeable)
             {
-                placed += UpdatePlaced(rec, d, defs, now, saving);
+                placed += UpdatePlaced(rec, d, all, now, saving);
                 continue;
             }
             var key = d.Guid.ToString("D");

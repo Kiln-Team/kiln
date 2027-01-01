@@ -25,6 +25,7 @@ import { neededMods, quietWorld } from "../shell/worldMods";
 import { formatOvergrownWorld, MIN_SAFE_KILN_VERSION } from "../shell/voxelGuard";
 import { saveSettings } from "../deck/mode";
 import { MemoryCommitBody } from "./MemoryNotice";
+import { OlderKilnDialog } from "./OlderKilnDialog";
 import { WithoutModsNote } from "./WithoutModsNote";
 
 type StartWarningKind = StartAsk["kind"];
@@ -479,6 +480,7 @@ export function SfiWarningHost() {
   if (ask.kind === "memory-commit") return <MemoryCommitDialog key={ask.id} ask={ask} />;
   if (ask.kind === "world-mods") return <WorldModsDialog key={ask.id} ask={ask} />;
   if (ask.kind === "vanilla-voxel-guard" || ask.kind === "rollback-voxel-guard") return <VoxelGuardDialog key={ask.id} ask={ask} />;
+  if (ask.kind === "older-kiln") return <OlderKilnDialog key={ask.id} ask={ask} />;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";
   const title = t(ask.kind === "no-profile" ? "play.noProfileLoaded" : unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");
@@ -501,6 +503,7 @@ export function DeckSfiWarningHost() {
   if (ask.kind === "memory-commit") return <MemoryCommitDialog key={ask.id} ask={ask} deck />;
   if (ask.kind === "world-mods") return <WorldModsDialog key={ask.id} ask={ask} deck />;
   if (ask.kind === "vanilla-voxel-guard" || ask.kind === "rollback-voxel-guard") return <VoxelGuardDialog key={ask.id} ask={ask} deck />;
+  if (ask.kind === "older-kiln") return <OlderKilnDialog key={ask.id} ask={ask} deck />;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";
   const title = t(ask.kind === "no-profile" ? "play.noProfileLoaded" : unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");

@@ -68,6 +68,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static Guid _world;
     private static uint _revision, _unix, _features, _side, _session, _state;
     private static int _itemDefineRc;
+    private static Guid _noStandIn;  // kiln.content refuses this one
     private static byte _registriesReady;
     private static string? _standInRefusal;  // why kiln.gamedata takes no template stand-in
     private static string _standInState = "registered";  // what the game says of the stand-ins it has ("error": it did not take them)
@@ -137,6 +138,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         lock (Asked) Asked.Clear();
         _answer = """{"outcome":"made","folder":"C:\\game\\kiln\\backups\\new-build\\1-missing-mods","ms":3.5}""";
         _copyRc = _itemDefineRc = _templatesRc = ContentNative.Ok;
+        _noStandIn = default;
         _standInRefusal = null;
         (_standInState, _bad) = ("registered", null);
         (_itemReads, _definitionsRevision) = (0, 1);
@@ -279,6 +281,41 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Loaded(world, revision);
     }
 
+    /// <summary>The player opens an adventure: a hosted world with no identity, which the game never saves. The registries
+    /// come up, then the game has loaded it and kiln.saves says what it is (LOADED with KILN_SAVE_EVENT_ADVENTURE).</summary>
+    private static void HostAdventure()
+    {
+        (_session, _state) = (2, 1);
+        (_world, _revision, _unix) = (Guid.Empty, 0, 0);
+        _worldFile = null;  // no slot, so no file
+        Run(5);
+        Ready();
+        Run(115);
+        _state = 2;
+        Queued.Add(new SavesNative.Event { Kind = SavesNative.EvLoaded, Seq = ++_seq, Flags = 1u << 4 });
+        Assert.True(_pump != 0, "nothing listens to the saves service");
+        ((delegate* unmanaged[Cdecl]<uint, void*, void>)_pump)(SavesNative.EvLoaded, null);
+        Run(500);
+    }
+
+    /// <summary>The hosted world is saved as its <paramref name="revision"/>, and only now does kiln.saves name it: the game's load
+    /// was not seen, or it could not be told whose it was.</summary>
+    private static void SaveThatNamesIt(Guid world, uint revision)
+    {
+        static void Pump(SavesNative.Event ev, Guid world)
+        {
+            world.TryWriteBytes(new Span<byte>(ev.Guid, 16));
+            Queued.Add(ev);
+            Assert.True(_pump != 0, "nothing listens to the saves service");
+            ((delegate* unmanaged[Cdecl]<uint, void*, void>)_pump)(ev.Kind, null);
+        }
+        var saving = ++_seq;
+        (_world, _revision, _unix) = (world, revision, 1000 + revision);
+        Pump(new SavesNative.Event { Kind = SavesNative.EvSaving, Seq = saving, Revision = revision, Flags = SavesNative.FlagHasGuid | SavesNative.FlagSync }, world);
+        Pump(new SavesNative.Event { Kind = SavesNative.EvWritten, Seq = ++_seq, SaveSeq = saving, Revision = revision, WorldUnix = _unix, Flags = SavesNative.FlagHasGuid }, world);
+        SavesRuntime.Store.Writer.Drain("a test's save");
+    }
+
     /// <summary>The player leaves the hosted world.</summary>
     private static void Leave()
     {
@@ -286,6 +323,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Swap0("_labHosted", false);
         (_session, _state) = (0, 0);
         (_world, _revision, _unix) = (Guid.Empty, 0, 0);
+        _worldFile ??= Path.Combine(_saveDir, "world");
         Run(50);
     }
 
@@ -431,6 +469,92 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
 
     // ---- the cases ----
 
+    // ---- adventures: hosted worlds the game never saves ----
+
+    [Fact]
+    public void An_adventure_is_said_once_as_information_and_is_no_error()
+    {
+        Templates.Add(new Template(Chest, "big_chest"));
+        StartClient();
+
+        HostAdventure();
+
+        Assert.DoesNotContain(AllLines(), l => l.StartsWith("Error", StringComparison.Ordinal));
+        var said = Assert.Single(AllLines(), l => l.Contains("adventure", StringComparison.Ordinal));
+        Assert.StartsWith("Info", said, StringComparison.Ordinal);
+        NoCopy();
+
+        // another one in the same process says it again, once
+        Leave();
+        HostAdventure();
+        Assert.Equal(2, AllLines().Count(l => l.Contains("adventure", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Nothing_is_recorded_for_a_world_without_an_identity()
+    {
+        Templates.Add(new Template(Chest, "big_chest"));
+        Items.Add(new Item(ChestItem, "chest_item"));
+        StartClient();
+
+        HostAdventure();
+
+        Assert.DoesNotContain(AllLines(), l => l.Contains(" recorded", StringComparison.Ordinal));
+
+        // a normal world after an adventure records its own, and reports nothing missing
+        Leave();
+        Host(WorldA, 6);
+        Run(200);
+        Assert.True(Recorded($"world {WorldA:D}: 1 new template(s)"), string.Join('\n', AllLines()));
+        Assert.True(Recorded($"world {WorldA:D}: 1 new item(s)"), string.Join('\n', AllLines()));
+        NoCopy();
+
+        // and a brand-new world after an adventure
+        Leave();
+        HostAdventure();
+        Leave();
+        Host(WorldB, 0);
+        Run(200);
+        Assert.True(Recorded($"world {WorldB:D}: 1 new template(s)"), string.Join('\n', AllLines()));
+        Assert.True(Recorded($"world {WorldB:D}: 1 new item(s)"), string.Join('\n', AllLines()));
+        Assert.DoesNotContain(AllLines(), l => l.Contains("world : ", StringComparison.Ordinal));
+        Assert.DoesNotContain(AllLines(), l => l.StartsWith("Error", StringComparison.Ordinal));
+        NoCopy();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]  // it passed for an adventure (a game update): its save says it is none
+    public void A_world_named_by_its_first_save_has_its_record_in_that_save(bool adventure)
+    {
+        Templates.Add(new Template(Chest, "big_chest"));
+        Items.Add(StarGem);
+        StartClient();
+        if (adventure) HostAdventure();
+        else
+        {
+            Host(WorldB, 0, loads: false);
+            _state = 2;
+            Run(200);
+        }
+        Assert.Equal(adventure, SavesRuntime.Adventure);
+        Assert.False(Saves.WorldDataReady);
+        Assert.DoesNotContain(AllLines(), l => l.Contains(" recorded", StringComparison.Ordinal));
+        SaveThatNamesIt(WorldB, 1);
+        Assert.False(SavesRuntime.Adventure);
+        Leave();  // no second save
+
+        // the next start without the mods: both are missed, and the item has its stand-in before the chests are read
+        Templates.Clear();
+        Items.Clear();
+        StartClient();
+        Host(WorldB, 1, loads: false);
+        Assert.True(Sent(Gem));
+        _state = 2;
+        Loaded(WorldB, 1);
+        Assert.Equal(["chestmod:big_chest"], Missing(OneCopy()));
+    }
+
     [Fact]
     public void Mod_is_gone_the_world_is_copied_before_its_first_save()
     {
@@ -522,6 +646,51 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Empty(Defined);
         Assert.Contains(AllLines(), l => l.Contains("2 new item(s) recorded, all defined", StringComparison.Ordinal));
         NoCopy();
+    }
+
+    /// <summary>A pass of kiln.content looks at every definition there is: thousands of stand-ins one by one took minutes, so all
+    /// but the last say that another follows. Without the last, the ones before it must not wait for it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_stand_ins_of_a_world_whose_mods_are_gone_go_in_together(bool lastRefused)
+    {
+        Item[] items = [.. Enumerable.Range(0, 4).Select(i => new Item(Guid.Parse($"6666666{i}-1111-4111-8111-111111111111"), $"thing_{i}"))];
+        WorldWithItems(WorldA, 4, items);
+        if (lastRefused) _noStandIn = items[3].Guid;
+        StartServer(WorldA, 5);
+        string[] made = [.. Defined.Select(d => $"{(string?)d.Json["name"]} {(d.Json["more"] is null ? "now" : "waits")}")];
+        Assert.Equal(lastRefused ? ["thing_0 waits", "thing_1 waits", "thing_2 waits", "thing_2 now"]
+                                 : ["thing_0 waits", "thing_1 waits", "thing_2 waits", "thing_3 now"], made);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void An_item_whose_record_is_broken_keeps_no_other_from_its_stand_in(int broken)
+    {
+        Item[] items = [.. Enumerable.Range(0, 4).Select(i => new Item(Guid.Parse($"6666666{i}-1111-4111-8111-111111111111"), $"thing_{i}",
+            Definition: i == broken ? """{"base":"Base_Item","registryId":5}""" : """{"base":"Base_Item"}"""))];
+        WorldWithItems(WorldA, 4, items);
+        StartServer(WorldA, 5);
+        Assert.Equal(items.Where((_, i) => i != broken).Select(i => i.Name), Defined.Select(d => (string)d.Json["name"]!).Distinct());
+        Assert.Null(Defined[^1].Json["more"]);  // they are in the world's registry, not waiting for another
+        Assert.Contains(AllLines(), l => l.Contains($"thing_{broken} (6666666{broken}-", StringComparison.Ordinal) && l.Contains("no placeholder", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Stand_ins_made_before_the_record_breaks_off_go_in()
+    {
+        Item[] items = [.. Enumerable.Range(0, 4).Select(i => new Item(Guid.Parse($"6666666{i}-1111-4111-8111-111111111111"), $"thing_{i}"))];
+        WorldWithItems(WorldA, 4, items);
+        EndProcess();
+        var record = JsonSerializer.Deserialize<MissingContent.Record>("{}")!;
+        foreach (var i in items[..2]) record.Items[i.Guid.ToString("D")] = new() { Name = i.Name, Mod = i.Mod, Definition = i.Definition };
+        record.Items[items[2].Guid.ToString("D")] = null!;
+        record.Items[items[3].Guid.ToString("D")] = new() { Name = items[3].Name, Mod = items[3].Mod, Definition = items[3].Definition };
+        Assert.ThrowsAny<Exception>(() => MissingContent.BeforeLoad(record));
+        Assert.Equal(["thing_0", "thing_1", "thing_1"], Defined.Select(d => (string)d.Json["name"]!));
+        Assert.Null(Defined[^1].Json["more"]);
     }
 
     // ---- an item whose mod is here and which the world refuses (a wrong value in its pack) ----
@@ -1807,11 +1976,35 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         var b = Def(Bench, "m.b.prop", Chest.ToString("D"));
         var self = Def(Box, "m.self.prop", "M.SELF.PROP");
         var deep = Enumerable.Range(0, 10).Select(i => Def(Guid.NewGuid(), $"m.d{i}.prop", $"m.d{i + 1}.prop")).ToList();
-        IReadOnlyList<GameDataDefinition> defs = [a, b, self, .. deep];
-        Assert.Null(GameDataMissing.RootOf(a, defs));
-        Assert.Null(GameDataMissing.RootOf(self, defs));
-        Assert.Null(GameDataMissing.RootOf(deep[0], defs));        // more than kiln.gamedata follows
-        Assert.Equal("m.d10.prop", GameDataMissing.RootOf(deep[3], defs));
+        var all = new GameDataMissing.TemplatesByName([a, b, self, .. deep]);
+        Assert.Null(GameDataMissing.RootOf(a, all));
+        Assert.Null(GameDataMissing.RootOf(self, all));
+        Assert.Null(GameDataMissing.RootOf(deep[0], all));        // more than kiln.gamedata follows
+        Assert.Equal("m.d10.prop", GameDataMissing.RootOf(deep[3], all));
+    }
+
+    [Fact]
+    public void A_base_is_found_by_its_name_its_GUID_or_its_id_and_the_first_of_the_list_counts()
+    {
+        GameDataDefinition Def(Guid g, string name, GameDataSection section = GameDataSection.Templates) =>
+            new(section, g, NewContent.IdOf(g), name, "Game_Chest", "registered", "mod:m", "m", false, null, [], "{}");
+        var perk = Def(Guid.NewGuid(), "m.same", GameDataSection.Perks);
+        var first = Def(Chest, "m.same");
+        var second = Def(Bench, "M.Same");
+        var named = Def(Box, Bench.ToString("D"));  // its name is the second one's GUID
+        var all = new GameDataMissing.TemplatesByName([perk, first, second, named]);
+        Assert.Same(first, all.Find("M.SAME"));
+        Assert.Same(first, all.Find(Chest.ToString("B").ToUpperInvariant()));
+        Assert.Same(second, all.Find($"0X{second.Id:X8}"));
+        Assert.Same(second, all.Find(Bench.ToString("N")));
+        Assert.Same(second, all.Find(Bench.ToString("D")));
+        // the GUID written in another way is no name: one that is called like it does not come first
+        all = new GameDataMissing.TemplatesByName([perk, named, first, second]);
+        Assert.Same(second, all.Find(Bench.ToString("N")));
+        Assert.Same(named, all.Find(Bench.ToString("D")));
+        Assert.Null(all.Find("m.other"));
+        Assert.Null(all.Find(Guid.NewGuid().ToString("D")));
+        Assert.Null(new GameDataMissing.TemplatesByName([]).Find("m.same"));
     }
 
     // What 0.2.0-dev.33.22 (no Placed) and 0.2.0-dev.33.23 without these fields keep of the record: the Saves store's options.
@@ -2096,6 +2289,29 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Empty(result.Errors);
         Assert.Equal((1, 0), (result.Defined, result.Local));
         Assert.Equal(2, Defined.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_joined_server_s_items_and_recipes_go_in_together(bool lastRefused)
+    {
+        Backend.Features.Add("content.new");
+        StartClient();
+        string[] guids = [.. Enumerable.Range(0, 4).Select(i => $"7777777{i}-1111-4111-8111-111111111111")];
+        if (lastRefused) _noStandIn = Guid.Parse(guids[0]);
+        var result = ContentSync.DefineFromServer(new JsonObject
+        {
+            ["@definitions"] = new JsonArray([.. guids.Select((g, i) => new JsonObject
+            {
+                ["kind"] = i == 0 ? "recipe" : "item",  // the recipe goes last, after the items it may name
+                ["definition"] = new JsonObject { ["guid"] = g, ["name"] = $"thing_{i}", ["base"] = "Base_Item" },
+            })]),
+        });
+        Assert.Equal((lastRefused ? 3 : 4, 0, lastRefused ? 1 : 0), (result.Defined, result.Local, result.Errors.Count));
+        string[] made = [.. Defined.Select(d => $"{(string?)d.Json["name"]} {(d.Json["more"] is null ? "now" : "waits")}")];
+        Assert.Equal(lastRefused ? ["thing_1 waits", "thing_2 waits", "thing_3 waits", "thing_3 now"]
+                                 : ["thing_1 waits", "thing_2 waits", "thing_3 waits", "thing_0 now"], made);
     }
 
     [Fact]
@@ -2750,6 +2966,11 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     {
         var def = (JsonObject)JsonNode.Parse(json.ToString())!;
         Defines.Add(def);
+        if (_noStandIn != default && Guid.Parse((string)def["guid"]!) == _noStandIn)
+        {
+            Text("{\"error\":\"no such base\"}", report, cap, len);
+            return ContentNative.InvalidArgument;
+        }
         if (_itemDefineRc == ContentNative.Ok)
         {
             Defined.Add((Guid.Parse((string)def["guid"]!), _state, def));

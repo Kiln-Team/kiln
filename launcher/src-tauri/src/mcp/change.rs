@@ -102,7 +102,8 @@ pub fn tools() -> Vec<ToolDef> {
         },
         change("server_deploy", "Install or update Kiln on a server",
             "Installs or updates Kiln on a stopped server on this PC, as on the Servers page. Uses a local bundle from the \
-             Runtime page. A task (task_get).",
+             Runtime page. Going back to a Kiln that has no room for the server's world is refused: the player does that on \
+             the Servers page. A task (task_get).",
             obj(json!({
                 "server_id": st("A server's id on this PC (servers_list)."),
                 "version": st("A Runtime page bundle's version. Omit it or leave it empty for the newest bundle with a server side."),
@@ -405,7 +406,7 @@ async fn server_deploy(ctx: Arc<Ctx>, a: Value) -> Result<Value, Error> {
         Some(v) => format!("Installing Kiln {v} on {id}"),
         None => format!("Installing the newest Kiln on {id}"),
     };
-    Ok(task(server::server_deploy_to(&ctx.sink(), id, version, title)))
+    Ok(task(server::server_deploy_to(&ctx.sink(), id, version, false, title)))
 }
 
 /// The server-mod consents the arguments ask for, and the mods a sync takes off (`removed`, by name): the player says yes

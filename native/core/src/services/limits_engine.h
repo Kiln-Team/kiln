@@ -384,18 +384,20 @@ inline constexpr CatalogueValidation validate_catalogue(const LimitDescriptor* l
                 d.decision == Decision::Extend3 || d.decision == Decision::Extend4)
                 return {false, CatalogueError::GrowableClassE, i};
         }
-        // Only the two implemented menu writers and the three local caches can
-        // opt in from batches 3 and 4. Other descriptors remain inactive.
+        // Only the two implemented menu writers, the three local caches and a
+        // world's two id lists can opt in from batches 3 and 4. Other descriptors remain inactive.
         const bool local_menu = d.decision == Decision::Extend3 &&
             ((d.register_row == 39 && d.key == "ui.difficulty.steps") ||
              (d.register_row == 96 && d.key == "ui.altar.rows"));
-        const bool local_knowledge = d.decision == Decision::Extend4 &&
+        const bool local_list = d.decision == Decision::Extend4 &&
             ((d.register_row == 127 && d.key == "knowledge.items") ||
              (d.register_row == 249 && d.key == "recipes.ui.state") ||
-             (d.register_row == 250 && d.key == "recipes.ui.seen"));
+             (d.register_row == 250 && d.key == "recipes.ui.seen") ||
+             (d.register_row == 192 && d.key == "content.items") ||
+             (d.register_row == 193 && d.key == "content.recipes"));
         if ((d.flags & DescActiveWriter) != 0 &&
             ((d.decision != Decision::Extend1 && d.decision != Decision::Extend2 &&
-              !local_menu && !local_knowledge) ||
+              !local_menu && !local_list) ||
              d.binding == BindingMethod::None))
             return {false, CatalogueError::InactivePlaceholder, i};
         if ((d.load_num == 0) != (d.load_den == 0) || d.load_num > d.load_den)

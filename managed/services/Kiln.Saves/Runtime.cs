@@ -16,6 +16,9 @@ internal static unsafe partial class SavesRuntime
     private static string? _worldFile;
     private static bool _loadedEventSeen, _boundFromSave, _labHosted;
     internal static bool NewWorldSession { get; private set; }
+    /// <summary>The hosted world the game has loaded is an adventure, which it never saves (KILN_SAVE_EVENT_ADVENTURE): it has
+    /// no identity and gets none, so its mod data does not open. False for every world Kiln does not know to be one.</summary>
+    internal static bool Adventure { get; private set; }
     internal static bool TerrainPersistenceAvailable(uint features) =>
         (features & (SavesNative.CanLoad | SavesNative.CanWrite)) == (SavesNative.CanLoad | SavesNative.CanWrite);
     internal static string? TerrainPersistenceFailure => Ensure() && SavesNative.ReadStatus() is { } status && TerrainPersistenceAvailable(status.Features)
@@ -206,6 +209,7 @@ internal static unsafe partial class SavesRuntime
         Store.CloseWorld();
         _loadedEventSeen = _boundFromSave = false;
         NewWorldSession = false;
+        Adventure = false;
         InstanceCapabilities.Refresh();
         Log(LogLevel.Info, $"Kiln.Saves: hosted world {closed ?? "(no id yet)"} closed after its shutdown save; the next world opens its own mod data when the game loads it");
     }
@@ -225,6 +229,7 @@ internal static unsafe partial class SavesRuntime
         _loadedEventSeen = true;
         Reading = null;
         NewWorldSession = newWorld;
+        Adventure = false;
         Store.OnWorldLoaded(id, revision, unix, newWorld);
         InstanceCapabilities.Refresh();
         if (Events.HasSubscribers<WorldLoadedEvent>())
@@ -243,6 +248,7 @@ internal static unsafe partial class SavesRuntime
         _shutdownAnnounced = false;
         _loadedEventSeen = _boundFromSave = false;
         NewWorldSession = false;
+        Adventure = false;
         _labHosted = false;
         _worldFile = null;
         _savingSeq = _snapshotSeq = _hostLoadSeq = 0;
@@ -308,6 +314,7 @@ internal static unsafe partial class SavesRuntime
             Store.OnWorldLoaded(prior == 0 ? null : id, prior, WorldFileTime(id, prior), prior == 0);
         }
         if (id != null) Adopt(id, revision);
+        Adventure = false;  // the game saves it after all
         _boundFromSave = true;
         if (_loadedEventDeferred != null) _loadedEventSeen = true;
         if (Store.LoadDeferred) InstanceCapabilities.Refresh();
@@ -582,6 +589,7 @@ internal static unsafe partial class SavesRuntime
                 var matchingSave = ev.SaveSeq != 0 && ev.SaveSeq == _savingSeq && ev.Revision == _savingRevision &&
                     id is not null && string.Equals(Store.WorldId, id, StringComparison.OrdinalIgnoreCase);
                 Store.Commit(ev.Revision, ev.WorldUnix, reason, confirmOwnedRecords: matchingSave, carriedSequence: matchingSave ? ev.SaveSeq : 0);
+                if (matchingSave && Store.Root is { } root) WorldNeeds.Written(root, id!, ev.SaveSeq);
                 CharacterSync.OnWorldSaving(reason);  // storage is published only by the matching world-written event
                 if (reason == SaveReason.Shutdown)
                 {
@@ -615,9 +623,14 @@ internal static unsafe partial class SavesRuntime
                 Reading = null;
                 _worldFile = null;
                 const uint observed = SavesNative.ClientHosted | SavesNative.CanRequest;
+                WorldNeeds.WorldOpens();
                 _hostLoadSeq = SavesNative.ReadStatus() is { } status && (status.Features & observed) == observed ? ev.Seq : 0;
                 var newWorld = (ev.Flags & SavesNative.FlagNewWorld) != 0;
                 NewWorldSession = newWorld;
+                Adventure = (ev.Flags & SavesNative.FlagAdventure) != 0 && !newWorld && id == null;
+                if (Adventure)
+                    Log(LogLevel.Info, "Kiln.Saves: this world is an adventure, which the game never saves: Kiln makes no copy of it " +
+                                       "and keeps no mod data for it");
                 // The slot or account may be ambiguous before native can provide
                 // the identity. Only NEW_WORLD authorizes a fresh provisional store.
                 if (!newWorld && id == null && NeedsHostedLoad)

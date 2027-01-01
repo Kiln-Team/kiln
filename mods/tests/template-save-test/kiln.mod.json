@@ -1,0 +1,10 @@
+{
+  "id": "template-save-test",
+  "name": "kiln.saves lab test: different templates in one save",
+  "version": "0.1.0",
+  "apiVersion": "1.0",
+  "entryAssembly": "TemplateSaveTest.dll",
+  "side": "server",
+  "clients": "kiln",
+  "description": "Lab servers only: founds a base, places a number of different templates in it (config Want) and saves, and after a restart counts which of them are there. Prints 'template-save-test: ...' lines; run.py starts the server and judges."
+}

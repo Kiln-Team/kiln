@@ -22,7 +22,8 @@ python3 -I - "$here/../../../managed" "$out" <<'PY'
 import pathlib, re, sys
 root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 relayed = {'kiln.internal.gate.net', 'kiln.internal.gate.records', 'kiln.internal.saves.io',
-           'kiln.internal.saves.loading', 'kiln.internal.saves.furniture', 'kiln.internal.world.lifetime'}
+           'kiln.internal.saves.loading', 'kiln.internal.saves.furniture', 'kiln.internal.saves.templates',
+           'kiln.internal.world.lifetime'}
 names = {}
 for f in sorted(root.rglob('*.cs')):
     rel = f.relative_to(root)

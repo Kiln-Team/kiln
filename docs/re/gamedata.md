@@ -118,31 +118,52 @@ templates.
   then logs "[ecs%c] Initialized %,u template infos". It runs once per world, in the world's first frame (0x671910: `if (*R ==
   1 && init(R)) *R = 2`), after the frame's registry loader step and before SimStep, so before Kiln's first Pre and a dedicated
   server's `OnLoad`; not at app start. The table keeps pointers into the data it was given then (content.md "Two loader shapes").
-- RegisterTemplateInfo: map `storage+0x745810` (HashMap GUID → TemplateInfo*, made for 13,000 without an allocator: it cannot grow), TemplateInfo array
+- RegisterTemplateInfo: map `storage+0x745810` (HashMap GUID → TemplateInfo*, made for 13,000 without an allocator: by itself it cannot grow), TemplateInfo array
   inline at `storage+0x280` `{data, count +8, cap +0x10 = 13000, grow callback +0x18}` (growing it would move the array:
   every TemplateInfo* would dangle), span arena `storage+0x2155e8` (`SmallDynamicArray<ComponentSpanEntry, 340000>`,
   `0x53020` entries * 16 B inline at `+0x28`, `alloc +0x20 = 0`). `force` 0 returns an existing GUID's info unchanged.
   TemplateInfo (0xA8 B, `gamedata/tinfo.size` since 0.2.0-dev.33.28): GUID, interned name, family, component bitset, two spans (`+0x78`, `+0x88`) of
   `{typeIndex, data pointer into the blob}`, own index `+0x98`.
-- **Template room (since 0.2.0-dev.33.29)** **[dis]**, signatures checked on all 13 recorded builds (sigdb feature
-  `gamedata.template_table_layout`): 13,000 is in the storage constructor, the table's `SetCapacity` and world
-  creation (which sizes the GUID map and the name table). The constructor, `RegisterTemplateInfo`, `SetCapacity` and the
-  savegame's number-to-GUID reader use the table's memory, all through `data`; the reader computes
-  `data + (number - 1) * 0xA8`, so the table is one block. The GUID map at `storage+0x745810` has 32,768 slots,
-  `{limit, count}` at `+0x50` (one 8-byte word) and no allocator. `DestroyTemplateStorage` destroys that map, then
-  the span arena, then calls `SetCapacity(table, 0)`: with `cap <= 13000` it zeroes three words, above it frees
-  through `alloc`, which is 0. So Kiln (`gamedata_template_room.{h,cpp}`) writes `data`, the map's limit and then
-  `cap` before a world's first template, only when the table is as the game made it, and puts `cap`, `count` and
-  `data` back before the destructor runs, from the span arena's two hooks. Saves hold GUIDs (the number is looked up as
-  the save's own GUID table is written, server 27410843 0x65f910; the loader checks every GUID of that table against the
-  world's map and blanks those it does not have, 0x7cc035; that table is made for 8,192 different templates in one save,
-  0x91eaf0, less than the game's own 13,000 places, so the larger table changes nothing there; what happens past 8,192
-  was not followed), and a replication message carries the template's GUID (0x601be7: an unknown one is logged and
-  skipped). The name table at `storage+0x745868` is made for 13,000 as well, but
-  with room for 16,384 and an allocator: it grows. The game destroys the storage in two places, a world's end (server
-  0x641ae0, client 0x9a8ce0) and the end of the object that holds it (server 0x5ed536, client 0x954c46), both through
-  `DestroyTemplateStorage`. Its loop does not look at what `RegisterTemplateInfo` returns, so leaving a template out with
-  0 is safe. Not tried in a running game yet.
+- **Template room (since 0.2.0-dev.33.29; without a fixed number since 1.0.6)** **[dis] [rt]**, signatures checked on all 13
+  recorded builds (sigdb features `gamedata.template_table_layout` and `gamedata.template_map_grow`); code:
+  `gamedata_template_room.{h,cpp}`. Addresses: server 27410843, client 27410447 in brackets.
+  - *What the game has.* 13,000 is in the storage constructor, the table's `SetCapacity` and world creation (`0x623689`,
+    `0x6236a2`: the GUID map and the name table), and nowhere else. The constructor, `RegisterTemplateInfo`, `SetCapacity` and
+    the number-to-GUID reader use the table's memory, all through `data`; the reader computes `data + (number - 1) * 0xA8`, so
+    the table is one block. The GUID map has 32,768 slots, `{limit, count}` at `+0x50` (one 8-byte word), and its first word,
+    the allocator, is 0; its three arrays name theirs at `+0x18`, `+0x20` and `+0x38`. The name table at `storage+0x745868`
+    has an allocator and grows by itself.
+  - *Where it ends.* A template's place is a u16: `RegisterTemplateInfo` writes it to `TemplateInfo+0x98` (`0x66b175`,
+    `gamedata/tinfo.place`) and one function reads it, `0x65f970` [`0x9c6b7e`], which gives place + 1, 0 for none. A save
+    numbers its things with it. So 65,534 templates are the most; the next one is refused before it is in the list, by name.
+    Nothing narrower and no array or bit set by place was found in either program.
+  - *Step 1, 13,000 to 16,384.* When a template does not fit, Kiln makes one block for all 65,534 places (11,009,712 bytes,
+    of which Windows gives a page when it is first used), copies the entries into it and writes `data`, the map's limit (half its
+    slots) and then `cap`. The table never moves again. The game's own block stays as it is for the life of the world: the map's
+    values and every entity keep pointing at the entries in it. So whoever writes an entry through `data` has to write the one
+    in the game's block for the first 13,000 (`template_flags.h` does). Needs the thread of that world, nothing else.
+  - *Step 2, past 16,384.* The map's own grow `0x6b9820` [`0xa1f840`] makes new arrays, puts every entry in by the game's own
+    probe and frees the old ones; it does nothing while the header's first word is 0. Kiln puts the allocator from `+0x18` there
+    for that one call, with four times the slots (131,072, limit 65,536), and takes it out again. Every reader of the map runs
+    on its own world's thread and keeps no pointer into it: createEntity `0x627920`, the replication messages through `0x666620`,
+    the save loader `0x7cc035`. So it happens in two places only: in the game's loop that fills a new world (`0x66b900`, the one
+    caller of `RegisterTemplateInfo`, before the world's first step) and in the `Pre` of that world, on its thread, in any handler
+    (`in_its_pre`). Asked for anywhere else, the template waits for the world's next `Pre`, and so does what is made from it. The one
+    exception is Kiln's own stand-ins for placed things of missing mods: in a hosted world they can come from the game's load step, after
+    Kiln waited for the world's jobs ([saves.md](saves.md)), and the game reads the placed things next (`stand_in_at_rest`).
+  - *Teardown.* `DestroyTemplateStorage` destroys the GUID map, then the span arena, then calls `SetCapacity(table, 0)`: with
+    `cap <= 13000` it zeroes three words, above it frees through `alloc`, which is 0. So Kiln puts `cap`, `count` and `data` back
+    before the destructor runs, from the span arena's hook. The map's arrays are freed through the allocators in the map, which the
+    bigger ones came from too: at a world's end (server `0x641ae0`, client `0x9a8ce0`) before the destructor, which then finds the
+    map empty; at the end of the object that holds the storage (server `0x5ed536`, client `0x954c46`) inside it.
+  - *When it does not work.* A table that is not as the game made it, a build without the signatures, no memory: the world keeps
+    the room it has, `kiln.log` says why once per world, and the row `gamedata.template_room` too. Without the map's grow alone
+    the list stops at 16,384. The loop that fills a world does not look at what `RegisterTemplateInfo` returns, so leaving a
+    template out with 0 is safe.
+  - *Saves and the wire.* Both name a template by its GUID. The loader checks every GUID of a save's list against the world's map
+    and blanks those it does not have (`0x7cc035`). A save's own list of different templates had room for 8,192
+    (`0x91eaf0`); since 1.0.6 that one grows too ([saves.md](saves.md#different-templates-in-one-save-server-27410843--client-27410447)).
+    A replication message with an unknown GUID is logged and skipped (`0x601be7`).
 - **Template span arena overflow (#272, since 0.2.0-dev.33)** **[dis]**: across all five measured clients (`26430625`–`27234833`) and all
   four measured servers (`26430253`–`27235125`), `storage+0x2155e8` (`gamedata/span.arena`) is referenced only in
   `storage_ctor` (init inline buffer at `+0x28`, cap `0x53020`, `alloc = 0`) and twice in `RegisterTemplateInfo`
@@ -436,10 +457,10 @@ On a build where the layout does not verify the perk is refused:
   sigdb feature, no resolved function, another allocator, a destroy that fails, a map that still reads the table);
   a stopped world dropping its copies; a perk that waited registering at the next Pre; no stale reason left.
 - Other id maps Kiln inserts into: the ActionSequenceRegistry's (the same HashMap: 2,170 sequences → 8,192 slots, about
-  1,926 free), the items map (4,335 → 16,384, about 3,857), the recipes map (2,570 → 8,192, about 1,526); Kiln's own
+  1,926 free; grows since 0.2.0-dev.33.29, "Sequence room" below), the items map (4,335 → 16,384, about 3,857) and the
+  recipes map (2,570 → 8,192, about 1,526), which grow since 1.0.6 ("Item room" below); Kiln's own
   workshop map (its 3/4 rule over 0x80 slots, 46 taken: about 50); the template array (13,000 with 12,454 the
-  game's; growing it would move the array, `gamedata/tmpl.array`, so Kiln swaps in 16,384 places before the first
-  template when mods need them, "Template room" above); buffs are Kiln's own collection (4,096). Only
+  game's) and its GUID map, which grow when mods need it ("Template room" above); buffs are Kiln's own collection (4,096). Only
   the perk map had the small room.
 
 ### Sequence room (since 0.2.0-dev.33.29)
@@ -479,6 +500,67 @@ serves both (`gamedata_clones.cpp` "id map room"; `tests/seqroom_test.cpp`). Not
   moves until that state is sent again.
 - **Creature room.** Where the map grows, the sequences are no part of the almost-full warning or of "run out first"
   ([room for creatures](../kiln/services/gamedata.md#room-for-creatures)).
+
+### Item room (since 1.0.6)
+
+The item registry, the recipe registry and the random-loot registry each keep their entries in the engine's same
+`HashMap<u32, T*>` as the perk registry, so "Perk room" above serves all of them. What is shared is in
+`native/services/content/id_map_room.h` (the copy, the checks, the swap, the free; perks and sequences use it too), the
+rest in `newcontent.cpp` ("item room"; `tests/item_room_test.cpp`).
+
+| Registry | Map at | Made by | Room, and the game's own on Patch #2 |
+|---|---|---|---|
+| `g38_items::ItemRegistry` | `+0x38` (`content/itemmap.reg_offset`) | ItemRegistryUpdate, for the resource's `itemRefs` count, growable | 8,192 of 16,384 slots; 4,335 |
+| `g38_items::RecipeRegistry` | `+0x48` (`content/recipemap.reg_offset`) | RecipeFinishLoading, for its recipe count, growable | 4,096 of 8,192 slots; 2,570 |
+| the random-loot registry (`LootGenerationSystem` `+0x18`) | `+0x40` (`content/lootmap.reg_offset`) | its create (S `0x937260` / C `0xe9f730`), for 5,120 entries, **not** growable: the map's `+0x00` is 0 and its limit `+0x50` is 5,120 | 8,192 of 16,384 slots; 4,335 |
+
+- **The same code** **[dis]**, signatures on all 13 recorded builds (sigdb features `content.item_map`, `content.recipe_map`,
+  `content.loot_map`; `tests/limits_4_ids_sigdb_test.py`). Each registry has its own stamped copy of the template: the item
+  and recipe maps' create and all three maps' destroy are byte for byte the perk map's, with the same callees (the same allocate
+  and free). The item and loot maps are first made by another function of the template, which stops the game when it gets no
+  memory. Kiln calls the perk map's create, which reports that, and its destroy; no new game function.
+- **When.** Only when an entry of a mod's does not fit. While all of them fit, nothing but the entries is written, and nothing
+  is logged. One growth makes room for every entry still to come: the next power of two that holds them, at least double.
+  There is no number of Kiln's in it but the 2^24 slots every reader of a map has as its bound.
+- **Where it may happen.** In the `Pre` of that world, on its thread, in any handler (kiln.content's own, a mod's tick, the server's
+  content as a player joins, `LOADING` of a hosted world); or right after the game's own ItemRegistryUpdate, on the
+  thread that ran it: the client world's registry before the world's first step, and the main menu's item registry. Each world has
+  its own such moment: while a hosting player's client world loads, the server world's lists stay as they are. Anywhere else
+  (an event in the middle of a step) what fits goes in and the rest waits for the world's next `Pre`; nobody is told of an error.
+  Recipes wait too while items do, as they may need them.
+- **Who reads and writes them** **[dis]** (server 27410843, client 27410447). The item find (S `0x93f1e0`, 17 direct callers on
+  both sides) gives back a place in the values, and each caller takes the pointer out of it at once; no one keeps it. Programs
+  run inside StepPrograms, which waits for its tasks; the loaders and the UI run on the thread that steps their world. The client
+  world, the hosted server world and the main menu each have registries of their own. The random-loot map is read by programs of
+  the server world only (LootFind S `0x941230`); a roll remembers a candidate by its place in the list of all random-loot items, in
+  16 bits, so there can be 65,536 of them, the game's included. The list a roll collects its candidates in ends at 1,024 in the game
+  and grows too ([content.md](content.md) 8.4 "More than 1,024 candidates").
+- **Checks before a growth.** The header names the registry's allocator four times (the loot map's `+0x00` must be 0 instead) and
+  the limit belongs to the slots; the create gives an empty table of the size asked for; every entry is copied by the game's
+  probe and then found with its value. A check that fails, or a build whose signatures do not match, leaves the game's map and its
+  room; the reason is logged once per world, each entry without a place is refused by name, and `kiln limits` shows how many.
+  It is not tried again in that world.
+- **The old table** is freed by the game's own destroy, on a copy of its header, at the second `Pre` after the growth at the
+  earliest. Where that destroy is not verified it stays allocated (198,656 bytes for the items' first one).
+- **Teardown.** The registry's destructor hands the same header to its own destroy, which frees through the allocators in it.
+- **Rooms beside them.** A workshop's recipe list, the station menus and the UI's lists have limits of their own
+  ([content.md](content.md)); item knowledge rows end at 16,384 ([content.md](content.md) 8.4b). The ammo list of the tools
+  (`ammo_runtime.inl`) read at most 262,144 slots and takes any size now.
+- **Saves and the wire.** Neither holds a place in a map: an item is its id everywhere. A new start begins with the game's own
+  table again. A world whose mods are gone still grows it where it has to: each item the world ever had gets its stand-in
+  ("Missing content: placeholders" in [content.md](../kiln/services/content.md)), and each stand-in takes a place.
+- **A saved stack whose item isn't there** **[dis]** (server 27410843). The reader of saved stacks (`0x7bc2a0`, nine
+  callers, chests `0x7bb470` and a joining player's pages `0x7b36c0` among them) looks the item up at `0x7bc3e1` and leaves the stack out without one (`0x7bc3ec`); the
+  next save makes that final. So a world with stacks of items past the 8,192nd place loses them in a Kiln before 1.0.6 with the same
+  mods: neither the item nor a stand-in for it finds a place there. Kiln counts such an item as lost and copies the world before
+  its first save ([client.md](../kiln/client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
+- **A recipe that isn't there** **[static]** (server 27410843). A production station keeps the running and the next recipe's id in
+  the world (`FactoryStation` `+4` and `+0x28`). Every reader of the recipe map (`0x952420`, eight callers) tests for "not found":
+  the station starts nothing, a craft in progress waits (the end check at `0xf7ab4` passes it by) and goes on once the recipe is
+  there again. Only a new recipe chosen at that station meanwhile replaces it, because cancelling (`0xef3c0`) finds no ingredients
+  to give back: then the ingredients of that one craft are gone, as after removing any mod.
+- **Joining.** A player whose Kiln cannot grow a list has the game's room: what does not fit is missing in their game and their
+  `kiln.log` says how many and why.
 
 ## 6. In a client **[rt]**
 - Hosted: the same registrations in the server world and, through the client world's own tick, in the hosted client

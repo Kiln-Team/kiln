@@ -1903,7 +1903,7 @@ void test_missing_thing_stand_in() {
           component_briefs(*entry(full)) == std::vector<std::string>{"CurrentTransform"}, "so does the refused stand-in's own mod: " + r.dump());
 
     // a table with no place at all refuses the mod's own, and the stand-in for it with it: the mod's definition stays, so the
-    // next place (a world loaded again has the larger table) is for that one
+    // next place is for that one
     const char* waits = "80000000-0000-4000-8000-000000000008";
     fake::tstorage.count = fake::tstorage.cap;
     r = define_as(11, own(waits, "here.waits"));
@@ -1930,6 +1930,199 @@ void test_missing_thing_stand_in() {
     const char* plain = "80000000-0000-4000-8000-000000000007";
     r = define_as(30, stand_in(plain, "gone.plain"));
     check(r.value("ok", false) && !r["entry"]["definition"].contains("fields"), "one without them gets no fields of Kiln's: " + r.dump());
+}
+
+// The world's table grows for clones that do not fit (gamedata_template_room.h says how; here only what the clones make of it).
+namespace grow {
+namespace tr = kc::gd::template_room;
+tr::Growth next = tr::Growth::Refused;  // what the room answers away from a quiet point
+bool can = true;                        // whether it says the table grows
+int asked = 0, asked_quiet = 0;
+std::map<std::string, int> held;
+tr::Growth on_grow(uintptr_t, bool quiet, std::string* why) {
+    ++asked, asked_quiet += quiet ? 1 : 0;
+    const tr::Growth g = quiet && next == tr::Growth::Later ? tr::Growth::Grown : next;
+    if (g == tr::Growth::Grown) fake::tstorage.cap += 1000;
+    if (g == tr::Growth::Refused) *why = "; a save numbers a world's templates with 16 bits";
+    return g;
+}
+bool on_grows(uintptr_t) { return can; }
+void on_held(const std::string& mod) { ++held[mod]; }
+}  // namespace grow
+
+void test_a_table_that_grows() {
+    std::printf("-- test_a_table_that_grows\n");
+    fake::owner_labels[23] = "mod herd";
+    auto& room = template_room::bridge();
+    room.grow.store(&grow::on_grow), room.grows.store(&grow::on_grows), room.held_back.store(&grow::on_held);
+    const auto was = fake::tstorage;
+    int n = 0;
+    const auto id = [&] {
+        char g[40];
+        std::snprintf(g, sizeof g, "81000000-0000-4000-8000-%012x", ++n);
+        return std::string(g);
+    };
+    const auto define = [](const std::string& guid, const std::string& name, const std::string& base, const kc::gjson& more = {}, KilnOwner owner = 23) {
+        kc::gjson j = {{"guid", guid}, {"name", name}, {"base", base}};
+        for (const auto& [k, v] : more.items()) j[k] = v;
+        std::string rep;
+        clones_define(owner, KILN_GD_TEMPLATES, j.dump(), false, "code", &rep);
+        return kc::gjson::parse(rep, nullptr, false);
+    };
+    const auto registered = [](const std::string& guid) {
+        uint8_t g[16];
+        kc::guid_parse(guid, g);
+        std::array<uint8_t, 16> k{};
+        std::memcpy(k.data(), g, 16);
+        return greg(KILN_GD_TEMPLATES).get(kc::fnv1a(g, 16)) != nullptr && fake::infos.count(k) != 0;
+    };
+
+    // room left: the room is not asked
+    const std::string fits = id();
+    check(define(fits, "herd.fits", "Base_Bare").value("ok", false) && registered(fits) && !grow::asked, "a clone that fits asks for nothing");
+
+    // the first step works at any time
+    fake::tstorage.count = fake::tstorage.cap;
+    grow::next = grow::tr::Growth::Grown;
+    const std::string first = id();
+    kc::gjson r = define(first, "herd.first", "Base_Bare");
+    check(r.value("ok", false) && registered(first) && grow::asked == 1 && !grow::asked_quiet, "one that does not fit makes the table bigger: " + r.dump());
+
+    // the second only at the world's next step: the clone waits, and with it what is made from it
+    fake::tstorage.count = fake::tstorage.cap;
+    grow::next = grow::tr::Growth::Later;
+    kc::g_warned.clear();
+    const std::string a = id(), b = id(), c = id(), d = id(), e = id(), f = id();
+    r = define(a, "herd.a", "Donor_Door");
+    check(r.value("ok", false) && r.value("state", "") == "waiting" && r.value("error", "").find("grows at the world's next step") != std::string::npos,
+          "it waits: " + r.dump());
+    const auto served = [](const std::string& guid) {
+        std::array<uint8_t, 16> k{};
+        kc::guid_parse(guid, k.data());
+        return fake::served_res.count({k, fake::t_template.hash}) != 0;
+    };
+    check(!registered(a) && !served(a), "nothing of it is in the game yet");
+    r = define(b, "herd.b", "herd.a");
+    check(r.value("ok", false) && r.value("state", "") == "waiting" && r.value("error", "").find("its base template herd.a gets its place") != std::string::npos,
+          "a clone of it waits too: " + r.dump());
+    r = define(c, "herd.c", a);
+    check(r.value("state", "") == "waiting", "by its GUID as well: " + r.dump());
+    char a_id[16];
+    uint8_t a_guid[16];
+    kc::guid_parse(a, a_guid);
+    std::snprintf(a_id, sizeof a_id, "0x%08X", kc::fnv1a(a_guid, 16));
+    r = define(f, "herd.f", a_id);
+    check(r.value("ok", false) && r.value("state", "") == "waiting", "and by its id: " + r.dump());
+    fake::tstorage.count -= 6;  // (a place has become free meanwhile: what waits for another still does)
+    r = define(d, "herd.d", "Base_Bare", {{"copyComponents", {{"Destructible", "HERD.A"}}}});
+    check(r.value("ok", false) && r.value("state", "") == "waiting" && r.value("error", "").find("gets its place") != std::string::npos,
+          "one that takes a component from it: " + r.dump());
+    static uint8_t placed[32]{};
+    kc::guid_parse(a, placed);
+    kc::Entry item{};
+    item.id = 91, item.name = "Item_Herd", item.addr = reinterpret_cast<uintptr_t>(placed);
+    kc::reg(KILN_CONTENT_ITEMS).entries.push_back(item);
+    r = define(e, "herd.e", "item:Item_Herd");
+    check(r.value("ok", false) && r.value("state", "") == "waiting", "one made from an item that places it: " + r.dump());
+    r = define(id(), "herd.wrong", "No_Such_Base");
+    check(!r.value("ok", true) && r.value("error", "").find("unknown base template") != std::string::npos, "a base that is nowhere is an error as before");
+    fake::tstorage.count += 6;
+    check(kc::g_warned.size() == 1, "the log has the error and no word of what waits");
+    check(tick_plan(4).retry && !tick_plan(4).full, "the very next Pre tries them, not the next full pass");
+    {
+        const QuietPoint other(fake::world_ptr + 8);  // another world's Pre
+        r = define(id(), "herd.other", "Base_Bare");
+        check(r.value("state", "") == "waiting", "the Pre of another world is no quiet point for this one: " + r.dump());
+    }
+    {
+        const QuietPoint pre(fake::world_ptr);
+        clones_tick(4);
+    }
+    check(grow::asked_quiet == 1, "the table grew once for all of them");
+    for (const std::string& g : {a, b, c, d, e, f}) check(registered(g), "and they are in, in the order they were defined: " + g);
+    const GEntry* copied = greg(KILN_GD_TEMPLATES).lookup("herd.d");
+    check(copied && read_str_field(*copied, "Destructible.tag") == "wood_wall", "with what they took from each other");
+    check(!tick_plan(5).retry, "nothing waits any more");
+    check(grow::held.empty(), "nobody was held back");
+
+    // stand-ins take the last places where the table grows, and leave them where it does not
+    const auto stand_in = [&](const std::string& guid, const char* name, KilnOwner owner = 30) {
+        return define(guid, name, "Base_WithDestr", {{"placeholder", {{"mod", "gone"}, {"components", {"CurrentTransform"}}}}}, owner);
+    };
+    // Kiln's own for a world it reads cannot wait: the game reads the placed things next (made in Kiln's tick, or while the load waits)
+    fake::owner_labels[31] = "missing gamedata";
+    const auto prev_api = kc::g_fake_api;
+    static bool tick_thread = true, jobs_waited = true, in_program = false;
+    static KilnWorldApi steps{};
+    steps.header.size = sizeof steps;
+    steps.in_program = []() -> uint32_t { return in_program; };
+    kc::g_fake_api.on_tick_thread = [] { return tick_thread; };
+    kc::g_fake_api.feature = [](KilnStr name) { return std::string_view(name.ptr, name.len) != "tick.wait_jobs" || jobs_waited; };
+    kc::g_fake_api.service = [](KilnStr name, uint32_t version) -> const void* {
+        return std::string_view(name.ptr, name.len) == KILN_WORLD_SERVICE ? &steps : fake::api_service(name, version);
+    };
+    grow::next = grow::tr::Growth::Later;
+    const auto at_full = [&](KilnOwner owner) {
+        fake::tstorage.count = fake::tstorage.cap, grow::asked_quiet = 0;
+        const std::string g = id();
+        const auto rep = owner == 23 ? define(g, "herd.now" + g, "Base_Bare") : stand_in(g, ("gone.now" + g).c_str(), owner);
+        return rep.value("ok", false) && rep.value("state", "") != "waiting" && registered(g) && grow::asked_quiet == 1;
+    };
+    check(at_full(31), "a stand-in Kiln makes for a world that is being read is in at once");
+    check(!at_full(30) && !at_full(23), "nobody else's definition counts as made at rest");
+    in_program = true;
+    check(!at_full(31), "nor one made inside a program of the world");
+    in_program = false, tick_thread = false;
+    check(!at_full(31), "nor one made on another thread");
+    tick_thread = true, jobs_waited = false;
+    check(!at_full(31), "nor one where the load cannot wait for the world's jobs");
+    // any handler of the world's own Pre: a mod's tick, the server's content as a player joins
+    static uint32_t in_pre = 1;  // kiln.hooks' typed_install_ready
+    g_in_world_pre = [] { return in_pre; };
+    kc::g_fake_api.world = [](uint32_t kind) { return kind == KILN_WORLD_SERVER ? fake::world_ptr : uintptr_t{0}; };
+    check(at_full(23) && at_full(30), "in another handler of the world's Pre a mod's own is in at once");
+    kc::g_fake_api.world = [](uint32_t kind) { return kind == KILN_WORLD_SERVER ? fake::world_ptr + 8 : uintptr_t{0}; };
+    check(!at_full(23), "not in the Pre of another world");
+    kc::g_fake_api.world = [](uint32_t kind) { return kind == KILN_WORLD_SERVER ? fake::world_ptr : uintptr_t{0}; };
+    in_pre = 0;
+    check(!at_full(23), "nor in the middle of a step");
+    in_pre = 2;
+    check(!at_full(23), "nor where the hooks' rule only says that no world runs");
+    g_in_world_pre = nullptr;
+    kc::g_fake_api = prev_api;
+    {
+        const QuietPoint pre(fake::world_ptr);
+        clones_tick(6);  // what waited is in
+    }
+    fake::tstorage.count = fake::tstorage.cap - 1;
+    r = stand_in(id(), "gone.last");
+    check(r.value("ok", false) && r.value("state", "") == "placeholder", "the last place is no matter in a table that grows: " + r.dump());
+    grow::can = false, grow::next = grow::tr::Growth::Refused;
+    fake::tstorage.count = fake::tstorage.cap - 2;
+    r = stand_in(id(), "gone.late");
+    check(!r.value("ok", true) && r.value("error", "").find("its last 64 places are kept for mods that are loaded") != std::string::npos &&
+              r.value("error", "").find("16 bits") != std::string::npos,
+          "in one that does not it is: " + r.dump());
+
+    // full for good: refused before anything is made, with the reason; the log names the first twenty and the room counts all
+    fake::tstorage.count = fake::tstorage.cap;
+    grow::held.clear();
+    g_told_no_place = 0;
+    kc::g_warned.clear();
+    std::vector<std::string> many;
+    for (int i = 0; i < 50; ++i) {
+        many.push_back(id());
+        r = define(many.back(), "herd.many" + std::to_string(i), "Base_Bare");
+        check(!r.value("ok", true) && r.value("error", "").find("table is full (") != std::string::npos && r.value("error", "").find("16 bits") != std::string::npos,
+              "refused with the reason: " + r.dump());
+        check(!registered(many.back()) && !served(many.back()), "and not in any list");
+    }
+    check(kc::g_warned.size() == 21 && kc::g_warned[0].find("herd.many0 is not made") != std::string::npos && kc::g_warned[19].find("herd.many19") != std::string::npos &&
+              kc::g_warned[20].find("not named here") != std::string::npos,
+          "twenty names, and where the rest is");
+    check(grow::held.size() == 1 && grow::held.begin()->second == 50, "all fifty are counted for their mod");
+    room.grow.store(nullptr), room.grows.store(nullptr), room.held_back.store(nullptr);
+    fake::tstorage = was;
 }
 
 // A template's bytes are built once in a process: what a later definition (a reload) says of its parts waits for the next start.
@@ -3115,6 +3308,7 @@ int main() {
     test_blocks_owner_base_resolution_and_remove_components();
     test_parts_changed_after_the_build();
     test_missing_thing_stand_in();
+    test_a_table_that_grows();
     test_span_arena_runtime_clone_refusal();
     test_clone_with_an_override_waiting();
     test_overrides_between_worlds();

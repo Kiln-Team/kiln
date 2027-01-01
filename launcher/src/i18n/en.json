@@ -10988,6 +10988,14 @@
         "texture": "The first one left out: {texture}.",
         "mods": "Mods with the most effect textures: {mods}."
       },
+      "streamed-textures": {
+        "title": "Some mod textures show as plain ones: the game holds no more",
+        "text": "Your mods bring more textures than the game can hold ({over} too many). So that the game can start, Kiln shows plain textures of the game's in their place.",
+        "replaced": "Textures replaced, of each mod's total: {mods}.",
+        "stopsTitle": "The game stops at start: too many textures",
+        "stops": "Your mods bring more textures than the game can hold ({over} too many), and Kiln could not make room for them.",
+        "biggest": "Mods with the most textures: {mods}."
+      },
       "effect-data": {
         "title": "Effects turned invisible: no room for their data",
         "text": "The game keeps the data of all loaded effects in one block of graphics memory, and there was no room for all of them. Some effects, the game's own or a mod's, stay invisible.",
@@ -11083,6 +11091,10 @@
       "program-room": "If kiln/config/content.json says \"expandedRoom\": false, change it to true.\nUpdate Kiln and your mods, then start the game again.\nIf spells or buffs still do nothing, send a support report from Kiln so we can see why.",
       "windows-blocked": "See if there is a newer version of the mod the file belongs to, and update it.\nIf Windows blocks that one too, tell the mod's author the file's name. If it is one of Kiln's own files, send us a support report from Kiln.\nIf somebody else looks after this PC, ask them about it.",
       "effect-textures": "You don't have to do anything: an effect that was left out can show the next time it plays.\nUpdate your mods: a newer version may use smaller textures.\nIf effects stay invisible, start the game again. If that doesn't help, send a support report from Kiln so we can see what takes the room.",
+      "streamed-textures": {
+        "plain": "To get the textures back, switch off some mods with many textures.\nA world loaded without a mod loses the items that mod added, so make a copy of your world first.",
+        "stops": "Switch off some mods with many textures, then start the game again.\nA world loaded without a mod loses the items that mod added, so make a copy of your world first."
+      },
       "effect-data": "Close the game and start it again.\nUpdate Kiln and your mods.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "missing-content": {
         "copied": "Close the game, or stop the server. Don't play on in this world first: the copy has nothing of what happens after it was made.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nOn the Saves page (for a server: its Backups page), restore the copy marked \"safety copy for mod content\". It puts back this world only.\nStart through Kiln again.",
@@ -11926,6 +11938,29 @@
     },
     "askAgain": "Ask again",
     "failed": "The mods could not be switched on, so the game did not start"
+  },
+  "olderKiln": {
+    "title": {
+      "one": "Kiln {version} has no room for this world",
+      "other": "Kiln {version} has no room for these worlds"
+    },
+    "titleUnknown": {
+      "one": "An older Kiln may have no room for this world",
+      "other": "An older Kiln may have no room for these worlds"
+    },
+    "noName": "World {id}",
+    "onServer": "{world}, on the server {server}",
+    "items": "With its mods it had {had:N0} kinds of items, and Kiln {version} has room for {room:N0}. Stacks of the others can go missing from chests and backpacks, and the next save there makes that final.",
+    "placed": "{had:N0} different things stand in it, and Kiln {version} can't save a world with more than {room:N0}. What is in it now stays, but nothing done there with that Kiln is kept, and the game or server can stop at its first save. To play on there, take things down before you go back, until {room:N0} different ones or fewer are left.",
+    "list": "With its mods it had {had:N0} different things to build and meet, and Kiln {version} has room for {room:N0}. What was made from the others can go missing, and the next save there makes that final.",
+    "needs": "It needs Kiln {kiln} or newer.",
+    "switchGame": "The older launcher puts Kiln {version} into your game at the next Play.",
+    "switchServer": "A server keeps its Kiln until you install another one on it, and the older launcher may not ask first.",
+    "copyGame": "“{button}” copies your worlds and your own characters. What other players lose from their backpacks can't be brought back with it: backpacks are saved with the characters.",
+    "copyServer": "“{button}” copies the server's world. It can't bring back what goes missing from the backpacks of characters that players keep on their own PC.",
+    "stay": "Stay on Kiln {version}",
+    "backup": "Back up and go back",
+    "back": "Go back without a backup"
   },
   "memoryNotice": {
     "statLabel": "Memory",

@@ -83,12 +83,23 @@ struct World {
 
 const World* g_now = nullptr;           // the world kiln.content serves
 uintptr_t g_larger = 0;                 // the storage that has Kiln's larger template table
+bool g_grows = false;                   // and whether it still takes more when it has to
+uint32_t g_session = 1;                 // worlds of the served kind since the start
+struct Seen {                           // what reached `kiln limits`
+    uint64_t stock = 0, room = 0, game = 0, kiln = 0, refused = 0;
+    std::string reason;
+    std::map<std::string, uint64_t> by;
+    int reports = 0, ends = 0;
+} g_limits;
+KilnLimitsInternalApi g_limits_api{};
 kc::gd::SequenceRoom g_sequence_room;   // what the sequence room says of that world
 std::vector<std::string> g_info, g_warnings;
+int g_way_back = 0;  // how often kiln.log said what an older Kiln would do to the world
 KilnApi g_fake{};
 KilnAssetsApi g_assets{};
 
 bool on_larger(uintptr_t storage) { return g_larger && storage == g_larger; }
+bool on_grows(uintptr_t) { return g_grows; }
 
 }  // namespace
 
@@ -123,6 +134,7 @@ void logf(int level, const char* fmt, ...) {
     va_start(ap, fmt);
     std::vsnprintf(b, sizeof b, fmt, ap);
     va_end(ap);
+    if (std::strstr(b, "before you go back to a Kiln older than 1.0.6, make a backup")) return void(++g_way_back);
     (level == KILN_LOG_WARN ? g_warnings : g_info).emplace_back(b);
 }
 const KilnAssetsApi* assets_api() { return &g_assets; }
@@ -169,10 +181,29 @@ void make_process() {
         else if (n == "gamedata/tarr.count") *out = static_cast<int64_t>(kCount);
         else if (n == "gamedata/tarr.cap") *out = static_cast<int64_t>(kCap);
         else if (n == "gamedata/tinfo.size") *out = static_cast<int64_t>(kRecord);
+        else if (n == "gamedata/tmpl.inline_cap") *out = 13000;
         else return KILN_ERR_NOT_FOUND;
         return KILN_OK;
     };
-    g_fake.service = [](KilnStr, uint32_t) -> const void* { return nullptr; };
+    g_limits_api.header = {sizeof g_limits_api, KILN_LIMITS_INTERNAL_VERSION};
+    g_limits_api.observe = [](const KilnLimitObserve* o, uint64_t*) -> KilnResult {
+        check(std::string(o->key.ptr, o->key.len) == "content.templates", "the limits row");
+        if (o->flags & KILN_LIMIT_OBSERVE_REFUSAL) {
+            g_limits.refused += o->requested_add, g_limits.reason.assign(o->reason.ptr, o->reason.len);
+            return KILN_OK;
+        }
+        ++g_limits.reports;
+        g_limits.stock = o->stock_capacity, g_limits.room = o->effective_capacity, g_limits.game = o->game_used, g_limits.kiln = o->kiln_used;
+        g_limits.by.clear();
+        for (size_t i = 0; i < o->contribution_count; ++i)
+            g_limits.by[std::string(o->contributions[i].contributor.ptr, o->contributions[i].contributor.len)] = o->contributions[i].quantity;
+        return KILN_OK;
+    };
+    g_limits_api.end = [](KilnOwner, KilnStr, const KilnLimitScope*) -> KilnResult { return ++g_limits.ends, KILN_OK; };
+    g_fake.session = [](KilnSessionInfo* si) -> KilnResult { return si->sessions[KILN_WORLD_SERVER] = g_session, KILN_OK; };
+    g_fake.service = [](KilnStr name, uint32_t) -> const void* {
+        return std::string(name.ptr, name.len) == KILN_LIMITS_INTERNAL_SERVICE ? &g_limits_api : nullptr;
+    };
     g_fake.on_world_thread = [](uint32_t) -> bool { return true; };
     kc::g_api = &g_fake;
     g_assets.header.size = sizeof g_assets;
@@ -182,6 +213,7 @@ void make_process() {
         return n & kMod ? 1 : 0;
     };
     kc::gd::template_room::bridge().larger.store(&on_larger);
+    kc::gd::template_room::bridge().grows.store(&on_grows);
 }
 
 // The world's steps until its counts have held and were told.
@@ -234,6 +266,7 @@ void both_bigger_then_refused() {
          "5,000 of the 6,022 action sequences the larger table leaves free (bears 4,800, ants 200); 1,022 left",
          "a refused growth is told with no count changed");
     budget(KILN_GD_SEQUENCES, 8192, kGameSequences, 5000, true, "a refused growth: sequences");
+    check(g_way_back == 0, "an older Kiln has room for these: nothing is said of it");
     g_now = nullptr;
     kc::gd::creature_room_reset();
     check(readiness(KILN_GD_TEMPLATES) == KILN_CAPACITY_NOT_READY && readiness(KILN_GD_SEQUENCES) == KILN_CAPACITY_NOT_READY,
@@ -253,6 +286,57 @@ void neither_bigger() {
     budget(KILN_GD_SEQUENCES, static_cast<uint32_t>(kGrowsTo), kGameSequences, 100, false, "neither bigger: sequences");
     g_now = nullptr;
     kc::gd::creature_room_reset();
+}
+
+// Both lists grow: nothing runs out, mods read how far the template table goes, and `kiln limits` has the count. Then the table
+// is full and the next growth is refused: that is told although no count changed, and the refused ones are counted.
+void templates_grow_then_refused() {
+    g_limits = {}, g_session = 7;
+    const World w(3930, 3900, 16384, 100, 100, 8192);
+    g_now = &w, g_larger = w.storage(), g_grows = true, g_sequence_room = {kGrowsTo, false};
+    steps();
+    same(told(),
+         "creature room: mods use 3,930 templates and 100 action sequences (templates / action sequences: bears 3,900 / 100, ants 30 / 0); "
+         "Kiln makes both lists bigger when they need more",
+         "both grow");
+    check(g_warnings.empty(), "a full table that grows: no warning");
+    budget(KILN_GD_TEMPLATES, 65534, kGameTemplates, 3930, true, "both grow: templates");
+    check(g_limits.reports == 1 && g_limits.stock == 13000 && g_limits.room == 16384 && g_limits.game == kGameTemplates && g_limits.kiln == 3930,
+          "kiln limits: the numbers");
+    check(g_limits.by == std::map<std::string, uint64_t>{{"bears", 3900}, {"ants", 30}} && !g_limits.refused, "kiln limits: by mod");
+    steps();
+    check(g_limits.reports == 1, "kiln limits: no second report of the same count");
+    g_grows = false;
+    steps();
+    same(told(),
+         "creature room: mods use 3,930 of the 3,930 templates the larger table leaves free (bears 3,900, ants 30); 0 left; mods use 100 "
+         "action sequences (bears 100); Kiln makes the list bigger when they need more",
+         "a refused growth of the templates is told with no count changed");
+    check(g_warnings.size() == 1, "and warns");
+    budget(KILN_GD_TEMPLATES, 16384, kGameTemplates, 3930, true, "a refused growth: templates");
+    kc::gd::g_templates_refused(12, "it did not grow: no memory");
+    steps();
+    check(g_limits.refused == 12 && g_limits.reason == "it did not grow: no memory", "kiln limits: how many were refused, and why");
+    steps();
+    check(g_limits.refused == 12 && g_info.empty(), "once");
+    g_now = nullptr;
+    kc::gd::creature_room_reset();
+    check(g_limits.ends == 1, "kiln limits: the world is over");
+}
+
+// More templates than an older Kiln has places for: kiln.log says once per world what it would do to what stands there.
+void more_than_an_older_kiln_takes() {
+    g_way_back = 0, g_grows = true, g_sequence_room = {kGrowsTo, false};
+    for (const uint32_t mods : {3930u, 3931u, 3932u}) {  // 16,384 in all, then more
+        const World w(mods, mods, 65534, 100, 100, 8192);
+        g_now = &w, g_larger = w.storage();
+        steps();
+        steps();
+        check(g_way_back == static_cast<int>(mods - 3930), std::to_string(kGameTemplates + mods) + " templates: said " + std::to_string(g_way_back) + " times so far");
+        g_now = nullptr;
+        kc::gd::creature_room_reset();
+    }
+    g_grows = false;
 }
 
 // Only the template table is bigger, and the list cannot grow here.
@@ -278,6 +362,8 @@ int main() {
     both_bigger_then_refused();
     neither_bigger();
     templates_only();
+    templates_grow_then_refused();
+    more_than_an_older_kiln_takes();
     if (g_failed) {
         std::printf("creature-room-world-test: %d FAILED\n", g_failed);
         return 1;

@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "kiln": "1.0.6",
+  "reasons": [
+    {
+      "kind": "items",
+      "count": 9310,
+      "room": 8192,
+      "kiln": "1.0.6",
+      "seen": "2027-01-01T12:00:00Z"
+    },
+    {
+      "kind": "templates-placed",
+      "count": 8490,
+      "room": 8192,
+      "kiln": "1.0.6",
+      "seen": "2027-01-01T12:00:00Z"
+    },
+    {
+      "kind": "templates-list",
+      "count": 20000,
+      "room": 16384,
+      "kiln": "1.0.6",
+      "seen": "2027-01-01T12:00:00Z"
+    }
+  ]
+}

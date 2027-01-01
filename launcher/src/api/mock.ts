@@ -11,7 +11,7 @@ import type {
   NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, RuntimePending, OldRuntime, RuntimesRemoved, SaveBackup, SaveSlot,
   LogicalSaveSlot, SaveArchive, BackupSlot, ArchiveSlotResult, SlotOccupancy, RestoreArchiveResult, SaveOwner, SeedMode, ProfileSavesStatus, SetIsolationResult, StashedProfileInfo,
   TransferScope, TransferProfileMeta, TransferSummary, TransferExportResult, TransferInspectResult, TransferImportResult,
-  WorldVoxelEnvelope, VoxelEnvelopeReport, WorldNeeds,
+  WorldVoxelEnvelope, VoxelEnvelopeReport, WorldNeeds, OlderKiln, OlderKilnPlace, TightWorld,
   SchemaSnapshot, ServerInstance, ServerSpec, ServerStatus, Task, TaskState, StartMode, StartSettings, StartSetup, RunnerInfo, BuildCheck,
 } from "./commands";
 import type { SfBackend, SfBackendCard, SfBackendPreview, SfResolution, SfSetting } from "./commands";
@@ -29,6 +29,7 @@ import { MOCK_EFFECTS, serverBackupsMockHooks, serverModsMockHooks, webPanelModM
 import type { DuplicateSpec, ServerAddItem, ServerAddPlan, ServerAddResult } from "./commands";
 import { communityMockHandlers, communityMockHooks } from "./mockCommunity";
 import { mockReportContents } from "./mockReport";
+import { compareVersions } from "./updates";
 import { updatesMockHandlers } from "./mockUpdates";
 import { installMockHandlers, packMockHandlers } from "../modInstall/mock";
 import { MOCK_PREVIEW, vendorMockHandlers } from "./mockVendor";
@@ -1311,6 +1312,27 @@ const defaultSaveSlots = (): MockSaveFile[] => WORLD_NAMES_SEED ? namedSaveSlots
 const mockVoxelEnvelopes: Record<string, WorldVoxelEnvelope[]> = {};
 /** What stands in the worlds of the game, by mod (setWorldNeeds). */
 let mockWorldNeeds: WorldNeeds[] = [];
+/** The worlds with a mark of the oldest Kiln that holds them, by game or server id (setTightWorlds). */
+const mockTightWorlds: Record<string, TightWorld[]> = {};
+
+/** kiln_manage::saves::older_kiln: the worlds of `id` that `target` has no room for, when it is a step back from `now`. */
+function tightWorlds(id: string, now: string | null | undefined, target: string): TightWorld[] {
+  const back = (kiln: string) => {
+    const core = (v: string) => v.split(/[-+]/)[0], older = (a: string, b: string) => (compareVersions(core(a), core(b)) ?? 0) < 0;
+    return older(target, kiln) && !(now && older(now, kiln));
+  };
+  return (mockTightWorlds[id] ?? []).map((w) => ({ ...clone(w), reasons: w.reasons.filter((r) => back(r.kiln)) })).filter((w) => back(w.kiln) || w.reasons.length);
+}
+/** The same over every client game and server on this PC. */
+const tightPlaces = (target: string): OlderKilnPlace[] => [
+  ...Object.keys(runtime).filter((id) => gameOf(id).kind === "client")
+    .map((id): OlderKilnPlace => ({ gameId: id, serverId: null, name: null, worlds: tightWorlds(id, runtime[id].receipt?.runtime.version, target) })),
+  ...[...mockServers.values()].filter((r) => r.inst.kind !== "remote")
+    .map((r): OlderKilnPlace => ({ gameId: null, serverId: r.inst.id, name: r.inst.name, worlds: tightWorlds(r.inst.id, r.status.installed, target) })),
+].filter((p) => p.worlds.length);
+const refuseTight = (worlds: TightWorld[], version: string) => {
+  if (worlds.length) reject("consent_required", `Kiln ${version} has no room for a world of this game. Nothing was changed.`, { kind: "olderKiln", version, worlds });
+};
 
 function voxelWorlds(gameId: string) {
   const live = gameSaveFiles(gameId);
@@ -2848,7 +2870,7 @@ const handlers: Record<string, Handler> = {
     const g = gameOf(gameId);
     if (running[gameId]) reject("game_running", "Close the game first.");
     const b = bundles.find((x) => x.version === version) ?? reject("not_found", `No bundle ${version}.`);
-    const opts = (a.options ?? {}) as { switchFromShroudforge?: boolean; components?: string[] | null; without?: string[]; greeneye?: "off" | "missing" | "modified" | "unverified" };
+    const opts = (a.options ?? {}) as { switchFromShroudforge?: boolean; components?: string[] | null; without?: string[]; greeneye?: "off" | "missing" | "modified" | "unverified"; olderAnyway?: boolean };
     // like the backend (install::resolve_choice): a part this side cannot take is refused before the task starts
     const allowed = partsFor(b, g.kind);
     for (const c of opts.without ?? []) {
@@ -2858,6 +2880,8 @@ const handlers: Record<string, Handler> = {
       try { selectParts(b, g.kind, opts.components); }
       catch (e) { reject("invalid_argument", (e as Error).message); }
     }
+    const olderAnyway = a.olderAnyway === true || opts.olderAnyway === true;
+    if (!olderAnyway && !opts.greeneye) refuseTight(tightWorlds(gameId, runtime[gameId]?.receipt?.runtime.version, b.version), b.version);
     const fail = failNextInstall;
     failNextInstall = null;
     runtimeInstalls.push(b.version);
@@ -3966,6 +3990,13 @@ const handlers: Record<string, Handler> = {
     return mockWorldNeeds.map((w) => ({ ...w, mods: w.mods.filter((m) => off.has(m.id)) })).filter((w) => w.mods.length);
   },
 
+  saves_older_kiln: (a) => {
+    const version = S(a.version), srv = a.serverId ? srvOf(a) : null;
+    const id = S(srv ? srv.inst.id : a.gameId);
+    const from = (srv ? srv.status.installed : runtime[id]?.receipt?.runtime.version) ?? null;
+    return { from, version, places: tightPlaces(version).filter((p) => (srv ? p.serverId : p.gameId) === id) } satisfies OlderKiln;
+  },
+
   // modpack (the refusal banner on Play); servers: the server mock handlers below override these
   modpack_pending: () => pendingLastServer(),
   last_server_get: () => lastServer,
@@ -3978,6 +4009,7 @@ const handlers: Record<string, Handler> = {
     const b = bundles.find((x) => x.version === version) ?? reject("not_found", `No runtime bundle ${version} with a server side. Import one on the Runtime page.`, { page: "runtime" });
     if (rec.inst.kind === "remote") reject("unsupported", "A remote server has no folder on this PC.");
     if (rec.status.pid) reject("conflict", "Stop the server before installing Kiln.");
+    if (a.olderAnyway !== true) refuseTight(tightWorlds(rec.inst.id, rec.status.installed, b.version), b.version);
     return startTask("server_deploy", `Installing Kiln ${version} on ${rec.inst.id}`, [...downloadSteps(b), "Verifying the bundle", "Staging", "Placing files", "Writing receipt"], () => {
       delete b.pending;
       rec.running = { ...rec.running, installed: b.version, kiln: b.kiln };
@@ -4659,7 +4691,7 @@ export function mockStartTracked(): boolean {
   return startsBegun.size > 0 || Object.keys(running).some((g) => !!running[g] && !live(g));
 }
 Object.assign(handlers, updateMockHandlers(mockEmit, MOCK_DISTRIBUTION, () => settings.updateChannel, () =>
-  mockStartTracked() ? { code: "busy", message: "The game is starting: restart into the update once it runs, or once the start is over." } : null));
+  mockStartTracked() ? { code: "busy", message: "The game is starting: restart into the update once it runs, or once the start is over." } : null, tightPlaces));
 Object.assign(handlers, deckMockHandlers(handlers));
 // the Discord features: the relay, Discord and the Discord app, faked (./mockCommunity.ts, `?discord=` flags)
 Object.assign(handlers, communityMockHandlers({ emit: mockEmit, gameRunning: () => Object.keys(running).some((g) => !!live(g)) }));
@@ -5390,6 +5422,14 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   kilnDataFiles: (gameId = "client-steam") => clone(gameKilnData(gameId)),
   /** The worlds with things of mods in them; `saves_world_needs` names the ones the profile has switched off. */
   setWorldNeeds: (worlds: WorldNeeds[]) => { mockWorldNeeds = clone(worlds); },
+  /** The worlds of a game or a server with a mark of the oldest Kiln that holds them (`saves_older_kiln`). */
+  setTightWorlds: (worlds: TightWorld[], id = "client-steam") => {
+    mockTightWorlds[id] = clone(worlds);
+    if (!mockServers.has(id)) for (const path of worlds.flatMap((w) => w.files)) {
+      const files = gameSaveFiles(id), file = path.split("/").at(-1)!;
+      if (!files.some((f) => f.path === path)) files.push({ kind: "world", file, path, steamId: null, modified: now(), size: 4096 });
+    }
+  },
   setVoxelEnvelope: (worlds: WorldVoxelEnvelope[], gameId = "client-steam") => {
     mockVoxelEnvelopes[gameId] = clone(worlds);
     const files = gameSaveFiles(gameId);

@@ -102,6 +102,7 @@ server's does, and yours does not count.
 | The launcher's log | `logs/launcher.log` in the launcher's data folder |
 | The launcher's data folder: profiles, Library, backups | `%LOCALAPPDATA%\Kiln\` on Windows, `~/.local/share/kiln/` on Linux |
 | What Kiln keeps with your worlds. It goes with the saves: shared by all profiles that share the saves, a profile's own with **Own saves**. **Mod data** never moves it | `<game folder>/kiln/data/worlds/` |
+| The note beside a world that an older Kiln has no room for (since 1.0.6; [services/saves.md](services/saves.md#the-oldest-kiln-that-holds-a-world)) | `<game folder>/kiln/data/worlds/<world id>/needs-kiln.json` |
 | What mods keep for themselves | `<game folder>/kiln/data/<mod id>/`; when a profile's **Mod data** is set to **This profile**, `data/<mod id>/` next to that profile's settings folder |
 | How Kiln itself starts (not a mod's settings) | `<game folder>/kiln/kiln.json`, read at the start of the game |
 

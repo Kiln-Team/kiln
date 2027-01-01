@@ -5,6 +5,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import * as api from "../../api/commands";
 import { installNote } from "../../ui";
 import { notifyInstall } from "../../shell/notices";
+import { goesBack } from "../../shell/olderKiln";
+import { confirmStepBack } from "../../shell/sfiWarnings";
 import { t } from "../../i18n";
 import { cancelStep, runFlow, useServerFlows, type FlowSpec, type StepSpec } from "./serverActions";
 import { sk, type ServerSpecX } from "./serverApi";
@@ -13,8 +15,8 @@ export const stepStop = (id: string): StepSpec => ({ key: "stop", label: t("serv
 export const stepStart = (id: string, again = false): StepSpec => ({
   key: "start", label: again ? t("servers.activity.stepStartAgain") : t("servers.activity.stepStart"), run: () => api.serverStart(id), phase: "starting", cancel: "stopWaiting",
 });
-const stepDeploy = (id: string, version: string): StepSpec => ({
-  key: "deploy", label: t("servers.activity.stepDeploy", { version }), run: () => api.serverDeploy(id, version), result: true, phase: "updating", cancel: "cancel",
+const stepDeploy = (id: string, version: string, olderAnyway = false): StepSpec => ({
+  key: "deploy", label: t("servers.activity.stepDeploy", { version }), run: () => api.serverDeploy(id, version, olderAnyway), result: true, phase: "updating", cancel: "cancel",
 });
 
 export const startFlow = (id: string, name: string): FlowSpec => ({ kind: "start", title: t("servers.activity.startTitle", { name }), steps: [stepStart(id)], done: t("servers.head.runningToast") });
@@ -40,16 +42,25 @@ export interface KilnFlowOptions {
   from?: string | null;
 }
 
-/** Install or update Kiln: stop a running server, install the bundle, start it again (or a stopped one when asked). */
-export function kilnFlow(o: KilnFlowOptions): FlowSpec<api.InstallResult> {
+/** Install or update Kiln: stop a running server, install the bundle, start it again (or a stopped one when asked). Before
+ *  that, one question when `version` is older and has no room for the server's world (since 1.0.6); null: no install. */
+async function kilnFlow(o: KilnFlowOptions): Promise<FlowSpec<api.InstallResult> | null> {
+  const step = await confirmStepBack({ serverId: o.id }, o.version);
+  if (!goesBack(step)) return null;
   const again = o.running || !!o.startAfter;
   return {
     kind: "deploy",
     title: o.from ? t("servers.activity.updateKilnTitle", { version: o.version, name: o.name }) : t("servers.activity.deployTitle", { version: o.version, name: o.name }),
-    steps: [...(o.running ? [stepStop(o.id)] : []), stepDeploy(o.id, o.version), ...(again ? [stepStart(o.id, o.running)] : [])],
+    steps: [...(o.running ? [stepStop(o.id)] : []), stepDeploy(o.id, o.version, step === "anyway"), ...(again ? [stepStart(o.id, o.running)] : [])],
     done: t("servers.head.kilnInstalled", { version: o.version }), detail: installNote, after: notifyInstall,
     meta: { from: o.from ?? null },
   };
+}
+
+/** Runs kilnFlow's flow. False: the player stays with the Kiln the server has, or it failed. */
+export async function installKiln(qc: QueryClient, o: KilnFlowOptions): Promise<boolean> {
+  const flow = await kilnFlow(o);
+  return !!flow && runFlow(qc, o.id, flow);
 }
 
 /** Stop, as the head does: a start still waiting for its world stops waiting and the stop takes over. */

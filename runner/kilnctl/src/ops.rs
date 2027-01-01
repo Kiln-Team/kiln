@@ -203,7 +203,7 @@ pub fn deploy(inst: &Instance, from: Option<&Path>, samples: bool, build: bool) 
 /// kiln_manage::install (a first deploy: the defaults; an update: the installed ones plus every new or newly default
 /// component not turned off, see install::resolve_components; `samples` adds samples), then the instance's policy in
 /// kiln/kiln.json (kept when the file exists, like deploy).
-pub fn deploy_bundle(inst: &Instance, bundle: &Path, samples: bool) -> Result<()> {
+pub fn deploy_bundle(inst: &Instance, bundle: &Path, samples: bool, older_anyway: bool) -> Result<()> {
     refuse_running(inst, "deploying")?;
     if !inst.exe().exists() {
         bail!("{} missing (kilnctl install {})", inst.exe().display(), inst.name);
@@ -216,13 +216,13 @@ pub fn deploy_bundle(inst: &Instance, bundle: &Path, samples: bool) -> Result<()
     if samples || inst.kiln.samples {
         let dirs = crate::bundle::data_dirs()?;
         let options = kiln_manage::install::InstallOptions {
-            installer: Some(format!("kilnctl {}", env!("CARGO_PKG_VERSION"))), ..Default::default()
+            installer: Some(format!("kilnctl {}", env!("CARGO_PKG_VERSION"))), older_anyway, ..Default::default()
         };
         let r = kiln_manage::install::install_adding(&dirs, &g, bundle, &options, &["samples".into()], &mut crate::bundle::Printer::new())
-            .map_err(|e| anyhow::anyhow!(e.message))?;
+            .map_err(crate::bundle::install_error)?;
         crate::bundle::print_receipt(&r, &g.path);
     } else {
-        crate::bundle::install_into(&g, bundle, None, Vec::new(), false)?;
+        crate::bundle::install_into(&g, bundle, None, Vec::new(), false, older_anyway)?;
     }
     // the bundle's kiln.json is installed only when missing; the instance's policy goes in either way (in place)
     let kiln_json = kiln::kiln_dir(inst).join("kiln.json");
@@ -1270,7 +1270,7 @@ mod tests {
             } else {
                 let inst = config::parse("synthetic-review", &root.join("instance.toml"),
                     &format!("dir = {:?}\nwine = \"system\"\n", game.to_str().unwrap()), &root).unwrap();
-                deploy_bundle(&inst, &zip, true).unwrap();
+                deploy_bundle(&inst, &zip, true, false).unwrap();
             }
         }
         let r = kiln_manage::install::read_receipt(&game).unwrap().unwrap();

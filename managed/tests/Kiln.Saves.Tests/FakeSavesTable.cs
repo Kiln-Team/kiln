@@ -83,8 +83,9 @@ internal sealed unsafe class FakeSavesTable : IDisposable
     /// <param name="load">Report the game's load events.</param>
     /// <param name="loading">The table has gate_table and hands over kiln.internal.saves.loading.</param>
     /// <param name="furniture">The table has gate_table and hands over kiln.internal.saves.furniture.</param>
+    /// <param name="templates">The table has gate_table and hands over kiln.internal.saves.templates, which answers from <see cref="TemplatesNeeded"/>.</param>
     public FakeSavesTable(bool barrier = true, bool appended = true, bool io = false, bool hosted = false, bool requests = false, bool load = true,
-        bool loading = false, bool furniture = false)
+        bool loading = false, bool furniture = false, bool templates = false)
     {
         HostedSaveFolders.OtherRoots = static () => [];
         _oldTable = TableField.GetValue(null);
@@ -97,7 +98,7 @@ internal sealed unsafe class FakeSavesTable : IDisposable
         _features = SavesNative.CanRequest | SavesNative.CanWrite | (load ? SavesNative.CanLoad : 0u) | SavesNative.CanSnapshotStage |
                     (barrier ? StageBarrierFeature : 0u) | (hosted ? SavesNative.ClientHosted : 0u);
         _table = (Table*)NativeMemory.AllocZeroed((nuint)sizeof(Table));
-        _table->Size = (uint)(sizeof(Table) - sizeof(nint) * (io || loading || furniture ? 0 : appended ? 1 : 2));
+        _table->Size = (uint)(sizeof(Table) - sizeof(nint) * (io || loading || furniture || templates ? 0 : appended ? 1 : 2));
         IoSamples.Clear();
         Taken.Clear();
         Finished.Clear();
@@ -125,6 +126,16 @@ internal sealed unsafe class FakeSavesTable : IDisposable
             Furniture.Clear();
             FurnitureTracked.Clear();
             FurnitureWhy = "";
+            _table->GateTable = &GateTableOf;
+        }
+        if (templates)
+        {
+            _templates = (SavesTemplatesNative.Api*)NativeMemory.AllocZeroed((nuint)sizeof(SavesTemplatesNative.Api));
+            _templates->Header.Size = _templates->LayoutSize = (uint)sizeof(SavesTemplatesNative.Api);
+            _templates->Header.Version = SavesTemplatesNative.Version;
+            _templates->Needed = &TemplatesOf;
+            _templatesTable = _templates;
+            TemplatesNeeded.Clear();
             _table->GateTable = &GateTableOf;
         }
         if (io)
@@ -170,7 +181,21 @@ internal sealed unsafe class FakeSavesTable : IDisposable
             _furnitureTable = null;
             NativeMemory.Free(_furniture);
         }
+        if (_templates != null)
+        {
+            _templatesTable = null;
+            NativeMemory.Free(_templates);
+        }
     }
+
+    private SavesTemplatesNative.Api* _templates;
+    private static SavesTemplatesNative.Api* _templatesTable;
+
+    /// <summary>What kiln.internal.saves.templates says of a save, by its number (with <c>templates: true</c>).</summary>
+    public static readonly Dictionary<ulong, uint> TemplatesNeeded = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TemplatesOf(ulong save, uint* count) => TemplatesNeeded.TryGetValue(save, out *count) ? 1 : 0;
 
     private static IoApi* _ioTable;
     private static LoadingApi* _loadingTable;
@@ -229,6 +254,7 @@ internal sealed unsafe class FakeSavesTable : IDisposable
             SavesIoNative.Name when minVersion <= SavesIoNative.Version => _ioTable,
             SavesLoadingNative.Name when minVersion <= SavesLoadingNative.Version => _loadingTable,
             SavesFurnitureNative.Name when minVersion <= SavesFurnitureNative.Version => _furnitureTable,
+            SavesTemplatesNative.Name when minVersion <= SavesTemplatesNative.Version => _templatesTable,
             _ => null,
         };
 

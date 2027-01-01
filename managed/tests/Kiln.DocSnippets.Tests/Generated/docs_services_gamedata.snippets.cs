@@ -13,7 +13,7 @@ namespace DocSnippets.docs_services_gamedata_1
     {
         public async Task Run()
         {
-#line 155 "docs/kiln/services/gamedata.md"
+#line 169 "docs/kiln/services/gamedata.md"
 if (!Capabilities.Is("gamedata.buff_slot_budget")) return;
 var budget = Content.Buffs.GetSlotBudget(player);
 if (budget.Ok)
@@ -30,7 +30,7 @@ namespace DocSnippets.docs_services_gamedata_2
     {
         public async Task Run()
         {
-#line 580 "docs/kiln/services/gamedata.md"
+#line 593 "docs/kiln/services/gamedata.md"
 
 
 if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>

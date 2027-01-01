@@ -174,13 +174,10 @@
       "void map_old_free(const"
     ],
     "native/services/content/gamedata_clones.cpp#map_old_release": [
-      "// The tables earlier",
-      "} else if (!g_perk_map_destroy"
+      "// The tables earlier"
     ],
     "native/services/content/gamedata_clones.cpp#map_room": [
-      "// Room in `world`'s",
-      "if (!g_perk_map_create",
-      "if (!rd(map, old.header"
+      "// Room in `world`'s"
     ],
     "native/services/content/gamedata_clones.cpp#map_strange": [
       "// What is wrong with"
@@ -226,8 +223,8 @@
     "native/services/content/gamedata_span_arena.h#Manager::ensure_room": [
       "auto write_word = [&](uintptr_t addr"
     ],
-    "native/services/content/gamedata_template_room.cpp#count_need": [
-      "Need count_need() {"
+    "native/services/content/gamedata_template_room.cpp#grow_now": [
+      "Growth grow_now(uintptr_t storage"
     ],
     "native/services/content/gamedata_template_room.cpp#on_before_register": [
       "bool on_before_register"
@@ -235,8 +232,8 @@
     "native/services/content/gamedata_template_room.h#Manager::before_destroy": [
       "bool before_destroy("
     ],
-    "native/services/content/gamedata_template_room.h#Manager::first_template": [
-      "Outcome first_template"
+    "native/services/content/gamedata_template_room.h#Manager::grow": [
+      "Outcome grow(uintptr_t storage"
     ],
     "native/services/content/ground_start.cpp#arm_impl": [
       "if (!api->feature(kstr"
@@ -244,11 +241,26 @@
     "native/services/content/ground_start.h#Controller::apply": [
       "const uintptr_t ptr_slot"
     ],
+    "native/services/content/id_map_room.h#grow": [
+      "inline std::string grow"
+    ],
+    "native/services/content/id_map_room.h#release": [
+      "inline std::string release"
+    ],
     "native/services/content/include/kiln_registry_host.h": [
       "#define KILN_REGISTRY_HOST_SERVICE"
     ],
     "native/services/content/include/kiln_scene_views.h#KILN_SCENE_VIEWS_SERVICE": [
       "#define KILN_SCENE_VIEWS_SERVICE"
+    ],
+    "native/services/content/loot_candidates.h#install": [
+      "inline bool install("
+    ],
+    "native/services/content/loot_candidates.h#on_grow_before": [
+      "inline void on_grow_before"
+    ],
+    "native/services/content/loot_candidates.h#on_pick_before": [
+      "inline void on_pick_before"
     ],
     "native/services/content/loot_roll.cpp#body": [
       "void* job = *reinterpret_cast",
@@ -284,6 +296,12 @@
     "native/services/content/newcontent.cpp#g_loca_pool": [
       "// text() / text_info"
     ],
+    "native/services/content/newcontent.cpp#id_list_room": [
+      "template <class Need"
+    ],
+    "native/services/content/newcontent.cpp#id_lists_boot": [
+      "void id_lists_boot()"
+    ],
     "native/services/content/newcontent.cpp#install_loca_hooks": [
       "static void install_loca_hooks",
       "s.loca_record = gf::"
@@ -296,6 +314,9 @@
     ],
     "native/services/content/newcontent.cpp#item_shown_after": [
       "void item_shown_after"
+    ],
+    "native/services/content/newcontent.cpp#loot_sync": [
+      "uint32_t loot_sync(WorldState& ws, uintptr_t world, bool quiet, bool* settled);"
     ],
     "native/services/content/newcontent.cpp#nc_boot": [
       "N.on = E.items && E.",
@@ -587,6 +608,9 @@
     "sigdb/symbols/client.d/gamedata.json#gamedata.sequence_map_layout": [
       "\"gamedata.sequence_map_layout"
     ],
+    "sigdb/symbols/client.d/gamedata.json#gamedata.template_map_grow": [
+      "\"gamedata.template_map_grow"
+    ],
     "sigdb/symbols/client.d/gamedata.json#gamedata.template_records": [
       "\"gamedata.template_records"
     ],
@@ -610,6 +634,9 @@
     ],
     "sigdb/symbols/server.d/gamedata.json#gamedata.sequence_map_layout": [
       "\"gamedata.sequence_map_layout"
+    ],
+    "sigdb/symbols/server.d/gamedata.json#gamedata.template_map_grow": [
+      "\"gamedata.template_map_grow"
     ],
     "sigdb/symbols/server.d/gamedata.json#gamedata.template_records": [
       "\"gamedata.template_records"

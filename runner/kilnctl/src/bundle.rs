@@ -88,6 +88,22 @@ pub fn verify(bundle: &Path) -> Result<i32> {
     Ok(0)
 }
 
+/// `kilnctl bundle fits`'s exit code for a Kiln without room for one of the worlds.
+pub const NO_ROOM: i32 = 3;
+
+/// `kilnctl bundle fits` (since 1.0.6): has Kiln `version` room for the worlds of this game folder, if it went back to it?
+/// Only reads. Of use to whatever brings an older kilnctl for the install (the Docker image): that one doesn't know the
+/// worlds' marks, so the kilnctl that is there now is asked first.
+pub fn fits(version: &str, dir: &Path) -> Result<i32> {
+    let (_, worlds) = kiln_manage::saves::older_kiln::from_installed(&kiln_manage::game::inspect(dir).km()?, version);
+    if worlds.is_empty() {
+        println!("Going to Kiln {version} leaves nothing out of this game's worlds, as far as Kiln noted.");
+        return Ok(0);
+    }
+    println!("{}", kiln_manage::saves::older_kiln::refusal(version, &worlds).message);
+    Ok(NO_ROOM)
+}
+
 /// A game folder as an install, refusing a Steam library folder unless `real` (tests run on copies).
 pub fn game_at(dir: &Path, real: bool) -> Result<GameInstall> {
     let g = kiln_manage::game::inspect(dir).km()?;
@@ -122,17 +138,19 @@ pub struct InstallArgs {
     /// Components left out on purpose (InstallOptions::without).
     pub without: Vec<String>,
     pub switch_from_shroudforge: bool,
+    /// Go back to a Kiln without room for one of the worlds (InstallOptions::older_anyway).
+    pub older_anyway: bool,
     pub real: bool,
 }
 
 pub fn install_cmd(a: InstallArgs) -> Result<i32> {
     let g = game_at(&a.dir, a.real)?;
-    install_into(&g, &a.bundle, a.components, a.without, a.switch_from_shroudforge)?;
+    install_into(&g, &a.bundle, a.components, a.without, a.switch_from_shroudforge, a.older_anyway)?;
     Ok(0)
 }
 
 /// Installs a bundle (its zip or the folder it was unpacked to) into `g`.
-pub fn install_into(g: &GameInstall, bundle: &Path, components: Option<Vec<String>>, without: Vec<String>, sf: bool) -> Result<install::InstallReceipt> {
+pub fn install_into(g: &GameInstall, bundle: &Path, components: Option<Vec<String>>, without: Vec<String>, sf: bool, older_anyway: bool) -> Result<install::InstallReceipt> {
     let dirs = data_dirs()?;
     println!("installing {} into {} ({})", bundle.display(), g.path.display(), if g.kind == GameKind::Server { "server" } else { "client" });
     let r = install::install(&dirs, g, bundle, &InstallOptions {
@@ -142,12 +160,20 @@ pub fn install_into(g: &GameInstall, bundle: &Path, components: Option<Vec<Strin
         add: Vec::new(),  // the launcher's added parts (kiln-manage 0.2.0-dev.32.37); kilnctl adds none
         switch_from_shroudforge: sf,
         installer: Some(format!("kilnctl {}", env!("CARGO_PKG_VERSION"))),
+        older_anyway,
         checked: None,
     }, &mut Printer::new())
-    .km()?;
+    .map_err(install_error)?;
     print_receipt(&r, &g.path);
     for line in refresh_notes(&dirs, g) { println!("{line}"); }
     Ok(r)
+}
+
+/// An install's error in words. The refusal to go back to a Kiln without room for a world (kiln_manage::saves::older_kiln)
+/// also says how to go on.
+pub fn install_error(e: kiln_manage::Error) -> anyhow::Error {
+    let older = e.detail.as_ref().is_some_and(|d| d["kind"] == kiln_manage::saves::older_kiln::REFUSAL);
+    anyhow::Error::msg(if older { format!("{}\nMake a backup of the worlds first, then run this again with --older-anyway to go back.", e.message) } else { e.message })
 }
 
 /// Refresh for the installed runtime and report both writes and copies left in place.
@@ -181,6 +207,36 @@ mod tests {
     struct Tmp(PathBuf);
     impl Drop for Tmp {
         fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    }
+
+    #[test]
+    fn going_back_too_far_names_the_option_and_nothing_else_does() {
+        let plain = install_error(kiln_manage::Error::new(kiln_manage::ErrorCode::ConsentRequired, "Close the game first."));
+        assert_eq!(plain.to_string(), "Close the game first.");
+        let world = kiln_manage::saves::older_kiln::TightWorld { world: "w".into(), name: Some("Embervale".into()), files: vec![], kiln: "1.0.6".into(), reasons: vec![] };
+        let text = install_error(kiln_manage::saves::older_kiln::refusal("1.0.5+20270103.1234567", &[world])).to_string();
+        assert!(text.starts_with("Kiln 1.0.5 has no room for a world of this game:\n  Embervale: it needs Kiln 1.0.6 or newer."), "{text}");
+        assert!(text.ends_with("run this again with --older-anyway to go back."), "{text}");
+    }
+
+    #[test]
+    fn a_folder_says_whether_an_older_kiln_has_room_for_its_worlds() {
+        let t = Tmp(std::env::temp_dir().join(format!("kilnctl-fits-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&t.0);
+        let world = t.0.join("kiln/data/worlds/6f1c2a3b-0000-4000-8000-00000000000a");
+        std::fs::create_dir_all(&world).unwrap();
+        std::fs::write(t.0.join("enshrouded_server.exe"), b"MZ").unwrap();
+        assert_eq!(fits("1.0.5", &t.0).unwrap(), 0);
+        let mut save = b"SV2C".to_vec();
+        save.resize(12, 0);
+        save.extend([0x3b, 0x2a, 0x1c, 0x6f, 0, 0, 0, 0x40, 0x80, 0, 0, 0, 0, 0, 0, 0x0a]);
+        save.resize(64, 0);
+        std::fs::create_dir_all(t.0.join("savegame")).unwrap();
+        std::fs::write(t.0.join("savegame/world0.ksd"), save).unwrap();
+        std::fs::write(world.join(kiln_manage::saves::older_kiln::MARK),
+            r#"{"format":1,"kiln":"1.0.6","reasons":[{"kind":"items","count":9310,"room":8192,"kiln":"1.0.6"}]}"#).unwrap();
+        assert_eq!(fits("1.0.5", &t.0).unwrap(), NO_ROOM);
+        assert_eq!(fits("1.0.6", &t.0).unwrap(), 0);
     }
 
     #[test]

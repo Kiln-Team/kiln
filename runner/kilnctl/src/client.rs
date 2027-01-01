@@ -101,9 +101,10 @@ pub fn status(dir: Option<PathBuf>) -> Result<i32> {
     Ok(if unknown { 4 } else if st.running { 0 } else { 3 })
 }
 
-pub fn install(bundle: &Path, dir: Option<PathBuf>, components: Option<Vec<String>>, without: Vec<String>, sf: bool, real: bool) -> Result<i32> {
+pub fn install(bundle: &Path, dir: Option<PathBuf>, components: Option<Vec<String>>, without: Vec<String>, sf: bool, older_anyway: bool,
+               real: bool) -> Result<i32> {
     let g = client_at(dir.as_deref(), real)?;
-    crate::bundle::install_into(&g, bundle, components, without, sf)?;
+    crate::bundle::install_into(&g, bundle, components, without, sf, older_anyway)?;
     Ok(0)
 }
 

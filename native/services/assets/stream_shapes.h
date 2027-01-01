@@ -41,7 +41,7 @@ struct ShapeHash {
 };
 
 // The one place the limit on streamed textures comes from (kiln#536): slot zero of the renderer's table is taken.
-// places: that table's size.
+// places: that table's size. At run time it is read from the renderer's own map (stream_limit.h table_of).
 constexpr uint32_t usable_textures(uint32_t places = kTextures) { return places - 1; }
 
 inline std::string number(uint64_t n) {  // 16,383

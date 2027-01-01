@@ -11057,6 +11057,14 @@
         "texture": "A primeira que ficou de fora: {texture}.",
         "mods": "Mods com mais texturas de efeitos: {mods}."
       },
+      "streamed-textures": {
+        "title": "Algumas texturas de mods aparecem lisas: o jogo não comporta mais",
+        "text": "Seus mods trazem mais texturas do que o jogo comporta ({over} a mais). Para o jogo iniciar, o Kiln mostra no lugar delas texturas lisas do jogo.",
+        "replaced": "Texturas substituídas, do total de cada mod: {mods}.",
+        "stopsTitle": "O jogo para ao iniciar: texturas demais",
+        "stops": "Seus mods trazem mais texturas do que o jogo comporta ({over} a mais), e o Kiln não conseguiu abrir espaço para elas.",
+        "biggest": "Mods com mais texturas: {mods}."
+      },
       "effect-data": {
         "title": "Efeitos invisíveis: não há espaço para os dados deles",
         "text": "O jogo guarda os dados de todos os efeitos carregados em um único bloco de memória de vídeo, e nem todos couberam. Alguns efeitos, do jogo ou de um mod, ficam invisíveis.",
@@ -11152,6 +11160,10 @@
       "program-room": "Se kiln/config/content.json tiver \"expandedRoom\": false, mude para true.\nAtualize o Kiln e seus mods e abra o jogo de novo.\nSe feitiços ou bônus continuarem sem fazer nada, envie um relatório de suporte pelo Kiln para vermos o motivo.",
       "windows-blocked": "Veja se há uma versão mais nova do mod a que o arquivo pertence e atualize-o.\nSe o Windows bloquear essa versão também, diga ao autor do mod o nome do arquivo. Se for um arquivo do próprio Kiln, envie-nos um relatório de suporte pelo Kiln.\nSe outra pessoa cuida deste PC, pergunte a ela.",
       "effect-textures": "Você não precisa fazer nada: um efeito que ficou de fora pode aparecer na próxima vez em que for reproduzido.\nAtualize seus mods: uma versão mais nova pode usar texturas menores.\nSe os efeitos continuarem invisíveis, reinicie o jogo. Se não ajudar, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
+      "streamed-textures": {
+        "plain": "Para ter as texturas de volta, desative alguns mods com muitas texturas.\nUm mundo carregado sem um mod perde os itens que esse mod adicionou, então faça antes uma cópia do seu mundo.",
+        "stops": "Desative alguns mods com muitas texturas e inicie o jogo de novo.\nUm mundo carregado sem um mod perde os itens que esse mod adicionou, então faça antes uma cópia do seu mundo."
+      },
       "effect-data": "Feche o jogo e abra de novo.\nAtualize o Kiln e seus mods.\nSe os efeitos continuarem invisíveis, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "missing-content": {
         "copied": "Feche o jogo ou pare o servidor. Não continue jogando neste mundo antes disso: a cópia não tem nada do que acontecer depois.\nInstale de novo o mod que falta. Se ele está instalado mas teve erros, atualize ou repare.\nNa página de saves (em um servidor: na página Backups dele), restaure a cópia marcada como \"cópia de segurança do conteúdo de mods\". Ela repõe só este mundo.\nInicie de novo pelo Kiln.",
@@ -12013,6 +12025,29 @@
     },
     "askAgain": "Voltar a perguntar",
     "failed": "Não foi possível ativar os mods, então o jogo não iniciou"
+  },
+  "olderKiln": {
+    "title": {
+      "one": "O Kiln {version} não tem espaço para este mundo",
+      "other": "O Kiln {version} não tem espaço para estes mundos"
+    },
+    "titleUnknown": {
+      "one": "Um Kiln anterior pode não ter espaço para este mundo",
+      "other": "Um Kiln anterior pode não ter espaço para estes mundos"
+    },
+    "noName": "Mundo {id}",
+    "onServer": "{world}, no servidor {server}",
+    "items": "Com seus mods, ele tinha {had:N0} tipos de itens, e o Kiln {version} tem espaço para {room:N0}. As pilhas dos outros tipos podem sumir de baús e mochilas, e o próximo salvamento com esse Kiln torna isso definitivo.",
+    "placed": "Há {had:N0} coisas diferentes nele, e o Kiln {version} não consegue salvar um mundo com mais de {room:N0}. O que está nele agora fica, mas nada do que for feito lá com esse Kiln é mantido, e o jogo ou o servidor pode parar no primeiro salvamento. Para continuar jogando lá, remova coisas antes de voltar, até restarem {room:N0} diferentes ou menos.",
+    "list": "Com seus mods, ele tinha {had:N0} coisas diferentes para construir e encontrar, e o Kiln {version} tem espaço para {room:N0}. O que foi feito com as outras pode sumir, e o próximo salvamento com esse Kiln torna isso definitivo.",
+    "needs": "Ele precisa do Kiln {kiln} ou mais novo.",
+    "switchGame": "O launcher anterior coloca o Kiln {version} no seu jogo no próximo Jogar.",
+    "switchServer": "Um servidor mantém o Kiln dele até você instalar outro, e o launcher anterior pode não perguntar antes.",
+    "copyGame": "“{button}” copia seus mundos e seus próprios personagens. O que outros jogadores perderem das mochilas não pode ser recuperado com essa cópia: as mochilas são salvas com os personagens.",
+    "copyServer": "“{button}” copia o mundo do servidor. O que sumir das mochilas dos personagens que os jogadores guardam no próprio PC não pode ser recuperado com essa cópia.",
+    "stay": "Ficar no Kiln {version}",
+    "backup": "Fazer backup e voltar",
+    "back": "Voltar sem backup"
   },
   "memoryNotice": {
     "statLabel": "Memória",

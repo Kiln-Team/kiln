@@ -4,7 +4,7 @@ api      = "1.0.5"
 channels = ["beta"]
 sdk_site = true
 headline = "Repairs around the data your mods keep: new worlds and servers with server characters. Back up your worlds before testing."
-summary  = "A small beta update with repairs for Kiln 1.0.5: mods' data in brand-new worlds, mods' data on items of server characters, per-world settings and a wrong message about the map reveal. Mod API 1.0.5."
+summary  = "A small beta update with repairs for Kiln 1.0.5: mods' data in brand-new worlds, mods' data on items of server characters, per-world settings, and a start with more mod textures than the game can hold. Mod API 1.0.5."
 hold     = ""
 
 [nexus]

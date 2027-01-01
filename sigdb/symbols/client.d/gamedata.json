@@ -299,6 +299,18 @@
         }
       ]
     },
+    "@gamedata/RegisterTemplateInfo.place": {
+      "comment": "The template's place in the table, kept in 16 bits (mov word ptr [r12+tinfo.place], r13w). Saves name a template by this + 1, 0 for none: the most templates a world can have.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 2048
+          },
+          "pattern": "66 45 89 AC 24 {gamedata/tinfo.place:d32} 0F B7 43 ?? 66 41 89 44 24"
+        }
+      ]
+    },
     "@gamedata/RegisterTemplateInfo.map": {
       "comment": "First call of RegisterTemplateInfo: the slot finder of the GUID map (HashMap<Guid, TemplateInfo*>) at storage + tmap.map; a result of tmap.slots means no place.",
       "find": [
@@ -356,6 +368,66 @@
             "size": 64
           },
           "pattern": "48 8B 11 48 85 D2 75 ?? 32 C0 48 81 C4 90 00 00 00"
+        }
+      ]
+    },
+    "@gamedata/TemplateMapGrow.entry": {
+      "comment": "Grow(map, slots) with entries in the map takes the branch that fills new arrays and frees the old ones after (TemplateMapGrow.move). Without entries it frees the old arrays first: Kiln never calls it for an empty map.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/TemplateMapGrow",
+            "size": 64
+          },
+          "pattern": "83 79 {gamedata/tmap.count:d8} 00 48 89 9C 24 B0 00 00 00 0F 85 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "@gamedata/TemplateMapGrow.move": {
+      "comment": "That branch: an empty map for half of `slots` entries in a header on the stack, made through the map's first word; false with the map as it was when that fails, else every entry is moved over and the two headers change places.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/TemplateMapGrow",
+            "size": 512
+          },
+          "pattern": "0F 57 C0 49 D1 EF 33 DB 66 0F 7F 45 E7 0F 57 C9 48 89 5D FF 4D 8B C7 48 89 5D F7 41 B1 01 66 0F 7F 45 07 48 8D 4D E7 66 0F 7F 4D 17 66 0F 7F 45 27 48 89 5D 37 E8 {gamedata/TemplateMapCreate:rel32} 84 C0 75 05 40 32 FF EB 0F 48 8D 55 E7 48 8B CF E8 {gamedata/TemplateMapMove:rel32} 40 B7 01"
+        }
+      ]
+    },
+    "@gamedata/TemplateMapGrow.bits_alloc": {
+      "comment": "The bits go back through the allocator at +tmap.bits_alloc: the one the map's arrays came from, which Kiln puts into the header's first word for the time of the call.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/TemplateMapGrow",
+            "size": 256
+          },
+          "pattern": "48 8B 57 08 33 DB 48 85 D2 74 11 48 8B 4F {gamedata/tmap.bits_alloc:d8} 45 33 C0 48 8B 01 FF 50 10"
+        }
+      ]
+    },
+    "@gamedata/TemplateMapCreate.half": {
+      "comment": "With its last argument 1 the create sets the limit to half the slots, and the first word to the allocator.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/TemplateMapCreate",
+            "size": 512
+          },
+          "pattern": "45 84 E4 74 0C D1 EE B0 01 48 89 3B 89 73 {gamedata/tmap.limit:d8}"
+        }
+      ]
+    },
+    "@gamedata/TemplateMapMove.swap": {
+      "comment": "The end of the move: count, limit and allocator of the two headers change places, after their arrays did.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/TemplateMapMove",
+            "size": 448
+          },
+          "pattern": "8B 4B {gamedata/tmap.count:d8} 8B 46 {gamedata/tmap.count:d8} 89 43 {gamedata/tmap.count:d8} 8B 46 {gamedata/tmap.limit:d8} 89 4E {gamedata/tmap.count:d8} 8B 4B {gamedata/tmap.limit:d8} 89 43 {gamedata/tmap.limit:d8} 48 8B 06 89 4E {gamedata/tmap.limit:d8} 48 8B 0B 48 89 03 48 89 0E"
         }
       ]
     },
@@ -504,6 +576,12 @@
     "gamedata/tmap.count": {
       "min_votes": 1
     },
+    "gamedata/tmap.bits_alloc": {
+      "min_votes": 1
+    },
+    "gamedata/tinfo.place": {
+      "min_votes": 1
+    },
     "gamedata/tmap.slots": {
       "min_votes": 1
     },
@@ -602,12 +680,36 @@
         "gamedata/ts.span_alloc"
       ]
     },
+    "gamedata.template_map_grow": {
+      "symbols": [
+        "gamedata/RegisterTemplateInfo",
+        "@gamedata/RegisterTemplateInfo.map",
+        "gamedata/TemplateMapInsert",
+        "@gamedata/TemplateMapInsert.grow",
+        "gamedata/TemplateMapGrow",
+        "@gamedata/TemplateMapGrow.entry",
+        "@gamedata/TemplateMapGrow.move",
+        "@gamedata/TemplateMapGrow.bits_alloc",
+        "gamedata/TemplateMapCreate",
+        "@gamedata/TemplateMapCreate.half",
+        "gamedata/TemplateMapMove",
+        "@gamedata/TemplateMapMove.swap"
+      ],
+      "constants": [
+        "gamedata/tmap.map",
+        "gamedata/tmap.slots",
+        "gamedata/tmap.limit",
+        "gamedata/tmap.count",
+        "gamedata/tmap.bits_alloc"
+      ]
+    },
     "gamedata.template_table_layout": {
       "symbols": [
         "gamedata/RegisterTemplateInfo",
         "@gamedata/RegisterTemplateInfo.map",
         "@gamedata/RegisterTemplateInfo.map_count",
         "@gamedata/RegisterTemplateInfo.entry",
+        "@gamedata/RegisterTemplateInfo.place",
         "@gamedata/TemplateMapInsert.limit",
         "@gamedata/TemplateMapInsert.grow",
         "@gamedata/TemplateMapGrow.no_allocator",
@@ -627,6 +729,7 @@
         "gamedata/tmap.count_abs",
         "gamedata/tarr.count",
         "gamedata/tinfo.size",
+        "gamedata/tinfo.place",
         "gamedata/tmap.limit",
         "gamedata/tmap.count",
         "gamedata/tmap.slots",

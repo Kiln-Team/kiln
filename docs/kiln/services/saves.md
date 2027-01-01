@@ -1422,6 +1422,7 @@ kiln/data/worlds/<world id>/
   manifests/0000003010-1793770110.json     ... confirmed after the write (file time 1793770110)
   blobs/9f/9f3c...e1.json                  one bundle: world/<mod>, player/<steam id>/<mod>, character/<key>/<mod>, carried/<key>/<mod>,
                                            entity/<mod>, instances/<mod> or character-instances/<key>/<mod>
+  needs-kiln.json                          only when an older Kiln has no room for this world (below, since 1.0.6)
 kiln/backups/<stamp>-<name>/backup.json, savegame/world0.ksd, worlds/<id>/{manifests,blobs,server-characters}
 kiln/backups/_before-restore-<stamp>/      safety copies and completed or rolled-back restore journal
 ```
@@ -1475,6 +1476,50 @@ build. A failed conversion can leave an incomplete record in memory. Kiln stops 
 will be lost. Character saves can advance separately. See [when world saving stops](#when-world-saving-stops).
 The bytes are in `docs/re/saves.md`.
 
+## More than 8,192 different things in one world
+Since 1.0.6. The game numbers the different templates that stand in a world each time it saves, and has room for 8,192 of them. With one more the server ends during
+that save; the world file keeps the save before it. The game alone can't get there: only 7,641 of its own templates are ever saved. A world with many mods' pieces can.
+
+kiln.saves lets such a world be saved: seen on a dedicated server, and it should be the same for a hosted world. The file stays in the game's own
+format: the game has room for it in the file, it only never uses it. Kiln isn't needed to read it. Without Kiln the pieces of mods are missing then, as always, and what is left is saved by the game again.
+
+- It counts what is saved in the whole world: each kind of piece, prop, chest or plant once, however many stand there.
+- There is no setting and nothing to do. In a world with up to 8,192 different things Kiln changes nothing and says nothing. Above that, kiln.log has one line a run:
+  `saves: more than 8192 different things stand in this world. Its save is laid out in more parts for that; the game reads it with or without Kiln, but a Kiln older than 1.0.6 can't save this world`.
+- A Kiln older than 1.0.6 loads such a world but can't save it: the server ends at its first save, every time. With filled furniture in the world that Kiln gave slots, it runs on instead
+  and saves nothing. The world file keeps the save before. Taking the mods out doesn't help there, because Kiln keeps their things in the world. To go back to such a Kiln, first take
+  things down on 1.0.6 or newer until 8,192 different ones or fewer are left. Or update Kiln again: the world goes on where it was.
+- `saves.many_templates` ([caps.md](caps.md)) says whether it works on this build. Where it doesn't, 8,192 stays the limit, and kiln.log says why at the start.
+
+The bytes are in `docs/re/saves.md`.
+
+## The oldest Kiln that holds a world
+Since 1.0.6. A world can need room that an older Kiln doesn't have. Kiln.Saves then leaves a note beside Kiln's other records of that world,
+`kiln/data/worlds/<world id>/needs-kiln.json`. The launcher and `kilnctl` read it before somebody goes back to an older Kiln
+([client.md](../client.md#going-back-to-a-kiln-older-than-106)). A world that fits has no such file, and nothing of it is in the game's save.
+
+```json
+{ "format": 1, "kiln": "1.0.6", "reasons": [
+  { "kind": "items", "count": 9310, "room": 8192, "kiln": "1.0.6", "seen": "2027-01-05T18:20:11Z" } ] }
+```
+`kiln` is the oldest version that holds the world, the newest one of its reasons. Each reason has the number there was and the room an older Kiln has:
+
+| `kind` | When it is written | When it goes |
+|---|---|---|
+| `items` | the world was saved while its item list was past the game's 8,192 | never: the list follows the mods that are on, and whether a chest or a bag still holds such an item can't be known |
+| `templates-placed` | a save with more than 8,192 different things standing in the world | at a later save with 8,192 or fewer |
+| `templates-list` | the world was saved while the list of templates was past 16,384 | never, for the same reason |
+
+With more than 13,000 templates in the list, Kiln.Saves also makes sure that an older Kiln finds their number in
+`kiln/data/content/template-room.json`. Kiln 0.2.0-dev.33.29 to 1.0.5 goes by that file when it starts: without it, the first start
+of a dedicated server has 13,000 places, and its first save leaves out what was made from the other templates. With it, that start has
+16,384. An entry of such a Kiln that is large enough stays as it is.
+
+- It is written after a save of that world is complete on disk, by a game that hosts it as by a dedicated server, and kiln.log has one line for a new reason.
+- A later Kiln adds a reason of its own with its own version. A reader shows a kind it doesn't know as "needs Kiln X or newer".
+- A file that can't be read counts as no note: nothing is asked then, and the next save that needs one writes it again.
+- It goes along with a world's backups, archives and transfers, like the rest of the folder.
+
 ## C (native plugins)
 
 ```c
@@ -1491,6 +1536,10 @@ when the game logged the line being delivered; kiln.saves times the shutdown fro
 
 `KILN_SAVE_EVENT_LOADING` (since 1.0) is queued from the game's load step once the save to be read is known, before the game
 makes its first placed thing: what must exist in the game for that save can still be added. `LOADED` follows when it is read.
+
+`LOADED` on a game client carries `KILN_SAVE_EVENT_ADVENTURE` (since 1.0.5) when the world is an adventure: the server
+instance keeps no save slot and the game holds no identity (GUID, revision and slot all zero). A world Kiln can't read, and
+every world of a dedicated server, goes without it.
 
 `KILN_SAVE_EVENT_STOPPED` (since 1.0) keeps the first stop time in `unix_ms` and the reason in `result`.
 It stays readable for the session even when newer events fill the ring. Since 1.0.5 `result` can also be 3: a save began and was
@@ -1548,6 +1597,9 @@ there and counts when server characters are off.
   `restore.refused-<time>.json`): never write into a client's Steam cloud or local save folders.
 - Each hosted game is a session: after the game's shutdown save and the world's close, the state returns to NONE and the
   next world's load is reported again (`LOADED`, with its own GUID, slot and revision).
+- **Adventures** are hosted worlds the game never saves, and they have no id: `Saves.WorldDataReady` stays false in one and
+  `WorldLoadedEvent` does not come. What a mod writes there with `WorldData`, `PlayerData`, `CharacterData` or `EntityData`
+  stays in memory and is dropped when the world closes.
 - **Mod data goes with the world.** A hosted world's data closes with it, and the next world's opens at the game's load (`WorldLoadedEvent`).
   The next world starts (`ServerStartedEvent`, server-side mods' `OnLoad`) about 10 s before that: in between `WorldData`, `PlayerData`,
   `CharacterData` and `EntityData` are empty, `Saves.WorldDataReady` is false, and what is written there is dropped at the load, except

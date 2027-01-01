@@ -1941,13 +1941,13 @@
   },
   "modelroom": {
     "models": "Alcuni modelli non possono essere mostrati.",
-    "models_why": "Il gioco non ha spazio per altri materiali.",
+    "models_why": "Il gioco non ha spazio per i materiali di altri modelli.",
     "textures": "Alcune texture restano sfocate.",
-    "textures_why": "Il gioco non ha spazio per altre texture con tutti i dettagli.",
-    "affected": "Interessati: {names}",
-    "also": "Interessati anche: {names}",
+    "textures_why": "Il gioco non ha spazio per altre texture a piena risoluzione.",
+    "affected": "Riguarda: {names}",
+    "also": "Riguarda anche: {names}",
     "others": "modelli del gioco o di altre mod",
-    "others_too": "{names} e modelli del gioco o di altre mod",
+    "others_too": "{names}, oltre a modelli del gioco o di altre mod",
     "hint": "Per fare spazio, disattiva le mod di cui puoi fare a meno e riavvia il gioco."
   },
   "modstart": {

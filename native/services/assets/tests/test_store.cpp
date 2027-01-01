@@ -2275,7 +2275,27 @@ void run_file_reload_race_tests() {
     check(!bad.load() && FakeFile::open == 0, "file.race: reads during unload and reload saw whole blobs, and every file was closed");
 }
 
+// GUIDs a mod numbered itself (7e57ab1e-...-000000000001, ...2): a table looks at the low bits of the hash, so those have to differ.
+template <class K, class Hash>
+size_t fullest_bucket(bool from_the_end) {
+    std::vector<size_t> in(4096);
+    for (uint32_t i = 0; i < in.size(); ++i) {
+        K k{};
+        std::memset(k.g, 0x7e, sizeof k.g);
+        for (int b = 0; b < 4; ++b) k.g[from_the_end ? 15 - b : b] = static_cast<uint8_t>(i >> (8 * b));
+        ++in[Hash{}(k) % in.size()];
+    }
+    return *std::max_element(in.begin(), in.end());
+}
+void numbered_guids() {
+    for (bool end : {true, false}) {
+        check(fullest_bucket<Key, KeyHash>(end) < 16, "numbered GUIDs: 4,096 keys spread over 4,096 buckets");
+        check(fullest_bucket<Guid16, GuidHash>(end) < 16, "numbered GUIDs: 4,096 GUIDs spread over 4,096 buckets");
+    }
+}
+
 int main(int argc, char** argv) {
+    numbered_guids();
     KilnApi api{};
     api.log = log_line;
     api.service = fake_service;
@@ -3099,6 +3119,17 @@ int main(int argc, char** argv) {
               "texture shapes: an archive package owns its new content without an asset registration");
         check(sources.blobs.at({ph.size, ph.hash0, ph.hash1, ph.hash2}) == "beta.mod",
               "texture shapes: a service's named mod owns its picture");
+        {  // the limit on streamed textures asks who serves a blob, replacements too: of two mods the first by name
+            const auto name = [&](const KilnContentHash& h) {
+                const auto served = store_served_names();
+                const auto it = served.find({h.size, h.hash0, h.hash1, h.hash2});
+                return it == served.end() ? std::string("nobody") : it->second;
+            };
+            check(name(added) == "alpha.mod" && name(ph) == "beta.mod" && name(sh) == "nobody", "texture limit: who serves a blob");
+            check(op_blob_override(301, &ph, picture.data(), picture.size()) == KILN_OK && name(ph) == "alpha.mod",
+                  "texture limit: two mods serve it, the first by name");
+            check(op_blob_remove(301, &ph) == KILN_OK && name(ph) == "beta.mod", "texture limit: one of them took it back");
+        }
         check(op_blob_override(302, &sh, stock.data(), stock.size()) == KILN_OK, "memory: effect data of kiln.vfx's own");
         auto now = held();
         check(now.at("cooked").get<uint64_t>() - before.at("cooked").get<uint64_t>() == 1000 &&

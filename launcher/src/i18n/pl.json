@@ -11617,6 +11617,14 @@
         "texture": "Pierwsza, która się nie zmieściła: {texture}.",
         "mods": "Mody z największą liczbą tekstur efektów: {mods}."
       },
+      "streamed-textures": {
+        "title": "Niektóre tekstury z modów wyświetlają się jako jednolite: gra nie mieści ich więcej",
+        "text": "Twoje mody dodają więcej tekstur, niż gra może pomieścić (o {over} za dużo). Aby gra mogła się uruchomić, Kiln pokazuje w ich miejsce jednolite tekstury gry.",
+        "replaced": "Zastąpione tekstury, z ogólnej liczby w każdym modzie: {mods}.",
+        "stopsTitle": "Gra zatrzymuje się przy starcie: za dużo tekstur",
+        "stops": "Twoje mody dodają więcej tekstur, niż gra może pomieścić (o {over} za dużo), i Kiln nie mógł zrobić dla nich miejsca.",
+        "biggest": "Mody z największą liczbą tekstur: {mods}."
+      },
       "effect-data": {
         "title": "Niewidzialne efekty: brak miejsca na ich dane",
         "text": "Gra trzyma dane wszystkich wczytanych efektów w jednym bloku pamięci graficznej i nie wszystkie się zmieściły. Część efektów, z gry lub z moda, pozostaje niewidzialna.",
@@ -11712,6 +11720,10 @@
       "program-room": "Jeśli w kiln/config/content.json jest \"expandedRoom\": false, zmień to na true.\nZaktualizuj Kiln i mody, a potem uruchom grę ponownie.\nJeśli zaklęcia lub wzmocnienia nadal nic nie robią, wyślij z Kiln raport pomocy, abyśmy zobaczyli dlaczego.",
       "windows-blocked": "Sprawdź, czy jest nowsza wersja moda, do którego należy plik, i zaktualizuj go.\nJeśli Windows zablokuje także tę wersję, podaj autorowi moda nazwę pliku. Jeśli to plik samego Kiln, wyślij nam z Kiln raport dla wsparcia.\nJeśli tym komputerem zajmuje się ktoś inny, zapytaj tę osobę.",
       "effect-textures": "Nie musisz nic robić: pominięty efekt może pojawić się przy następnym odtworzeniu.\nZaktualizuj mody: nowsza wersja może mieć mniejsze tekstury.\nJeśli efekty nadal są niewidzialne, uruchom grę ponownie. Jeśli to nie pomoże, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
+      "streamed-textures": {
+        "plain": "Aby odzyskać tekstury, wyłącz kilka modów z dużą liczbą tekstur.\nŚwiat wczytany bez moda traci przedmioty, które ten mod dodał, więc najpierw zrób kopię świata.",
+        "stops": "Wyłącz kilka modów z dużą liczbą tekstur i uruchom grę ponownie.\nŚwiat wczytany bez moda traci przedmioty, które ten mod dodał, więc najpierw zrób kopię świata."
+      },
       "effect-data": "Zamknij grę i uruchom ją ponownie.\nZaktualizuj Kiln i mody.\nJeśli efekty nadal są niewidzialne, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "missing-content": {
         "copied": "Zamknij grę albo zatrzymaj serwer. Nie graj wcześniej dalej w tym świecie: kopia nie zawiera niczego, co dzieje się później.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nNa stronie zapisów (dla serwera: na jego stronie Kopie zapasowe) przywróć kopię oznaczoną „kopia ochronna treści z modów”. Przywraca tylko ten świat.\nUruchom ponownie przez Kiln.",
@@ -12631,6 +12643,33 @@
     },
     "askAgain": "Pytaj znowu",
     "failed": "Nie udało się włączyć modów, więc gra nie wystartowała"
+  },
+  "olderKiln": {
+    "title": {
+      "one": "Kiln {version} nie ma miejsca na ten świat",
+      "few": "Kiln {version} nie ma miejsca na te światy",
+      "many": "Kiln {version} nie ma miejsca na te światy",
+      "other": "Kiln {version} nie ma miejsca na te światy"
+    },
+    "titleUnknown": {
+      "one": "Starszy Kiln może nie mieć miejsca na ten świat",
+      "few": "Starszy Kiln może nie mieć miejsca na te światy",
+      "many": "Starszy Kiln może nie mieć miejsca na te światy",
+      "other": "Starszy Kiln może nie mieć miejsca na te światy"
+    },
+    "noName": "Świat {id}",
+    "onServer": "{world}, na serwerze {server}",
+    "items": "Rodzaje przedmiotów, które miał z modami: {had:N0}. Kiln {version} ma miejsce na {room:N0}. Stosy pozostałych mogą zniknąć ze skrzyń i plecaków, a następny zapis z tym Kiln sprawi, że nie da się tego cofnąć.",
+    "placed": "Różne rzeczy, które w nim stoją: {had:N0}. Kiln {version} nie potrafi zapisać świata, w którym jest ich więcej niż {room:N0}. To, co jest w nim teraz, zostanie, ale nic, co zrobisz tam z tym Kiln, się nie zachowa, a gra lub serwer może się zatrzymać przy pierwszym zapisie. Aby grać tam dalej, przed powrotem usuń część rzeczy, tak aby różnych zostało najwyżej {room:N0}.",
+    "list": "Różne rzeczy do zbudowania i spotkania, które miał z modami: {had:N0}. Kiln {version} ma miejsce na {room:N0}. To, co powstało z pozostałych, może zniknąć, a następny zapis z tym Kiln sprawi, że nie da się tego cofnąć.",
+    "needs": "Potrzebuje Kiln {kiln} lub nowszego.",
+    "switchGame": "Starszy launcher wstawi do twojej gry Kiln {version} przy następnym Graj.",
+    "switchServer": "Serwer zachowuje swój Kiln, dopóki nie zainstalujesz na nim innego, a starszy launcher może przed tym nie zapytać.",
+    "copyGame": "„{button}” kopiuje twoje światy i twoje własne postacie. Tego, co inni gracze stracą z plecaków, nie da się odzyskać z tej kopii: plecaki są zapisywane razem z postaciami.",
+    "copyServer": "„{button}” kopiuje świat serwera. Tego, co zniknie z plecaków postaci, które gracze trzymają na własnych komputerach, nie da się odzyskać z tej kopii.",
+    "stay": "Zostań przy Kiln {version}",
+    "backup": "Zrób kopię i wróć",
+    "back": "Wróć bez kopii"
   },
   "memoryNotice": {
     "statLabel": "Pamięć",

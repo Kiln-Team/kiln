@@ -62,6 +62,29 @@ are translated into the launcher's eleven built-in languages. Dedicated servers 
   controls the pre-Play note and Windows commit confirm, and can also be turned off via "Don't show again" on the note;
   the profile breakdown stays visible either way.
 
+## Going back to a Kiln without room for a world (since 1.0.6)
+
+Kiln notes beside a world when only a newer Kiln has room for it
+([services/saves.md](../services/saves.md#the-oldest-kiln-that-holds-a-world)). Before an older one goes in, the launcher asks once
+(`components/OlderKilnDialog.tsx`, `confirmStepBack` in `shell/sfiWarnings.ts`): each world by name, and what that Kiln does to it. The answers, in this order:
+
+- **Stay on Kiln X**, preselected. Escape and the controller's B close the window without going back either.
+- **Back up and go back**: a backup as on Saves (worlds and the characters on this PC), or as on a server's Backups page (its world), then the older
+  Kiln. A backup that fails goes nowhere: the window stays and says why. The window says what such a copy can't bring back: what
+  other players lose from their backpacks is saved with their characters.
+- **Go back without a backup.**
+
+It is asked at every way back: a version picked on Runtime, **Roll back**, Play's own step back to the launcher's Kiln (there **Stay** starts the game with
+the newer Kiln), **Update Kiln** with an older version on a server on this PC (before the server is stopped), and the switch from the beta to the release. That switch asks
+before anything is saved or downloaded, because the older launcher that comes may not know these notes: it looks at every game and every server on this PC, and
+asks the update source which Kiln would come. If that can't be learned, the window says only which Kiln each world needs.
+
+- Nothing is asked when every world fits, on the way up, and for a game whose Kiln is already older than its world needs.
+- Not covered: a rented server and one on another machine (the note lies there), the saves a profile with **Own saves** keeps aside while another profile is
+  active, and a character that carries such items but only played on somebody else's server.
+- The backend asks again by itself: `runtime_install`, `runtime_rollback` and `server_deploy` refuse with `consent_required` (`detail.kind` `olderKiln`) unless `olderAnyway` is set.
+  The AI assistants' `server_deploy` never sets it.
+
 ## A mod your world needs is switched off (since 1.0.5)
 
 A world can have things in it from a mod: chairs, chests, lamps. When such a mod is switched off in the profile, Play

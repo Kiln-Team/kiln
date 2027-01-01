@@ -26,6 +26,9 @@
 #include "loading_window.h"
 #include "saves_loading_internal.h"
 #include "furniture.h"
+#include "save_templates.h"
+#include "save_templates_arm.h"
+#include "saves_templates_internal.h"
 #include "../shutdown_line.h"
 #include "../world/kiln_world_lifetime_internal.h"
 #include <intrin.h>
@@ -318,6 +321,7 @@ uint64_t g_seq = 0;
 KilnSavesStatus g_st{};
 std::filesystem::path g_world_file;
 uint64_t g_current_save_seq = 0;  // SAVING seq of the save in progress
+ksaves::templates::Needed g_templates_needed;  // its own lock
 double g_accepted_mono = 0;
 uint32_t g_current_reason = 0;
 uint64_t g_autosaves_logged = 0;
@@ -677,6 +681,7 @@ void on_write_before(gf::saves::save2WriteWorld::BeforeEvent& ev) {
     if (tl_write_staged.depth < WriteStack::kMax) {
         tl_write_staged.frames[tl_write_staged.depth++] = WriteFrame{ev.save2, staged};
     }
+    ksaves::templates::write_begins();
 }
 
 void on_write_after(gf::saves::save2WriteWorld::AfterEvent& ev) {
@@ -684,6 +689,7 @@ void on_write_after(gf::saves::save2WriteWorld::AfterEvent& ev) {
     if (tl_write_staged.depth > 0 && tl_write_staged.frames[tl_write_staged.depth - 1].save2 == ev.save2) {
         staged = tl_write_staged.frames[--tl_write_staged.depth].staged;
     }
+    const uint32_t templates = ksaves::templates::write_ends();
     if (ev.cancelled()) return;
     const auto save2 = reinterpret_cast<uintptr_t>(ev.save2);
     g_save2.store(save2);
@@ -727,6 +733,7 @@ void on_write_after(gf::saves::save2WriteWorld::AfterEvent& ev) {
         dur = g_accepted_mono > 0 ? mono_ms() - g_accepted_mono : 0;
         ev.duration_ms = dur;
         ev.save_seq = save_seq = g_current_save_seq;
+        if (result == 0) g_templates_needed.put(save_seq, templates);  // before the event: whoever hears of the write can ask
         seq = push_event(ev);
         g_last_write_worked = result == 0;
         enlarged = g_enlarged;
@@ -818,8 +825,8 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
     g_inst.store(inst);
     uint8_t valid = 0;
     uint16_t slot = 0;
-    if (rd(inst + static_cast<uintptr_t>(O.inst_slot_valid), &valid) && valid)
-        rd(inst + static_cast<uintptr_t>(O.inst_slot_valid - 2), &slot);
+    const bool valid_read = rd(inst + static_cast<uintptr_t>(O.inst_slot_valid), &valid);
+    if (valid_read && valid) rd(inst + static_cast<uintptr_t>(O.inst_slot_valid - 2), &slot);
     const uintptr_t save2 = save2_of(inst);
     if (save2) g_save2.store(save2);
     uint8_t guid[16]{};
@@ -833,6 +840,8 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
     ksaves::WorldSize size{};
     const bool sized = g_can_buffer && hdr && ksaves::read_world_size(file, &size);
     bool new_world = false;
+    const bool adventure =
+        kiln::saves::adventure_world(g_client, valid_read, valid, have, !zero16(guid), rev, s2slot);
     {
         std::lock_guard lk(g_mu);
         if (sized) g_fit = size;
@@ -847,6 +856,7 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
         ev.world_unix = compatible ? h.unix_s : 0;
         new_world = kiln::saves::new_world_file(file, hdr, have, rev, !zero16(guid));
         if (new_world) ev.flags |= KILN_SAVE_EVENT_NEW_WORLD;
+        if (adventure) ev.flags |= KILN_SAVE_EVENT_ADVENTURE;
         if (have && !zero16(guid)) {
             ev.flags |= KILN_SAVE_EVENT_HAS_GUID;
             std::memcpy(ev.world_guid, guid, 16);
@@ -865,11 +875,11 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
         g_st.state = KILN_SAVES_STATE_RUNNING;
     }
     logf(KILN_LOG_INFO, "saves: world loaded: slot 0x%04x (%s), %s, revision %u (memory %s, header %s rev %u), "
-         "step %llu, server thread %lu%s%s",
+         "step %llu, server thread %lu%s%s%s",
          slot, file.empty() ? "?" : u8s(file.filename()).c_str(), have ? guid_text(guid).c_str() : "guid ?", rev,
          have ? "ok" : "unreadable", hdr ? "ok" : "missing", h.revision, static_cast<unsigned long long>(g_step.load()),
          GetCurrentThreadId(), g_api->on_tick_thread() ? " (tick thread)" : " (NOT the tick thread)",
-         new_world ? ", a new world" : "");
+         new_world ? ", a new world" : "", adventure ? ", an adventure" : "");
 }
 
 // ---- what a load needs before the game reads it (KILN_SAVE_EVENT_LOADING; docs/re/saves.md) ----
@@ -1341,12 +1351,17 @@ void KILN_CALL t_loading_done(uint64_t seq) { g_loading.done(seq); }
 const KilnSavesLoadingInternalApi kLoadingTable = {{sizeof(KilnSavesLoadingInternalApi), KILN_SAVES_LOADING_INTERNAL_VERSION},
                                                    sizeof(KilnSavesLoadingInternalApi), 0, &t_loading_begin, &t_loading_done};
 
+// kiln.internal.saves.templates (saves_templates_internal.h): Kiln.Saves asks what a written save needed.
+int32_t KILN_CALL t_templates_needed(uint64_t save_seq, uint32_t* count) { return count && g_templates_needed.get(save_seq, count) ? 1 : 0; }
+const KilnSavesTemplatesInternalApi kTemplatesTable = {{sizeof(KilnSavesTemplatesInternalApi), KILN_SAVES_TEMPLATES_INTERNAL_VERSION},
+                                                       sizeof(KilnSavesTemplatesInternalApi), 0, &t_templates_needed};
+
 // kiln.internal.saves.furniture (saves_furniture_internal.h): furniture the game has that holds items; null until the start has looked at the build.
 const KilnSavesFurnitureInternalApi* g_furniture = nullptr;
 
 // Kiln-internal tables for Kiln's managed services, handed over by name (Kiln's own services may resolve kiln.internal.*
 // names; the managed host may not): the Gate's two (0.2.0-dev.32), resolved through this service's KilnApi; this
-// service's own kiln.internal.saves.io (saves-io), .loading and .furniture, for Kiln.Saves; and kiln.world's
+// service's own kiln.internal.saves.io (saves-io), .loading, .furniture and .templates, for Kiln.Saves; and kiln.world's
 // kiln.internal.world.lifetime, whose retired() tells Kiln.Saves why a world object left. No other name.
 const void* KILN_CALL t_gate_table(KilnStr name, uint32_t min_version) {
     static std::atomic<const void*> records{nullptr}, net{nullptr};
@@ -1356,6 +1371,8 @@ const void* KILN_CALL t_gate_table(KilnStr name, uint32_t min_version) {
         return min_version <= KILN_SAVES_LOADING_INTERNAL_VERSION ? &kLoadingTable : nullptr;
     if (n == KILN_SAVES_FURNITURE_INTERNAL_SERVICE)
         return min_version <= KILN_SAVES_FURNITURE_INTERNAL_VERSION ? g_furniture : nullptr;
+    if (n == KILN_SAVES_TEMPLATES_INTERNAL_SERVICE)
+        return min_version <= KILN_SAVES_TEMPLATES_INTERNAL_VERSION ? &kTemplatesTable : nullptr;
     if (n == KILN_WORLD_LIFETIME_INTERNAL_SERVICE) {  // asked for each time: kiln.world publishes it, when it runs
         const void* t = g_api ? g_api->service(KilnStr{n.data(), n.size()}, KILN_WORLD_LIFETIME_INTERNAL_VERSION) : nullptr;
         return t && static_cast<const KilnServiceHeader*>(t)->version >= min_version ? t : nullptr;
@@ -1507,6 +1524,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                               &kTerrainTable) != KILN_OK)
         logf(KILN_LOG_WARN, "saves: kiln.build can't report its terrain pass; the save-size line comes without it");
     g_furniture = ksaves::furniture::start(api, owner);
+    ksaves::templates::start(api, owner);
     KilnHandle h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);
     g_log_time = static_cast<const KilnLogApi*>(api->service(KilnStr{KILN_LOG_SERVICE, sizeof(KILN_LOG_SERVICE) - 1}, 1));

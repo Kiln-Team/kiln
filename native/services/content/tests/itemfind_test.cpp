@@ -352,7 +352,7 @@ bool guid_parse(const std::string& s, uint8_t out[16]) {
 }
 std::string guid_text(const uint8_t*) { return "00000000-0000-0000-0000-000000000000"; }
 bool rd(uintptr_t p, void* out, size_t n) {
-    if (!p) return false;
+    if (p < 0x10000) return false;  // never mapped on Windows; the registries here are such numbers (kReg)
     std::memcpy(out, reinterpret_cast<const void*>(p), n);
     return true;
 }

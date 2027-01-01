@@ -8265,6 +8265,8 @@ managed	Kiln.Blocks	Kiln.BoneSetBlock.Female.get -> Kiln.BoneSetFemaleBlock?	1.0
 managed	Kiln.Blocks	Kiln.BoneSetBlock.Female.init -> void	1.0.4	1.0.0
 managed	Kiln.Blocks	Kiln.BoneSetBlock.FollowProportions.get -> bool	1.0.4	1.0.0
 managed	Kiln.Blocks	Kiln.BoneSetBlock.FollowProportions.init -> void	1.0.4	1.0.0
+managed	Kiln.Blocks	Kiln.BoneSetBlock.FollowSprings.get -> string?	1.0.5	1.0.5
+managed	Kiln.Blocks	Kiln.BoneSetBlock.FollowSprings.init -> void	1.0.5	1.0.5
 managed	Kiln.Blocks	Kiln.BoneSetBlock.Model.get -> string!	1.0.4	1.0.0
 managed	Kiln.Blocks	Kiln.BoneSetBlock.Model.init -> void	1.0.4	1.0.0
 managed	Kiln.Blocks	Kiln.BoneSetBlock.Name.get -> string?	1.0.4	1.0.0
@@ -14881,6 +14883,8 @@ managed	Kiln.Blocks	Kiln.VfxBlock.Equals(Kiln.VfxBlock? other) -> bool	<=0.2.0-d
 managed	Kiln.Blocks	Kiln.VfxBlock.GameSpriteModule.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.VfxBlock.Light.get -> Kiln.LightBlock?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.VfxBlock.Light.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	Kiln.VfxBlock.Load.get -> Kiln.VfxLoad?	1.0.5	1.0.5
+managed	Kiln.Blocks	Kiln.VfxBlock.Load.init -> void	1.0.5	1.0.5
 managed	Kiln.Blocks	Kiln.VfxBlock.Particles.get -> System.Collections.Generic.IReadOnlyList<Kiln.ParticleBlock!>?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.VfxBlock.Particles.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.VfxBlock.Sound.get -> string?	<=0.2.0-dev.26	<=0.2.1
@@ -14894,6 +14898,10 @@ managed	Kiln.Blocks	Kiln.VfxBlockStatus	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.VfxBlockStatus.NotHere = 2 -> Kiln.VfxBlockStatus	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.VfxBlockStatus.Pending = 1 -> Kiln.VfxBlockStatus	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.VfxBlockStatus.Registered = 0 -> Kiln.VfxBlockStatus	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	Kiln.VfxLoad	1.0.5	1.0.5
+managed	Kiln.Blocks	Kiln.VfxLoad.Auto = 0 -> Kiln.VfxLoad	1.0.5	1.0.5
+managed	Kiln.Blocks	Kiln.VfxLoad.Play = 2 -> Kiln.VfxLoad	1.0.5	1.0.5
+managed	Kiln.Blocks	Kiln.VfxLoad.Start = 1 -> Kiln.VfxLoad	1.0.5	1.0.5
 managed	Kiln.Blocks	Kiln.VfxParameterBlock	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.VfxRange	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.VfxRange.Deconstruct(out float Min, out float Max) -> void	<=0.2.0-dev.26	<=0.2.1
@@ -65169,6 +65177,23 @@ managed	Kiln.Vfx	Kiln.VfxLayout.Parameters.get -> System.Collections.Generic.IRe
 managed	Kiln.Vfx	Kiln.VfxLayout.SizeParameter.get -> Kiln.VfxParameterInfo?	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Vfx	Kiln.VfxLayout.TintParameter.get -> Kiln.VfxParameterInfo?	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Vfx	Kiln.VfxLayout.Vfx.get -> System.Guid	0.2.0-dev.32.37	0.2.56
+managed	Kiln.Vfx	Kiln.VfxLoadInfo	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadInfo.Equals(Kiln.VfxLoadInfo other) -> bool	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadInfo.Held.get -> bool	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadInfo.Held.init -> void	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadInfo.PictureBytes.get -> long?	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadInfo.PictureBytes.init -> void	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadInfo.Pictures.get -> int?	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadInfo.Pictures.init -> void	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadInfo.PreparedSeconds.get -> float	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadInfo.PreparedSeconds.init -> void	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadInfo.State.get -> Kiln.VfxLoadState	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadInfo.State.init -> void	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadInfo.VfxLoadInfo() -> void	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadState	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadState.Loaded = 2 -> Kiln.VfxLoadState	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadState.Loading = 1 -> Kiln.VfxLoadState	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxLoadState.Unloaded = 0 -> Kiln.VfxLoadState	1.0.5	1.0.5
 managed	Kiln.Vfx	Kiln.VfxMoveResult	0.2.0-dev.32.12	0.2.40
 managed	Kiln.Vfx	Kiln.VfxMoveResult.Attached = 3 -> Kiln.VfxMoveResult	0.2.0-dev.32.12	0.2.40
 managed	Kiln.Vfx	Kiln.VfxMoveResult.Invalid = 4 -> Kiln.VfxMoveResult	0.2.0-dev.32.12	0.2.40
@@ -65228,6 +65253,23 @@ managed	Kiln.Vfx	Kiln.VfxParams.TryGet(string! name, out bool value) -> bool	0.2
 managed	Kiln.Vfx	Kiln.VfxParams.TryGet(string! name, out float value) -> bool	0.2.0-dev.33.23	0.2.71
 managed	Kiln.Vfx	Kiln.VfxParams.TryGet(string! name, out int value) -> bool	0.2.0-dev.33.23	0.2.71
 managed	Kiln.Vfx	Kiln.VfxParams.VfxParams() -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Vfx	Kiln.VfxPictureUse	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.Equals(Kiln.VfxPictureUse other) -> bool	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.FreeBytes.get -> long	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.FreeBytes.init -> void	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.HeldBytes.get -> long	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.HeldBytes.init -> void	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.ModBytes.get -> long	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.ModBytes.init -> void	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.PoolBytes.get -> long	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.PoolBytes.init -> void	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.Slots.get -> int	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.Slots.init -> void	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.SlotsUsed.get -> int	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.SlotsUsed.init -> void	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.TakesTurns.get -> bool	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.TakesTurns.init -> void	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxPictureUse.VfxPictureUse() -> void	1.0.5	1.0.5
 managed	Kiln.Vfx	Kiln.VfxPoolUse	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Vfx	Kiln.VfxPoolUse.Deconstruct(out int Running, out int Max, out int Peak) -> void	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Vfx	Kiln.VfxPoolUse.Equals(Kiln.VfxPoolUse other) -> bool	0.2.0-dev.33.28	0.2.74
@@ -65290,6 +65332,8 @@ managed	Kiln.Vfx	Kiln.VfxUsage.Effects.init -> void	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Vfx	Kiln.VfxUsage.Equals(Kiln.VfxUsage other) -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Vfx	Kiln.VfxUsage.Instances.get -> Kiln.VfxPoolUse	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Vfx	Kiln.VfxUsage.Instances.init -> void	0.2.0-dev.33.28	0.2.74
+managed	Kiln.Vfx	Kiln.VfxUsage.Pictures.get -> Kiln.VfxPictureUse?	1.0.5	1.0.5
+managed	Kiln.Vfx	Kiln.VfxUsage.Pictures.init -> void	1.0.5	1.0.5
 managed	Kiln.Vfx	Kiln.VfxUsage.Simulating.get -> Kiln.VfxPoolUse	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Vfx	Kiln.VfxUsage.Simulating.init -> void	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Vfx	Kiln.VfxUsage.VfxUsage() -> void	0.2.0-dev.33.28	0.2.74
@@ -65344,9 +65388,11 @@ managed	Kiln.Vfx	override Kiln.VfxInfo.Equals(object? obj) -> bool	<=0.2.0-dev.2
 managed	Kiln.Vfx	override Kiln.VfxInfo.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Vfx	override Kiln.VfxInfo.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Vfx	override Kiln.VfxLayout.ToString() -> string!	0.2.0-dev.32.37	0.2.56
+managed	Kiln.Vfx	override Kiln.VfxLoadInfo.GetHashCode() -> int	1.0.5	1.0.5
 managed	Kiln.Vfx	override Kiln.VfxParameterInfo.Equals(object? obj) -> bool	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Vfx	override Kiln.VfxParameterInfo.GetHashCode() -> int	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Vfx	override Kiln.VfxParameterInfo.ToString() -> string!	0.2.0-dev.32.37	0.2.56
+managed	Kiln.Vfx	override Kiln.VfxPictureUse.GetHashCode() -> int	1.0.5	1.0.5
 managed	Kiln.Vfx	override Kiln.VfxPoolUse.GetHashCode() -> int	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Vfx	override Kiln.VfxStatus.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Vfx	override Kiln.VfxStatus.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
@@ -65415,6 +65461,7 @@ managed	Kiln.Vfx	static Kiln.Vfx.IsKnown(Kiln.VfxId vfx) -> bool	<=0.2.0-dev.26	
 managed	Kiln.Vfx	static Kiln.Vfx.IsPlaying(Kiln.VfxHandle h) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Vfx	static Kiln.Vfx.IsPreloaded(Kiln.VfxId vfx) -> bool	1.0.4	1.0.0
 managed	Kiln.Vfx	static Kiln.Vfx.Layout(Kiln.VfxId vfx) -> Kiln.VfxLayout?	0.2.0-dev.32.37	0.2.56
+managed	Kiln.Vfx	static Kiln.Vfx.LoadInfo(Kiln.VfxId vfx) -> Kiln.VfxLoadInfo?	1.0.5	1.0.5
 managed	Kiln.Vfx	static Kiln.Vfx.Move(Kiln.VfxHandle h, Kiln.WorldPosition to, System.Numerics.Quaternion? rotation = null) -> Kiln.VfxMoveResult	0.2.0-dev.32.12	0.2.40
 managed	Kiln.Vfx	static Kiln.Vfx.MoveAvailable.get -> bool	0.2.0-dev.32.12	0.2.40
 managed	Kiln.Vfx	static Kiln.Vfx.ParametersOf(Kiln.VfxHandle h) -> uint[]?	0.2.0-dev.33.28	0.2.74
@@ -65422,6 +65469,7 @@ managed	Kiln.Vfx	static Kiln.Vfx.PlayAt(Kiln.VfxId vfx, Kiln.WorldPosition at, S
 managed	Kiln.Vfx	static Kiln.Vfx.PlayFor(Kiln.EntityId player, Kiln.VfxId vfx, Kiln.WorldPosition at, Kiln.VfxParams? parameters = null, System.TimeSpan? lifetime = null) -> Kiln.VfxHandle	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Vfx	static Kiln.Vfx.PlayOn(Kiln.VfxId vfx, Kiln.EntityId entity, Kiln.Slot slot = Kiln.Slot.Root, Kiln.Offset offset = default(Kiln.Offset), Kiln.VfxParams? parameters = null, System.TimeSpan? lifetime = null, float radius = 0) -> Kiln.VfxHandle	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Vfx	static Kiln.Vfx.Preload(Kiln.VfxId vfx) -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Vfx	static Kiln.Vfx.Prepare(Kiln.VfxId vfx, float seconds = 30) -> bool	1.0.5	1.0.5
 managed	Kiln.Vfx	static Kiln.Vfx.ResourceBudget.get -> Kiln.CapacityQueryResult!	0.2.0-dev.29	0.2.4
 managed	Kiln.Vfx	static Kiln.Vfx.ScreenSlotOf(Kiln.EntityId body, Kiln.Slot slot, out Kiln.ScreenSlotState state, System.Numerics.Vector3 offset = default(System.Numerics.Vector3)) -> Kiln.ScreenSlot?	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Vfx	static Kiln.Vfx.Set(Kiln.VfxHandle h, string! parameter, Kiln.Color value) -> void	<=0.2.0-dev.26	<=0.2.1
@@ -65474,8 +65522,12 @@ managed	Kiln.Vfx	static Kiln.VfxId.operator !=(Kiln.VfxId left, Kiln.VfxId right
 managed	Kiln.Vfx	static Kiln.VfxId.operator ==(Kiln.VfxId left, Kiln.VfxId right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Vfx	static Kiln.VfxInfo.operator !=(Kiln.VfxInfo? left, Kiln.VfxInfo? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Vfx	static Kiln.VfxInfo.operator ==(Kiln.VfxInfo? left, Kiln.VfxInfo? right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Vfx	static Kiln.VfxLoadInfo.operator !=(Kiln.VfxLoadInfo left, Kiln.VfxLoadInfo right) -> bool	1.0.5	1.0.5
+managed	Kiln.Vfx	static Kiln.VfxLoadInfo.operator ==(Kiln.VfxLoadInfo left, Kiln.VfxLoadInfo right) -> bool	1.0.5	1.0.5
 managed	Kiln.Vfx	static Kiln.VfxParameterInfo.operator !=(Kiln.VfxParameterInfo? left, Kiln.VfxParameterInfo? right) -> bool	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Vfx	static Kiln.VfxParameterInfo.operator ==(Kiln.VfxParameterInfo? left, Kiln.VfxParameterInfo? right) -> bool	0.2.0-dev.32.37	0.2.56
+managed	Kiln.Vfx	static Kiln.VfxPictureUse.operator !=(Kiln.VfxPictureUse left, Kiln.VfxPictureUse right) -> bool	1.0.5	1.0.5
+managed	Kiln.Vfx	static Kiln.VfxPictureUse.operator ==(Kiln.VfxPictureUse left, Kiln.VfxPictureUse right) -> bool	1.0.5	1.0.5
 managed	Kiln.Vfx	static Kiln.VfxPoolUse.operator !=(Kiln.VfxPoolUse left, Kiln.VfxPoolUse right) -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Vfx	static Kiln.VfxPoolUse.operator ==(Kiln.VfxPoolUse left, Kiln.VfxPoolUse right) -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Vfx	static Kiln.VfxStatus.operator !=(Kiln.VfxStatus? left, Kiln.VfxStatus? right) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -65501,6 +65553,10 @@ managed	Kiln.Vfx	~override Kiln.VfxDrawDistance.Equals(object obj) -> bool	1.0.4
 managed	Kiln.Vfx	~override Kiln.VfxDrawDistance.ToString() -> string	1.0.4	1.0.0
 managed	Kiln.Vfx	~override Kiln.VfxHandle.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Vfx	~override Kiln.VfxId.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Vfx	~override Kiln.VfxLoadInfo.Equals(object obj) -> bool	1.0.5	1.0.5
+managed	Kiln.Vfx	~override Kiln.VfxLoadInfo.ToString() -> string	1.0.5	1.0.5
+managed	Kiln.Vfx	~override Kiln.VfxPictureUse.Equals(object obj) -> bool	1.0.5	1.0.5
+managed	Kiln.Vfx	~override Kiln.VfxPictureUse.ToString() -> string	1.0.5	1.0.5
 managed	Kiln.Vfx	~override Kiln.VfxPoolUse.Equals(object obj) -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Vfx	~override Kiln.VfxPoolUse.ToString() -> string	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Vfx	~override Kiln.VfxUsage.Equals(object obj) -> bool	0.2.0-dev.33.28	0.2.74
@@ -65660,6 +65716,7 @@ managed	Kiln.Visuals	Kiln.BoneSetInfo.AdjustableBones.get -> System.Collections.
 managed	Kiln.Visuals	Kiln.BoneSetInfo.Bones.get -> System.Collections.Generic.IReadOnlyList<string!>!	1.0.4	1.0.0
 managed	Kiln.Visuals	Kiln.BoneSetInfo.DisplayName.get -> string!	1.0.4	1.0.0
 managed	Kiln.Visuals	Kiln.BoneSetInfo.FemaleSprings.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringInfo!>!	1.0.4	1.0.0
+managed	Kiln.Visuals	Kiln.BoneSetInfo.FollowSprings.get -> string?	1.0.5	1.0.5
 managed	Kiln.Visuals	Kiln.BoneSetInfo.FollowingBones.get -> System.Collections.Generic.IReadOnlyList<string!>!	1.0.4	1.0.0
 managed	Kiln.Visuals	Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!	1.0.4	1.0.0
 managed	Kiln.Visuals	Kiln.BoneSetInfo.Mod.get -> string!	1.0.4	1.0.0
@@ -66428,6 +66485,24 @@ managed	Kiln.Visuals	Kiln.SpringInfo.Squash.get -> double	1.0.4	1.0.0
 managed	Kiln.Visuals	Kiln.SpringInfo.Stiffness.get -> double	1.0.4	1.0.0
 managed	Kiln.Visuals	Kiln.SpringInfo.Tilt.get -> double	1.0.4	1.0.0
 managed	Kiln.Visuals	Kiln.SpringInfo.Wind.get -> double	1.0.4	1.0.0
+managed	Kiln.Visuals	Kiln.SpringTuning	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.<Clone>$() -> Kiln.SpringTuning!	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.Damping.get -> float	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.Damping.init -> void	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.Equals(Kiln.SpringTuning? other) -> bool	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.GravityScale.get -> float	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.GravityScale.init -> void	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.Inertia.get -> float	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.Inertia.init -> void	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.SpringTuning() -> void	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.Squash.get -> float	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.Squash.init -> void	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.Stiffness.get -> float	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.Stiffness.init -> void	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.Strength.get -> float	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.Strength.init -> void	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.Tilt.get -> float	1.0.5	1.0.5
+managed	Kiln.Visuals	Kiln.SpringTuning.Tilt.init -> void	1.0.5	1.0.5
 managed	Kiln.Visuals	Kiln.StrandInfo	1.0.4	1.0.0
 managed	Kiln.Visuals	Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!	1.0.4	1.0.0
 managed	Kiln.Visuals	Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void	1.0.4	1.0.0
@@ -67776,6 +67851,9 @@ managed	Kiln.Visuals	override Kiln.SpringInertia.GetHashCode() -> int	1.0.4	1.0.
 managed	Kiln.Visuals	override Kiln.SpringInfo.Equals(object? obj) -> bool	1.0.4	1.0.0
 managed	Kiln.Visuals	override Kiln.SpringInfo.GetHashCode() -> int	1.0.4	1.0.0
 managed	Kiln.Visuals	override Kiln.SpringInfo.ToString() -> string!	1.0.4	1.0.0
+managed	Kiln.Visuals	override Kiln.SpringTuning.Equals(object? obj) -> bool	1.0.5	1.0.5
+managed	Kiln.Visuals	override Kiln.SpringTuning.GetHashCode() -> int	1.0.5	1.0.5
+managed	Kiln.Visuals	override Kiln.SpringTuning.ToString() -> string!	1.0.5	1.0.5
 managed	Kiln.Visuals	override Kiln.StrandInfo.Equals(object? obj) -> bool	1.0.4	1.0.0
 managed	Kiln.Visuals	override Kiln.StrandInfo.GetHashCode() -> int	1.0.4	1.0.0
 managed	Kiln.Visuals	override Kiln.StrandInfo.ToString() -> string!	1.0.4	1.0.0
@@ -67846,9 +67924,11 @@ managed	Kiln.Visuals	static Kiln.CharacterBody.Reset(Kiln.EntityId character) ->
 managed	Kiln.Visuals	static Kiln.CharacterBody.Set(Kiln.EntityId character, Kiln.BodyShape! shape) -> bool	1.0.4	1.0.0
 managed	Kiln.Visuals	static Kiln.CharacterBones.Clear(Kiln.EntityId character, string! bone) -> bool	1.0.4	1.0.0
 managed	Kiln.Visuals	static Kiln.CharacterBones.ClearAll(Kiln.EntityId character) -> void	1.0.4	1.0.0
+managed	Kiln.Visuals	static Kiln.CharacterBones.ClearSpringTuning(string! set, string? bone = null) -> void	1.0.5	1.0.5
 managed	Kiln.Visuals	static Kiln.CharacterBones.Clips.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneClipInfo!>!	1.0.4	1.0.0
 managed	Kiln.Visuals	static Kiln.CharacterBones.Drawn(Kiln.EntityId character, string! bone) -> Kiln.DrawnBone?	1.0.4	1.0.0
 managed	Kiln.Visuals	static Kiln.CharacterBones.GetSpringStrength(string! set) -> float	1.0.4	1.0.0
+managed	Kiln.Visuals	static Kiln.CharacterBones.GetSpringTuning(string! set, string? bone = null) -> Kiln.SpringTuning!	1.0.5	1.0.5
 managed	Kiln.Visuals	static Kiln.CharacterBones.Of(Kiln.EntityId character, string! bone) -> System.Collections.Generic.IReadOnlyList<(string! Mod, Kiln.BoneTurn! Turn)>!	1.0.4	1.0.0
 managed	Kiln.Visuals	static Kiln.CharacterBones.Play(Kiln.EntityId character, string! clip, Kiln.BonePlayOptions? options = null) -> bool	1.0.4	1.0.0
 managed	Kiln.Visuals	static Kiln.CharacterBones.PlayerSpringStrength.get -> float	1.0.4	1.0.0
@@ -67857,6 +67937,7 @@ managed	Kiln.Visuals	static Kiln.CharacterBones.Playing(Kiln.EntityId character)
 managed	Kiln.Visuals	static Kiln.CharacterBones.Set(Kiln.EntityId character, string! bone, Kiln.BoneTurn! turn) -> bool	1.0.4	1.0.0
 managed	Kiln.Visuals	static Kiln.CharacterBones.SetPlace(Kiln.EntityId character, string! clip, float place) -> bool	1.0.4	1.0.0
 managed	Kiln.Visuals	static Kiln.CharacterBones.SetSpringStrength(string! set, float strength) -> bool	1.0.4	1.0.0
+managed	Kiln.Visuals	static Kiln.CharacterBones.SetSpringTuning(string! set, Kiln.SpringTuning! tuning, string? bone = null) -> bool	1.0.5	1.0.5
 managed	Kiln.Visuals	static Kiln.CharacterBones.Sets.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneSetInfo!>!	1.0.4	1.0.0
 managed	Kiln.Visuals	static Kiln.CharacterBones.Stop(Kiln.EntityId character, string! clip, float? fade = null) -> bool	1.0.4	1.0.0
 managed	Kiln.Visuals	static Kiln.CharacterCatalog.AllColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!	1.0.4	1.0.0
@@ -68036,6 +68117,8 @@ managed	Kiln.Visuals	static Kiln.SpringInertia.operator !=(Kiln.SpringInertia le
 managed	Kiln.Visuals	static Kiln.SpringInertia.operator ==(Kiln.SpringInertia left, Kiln.SpringInertia right) -> bool	1.0.4	1.0.0
 managed	Kiln.Visuals	static Kiln.SpringInfo.operator !=(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool	1.0.4	1.0.0
 managed	Kiln.Visuals	static Kiln.SpringInfo.operator ==(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool	1.0.4	1.0.0
+managed	Kiln.Visuals	static Kiln.SpringTuning.operator !=(Kiln.SpringTuning? left, Kiln.SpringTuning? right) -> bool	1.0.5	1.0.5
+managed	Kiln.Visuals	static Kiln.SpringTuning.operator ==(Kiln.SpringTuning? left, Kiln.SpringTuning? right) -> bool	1.0.5	1.0.5
 managed	Kiln.Visuals	static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool	1.0.4	1.0.0
 managed	Kiln.Visuals	static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool	1.0.4	1.0.0
 managed	Kiln.Visuals	static Kiln.SwingingLine.operator !=(Kiln.SwingingLine? left, Kiln.SwingingLine? right) -> bool	0.2.0-dev.33.42	0.2.82
@@ -70575,6 +70658,7 @@ native	services/kiln_own_bones.h	services/kiln_own_bones.h:KilnOwnBonesApi:set_p
 native	services/kiln_own_bones.h	services/kiln_own_bones.h:KilnOwnBonesApi:set_sets	0.2.0-dev.33.34	0.2.79
 native	services/kiln_own_bones.h	services/kiln_own_bones.h:KilnOwnBonesApi:set_shapes	0.2.0-dev.33.46	0.2.86
 native	services/kiln_own_bones.h	services/kiln_own_bones.h:KilnOwnBonesApi:set_spring_strength	0.2.0-dev.33.46	0.2.86
+native	services/kiln_own_bones.h	services/kiln_own_bones.h:KilnOwnBonesApi:set_spring_tuning	1.0.5	1.0.5
 native	services/kiln_own_bones.h	services/kiln_own_bones.h:KilnOwnBonesApi:set_turns	0.2.0-dev.33.34	0.2.79
 native	services/kiln_own_bones.h	services/kiln_own_bones.h:KilnOwnBonesApi:status	0.2.0-dev.33.34	0.2.79
 native	services/kiln_pacing.h	services/kiln_pacing.h:KilnPacingApi:arm	0.2.0-dev.20	0.2.0
@@ -71536,9 +71620,12 @@ native	services/kiln_vfx.h	services/kiln_vfx.h:KilnVfxApi:get_culling	1.0.4	1.0.
 native	services/kiln_vfx.h	services/kiln_vfx.h:KilnVfxApi:get_param	0.2.0-dev.33.28	0.2.74
 native	services/kiln_vfx.h	services/kiln_vfx.h:KilnVfxApi:info	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_vfx.h	services/kiln_vfx.h:KilnVfxApi:is_registered	<=0.2.0-dev.10	<=0.2.0
+native	services/kiln_vfx.h	services/kiln_vfx.h:KilnVfxApi:load_info	1.0.5	1.0.5
 native	services/kiln_vfx.h	services/kiln_vfx.h:KilnVfxApi:move	0.2.0-dev.32.12	0.2.40
+native	services/kiln_vfx.h	services/kiln_vfx.h:KilnVfxApi:picture_use	1.0.5	1.0.5
 native	services/kiln_vfx.h	services/kiln_vfx.h:KilnVfxApi:play	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_vfx.h	services/kiln_vfx.h:KilnVfxApi:preload	<=0.2.0-dev.10	<=0.2.0
+native	services/kiln_vfx.h	services/kiln_vfx.h:KilnVfxApi:prepare	1.0.5	1.0.5
 native	services/kiln_vfx.h	services/kiln_vfx.h:KilnVfxApi:resource_budget	0.2.0-dev.29	0.2.4
 native	services/kiln_vfx.h	services/kiln_vfx.h:KilnVfxApi:set_culling	1.0.4	1.0.0
 native	services/kiln_vfx.h	services/kiln_vfx.h:KilnVfxApi:set_param	<=0.2.0-dev.10	<=0.2.0

@@ -42,12 +42,18 @@ struct Key {  // the game's ResourceId without its 8 reserved bytes
     bool operator==(const Key& o) const { return std::memcmp(this, &o, sizeof(Key)) == 0; }
 };
 static_assert(sizeof(Key) == 24);
+// A hash table looks at the low bits only, and GUIDs that were numbered by hand (...-000000000001) differ in the highest ones
+// alone: without this they all land in one bucket, and every rebuild of the served resources compares each with each.
+inline size_t low_bits_of_all(uint64_t h) {
+    h = (h ^ h >> 32) * 0xff51afd7ed558ccdull;
+    return static_cast<size_t>(h ^ h >> 32);
+}
 struct KeyHash {
     size_t operator()(const Key& k) const {
         uint64_t a, b;
         std::memcpy(&a, k.g, 8);
         std::memcpy(&b, k.g + 8, 8);
-        return static_cast<size_t>(a * 0x9E3779B97F4A7C15ull ^ b ^ (static_cast<uint64_t>(k.type) << 32 | k.part));
+        return low_bits_of_all(a * 0x9E3779B97F4A7C15ull ^ b ^ (static_cast<uint64_t>(k.type) << 32 | k.part));
     }
 };
 struct Guid16 {
@@ -59,7 +65,7 @@ struct GuidHash {
         uint64_t a, b;
         std::memcpy(&a, k.g, 8);
         std::memcpy(&b, k.g + 8, 8);
-        return static_cast<size_t>(a * 0x9E3779B97F4A7C15ull ^ b);
+        return low_bits_of_all(a * 0x9E3779B97F4A7C15ull ^ b);
     }
 };
 struct HashK {  // keen::ContentHash
@@ -170,7 +176,13 @@ struct ShapeSources {
 };
 void KILN_CALL store_texture_source(KilnStr mod, const KilnContentHash* hash);
 ShapeSources store_shape_sources();
+// Every blob Kiln serves for a mod, replacements too: of several mods' the first by name, the same at every start. Asked only by
+// a start near or over the game's limit on streamed textures (stream_limit.h).
+std::unordered_map<HashK, std::string, HashKHash> store_served_names();
 bool verify_content_map(std::string* why);  // the game's map reads the way hooks.cpp assumes
+// Whether this content is in the installed game: 1 yes, 0 no, -1 the game has not opened its content index yet, or it cannot be
+// read. Never asks the game for it.
+int game_blob_known(const HashK& h);
 bool ioring_gate_on();  // the game's I/O ring lookups are refused, so it reads through the queue Kiln serves (ioring_gate.h)
 // The start's I/O ring decision (assets.cpp, ioring_gate.h), made once at the first call (the game making its async IO):
 // true = Kiln serves files this start, so the game's I/O ring is hidden and Kiln's container joins its queue.

@@ -18,7 +18,7 @@ import { useT } from "../../i18n";
 import { TICKS } from "../ticks";
 import { sk, useServerEvents, useServers, type ServerInstanceX } from "./serverApi";
 import { flowRunning, retryFlow, runFlow, useServerFlows } from "./serverActions";
-import { backupFlow, kilnFlow, restartFlow, startFlow, stopServer } from "./serverFlows";
+import { backupFlow, installKiln, restartFlow, startFlow, stopServer } from "./serverFlows";
 import { kilnReinstallFor, kilnUpdateFor, newestServerBundle } from "./kilnUpdate";
 import { stoppedSince, useActivity } from "./activityLog";
 import { RecentActivity } from "./RecentActivity";
@@ -190,7 +190,7 @@ export default function ServersPage() {
       // an update, else (installed, nothing newer) Reinstall's own version, else an install of the newest
       const version = r.update ?? (r.kiln ? r.reinstall : null) ?? newest?.version;
       if (!version) return;
-      void runFlow(qc, r.srv.id, kilnFlow({ id: r.srv.id, name: r.srv.name, version, running: !!r.st?.pid, from: r.kiln }));
+      void installKiln(qc, { id: r.srv.id, name: r.srv.name, version, running: !!r.st?.pid, from: r.kiln });
     },
     console: (r) => nav(`/servers/${enc(r.srv.id)}/console`),
     duplicate: (r) => useDuplicate.getState().open(r.srv),
@@ -201,7 +201,7 @@ export default function ServersPage() {
     for (const r of need) {
       const version = r.update ?? newest?.version;
       if (!version) continue;
-      await runFlow(qc, r.srv.id, kilnFlow({ id: r.srv.id, name: r.srv.name, version, running: !!r.st?.pid, from: r.kiln }));
+      await installKiln(qc, { id: r.srv.id, name: r.srv.name, version, running: !!r.st?.pid, from: r.kiln });
     }
   };
   const names = Object.fromEntries(list.map((s) => [s.id, s.name]));

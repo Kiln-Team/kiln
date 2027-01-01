@@ -24,9 +24,9 @@ internal static class InteractRuntime
     private static readonly Dictionary<Guid, Bed> Beds = new();
     private static readonly Dictionary<Guid, Door> Doors = new();
     private static IDisposable? _tick, _attempts, _results, _teleports, _saved;
-    private static JsonObject? _spawns;
+    private static JsonObject? _spawns, _visit;
     private static string? _spawnFile, _pending;
-    private static int _pendingSession;
+    private static int _pendingSession, _visitSession;
     // set by tests: the open world's name, and whether a bed of this template stands there
     private static Func<string?>? _testWorld;
     private static Func<Guid, WorldPosition, bool>? _testStands;
@@ -248,6 +248,16 @@ internal static class InteractRuntime
         return (worlds[world] ??= new JsonObject()).AsObject();
     }
 
+    // Under Gate. The beds of the adventure that is open, by player; null in every other world. The game never saves an adventure, so
+    // its beds last as long as the visit. They are never in the file: an entry without a world waits there for a first save, and
+    // another world with the same bed on the same spot would claim it.
+    private static JsonObject? Visit()
+    {
+        if (!SavesRuntime.Adventure) return null;
+        if (_visit == null || _visitSession != SavesRuntime.Store.Session) (_visit, _visitSession) = (new(), SavesRuntime.Store.Session);
+        return _visit;
+    }
+
     // Each unsaved world has its own provisional key. Adopt only this session's beds, even if they aren't
     // visible during the save. A later session can recover an interrupted first save by matching a standing bed.
     internal static void SettleNewWorld(bool persist = true)
@@ -270,7 +280,7 @@ internal static class InteractRuntime
     /// <summary>Set by tests that run without a game: the file (read again), the open world's name and which beds stand in it. Null: the game's again.</summary>
     internal static void UseForTests(string? file, Func<string?>? world, Func<Guid, WorldPosition, bool>? stands)
     {
-        lock (Gate) (_spawnFile, _spawns, _pending, _testWorld, _testStands) = (file, null, null, world, stands);
+        lock (Gate) (_spawnFile, _spawns, _visit, _pending, _testWorld, _testStands) = (file, null, null, null, world, stands);
     }
 
     private static string? PlayerKey(EntityId guest)
@@ -288,8 +298,14 @@ internal static class InteractRuntime
 
     internal static void Remember(string key, WorldPosition at, Guid template, uint entity)
     {
+        var bed = new JsonObject { ["x"] = at.X, ["y"] = at.Y, ["z"] = at.Z, ["template"] = template.ToString(), ["entity"] = entity };
         lock (Gate)
         {
+            if (Visit() is { } visit)
+            {
+                visit[key] = bed;
+                return;
+            }
             if (Spawns() is not { } all) return;
             SettleNewWorld(persist: false);
             var world = WorldKey();
@@ -299,7 +315,7 @@ internal static class InteractRuntime
                 world = _pending ??= PendingPrefix + Guid.NewGuid().ToString("N");
             }
             else if (all[key] is JsonObject old && Standing(old, out _) != null) all.Remove(key);
-            BedsOf(all, world)[key] = new JsonObject { ["x"] = at.X, ["y"] = at.Y, ["z"] = at.Z, ["template"] = template.ToString(), ["entity"] = entity };
+            BedsOf(all, world)[key] = bed;
             Save();
         }
     }
@@ -335,6 +351,13 @@ internal static class InteractRuntime
     {
         lock (Gate)
         {
+            if (Visit() is { } visit)
+            {
+                if (visit[key] is not JsonObject mine) return null;
+                var here = Standing(mine, out var removed);
+                if (removed) visit.Remove(key);
+                return here;
+            }
             if (Spawns() is not { } all) return null;
             SettleNewWorld();
             var world = WorldKey() ?? _pending;

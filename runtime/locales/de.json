@@ -1702,14 +1702,14 @@
   },
   "modelroom": {
     "models": "Einige Modelle können nicht angezeigt werden.",
-    "models_why": "Das Spiel hat keinen Platz für weitere Materialien.",
+    "models_why": "Das Spiel hat keinen Platz für die Materialien weiterer Modelle.",
     "textures": "Einige Texturen bleiben unscharf.",
     "textures_why": "Das Spiel hat keinen Platz für weitere Texturen in voller Auflösung.",
     "affected": "Betroffen: {names}",
     "also": "Ebenfalls betroffen: {names}",
     "others": "Modelle aus dem Spiel oder anderen Mods",
     "others_too": "{names} sowie Modelle aus dem Spiel oder anderen Mods",
-    "hint": "Um Platz zu schaffen, schalte Mods aus, auf die du verzichten kannst, und starte das Spiel neu."
+    "hint": "Um Platz zu schaffen, deaktiviere Mods, auf die du verzichten kannst, und starte das Spiel neu."
   },
   "modstart": {
     "title": {

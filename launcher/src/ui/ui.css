@@ -383,7 +383,7 @@
 .k-modal-title { margin: 0; font-family: var(--k-font-display); font-weight: 600; font-size: 36px; line-height: .95; color: var(--k-name); }
 .k-modal-body { padding: 10px 24px 16px; overflow: auto; display: flex; flex-direction: column; gap: 14px; color: var(--k-text-1); font-size: 17px; }
 .k-modal-body p { margin: 0; }
-.k-modal-foot:has(.voxel-guard-backup) { flex-wrap: wrap; }
+.k-modal-foot:has(.voxel-guard-backup, .k-foot-wraps) { flex-wrap: wrap; }
 /* Hidden clash warnings with the optional old .hot cleanup (kiln#346): three actions, long in some languages */
 .k-modal-foot:has([data-testid="foreign-clash-clean-hot"]) { flex-wrap: wrap; }
 /* a footer of buttons alone: they go on a second line before one stands outside the dialog */

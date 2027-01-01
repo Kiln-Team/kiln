@@ -11057,6 +11057,14 @@
         "texture": "Als erste fehlte: {texture}.",
         "mods": "Mods mit den meisten Effekttexturen: {mods}."
       },
+      "streamed-textures": {
+        "title": "Einige Mod-Texturen erscheinen einfarbig: Mehr fasst das Spiel nicht",
+        "text": "Deine Mods bringen mehr Texturen mit, als das Spiel fassen kann ({over} zu viel). Damit das Spiel starten kann, zeigt Kiln an ihrer Stelle einfarbige Texturen des Spiels.",
+        "replaced": "Ersetzte Texturen, von allen Texturen des jeweiligen Mods: {mods}.",
+        "stopsTitle": "Das Spiel bricht beim Start ab: zu viele Texturen",
+        "stops": "Deine Mods bringen mehr Texturen mit, als das Spiel fassen kann ({over} zu viel), und Kiln konnte dafür keinen Platz schaffen.",
+        "biggest": "Mods mit den meisten Texturen: {mods}."
+      },
       "effect-data": {
         "title": "Effekte unsichtbar: kein Platz für ihre Daten",
         "text": "Das Spiel hält die Daten aller geladenen Effekte in einem einzigen Block Grafikspeicher, und nicht alle haben hineingepasst. Manche Effekte, vom Spiel oder von einem Mod, bleiben unsichtbar.",
@@ -11152,6 +11160,10 @@
       "program-room": "Steht in kiln/config/content.json \"expandedRoom\": false, ändere es auf true.\nAktualisiere Kiln und deine Mods und starte das Spiel neu.\nWirken Zauber oder Buffs dann immer noch nicht, sende einen Supportbericht aus Kiln, damit wir den Grund sehen.",
       "windows-blocked": "Sieh nach, ob es eine neuere Version der Mod gibt, zu der die Datei gehört, und aktualisiere sie.\nWenn Windows auch die blockiert, nenne dem Autor der Mod den Namen der Datei. Gehört die Datei zu Kiln selbst, schick uns aus Kiln einen Supportbericht.\nWenn sich jemand anders um diesen PC kümmert, frag dort nach.",
       "effect-textures": "Du musst nichts tun: Ein Effekt, der gefehlt hat, kann beim nächsten Abspielen wieder erscheinen.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Texturen.\nBleiben Effekte unsichtbar, starte das Spiel neu. Hilft das nicht, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
+      "streamed-textures": {
+        "plain": "Um die Texturen zurückzubekommen, schalte einige Mods mit vielen Texturen aus.\nEine Welt, die ohne einen Mod geladen wird, verliert die Gegenstände, die er hinzugefügt hat. Mach deshalb vorher eine Kopie deiner Welt.",
+        "stops": "Schalte einige Mods mit vielen Texturen aus und starte das Spiel neu.\nEine Welt, die ohne einen Mod geladen wird, verliert die Gegenstände, die er hinzugefügt hat. Mach deshalb vorher eine Kopie deiner Welt."
+      },
       "effect-data": "Beende das Spiel und starte es neu.\nAktualisiere Kiln und deine Mods.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "missing-content": {
         "copied": "Schließe das Spiel oder stoppe den Server. Spiele vorher nicht in dieser Welt weiter: Die Kopie enthält nichts von dem, was danach passiert.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nStelle auf der Seite Spielstände (bei einem Server: auf seiner Seite Sicherungen) die Kopie mit der Bezeichnung „Sicherheitskopie für Mod-Inhalte“ wieder her. Sie ersetzt nur diese Welt.\nStarte wieder über Kiln.",
@@ -12013,6 +12025,29 @@
     },
     "askAgain": "Wieder fragen",
     "failed": "Die Mods konnten nicht eingeschaltet werden, daher wurde das Spiel nicht gestartet"
+  },
+  "olderKiln": {
+    "title": {
+      "one": "Kiln {version} hat keinen Platz für diese Welt",
+      "other": "Kiln {version} hat keinen Platz für diese Welten"
+    },
+    "titleUnknown": {
+      "one": "Ein älteres Kiln hat vielleicht keinen Platz für diese Welt",
+      "other": "Ein älteres Kiln hat vielleicht keinen Platz für diese Welten"
+    },
+    "noName": "Welt {id}",
+    "onServer": "{world}, auf dem Server {server}",
+    "items": "Mit ihren Mods hatte sie {had:N0} Arten von Gegenständen, und Kiln {version} hat Platz für {room:N0}. Stapel der übrigen können aus Truhen und Rucksäcken verschwinden, und das nächste Speichern mit diesem Kiln macht das endgültig.",
+    "placed": "In ihr stehen {had:N0} verschiedene Dinge, und Kiln {version} kann keine Welt mit mehr als {room:N0} speichern. Was jetzt in ihr ist, bleibt, aber nichts, was dort mit diesem Kiln passiert, bleibt erhalten, und das Spiel oder der Server kann beim ersten Speichern stehen bleiben. Um dort weiterzuspielen, baue vor dem Zurückgehen Dinge ab, bis höchstens {room:N0} verschiedene übrig sind.",
+    "list": "Mit ihren Mods hatte sie {had:N0} verschiedene Dinge zum Bauen und Antreffen, und Kiln {version} hat Platz für {room:N0}. Was aus den übrigen entstanden ist, kann verschwinden, und das nächste Speichern mit diesem Kiln macht das endgültig.",
+    "needs": "Sie braucht Kiln {kiln} oder neuer.",
+    "switchGame": "Der ältere Launcher setzt beim nächsten Spielen Kiln {version} in dein Spiel ein.",
+    "switchServer": "Ein Server behält sein Kiln, bis du ein anderes auf ihm installierst, und der ältere Launcher fragt davor vielleicht nicht.",
+    "copyGame": "„{button}“ kopiert deine Welten und deine eigenen Charaktere. Was andere Spieler aus ihren Rucksäcken verlieren, lässt sich damit nicht zurückholen: Rucksäcke werden mit den Charakteren gespeichert.",
+    "copyServer": "„{button}“ kopiert die Welt des Servers. Was aus den Rucksäcken von Charakteren verschwindet, die bei den Spielern auf dem eigenen PC liegen, lässt sich damit nicht zurückholen.",
+    "stay": "Bei Kiln {version} bleiben",
+    "backup": "Sichern und zurückgehen",
+    "back": "Ohne Sicherung zurückgehen"
   },
   "memoryNotice": {
     "statLabel": "Speicher",
