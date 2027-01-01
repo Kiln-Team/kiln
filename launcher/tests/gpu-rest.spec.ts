@@ -90,6 +90,18 @@ test("a second screen: the launcher in sight without the focus keeps its picture
   await expect.poll(() => bigOnes(page), WAIT).toBe(0);
 });
 
+test("on the Deck the right stick counts as use: the pictures are back while the player reads", async ({ page }) => {
+  await page.clock.install();
+  await open(page, { deck: true, path: "/deck/browse/mod/busy-hands", seed: { ...seed, gallery: { "busy-hands": [still] } } });
+  await expect.poll(() => bigOnes(page), WAIT).toBeGreaterThanOrEqual(1);
+  const before = await bigOnes(page);
+  await game(page, true);
+  await page.clock.fastForward(61_000);
+  await expect.poll(() => bigOnes(page), WAIT).toBe(0);
+  await page.evaluate(() => (window as unknown as { __kilnMock: { emit: (n: string, v: unknown) => void } }).__kilnMock.emit("kiln://gamepad", { kind: "axis", axis: "ry", value: 0.5, device: "event9" }));
+  await expect.poll(() => bigOnes(page), WAIT).toBe(before);
+});
+
 test("a clip the player started plays on in sight, goes when the window is minimised, and plays again after it", async ({ page }) => {
   await page.clock.install();
   await open(page, { path: "/browse/mod/busy-hands", seed, clips: { [clipUrl]: readFileSync(new URL("./fixtures/kiln-clip.webm", import.meta.url)) } });

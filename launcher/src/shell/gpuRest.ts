@@ -87,6 +87,8 @@ function touched(e?: Event) {
     }, MAP_STAY_MS);
   }
 }
+/** The window is used in a way the page gets no event of its own for (the Deck's controller). */
+export const windowUsed = () => touched();
 const seen = () => { if (!pageHidden()) touched(); else if (!resting) restIn(LEFT_MS); };
 
 /** Once, at the start (main.tsx). It listens only while a client game is active. */
