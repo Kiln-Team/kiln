@@ -178,7 +178,23 @@
     "working": "Instalando…",
     "done": "{name} instalado",
     "failed": "No se instaló nada",
-    "pickOne": "Elige al menos un destino.",
+    "optional": {
+      "title": "Archivos opcionales",
+      "needs": "Necesita {names}",
+      "github": "Reemplaza {name} {version} de GitHub.",
+      "nexus": "Reemplaza {name} {version} de Nexus Mods.",
+      "file": "Reemplaza {name} {version} instalado desde un archivo.",
+      "newerKiln": "Necesita un Kiln más nuevo.",
+      "olderKiln": "Hecho para un Kiln anterior.",
+      "byHand": "La página del mod tiene más archivos para descargar a mano.",
+      "unknown": "No se pudieron comprobar los archivos opcionales ahora.",
+      "menu": "Archivos opcionales…",
+      "done": "Archivos opcionales de {name} cambiados",
+      "differ": "Solo en algunos lugares: {names}. Cada lugar conserva sus archivos hasta que marques o desmarques una casilla. A partir de ahí, las casillas valen para todos.",
+      "goes": "Quita: {names}",
+      "stay": "Sus archivos opcionales se quedan como están."
+    },
+    "pickOne": "Elige al menos un lugar.",
     "multi": {
       "installIn": {
         "one": "Instalar en {count} lugar",
@@ -200,7 +216,7 @@
         "other": "Falló en {count} lugares"
       },
       "alreadyHead": "Ya está ahí",
-      "asksHead": "Tiene una pregunta primero",
+      "asksHead": "Con una pregunta pendiente",
       "skippedHead": "No instalado",
       "changed": "Algo cambió aquí, así que no se instaló nada.",
       "lookAgain": "Volver a mirar",
@@ -225,9 +241,9 @@
       "of": "{done} de {total}",
       "resumed": "Continúa desde {at}",
       "itemOf": "{item} de {items}",
-      "etaSec": "quedan unos {n} s",
-      "etaMin": "quedan unos {n} min",
-      "etaHour": "quedan unas {h} h {m} min",
+      "etaSec": "aprox. {n} s más",
+      "etaMin": "aprox. {n} min más",
+      "etaHour": "aprox. {h} h {m} min más",
       "stalled": "Sin datos de kiln.nexus desde hace {seconds} segundos, Kiln sigue intentándolo",
       "stalledAny": "Sin datos desde hace {seconds} segundos, Kiln sigue intentándolo"
     }
