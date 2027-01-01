@@ -101,9 +101,9 @@ with a lab player; should work the same in a player's game, which nobody has see
   one that does not fit makes the table longer, at once: in a new world, in one that runs, for a mod that defines late and for
   a player who joins a server with more mods. Nobody has to load a world again.
 - **In `kiln.log`,** once for each time a world's table grew, which is at most twice, to 16,384 and then to 65,534:
-  `gamedata: a world's template table grew for the mods' templates: it takes 65534 now (13000 without Kiln)`. Once for each
-  such world of a server or a host, also what an older Kiln would do to it ("before you go back to a Kiln older than 1.1.2, make a
-  backup: ...").
+  `gamedata: a world's template table grew for the mods' templates: it takes 65534 now (13000 without Kiln)`. A server's or a
+  host's world with more than 16,384 templates also says once what an older Kiln would do to it ("before you go back to a Kiln older
+  than 1.1.2, make a backup: ...").
 - **A definition can wait for one step.** Past 16,384 the game's own map of the table has to grow as well, and that is safe only
   between two steps of the world: in a mod's `OnReady` or tick, for instance, or when the server's content reaches a player. A
   template defined in the middle of a step (a game function hook, an ECS program) is then `waiting` and registers at the world's next
@@ -121,8 +121,8 @@ with a lab player; should work the same in a player's game, which nobody has see
 - **Saves** name a template by its GUID, never by its place in this table. A world saved with a longer table loads without Kiln;
   what has a template that is gone is left out, as with any removed mod. Entities of a clone are kept by the same rule as the
   game's own ([spawn.md](spawn.md#what-a-restart-keeps): most kinds only inside a base).
-- **Back to an older Kiln, or the switch off.** Make a copy of the world first. A Kiln older than 1.1.2 has at most 16,384 places (13,000 in its
-  first start with these mods), the switch leaves 13,000. What is placed of a template without a place isn't in the world
+- **Back to an older Kiln, or the switch off.** Make a copy of the world first. A Kiln older than 1.1.2 has 16,384 places, about
+  3,900 of them for mods; the switch leaves 13,000, 546 for mods. What is placed of a template without a place isn't in the world
   there, with what is in it, and the next save makes that final: this Kiln doesn't get it back. In a test on a dedicated
   server with 24,000 templates, Kiln 1.0.5 kept 4,472 of 8,571 placed things. 1.0.5 copies the world before that save
   (`kiln/backups/new-build/`). Items and recipes too: [client.md](../client.md#going-back-to-a-kiln-older-than-112).

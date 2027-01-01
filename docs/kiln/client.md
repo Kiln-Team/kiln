@@ -230,9 +230,9 @@ and leaves them out of chests and bags at its next save. **Make a backup of your
 - Recipes past the 4,096th are only missing at their station. A craft in progress waits for its recipe; if someone picks another
   recipe there meanwhile, the ingredients of that one craft are gone.
 - **Templates** (creatures, chests, decoration and everything else that stands in a world) are the same story, with more than about
-  550 of them from mods: an older Kiln has 16,384 places at most, 13,000 in its first start, and the game has 12,454 templates of its
-  own. What is placed of a template without a place is left out of the world with what is in it, and the next save makes that final.
-  In a test with 24,000 templates, Kiln 1.0.5 kept 4,472 of 8,571 placed things.
+  3,900 of them from mods: an older Kiln has 16,384 places, and the game has 12,454 templates of its own. What is placed of a
+  template without a place is left out of the world with what is in it, and the next save makes that final. In a test with 24,000
+  templates, Kiln 1.0.5 kept 4,472 of 8,571 placed things.
 
 ## Profiles, chain loading, native mods
 On a client, the Kiln Launcher activates a **profile** by writing `<client>/kiln/profile.json`: the managed, native,

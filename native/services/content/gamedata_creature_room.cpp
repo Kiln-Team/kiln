@@ -367,11 +367,13 @@ void creature_room_tick(uint64_t step) {
     note_templates(*t);
     if (said.line) LOGI("%s", said.line->c_str());
     for (const std::string& warning : said.warnings) LOGW("%s", warning.c_str());
-    // Seen in a lab with 1.0.5: it makes at most 16,384 places, 13,000 in its first start, and the game leaves out the placed things
-    // whose template it does not have (docs/kiln/services/gamedata.md "Template room"). Said where the world is kept.
-    if (t->grown && active_kind() == KILN_WORLD_SERVER && !std::exchange(g_told_way_back, true))
-        LOGI("gamedata: before you go back to a Kiln older than 1.1.2, make a backup: it has room for fewer templates, and the game leaves "
-             "out what is placed of the others, with what is in it, at its next save");
+    // Seen in a lab with 1.0.5: the game leaves out the placed things whose template does not fit there
+    // (docs/kiln/services/gamedata.md "Template room"). Said where the world is kept.
+    // kiln-game-value: not a game value: how many places Kiln 0.2.0-dev.33.29 to 1.1.1 made
+    constexpr uint64_t kOlderPlaces = 16384;
+    if (t->used > kOlderPlaces && active_kind() == KILN_WORLD_SERVER && !std::exchange(g_told_way_back, true))
+        LOGI("gamedata: before you go back to a Kiln older than 1.1.2, make a backup: it has room for %llu templates, and the game leaves out "
+             "what is placed of the others, with what is in it, at its next save", static_cast<unsigned long long>(kOlderPlaces));
 }
 
 void creature_room_reset() {

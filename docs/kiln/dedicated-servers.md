@@ -679,7 +679,7 @@ start myserver`. kilnctl removes files the new version no longer has, keeps your
 anything it overwrites.
 
 **Going back to a Kiln older than 1.1.2** with more than about 3,850 items of mods: it has no room for the items past the 8,192nd and
-leaves them out of chests and bags at its next save. With more than about 550 templates of mods (creatures, chests, decoration) it is the
+leaves them out of chests and bags at its next save. With more than about 3,900 templates of mods (creatures, chests, decoration) it is the
 same for what is placed of them. Make a backup before going back
 ([client.md](client.md#going-back-to-a-kiln-older-than-112)).
 

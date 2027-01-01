@@ -266,7 +266,7 @@ void both_bigger_then_refused() {
          "5,000 of the 6,022 action sequences the larger table leaves free (bears 4,800, ants 200); 1,022 left",
          "a refused growth is told with no count changed");
     budget(KILN_GD_SEQUENCES, 8192, kGameSequences, 5000, true, "a refused growth: sequences");
-    check(g_way_back == 1, "what an older Kiln would do to this world is said once");
+    check(g_way_back == 0, "an older Kiln has room for these: nothing is said of it");
     g_now = nullptr;
     kc::gd::creature_room_reset();
     check(readiness(KILN_GD_TEMPLATES) == KILN_CAPACITY_NOT_READY && readiness(KILN_GD_SEQUENCES) == KILN_CAPACITY_NOT_READY,
@@ -283,7 +283,6 @@ void neither_bigger() {
          "(bears 100); Kiln makes the list bigger when they need more",
          "neither bigger");
     budget(KILN_GD_TEMPLATES, 13000, kGameTemplates, 312, false, "neither bigger: templates");
-    check(g_way_back == 1, "a world whose templates fit says nothing of an older Kiln");
     budget(KILN_GD_SEQUENCES, static_cast<uint32_t>(kGrowsTo), kGameSequences, 100, false, "neither bigger: sequences");
     g_now = nullptr;
     kc::gd::creature_room_reset();
@@ -325,6 +324,21 @@ void templates_grow_then_refused() {
     check(g_limits.ends == 1, "kiln limits: the world is over");
 }
 
+// More templates than an older Kiln has places for: kiln.log says once per world what it would do to what stands there.
+void more_than_an_older_kiln_takes() {
+    g_way_back = 0, g_grows = true, g_sequence_room = {kGrowsTo, false};
+    for (const uint32_t mods : {3930u, 3931u, 3932u}) {  // 16,384 in all, then more
+        const World w(mods, mods, 65534, 100, 100, 8192);
+        g_now = &w, g_larger = w.storage();
+        steps();
+        steps();
+        check(g_way_back == static_cast<int>(mods - 3930), std::to_string(kGameTemplates + mods) + " templates: said " + std::to_string(g_way_back) + " times so far");
+        g_now = nullptr;
+        kc::gd::creature_room_reset();
+    }
+    g_grows = false;
+}
+
 // Only the template table is bigger, and the list cannot grow here.
 void templates_only() {
     const World w(1000, 1000, 16384, 100, 100, 8192);
@@ -336,7 +350,6 @@ void templates_only() {
          "only the template table bigger");
     budget(KILN_GD_TEMPLATES, 16384, kGameTemplates, 1000, true, "templates only: templates");
     budget(KILN_GD_SEQUENCES, 4096, kGameSequences, 100, false, "templates only: sequences");
-    check(g_way_back == 2, "once for each such world of a run");
     g_now = nullptr;
     kc::gd::creature_room_reset();
 }
@@ -350,6 +363,7 @@ int main() {
     neither_bigger();
     templates_only();
     templates_grow_then_refused();
+    more_than_an_older_kiln_takes();
     if (g_failed) {
         std::printf("creature-room-world-test: %d FAILED\n", g_failed);
         return 1;
