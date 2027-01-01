@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: MIT
+// needs-kiln.json: the mark of a world that an older Kiln has no room for (WorldNeeds.cs). It is there only when the world needs it,
+// belongs to one world, and goes again when a later save shows that the need is gone.
+using System.Reflection;
+using System.Text.Json.Nodes;
+using Xunit;
+using static Kiln.InstanceHarness;
+
+namespace Kiln;
+
+[Collection("instance data")]
+public sealed unsafe class WorldNeedsTests : IDisposable
+{
+    private const string World = "11111111-2222-3333-4444-555555555555", Other = "66666666-7777-8888-9999-aaaaaaaaaaaa";
+    private readonly InstanceHarness _h = new(World);
+    private readonly FakeSavesTable _table = new(templates: true);
+    private readonly Func<string, uint?> _used = WorldNeeds.Used;
+    private readonly IKilnBackend _backend = Backend.Current;
+    private readonly Lines _log = new();
+    private readonly Dictionary<string, uint?> _counts = [];
+    private ulong _seq = 100;
+    private uint _revision;
+
+    public WorldNeedsTests()
+    {
+        WorldNeeds.Used = name => _counts.GetValueOrDefault(name);
+        WorldNeeds.WorldOpens();
+        Backend.Current = _log;
+    }
+
+    public void Dispose()
+    {
+        Backend.Current = _backend;
+        WorldNeeds.Used = _used;
+        WorldNeeds.WorldOpens();
+        _table.Dispose();
+        _h.Dispose();
+    }
+
+    private sealed class Lines : IKilnBackend
+    {
+        private readonly List<string> _all = [];
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public nint Service(string name, uint minVersion) => 0;
+
+        public void Log(ulong owner, LogLevel level, string text)
+        {
+            lock (_all) _all.Add(text);
+        }
+
+        public int Of(string part)
+        {
+            lock (_all) return _all.Count(l => l.Contains(part, StringComparison.Ordinal));
+        }
+    }
+
+    private string Mark => MarkOf(_h.Root);
+    private static string MarkOf(string root) => Path.Combine(root, WorldNeeds.FileName);
+
+    /// <summary>A save of the open world: what the game's save held (null: kiln.saves does not say).</summary>
+    private void Save(uint? placed = 0, bool works = true)
+    {
+        var world = Guid.Parse(Store.WorldId!).ToByteArray();
+        var save = ++_seq;
+        if (placed is { } n) FakeSavesTable.TemplatesNeeded[save] = n;
+        void Send(uint kind, ulong seq, ulong saveSeq)
+        {
+            var ev = new SavesNative.Event
+            {
+                Kind = kind, Seq = seq, SaveSeq = saveSeq, Revision = _revision, Reason = (uint)SaveReason.Autosave, Flags = SavesNative.FlagHasGuid,
+                WorldUnix = 1000 + _revision,
+            };
+            world.CopyTo(new Span<byte>(ev.Guid, 16));
+            typeof(SavesRuntime).GetMethod("Dispatch", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [ev]);
+        }
+        _revision++;
+        Send(SavesNative.EvSaving, save, 0);
+        Send(SavesNative.EvSnapshot, ++_seq, save);
+        Send(works ? SavesNative.EvWritten : SavesNative.EvFailed, ++_seq, save);
+        Assert.True(Store.Writer.Drain("the test"));
+    }
+
+    private static string[] Kinds(string path) =>
+        JsonNode.Parse(File.ReadAllText(path))!["reasons"]!.AsArray().Select(r => $"{r!["kind"]} {r["count"]}").ToArray();
+
+    [Fact]
+    public void A_world_that_fits_gets_no_file_and_no_line()
+    {
+        _counts["content.items"] = WorldNeeds.ItemRoom;
+        _counts["content.templates"] = WorldNeeds.ListRoom;
+        Save();
+        Save(placed: WorldNeeds.PlacedRoom);
+        Save(placed: null);
+        Assert.False(File.Exists(Mark));
+        Assert.Equal(0, _log.Of("older Kiln"));
+        Assert.Equal(0, _log.Of(WorldNeeds.FileName));
+    }
+
+    [Fact]
+    public void Each_need_is_written_with_its_number_once_the_save_is_on_disk()
+    {
+        _counts["content.items"] = 9310;
+        Save(works: false);
+        Assert.False(File.Exists(Mark));  // that save is not in the world file
+        Save();
+        Assert.Equal(["items 9310"], Kinds(Mark));
+        _counts["content.templates"] = 20000;
+        Save(placed: 8490);
+        Assert.Equal(["items 9310", "templates-placed 8490", "templates-list 20000"], Kinds(Mark));
+        Assert.Equal("1.1.2", (string?)JsonNode.Parse(File.ReadAllText(Mark))!["kiln"]);
+        var written = File.GetLastWriteTimeUtc(Mark);
+        Save(placed: 8490);
+        Assert.Equal(written, File.GetLastWriteTimeUtc(Mark));  // nothing changed
+        Assert.Equal(3, _log.Of("needs Kiln 1.1.2 or newer"));
+        Assert.Empty(Directory.GetFiles(_h.Root, "*.tmp-*"));
+    }
+
+    [Fact]
+    public void The_launcher_reads_what_is_written_here()
+    {
+        WorldNeeds.Look[] now = [new("items", 8192, 9310, false), new("templates-placed", 8192, 8490, true), new("templates-list", 16384, 20000, false)];
+        var mark = WorldNeeds.Merge(null, now, new DateTime(2027, 1, 1, 12, 0, 0, DateTimeKind.Utc)).Mark;
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "tests", "fixtures", "world-needs", "needs-kiln.json"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(dir.FullName, "tests", "fixtures", "world-needs", "needs-kiln.json")));
+        Assert.True(JsonNode.DeepEquals(fixture, mark), mark?.ToJsonString());
+    }
+
+    [Fact]
+    public void Only_what_a_save_shows_to_be_gone_is_taken_away()
+    {
+        _counts["content.items"] = 9310;
+        Save(placed: 8490);
+        _counts["content.items"] = 4335;  // the mods are off for this start, and may be back at the next
+        Save(placed: null);               // not known: it stays
+        Assert.Equal(["items 9310", "templates-placed 8490"], Kinds(Mark));
+        Save();
+        Assert.Equal(["items 9310"], Kinds(Mark));
+        _counts["content.items"] = null;
+        Save();
+        Assert.Equal(["items 9310"], Kinds(Mark));
+        _counts["content.items"] = 9400;
+        Save();
+        Assert.Equal(["items 9400"], Kinds(Mark));
+    }
+
+    [Fact]
+    public void The_file_goes_with_its_last_reason()
+    {
+        Save(placed: 8193);
+        Assert.True(File.Exists(Mark));
+        WorldNeeds.WorldOpens();  // the next start
+        Save();
+        Assert.False(File.Exists(Mark));
+        Assert.Equal(1, _log.Of("which an older Kiln has room for"));
+    }
+
+    [Fact]
+    public void Two_worlds_have_their_own()
+    {
+        Save(placed: 8490);
+        var root = Path.Combine(_h.Root, "other");
+        Directory.CreateDirectory(Path.Combine(root, "manifests"));
+        Directory.CreateDirectory(Path.Combine(root, "blobs"));
+        OpenFolder(root, Other);
+        WorldNeeds.WorldOpens();
+        Save();
+        Assert.False(File.Exists(MarkOf(root)));
+        Assert.Equal(["templates-placed 8490"], Kinds(Mark));
+        _counts["content.items"] = 9000;
+        Save();
+        Assert.Equal(["items 9000"], Kinds(MarkOf(root)));
+        Assert.Equal(["templates-placed 8490"], Kinds(Mark));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{\"format\": 1, \"reasons\": [")]
+    [InlineData("[1, 2]")]
+    [InlineData("{\"format\": \"one\", \"reasons\": []}")]
+    [InlineData("{\"format\": 1, \"reasons\": 7}")]
+    public void A_damaged_mark_breaks_nothing_and_the_next_need_replaces_it(string text)
+    {
+        File.WriteAllText(Mark, text);
+        Save();
+        Assert.Equal(text, File.ReadAllText(Mark));
+        Save(placed: 8490);
+        Assert.Equal(["templates-placed 8490"], Kinds(Mark));
+    }
+
+    [Fact]
+    public void What_a_later_Kiln_wrote_stays()
+    {
+        File.WriteAllText(Mark, """{"format":1,"kiln":"1.4.0","reasons":[{"kind":"bases","count":70,"room":64,"kiln":"1.4.0"},7,{"count":1}]}""");
+        Save(placed: 8490);
+        Assert.Equal(["templates-placed 8490", "bases 70"], Kinds(Mark));
+        Assert.Equal("1.4.0", (string?)JsonNode.Parse(File.ReadAllText(Mark))!["kiln"]);
+        Save();
+        Assert.Equal(["bases 70"], Kinds(Mark));
+        const string format2 = """{"format":2,"kiln":"2.0.0"}""";
+        File.WriteAllText(Mark, format2);
+        Save(placed: 8490);
+        Assert.Equal(format2, File.ReadAllText(Mark));
+    }
+
+    [Fact]
+    public void A_mark_that_cannot_be_written_does_not_fail_the_save()
+    {
+        Directory.CreateDirectory(Mark);  // a folder in its place
+        Save(placed: 8490);
+        Assert.True(Directory.Exists(Mark));
+        Assert.Equal(0, _log.Of("the writer failed"));
+        Assert.Equal(1, _log.Of("could not be written"));
+        Directory.Delete(Mark);
+        Save(placed: 8490);
+        Assert.Equal(["templates-placed 8490"], Kinds(Mark));
+    }
+}

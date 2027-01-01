@@ -582,6 +582,7 @@ internal static unsafe partial class SavesRuntime
                 var matchingSave = ev.SaveSeq != 0 && ev.SaveSeq == _savingSeq && ev.Revision == _savingRevision &&
                     id is not null && string.Equals(Store.WorldId, id, StringComparison.OrdinalIgnoreCase);
                 Store.Commit(ev.Revision, ev.WorldUnix, reason, confirmOwnedRecords: matchingSave, carriedSequence: matchingSave ? ev.SaveSeq : 0);
+                if (matchingSave && Store.Root is { } root) WorldNeeds.Written(root, id!, ev.SaveSeq);
                 CharacterSync.OnWorldSaving(reason);  // storage is published only by the matching world-written event
                 if (reason == SaveReason.Shutdown)
                 {
@@ -615,6 +616,7 @@ internal static unsafe partial class SavesRuntime
                 Reading = null;
                 _worldFile = null;
                 const uint observed = SavesNative.ClientHosted | SavesNative.CanRequest;
+                WorldNeeds.WorldOpens();
                 _hostLoadSeq = SavesNative.ReadStatus() is { } status && (status.Features & observed) == observed ? ev.Seq : 0;
                 var newWorld = (ev.Flags & SavesNative.FlagNewWorld) != 0;
                 NewWorldSession = newWorld;

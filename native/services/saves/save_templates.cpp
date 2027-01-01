@@ -41,6 +41,9 @@ Layout g_l;
 uint32_t g_full_bytes = 0, g_containers = 0;  // the size that makes the game start a new container, and how many a file can have
 std::atomic<bool> g_grown{false};
 std::atomic<uint8_t> g_refused{0};  // which reasons for a failed save were said
+// The world write this thread is in: the map that grew in it (the save's own, gone when the write is over) and how many it has.
+thread_local const uint8_t* tl_map = nullptr;
+thread_local uint32_t tl_needed = 0;
 
 KilnStr ks(std::string_view s) { return KilnStr{s.data(), s.size()}; }
 void say(int level, std::string_view text) { g_api->log(g_owner, level, ks(text)); }
@@ -107,8 +110,19 @@ Placed guarded_choose(uint8_t* layout, uint8_t* group, const uint8_t* container)
     }
 }
 
+uint32_t guarded_count(const uint8_t* map, uint32_t known) {
+    __try {
+        return counted(g_l, map, known);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return known;
+    }
+}
+
 void KILN_CALL on_grow(KilnRegisters* r, void*) {
-    if (!r || !guarded_grow(reinterpret_cast<uint8_t*>(r->rcx)) || g_grown.exchange(true, std::memory_order_relaxed)) return;
+    if (!r || !guarded_grow(reinterpret_cast<uint8_t*>(r->rcx))) return;
+    tl_map = reinterpret_cast<const uint8_t*>(r->rcx);
+    tl_needed = g_l.room + 1;  // it asks for one more than it holds
+    if (g_grown.exchange(true, std::memory_order_relaxed)) return;
     say(KILN_LOG_INFO, laid_out(g_l.room));
 }
 
@@ -116,6 +130,7 @@ void KILN_CALL on_grow(KilnRegisters* r, void*) {
 // instructions add that container's size to eax, start a new one past 1 MiB, and fail the save when edx says there is none left.
 void KILN_CALL on_choice(KilnRegisters* r, void*) {
     if (!r) return;
+    if (tl_map) tl_needed = guarded_count(tl_map, tl_needed);  // the numbers are all given out before the containers are laid out
     const Answer a = answer(guarded_choose(reinterpret_cast<uint8_t*>(r->rsi), reinterpret_cast<uint8_t*>(r->r8), reinterpret_cast<const uint8_t*>(r->r14)),
                             static_cast<uint32_t>(r->rdx), g_containers, g_full_bytes);
     if (!a.change) return;
@@ -151,6 +166,17 @@ std::string arm() {
 }
 
 }  // namespace
+
+void write_begins() {
+    tl_map = nullptr;
+    tl_needed = 0;
+}
+
+uint32_t write_ends() {
+    const uint32_t n = tl_needed;
+    write_begins();
+    return n;
+}
 
 void start(const KilnApi* api, KilnOwner owner) {
     g_api = api;

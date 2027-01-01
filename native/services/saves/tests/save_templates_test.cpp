@@ -393,6 +393,29 @@ void the_numbers() {
     l.templates = 0;
     check(!l.valid(), "a layout with a hole is not used");
 }
+
+// ---- how many a save needed ----
+
+void the_count() {
+    Tables t;
+    const auto now = [&](uint64_t guids, uint32_t known) { store<uint64_t>(t.at.data(), t.l.tables_guids, guids); return counted(t.l, t.map(), known); };
+    check(now(8490, 8193) == 8490, "the save's list says how many there are");
+    check(now(8193, 8193) == 8193 && now(12, 8193) == 8193 && now(0, 8193) == 8193, "a shorter list is not the save's any more");
+    check(now(kNumbers, 8193) == 8193 && now(~uint64_t{0}, 8193) == 8193, "nor is one with more than there are numbers");
+
+    Needed n;
+    uint32_t c = 77;
+    check(!n.get(1, &c) && !n.get(0, &c) && c == 77, "no save yet: nothing is known");
+    n.put(1, 8193);
+    n.put(2, 0);
+    check(n.get(1, &c) && c == 8193 && n.get(2, &c) && c == 0, "two saves, each with its own count");
+    n.put(2, 9000);
+    check(n.get(2, &c) && c == 9000, "a save written again has the newer count");
+    for (uint64_t s = 3; s < 7; ++s) n.put(s, static_cast<uint32_t>(s));
+    check(!n.get(1, &c) && !n.get(2, &c) && n.get(3, &c) && c == 3 && n.get(6, &c) && c == 6, "the last four are kept");
+    n.put(0, 5);
+    check(!n.get(0, &c), "a write without a save's number is nobody's");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -402,6 +425,7 @@ int main(int argc, char** argv) {
     the_line(argc > 1 ? argv[1] : nullptr);
     any_world();
     the_numbers();
+    the_count();
     std::printf("save_templates_test: %d ok, %d failed\n", g_ok, g_bad);
     return g_bad ? 1 : 0;
 }

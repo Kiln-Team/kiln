@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 // More than 8,192 different templates standing in one world (saves.many_templates; docs/re/saves.md "Different templates in one save").
@@ -68,6 +69,42 @@ inline bool let_grow(const Layout& l, uint8_t* map) {
     store<uint64_t>(map, 0, keys);
     return true;
 }
+
+// How many templates the save with this map has by now. The list of GUIDs beside the map has one for each number.
+// Fewer than the map had when it grew, or more than there are numbers: not the save's any more, so what is known stays.
+inline uint32_t counted(const Layout& l, const uint8_t* map, uint32_t known) {
+    const auto n = load<uint64_t>(map - l.tables_map, l.tables_guids);
+    return n > known && n < kNumbers ? static_cast<uint32_t>(n) : known;
+}
+
+// What the last written saves needed, by the number of the save: written on the game's save thread, read when Kiln.Saves hears
+// of the write, which may be after the next save began.
+class Needed {
+public:
+    void put(uint64_t save, uint32_t count) {
+        std::lock_guard lk(mu_);
+        last_[at_++ % last_.size()] = {save, count};
+    }
+    bool get(uint64_t save, uint32_t* count) const {
+        std::lock_guard lk(mu_);
+        for (size_t i = 1; save && i <= last_.size(); ++i) {  // the newest first: a retry has its save's number
+            const auto& r = last_[(at_ + last_.size() - i) % last_.size()];
+            if (r.save != save) continue;
+            *count = r.count;
+            return true;
+        }
+        return false;
+    }
+
+private:
+    struct Row {
+        uint64_t save = 0;
+        uint32_t count = 0;
+    };
+    mutable std::mutex mu_;
+    std::array<Row, 4> last_{};
+    size_t at_ = 0;
+};
 
 enum class Choice : uint8_t {
     Game,  // the game's own choice stands
