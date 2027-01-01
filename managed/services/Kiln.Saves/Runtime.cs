@@ -551,6 +551,7 @@ internal static unsafe partial class SavesRuntime
                 if (_hostLoadSeq != 0 && ev.SaveSeq <= _hostLoadSeq) break;
                 if (_savingSeq != 0 && ev.SaveSeq != 0 &&
                     (ev.SaveSeq < _savingSeq || (ev.SaveSeq == _savingSeq && _savingRevision != 0 && ev.Revision != _savingRevision))) break;
+                SavedAfterAll();
                 _worldFile = null;
                 if (NeedsHostedLoad)
                 {

@@ -35,8 +35,10 @@ internal static class SaveFailures
 
 /// <summary>Only allocated after a permanent stop. The existing saves pump runs at least once every
 /// 25 steps, even with no further save requests. A new connection may occupy the very same player slot.</summary>
-internal sealed class WorldSaveWarning(WorldSavingStoppedEvent stop, long now)
+internal sealed class WorldSaveWarning(WorldSavingStoppedEvent stop, long now, bool canEnd = false)
 {
+    /// <summary>A save that began and was not finished: one that is finished after all ends the warning.</summary>
+    internal bool CanEnd { get; } = canEnd;
     // Kiln.Blocks owns kiln:notice, the host's overlay and the chat fallback. Avoid a reverse assembly dependency.
     internal static Func<EntityId, string, bool>? Deliver;
     internal WorldSavingStoppedEvent Stop { get; } = stop;
@@ -84,6 +86,13 @@ internal static unsafe partial class SavesRuntime
     internal static WorldSavingStoppedEvent? SavingStopped => _warning?.Stop;
     internal static void ClearStop() => _warning = null;
 
+    /// <summary>The world file was written. Kiln's other stops refuse every later write, so only the warning about a save
+    /// that took too long ends here.</summary>
+    private static void SavedAfterAll()
+    {
+        if (_warning is { CanEnd: true }) _warning = null;
+    }
+
     private static void StopSaving(DateTimeOffset since, uint reason)
     {
         if (_warning != null) return;
@@ -91,9 +100,10 @@ internal static unsafe partial class SavesRuntime
         {
             SavesNative.StopIncomplete => KilnText.T("saves.incomplete"),
             SavesNative.StopHook => KilnText.T("saves.hook_failed"),
+            SavesNative.StopUnfinished => KilnText.T("saves.unfinished"),
             _ => KilnText.T("saves.unsafe"),
         });
-        _warning = new WorldSaveWarning(stopped, Environment.TickCount64);
+        _warning = new WorldSaveWarning(stopped, Environment.TickCount64, reason == SavesNative.StopUnfinished);
         _warning.Pump();
         if (Events.HasSubscribers<WorldSavingStoppedEvent>()) Events.Post(stopped);
     }
