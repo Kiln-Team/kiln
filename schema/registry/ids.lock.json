@@ -15087,7 +15087,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "1.0.2",
+      "version": "1.0.3",
       "since": "0.1.0",
       "history": [
         {
@@ -15309,6 +15309,9 @@
         },
         {
           "version": "1.0.2"
+        },
+        {
+          "version": "1.0.3"
         }
       ],
       "fields": {
@@ -47552,6 +47555,60 @@
               "order": null
             }
           ]
+        },
+        "items.collectAddPages": {
+          "id": 1361,
+          "since": "1.0.3",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "items/CollectAddPages",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "list:opaquePtr@rcx",
+            "tx:opaquePtr@rdx",
+            "setup:constOpaquePtr@r8",
+            "item:constOpaquePtr@r9",
+            "selection:constOpaquePtr@stack0"
+          ],
+          "returns": "u64",
+          "returnSize": 0,
+          "stackArgs": 1,
+          "tapMasks": [],
+          "capability": "items.page_list_growth",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "items.collectAllPages": {
+          "id": 1362,
+          "since": "1.0.3",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "items/CollectAllPages",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "list:opaquePtr@rcx",
+            "tx:opaquePtr@rdx",
+            "setup:constOpaquePtr@r8"
+          ],
+          "returns": "u64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "items.page_list_growth",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         }
       },
       "retired": {},
