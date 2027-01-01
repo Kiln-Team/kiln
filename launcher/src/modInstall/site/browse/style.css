@@ -131,7 +131,7 @@
 .k-bw-tags { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .k-bw-card .k-bw-tags { font-size: var(--bw-f-xs); height: max(25px, calc(1.2em + 6px)); overflow: hidden; margin-top: auto; }
 .k-bw-card-foot { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 6px; min-height: 52px; padding: 9px 12px 11px 14px; border-top: 1px solid var(--k-line); }
-.k-bw-card-foot .k-bw-do { min-height: 1.5em; position: relative; z-index: 2; margin-left: auto; }
+.k-bw-card-foot .k-bw-do { min-height: max(var(--h), 1.5em); position: relative; z-index: 2; margin-left: auto; }
 /* "91,5 тыс." and "Установлен" side by side in the narrowest card */
 .k-bw-cards:not(.list) .k-bw-card-foot .k-bw-stats { gap: 8px; }
 .k-bw-cards:not(.list) .k-bw-card-foot .k-btn.k-bw-do { padding-inline: 9px; }

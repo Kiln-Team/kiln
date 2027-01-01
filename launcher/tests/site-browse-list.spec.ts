@@ -293,3 +293,31 @@ for (const look of ["new", "classic"] as const) {
     expect(overlap).toBe(false);
   });
 }
+
+for (const look of ["new", "classic"] as const) {
+  test(look + ": a card's button is as high as the same button elsewhere in both shapes, and no card jumps from the press to the tick", async ({ page }) => {
+    await open(page, { look, seed: { installMs: 800 } });
+    await ready(page);
+    const want = await page.locator(".k-bw-page").evaluate((root) => {
+      const b = root.appendChild(Object.assign(document.createElement("button"), { className: "k-btn k-btn-s", textContent: "Install" }));
+      const { height } = b.getBoundingClientRect();
+      b.remove();
+      return height;
+    });
+    expect(want).toBeGreaterThanOrEqual(30);
+    const sizes = () => cards(page).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+    for (const [shape, slug] of [["grid", "map-pins"], ["list", "wolf-companions"]] as const) {
+      await page.getByTestId(`browse-shape-${shape}`).click();
+      await expect(page.locator(`.k-bw-cards.${shape}`)).toBeVisible();
+      expect(await page.locator(".k-bw-card-foot .k-bw-do").evaluateAll((els) => [...new Set(els.map((e) => e.getBoundingClientRect().height))]), shape).toEqual([want]);
+      const before = await sizes();
+      const button = doOf(card(page, slug));
+      await button.click();
+      for (const state of ["going", "installed"]) {
+        await expect(button).toHaveAttribute("data-state", state, { timeout: 15_000 });
+        expect((await button.boundingBox())!.height, `${shape}, ${state}`).toBe(want);
+        expect(await sizes(), `${shape}, ${state}`).toEqual(before);
+      }
+    }
+  });
+}
