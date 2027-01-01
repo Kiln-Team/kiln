@@ -225,15 +225,20 @@ void index_defs() {
 }
 // 1: a template went "waiting" for a place in the world's table since the last retry (the cheap check of every Pre)
 std::atomic<uint32_t> g_template_wait{0};
-// Whether `from` (a name or a GUID, as GRegistry::lookup takes them) is a template definition that waits for its place: what is
+// Whether `from` (a name, a GUID or an id, as GRegistry::lookup takes them) is a template definition that waits for its place: what is
 // made from it waits too. Asked only when the registry has no such template.
 bool template_waits(const std::string& from) {
     if (!g_template_wait.load(std::memory_order_relaxed)) return false;
     GuidKey g{};
     const bool by_guid = from.size() == 36 && guid_parse(from, g.data());
     const std::string name = lower(from);
+    char* end = nullptr;
+    const bool digit = !by_guid && !name.empty() && name[0] >= '0' && name[0] <= '9';
+    const unsigned long long id = digit ? std::strtoull(name.c_str(), &end, name.starts_with("0x") ? 16 : 10) : 0;
+    const bool by_id = end && !*end;
     return std::any_of(g_defs.begin(), g_defs.end(), [&](const Def& d) {
-        return d.section == KILN_GD_TEMPLATES && d.state == "waiting" && (by_guid ? guid_key(d.guid) == g : lower(d.name) == name);
+        return d.section == KILN_GD_TEMPLATES && d.state == "waiting" &&
+               (by_guid ? guid_key(d.guid) == g : lower(d.name) == name || (by_id && fnv1a(d.guid, 16) == id));
     });
 }
 void publish_budget();  // the buff budget and the receipts, after a change (g_mu held)
