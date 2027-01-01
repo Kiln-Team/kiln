@@ -13,7 +13,13 @@ using namespace shapes;
 
 kiln::RawHook g_add;
 kiln::MidHook2 g_list;
-bool g_wide = false;  // set at service install, before the renderer is constructed
+Rows g_rows;  // set at service install, and once more by stream_room.cpp before the renderer makes them
+// The allocation of the rows: where its number is, the game's bytes there, and Kiln's change of them.
+struct RowSite {
+    uintptr_t at = 0;
+    std::array<uint8_t, 5> game{};
+    KilnHandle handle = 0;
+} g_row_site;
 
 KilnStr str(const char* s) { return {s, std::strlen(s)}; }
 bool measured(const char* name, int64_t expected) {
@@ -29,7 +35,7 @@ bool resolve(const char* name, uintptr_t& address) {
 void on_list(KilnRegisters& r) {
     try {
         if (r.rax > (1u << 20) || (r.rax && !r.rbx)) {
-            LOGW("streamed texture shapes: cannot count this client's texture list, %u rows", g_wide ? kTextures : kPage);
+            LOGW("streamed texture shapes: cannot count this client's texture list, %u rows", g_rows.wide ? g_rows.count : kPage);
             return;
         }
         const auto mods = store_shape_sources();
@@ -45,15 +51,15 @@ void on_list(KilnRegisters& r) {
         Census totals;
         const auto* list = reinterpret_cast<const uint8_t* const*>(r.rbx);
         for (size_t i = 0; i < r.rax; ++i) totals.note(list[i], source);
-        const std::string line = totals.line(g_wide);
-        g_api->log(g_self, (g_wide && !totals.saturated()) ? KILN_LOG_INFO : KILN_LOG_WARN, {line.data(), line.size()});
+        const std::string line = totals.line(g_rows);
+        g_api->log(g_self, (g_rows.wide && !totals.saturated()) ? KILN_LOG_INFO : KILN_LOG_WARN, {line.data(), line.size()});
     } catch (...) {
-        LOGW("streamed texture shapes: count unavailable, %u rows", g_wide ? kTextures : kPage);
+        LOGW("streamed texture shapes: count unavailable, %u rows", g_rows.wide ? g_rows.count : kPage);
     }
 }
 
 uint8_t on_add(uint8_t* table, void* device, uint8_t* texture) {
-    return insert(table, texture, g_wide, [&](uint8_t* view) { return g_add.call<uint8_t>(view, device, texture); });
+    return insert(table, texture, g_rows, [&](uint8_t* view) { return g_add.call<uint8_t>(view, device, texture); });
 }
 
 // Patches apply only to these exact instructions. Changing MOVZX byte to MOVZX word
@@ -67,6 +73,20 @@ struct Edit {
     KilnHandle handle = 0;
 };
 
+const KilnHooksInternalApi* code_writer() {
+    const auto* writer = static_cast<const KilnHooksInternalApi*>(g_api->service(str(KILN_HOOKS_INTERNAL_SERVICE), 2));
+    return writer && writer->header.size >= offsetof(KilnHooksInternalApi, unpatch_code) + sizeof writer->unpatch_code &&
+                   writer->patch_code && writer->unpatch_code
+               ? writer
+               : nullptr;
+}
+bool put_rows(const KilnHooksInternalApi* writer, uint32_t rows) {
+    auto bytes = g_row_site.game;
+    const uint32_t allocation = row_bytes(rows) + sizeof(Page);
+    std::memcpy(bytes.data() + 1, &allocation, sizeof allocation);
+    return writer->patch_code(g_self, g_row_site.at, bytes.data(), bytes.size(), &g_row_site.handle) == KILN_OK;
+}
+
 bool expand() {
     if (!g_api->feature(str("assets.stream_shapes")) || !g_api->feature(str("qualified/assets.stream_shapes"))) return false;
     if (!measured("assets/shape.header", kHeader) || !measured("assets/shape.rows", kRows) ||
@@ -74,10 +94,9 @@ bool expand() {
         !measured("assets/shape.stride", kStride) || !measured("assets/shape.page", kPage) ||
         !measured("assets/shape.slots", kTextures)) return false;
     const auto* hooks = kiln::hooks_v2(g_api);
-    const auto* writer = static_cast<const KilnHooksInternalApi*>(g_api->service(str(KILN_HOOKS_INTERNAL_SERVICE), 2));
+    const auto* writer = code_writer();
     if (!hooks || !hooks->read || hooks->header.size < offsetof(KilnHooksApi, read_original) + sizeof hooks->read_original ||
-        !hooks->read_original || !writer || writer->header.size < offsetof(KilnHooksInternalApi, unpatch_code) + sizeof writer->unpatch_code ||
-        !writer->patch_code || !writer->unpatch_code) return false;
+        !hooks->read_original || !writer) return false;
 
     Edit edits[] = {
         {"assets/ShapeRowAllocation", 5},
@@ -107,16 +126,20 @@ bool expand() {
     uintptr_t add = 0;
     if (!resolve("assets/StreamShapeAdd", add) ||
         !g_add.install(g_api, g_self, add, reinterpret_cast<void*>(&on_add), "assets/StreamShapeAdd")) return false;
+    g_row_site.at = edits->at;
+    std::memcpy(g_row_site.game.data(), edits->before.data(), g_row_site.game.size());
     for (auto& e : edits) {
         auto bytes = e.before;
+        bool in;
         if (&e == edits) {
-            constexpr uint32_t allocation = kBytes + sizeof(Page);
-            std::memcpy(bytes.data() + 1, &allocation, sizeof allocation);
+            in = put_rows(writer, g_rows.count);
+            e.handle = g_row_site.handle;
         } else {
             bytes[bytes[0] == 0x0f ? 1 : 2] = 0xb7;
             bytes[e.size - 4] = kWideIndex;
+            in = writer->patch_code(g_self, e.at, bytes.data(), e.size, &e.handle) == KILN_OK;
         }
-        if (writer->patch_code(g_self, e.at, bytes.data(), e.size, &e.handle) != KILN_OK) {
+        if (!in) {
             // Leave the hook in stock mode if even one widened read has to stay.
             bool restored = true;
             for (auto* prior = &e; prior != edits; )
@@ -129,12 +152,20 @@ bool expand() {
 }
 }  // namespace
 
+// Before the renderer is made, on its thread: the next one allocates this many rows.
+bool stream_rows(uint32_t rows) {
+    const auto* writer = code_writer();
+    return writer && resize(
+        g_rows, rows, [&] { return writer->unpatch_code(g_row_site.handle) == KILN_OK; }, [&](uint32_t n) { return put_rows(writer, n); });
+}
+bool stream_rows_wide() { return g_rows.wide; }
+
 void install_stream_shapes() {
-    g_wide = expand();
+    g_rows.wide = expand();
     uintptr_t list = 0;
     if (!g_api->feature(str("assets.stream_shape_count")) || !measured("assets/stream.ranges", shapes::kRanges) ||
         !resolve("assets/StreamTextureList", list) ||
         !g_list.install(g_api, g_self, list, &on_list, "assets/StreamTextureList"))
-        LOGW("streamed texture shapes: count and mod names unavailable on this build, %u rows", g_wide ? shapes::kTextures : shapes::kPage);
+        LOGW("streamed texture shapes: count and mod names unavailable on this build, %u rows", g_rows.wide ? g_rows.count : shapes::kPage);
 }
 }  // namespace ka

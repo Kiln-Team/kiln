@@ -138,6 +138,12 @@ bool install_resource_hooks(std::string* why);
 bool install_content_hooks(std::string* why);
 bool install_ui_hooks(std::string* why);
 void install_stream_shapes();
+bool stream_rows(uint32_t rows);  // the renderer's next rows of shapes, one for every place for a texture
+bool stream_rows_wide();
+// Room for more streamed textures (stream_room.cpp, kiln#536). Places for textures, place zero included, so one less can be used:
+void install_stream_room();
+uint32_t stream_places();       // of the renderer there is; before it is made, the game's own 16,384
+uint32_t stream_places_most();  // what a start can get at most, known from the install on: what a cook may fill
 // A boot-only snapshot for the streamed-texture census. Content blobs identify each mod
 // even when a service packed several mods' images into one building or terrain table.
 struct ShapeSources {
