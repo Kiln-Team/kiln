@@ -793,7 +793,7 @@ running client was used.
   the loads of the tile counts and the depth; `@map/FogDiscover.tile`: the tile index, `edge_shift` and `tile_shift`, the
   block load), not from compiled-in values; all three builds measure 8, 4, 5, 10, 0x18.
 - A tile is `2^edge_shift` (32) texels a side, `2^tile_shift` (1 KiB) bytes, one byte a texel (0 unexplored .. 255,
-  painted with soft edges), tiles row by row. The texel's side is `1 / map/FogTexelScale` metres (the discover's own
+  painted with soft edges: full out to half the circle's radius, then evenly down to 0 at its edge), tiles row by row. The texel's side is `1 / map/FogTexelScale` metres (the discover's own
   `0.125` in `.rdata`: 8 m). Texel column = `x / 8`, row = `(depth - z) / 8`: row 0 is the north edge.
 - `FogDiscover(FogOfWar*, const float2* xz, float range)` has one caller, the `fog_of_war` system, once a client step for
   the local player; `range` is a diameter. Tiles once painted stay painted and the client saves them with the character

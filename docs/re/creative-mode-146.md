@@ -191,7 +191,10 @@ gives a player. The EML / kfc-parser project (Brabb3l) is a data patcher and exp
   radius in texels = `range × 0.125 × 0.5`, so **`discoveryRange` is a diameter** (a "200 m radius" reveal is
   `range = 400`). It clamps the circle's bounding box to the map (texel y = `size.y − z`), paints each touched tile
   with the SIMD circle painter `[0x1c540]` (ISPC-style dispatch), and marks changed tiles dirty. Tiles once painted stay
-  painted; the client saves them with the character.
+  painted; the client saves them with the character. **The painter's fade [dis]** (27410447, SSE2 variant `[0x2e00]`):
+  a texel gets `clamp((1 - distance / radius) * 2, 0, 1) * 255` (the 2.0 is the call's last argument, `.rdata
+  0x14026c0`), and the larger of old and new stays. So a circle is fully uncovered only out to **half** its radius, and
+  circles never add up: a grid of them needs cells that fit the half radius.
 - **Plan**: a detour on `FogDiscover` (kiln-rules client side, like `rules/client.*`): Default = untouched; 200 m / 400 m
   = `range = max(range, 2 × R)`; Whole map = once per `FogOfWar*` (a new pointer after a world load reveals again) call
   the original with ranges that cover the map. A single call with a huge range would mark every tile dirty in one

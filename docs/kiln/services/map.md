@@ -467,7 +467,9 @@ if (!r.Ok) Hud.Toast($"map fragment: {r.Reason}", ToastKind.Warning);   // a ref
 - **`MapFog.Reveal(center, radius)`** (the game's main thread): one disc of at most 512 m radius, painted with **the game's
   own discover** (the function its fog-of-war system calls for the player each step), called from Kiln's link on it right
   after the game's own call of the next client step: the game marks the tiles for its upload and saves them with the
-  character. One reveal a client step (a larger area is several reveals), so the game uploads few tiles a frame. The task
+  character. The game's disc is clear out to half its radius and fades from there to nothing at its edge, and overlapping
+  discs keep the clearer value: to cover an area without fogged strips, set the centres at most 0.7 x radius apart. One
+  reveal a client step (a larger area is several reveals), so the game uploads few tiles a frame. The task
   completes on the game's main thread after the UI frame that ended it: `Ok`, or a `MapFogRefusal` with its reason, and
   then nothing was painted: `NotOnClient`, `WrongThread`, `Unavailable`, `NotInWorld` (the main menu, loading),
   `StaleSession` (another world before it was painted), `NotSeen` (the game's discover did not run in 10 s: paused, not

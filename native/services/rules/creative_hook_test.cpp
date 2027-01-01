@@ -310,7 +310,7 @@ int main() {
         call_fog_hook(map, nullptr, 120);
         bounded &= fog_calls - was <= 1 + creative_math::kSweepPerFrame;
     }
-    check(bounded && c::g_done_fow == map, "the whole map completes with at most four added discover calls per frame");
+    check(bounded && c::g_done_fow == map, "the whole map completes with a bounded number of added discover calls per frame");
     const auto was = fog_calls;
     call_fog_hook(map, nullptr, 120);
     check(fog_calls == was + 1, "a completed sweep adds no more discovery work");
