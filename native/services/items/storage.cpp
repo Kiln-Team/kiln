@@ -59,6 +59,10 @@ struct Connections {
 };
 constexpr uint32_t kAnyConnection = UINT32_MAX; // Connections::applied: the record's handle could not be read
 std::array<Connections, 16> connections{};
+// The leaving connection of each slot whose last world save is past (past_last_save); 0: none.
+std::array<uint32_t, 16> sealed{};
+uint64_t captured_save = 0; // KilnSavesStatus.accepted of the world save that captured the characters last
+bool captured_writing = false; // and that save is still being written (settle_leaves)
 std::atomic<bool> join_hook_lost{false}; // kiln.gate.functions dropped the JoinApply hook after a fault
 // The "why is this storage not ready" line (report_not_ready), per slot and connection.
 struct Waiting {
@@ -363,14 +367,19 @@ bool field(const char* type, const char* name, uint32_t* out, uint32_t wanted) {
     }
     return false;
 }
-const uint8_t* player_record(uint32_t slot) {
-    if (!players_api || !players_api->status || slot >= 16)
+// The game's 16 player records, null when they cannot be read.
+const uint8_t* player_records() {
+    if (!players_api || !players_api->status)
         return nullptr;
     KilnPlayersStatus st{};
     st.size = sizeof st;
     if (players_api->status(&st) != KILN_OK || !st.records || !st.server_players)
         return nullptr;
-    return reinterpret_cast<const uint8_t*>(st.server_players) + slot * player_stride;
+    return reinterpret_cast<const uint8_t*>(st.server_players);
+}
+const uint8_t* player_record(uint32_t slot) {
+    const uint8_t* records = slot < 16 ? player_records() : nullptr;
+    return records ? records + slot * player_stride : nullptr;
 }
 // The record's handle (+0), 0 when it cannot be read.
 uint32_t connection(uint32_t slot) {
@@ -440,6 +449,79 @@ bool player_leaving_or_gone(const Player& p) {
         return true;
     return entry && player.handle && player.handle != entry;
 }
+// The live record says the slot's connection is going: state 4 ("removing entity") or later. The game's receive step
+// sets 4 as it asks for the leave save. Or it is gone: the record of a connection Kiln knew is free. A record that cannot
+// be read is no evidence.
+bool record_leaving(uint32_t slot, const uint8_t* rec, uint32_t* handle) {
+    uint8_t st = 0;
+    if (!rec || state_offset < 0 || !load(rec, 0, handle) || !load(rec, static_cast<size_t>(state_offset), &st))
+        return false;
+    return *handle ? st >= 4 : connections[slot].entry != 0;
+}
+bool record_leaving(uint32_t slot) {
+    uint32_t handle = 0;
+    return record_leaving(slot, player_record(slot), &handle);
+}
+// A world save was accepted that has not captured the characters yet: a player who is leaving is still in it. Yes also
+// when kiln.saves cannot tell: then the captures-done of the next save settles it (note_captured).
+bool capture_to_come() {
+    KilnSavesStatus st{};
+    st.size = sizeof st;
+    if (!saves_api || !saves_api->status || saves_api->status(&st) != KILN_OK || !(st.features & KILN_SAVES_CAN_REQUEST))
+        return true;
+    return st.state == KILN_SAVES_STATE_SAVING && st.accepted != captured_save;
+}
+// The slot's player is leaving and the last world save with their character is past: that is the leave save once it has
+// captured them, or a save that had read them already when they left (the game ignores the leave's own request then, and
+// what that save captured is what their client keeps). Their character's entity can stand for a while yet, but no change
+// of it or of their storages can reach them any more. It follows the live record alone: a connection that is not leaving,
+// and every new one, is never past it.
+bool past_last_save(uint32_t slot, const uint8_t* rec) {
+    uint32_t handle = 0;
+    if (!record_leaving(slot, rec, &handle)) {
+        sealed[slot] = 0;
+        return false;
+    }
+    if (handle && sealed[slot] != handle && !capture_to_come())
+        sealed[slot] = handle;
+    return sealed[slot] == handle || !handle;
+}
+// This world save has read the characters. Everyone who is leaving has had their last one.
+void note_captured() {
+    KilnSavesStatus st{};
+    st.size = sizeof st;
+    if (saves_api && saves_api->status && saves_api->status(&st) == KILN_OK) {
+        captured_save = st.accepted;
+        captured_writing = true;
+    }
+    const uint8_t* records = player_records();
+    for (uint32_t slot = 0; records && slot < 16; ++slot) {
+        uint32_t handle = 0;
+        sealed[slot] = record_leaving(slot, records + slot * player_stride, &handle) ? handle : 0;
+    }
+}
+// One bit per slot whose player is past_last_save.
+uint32_t departed_players() {
+    std::lock_guard lock(storage_mu);
+    uint32_t mask = 0;
+    const uint8_t* records = player_records();
+    for (uint32_t slot = 0; records && slot < 16; ++slot)
+        if (past_last_save(slot, records + slot * player_stride))
+            mask |= 1u << slot;
+    return mask;
+}
+// Each step. Who leaves while a save is written that has read the characters already gets no save of their own, and that
+// has to be known before the next one is accepted. Every other leave has its own save, and note_captured settles it: so
+// this is one flag to look at, except while such a save is written.
+void settle_leaves() {
+    if (!captured_writing)
+        return;
+    departed_players();
+    KilnSavesStatus st{};
+    st.size = sizeof st;
+    captured_writing = saves_api && saves_api->status && saves_api->status(&st) == KILN_OK &&
+                       st.state == KILN_SAVES_STATE_SAVING && st.accepted == captured_save;
+}
 // The game took this player's character out of the world: either another connection already holds the slot, or the
 // player is leaving/gone and its entity no longer has InventorySetup. An applied player still in game (or not yet
 // applied) is never treated as gone, even if InventorySetup is momentarily absent.
@@ -482,9 +564,26 @@ bool holder_kind(uint32_t entity) {
             return true;
     return false;
 }
+// A storage whose player has left: it waits for teardown, or its character is out of the world or past its last world
+// save, or another connection has the slot. And a player's own character past that save. Nothing of it may change any
+// more: what the last world save captured is what the player gets back.
+bool departed(uint32_t entity) {
+    if (!entity)
+        return false;
+    std::lock_guard lock(storage_mu);
+    if (entity <= 16)
+        return past_last_save(entity - 1, player_record(entity - 1));
+    if (garbage_contains(entity))
+        return true;
+    for (const auto& [s, p] : model.players)
+        for (const auto& [key, h] : p.holders)
+            if (h.entity == entity || std::find(h.pages.begin(), h.pages.end(), entity) != h.pages.end())
+                return p.gone || slot_reassigned(p) || past_last_save(s, player_record(s));
+    return false;
+}
 bool mutable_storage(uint32_t entity) {
     std::lock_guard lock(storage_mu);
-    return !contains(entity) || (!garbage_contains(entity) && enabled && model.bound());
+    return !contains(entity) || (!departed(entity) && enabled && model.bound());
 }
 bool actor(uint32_t entity, uint32_t player) {
     std::lock_guard lock(storage_mu);
@@ -521,7 +620,8 @@ uint32_t root_of(uint32_t entity) {
                 return h.entity;
     return 0;
 }
-const StorageGuards guards{&contains, &holder_kind, &accepts, &actor, &root_of, &mutable_storage};
+const StorageGuards guards{&contains, &holder_kind,      &accepts,  &actor,
+                           &root_of,  &mutable_storage, &departed, &departed_players};
 bool build_bindings(const Access& a) {
     void* registry = nullptr;
     if (!load(a.storage, 0, &registry) || !registry)
@@ -804,6 +904,12 @@ void on_capture_after(gf::characters::capture::AfterEvent& ev) {
     auto p = model.players.find(slot);
     if (p == model.players.end() || (p->second.witness.flags & KIS_WITNESS_LEFT) || slot_reassigned(p->second))
         return; // left (or never read by this Kiln): no new pair for this slot
+    // The leave save can run before Kiln saw the leave (players' snapshot is a step behind the record). Then this capture
+    // is the storage's last one too: flagged, and the holders torn down with the captures-done, as for a leave Kiln saw.
+    if (!p->second.leaving && record_leaving(slot)) {
+        p->second.leaving = true;
+        p->second.leave_step = step;
+    }
     uint64_t w = 0;
     std::vector<Entry> entries;
     const uint64_t seq_before = p->second.witness.capture_seq;
@@ -992,6 +1098,7 @@ void on_captures_done_after(gf::saves::capturesDone::AfterEvent& ev) {
     std::vector<std::pair<uint32_t, uint64_t>> left;
     {
         std::lock_guard lock(storage_mu);
+        note_captured(); // a character's own inventory needs it too, also with the storages off
         if (!enabled)
             return;
         if (!model.active_tag())
@@ -1735,17 +1842,23 @@ void return_post(const Access& a, std::unique_lock<std::recursive_mutex>& lock) 
             if (q.all_moved && q.result.done < q.result.requested && step - q.submitted < 250)
                 q.phase = 0;
             else {
+                const bool gone = !q.result.done && departed(p.witness.player);
                 finish_return(q, &p,
                               q.result.done == q.result.requested ? KILN_ITEMS_DONE
                               : q.result.done                     ? KILN_ITEMS_PARTIAL
+                              : gone                              ? KILN_ITEMS_DROPPED
                                                                   : KILN_ITEMS_NO_ROOM,
-                              "parked items returned as far as the target has room");
+                              gone ? "the player left" : "parked items returned as far as the target has room");
                 continue;
             }
         }
         if (q.phase != 0)
             continue;
         auto& p = *found;
+        if (departed(p.witness.player)) { // their last save has the parked items where they are
+            finish_return(q, &p, q.result.done ? KILN_ITEMS_PARTIAL : KILN_ITEMS_DROPPED, "the player left");
+            continue;
+        }
         uint8_t setup[84]{};
         if (!component_copy(api->server_world(), kHashInventorySetup, p.witness.player, setup, sizeof setup))
             continue;
@@ -2658,22 +2771,25 @@ void follow_players() {
             continue;
         KilnPlayer player{};
         player.size = sizeof player;
-        if (players_api->get(p.witness.player, &player) != KILN_OK || player.state == KILN_PLAYER_LEAVING) {
+        // the record says it a step before kiln.players does: its Pre may come after this one
+        if (players_api->get(p.witness.player, &player) != KILN_OK || player.state == KILN_PLAYER_LEAVING ||
+            record_leaving(slot)) {
             if (!p.leaving) {
                 p.leaving = true;
                 p.leave_step = step;
             }
+            p.gone = character_gone(p);
             if (step - p.leave_step > 250) {
                 // The game's leave save captures the live character (characters/Capture reads its entity). While the
                 // player entity exists that capture can still come, late behind a world save that is still writing;
                 // tearing the holders down first would let it publish a character whose storage was never captured
                 // with it (an item moved since the last save lost, or duplicated). Only a gone entity is torn down.
-                if (!character_gone(p))
+                if (!p.gone)
                     continue;
                 drop_entry(slot, p);
             }
         } else
-            p.leaving = false;
+            p.leaving = p.gone = false;
     }
 }
 } // namespace
@@ -2682,6 +2798,7 @@ void storage_pre(uint64_t current) {
     deliver_returns();
     std::lock_guard lock(storage_mu);
     step = current;
+    settle_leaves(); // with the storages off too: the characters need it
     if (enabled && players_api) {
         if (!baseline_authored && current % 50 == 1)
             resolve_main_baseline();
@@ -2797,6 +2914,9 @@ void storage_reset() {
     save_watch.forget();
     holder_retries.clear();
     connections = {};
+    sealed = {};
+    captured_save = 0;
+    captured_writing = false;
     waiting = {};
     last_not_ready_check = 0;
     structural_access = {};

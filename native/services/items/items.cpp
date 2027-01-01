@@ -1882,6 +1882,8 @@ KilnResult KILN_CALL t_read(KilnEntity entity, KilnItemsInventory* info, KilnIte
     }
     if (ro.incomplete) return KILN_ERR_UNAVAILABLE; // no partial result or move marks, even with a small buffer
     if (!ro.found) return KILN_ERR_NOT_FOUND;
+    // A storage that only waits for its teardown (its player has left, or its mod is gone) is no inventory any more.
+    if (storage_holder(entity) && !storage_root(entity)) return KILN_ERR_NOT_FOUND;
     // Private pages belong only to their storage holder, even when reached through a Virtual link.
     for (uint32_t i = 0; i < ro.info.inventory_count; ++i) {
         const auto page = ro.info.inventories[i];

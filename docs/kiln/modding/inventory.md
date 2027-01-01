@@ -70,7 +70,8 @@ players and the save follow, as after a drag and drop.
   action bar and lets a move all take the bar along (default: the bar stays), `Silent` hides a quick stack or move all from
   transfer rules and events (for a handler that runs its own).
 - **Status** is `Done`, `Partial` (only `Done` of `Requested` fit), `NoRoom` (nothing moved), `NotEnough` (`count` is more
-  than the stack), `NoInventory`, `SlotChanged` (not a slot of `from`, or empty), `Refused` (equipped; the game refused;
+  than the stack), `NoInventory` (also for a player who has left, once the world save with their items is past: their
+  character can stand for a moment after it), `SlotChanged` (not a slot of `from`, or empty), `Refused` (equipped; the game refused;
   `Canceled` says a rule or handler did), `Unavailable`, `Dropped`. Game-side outcomes never throw.
 - **Part of a stack** can be any amount (before 0.2.0-dev.33.29 one call stopped at 128 items). On a game build where
   Kiln cannot find the game's function for a chosen amount, one call still moves at most 128 items of part of a stack:

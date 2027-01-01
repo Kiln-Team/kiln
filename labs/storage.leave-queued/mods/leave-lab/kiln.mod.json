@@ -1,0 +1,11 @@
+{
+  "id": "leave-lab",
+  "name": "leave lab (lab only)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "LeaveLab.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only. Moves items between a player's backpack, a player storage of its own and a chest on every step, also while that player leaves, and says what became of every move. It judges nothing."
+}

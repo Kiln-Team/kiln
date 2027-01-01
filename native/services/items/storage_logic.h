@@ -378,6 +378,7 @@ struct Player {
     uint64_t contents_hash = 0;
     bool restored = false, locked = false, applied = false, leaving = false, build_pass_completed = false;
     uint64_t leave_step = 0;
+    bool gone = false; // leaving, and the character is already out of the world (storage.cpp departed)
     uint32_t source = 0;
     bool paired = false;
     uint64_t revision = 0, changes = 0;

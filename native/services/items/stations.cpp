@@ -3061,8 +3061,14 @@ void ledger(const uint8_t* tx, KilnStationResult* res) {
     }
 }
 
+// A player who has left pays nothing: their last world save has their items, so the fill runs as one that names no player.
+KilnStationRequest fill_request(KilnStationRequest r) {
+    if (storage_departed(r.player)) r.player = 0;
+    return r;
+}
+
 void run_fill(const Run& run, const Req& q, KilnStationResult* res) {
-    const KilnStationRequest& r = q.r;
+    const KilnStationRequest r = fill_request(q.r);
     if (!G.fill_ok) return finish(res, KILN_STATION_UNAVAILABLE, "stations.fill is off on this build");
     if (!G.stack_layout.ok) return finish(res, KILN_STATION_UNAVAILABLE, "the resolved recipe-stack captures are unavailable");
     if (!E.op_layout_ok) return finish_text(res, KILN_STATION_UNAVAILABLE, kNoOpLayout);
@@ -3441,7 +3447,7 @@ void item_fill_call_impl(void* p) {
 LogLimit g_log_item{16};
 
 void run_item_fill(const Run& run, const Req& q, KilnStationResult* res) {
-    const KilnStationRequest& r = q.r;
+    const KilnStationRequest r = fill_request(q.r);
     if (!G.fill_items_ok) return finish(res, KILN_STATION_UNAVAILABLE, "stations.fill_items is off on this build");
     if (!E.op_layout_ok) return finish_text(res, KILN_STATION_UNAVAILABLE, kNoOpLayout);
     if (!G.fill_layout.ok) return finish(res, KILN_STATION_UNAVAILABLE, "the station-fill setup captures are unavailable");

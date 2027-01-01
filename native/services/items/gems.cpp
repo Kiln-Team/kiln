@@ -45,6 +45,7 @@
 #include "game_functions/rules.g.h"
 #include "game_functions/world.g.h"
 #include "received.h"
+#include "storage_guard.h"
 #include "equip.h"
 #include "equip_logic.h"
 #include "gems_logic.h"
@@ -531,6 +532,7 @@ uint64_t route_total(const Route& rt) {
 // An entity a request names as a holder (where the gem or the carrier is, or a return) is an initialized inventory that
 // is not another player's or an NPC's: a container the caller vouches for, or the player itself.
 bool holder_ok(const View& v, KilnEntity holder, KilnEntity player, const char** why) {
+    if (storage_departed(holder)) return *why = "the holder is a player who has left, or their storage", false;
     if (holder == player) return true;
     const uint8_t* setup = other(v, at(v.it, *v.L, gems::R_SETUP), holder, kSetupSize);
     if (!setup) return *why = "the holder has no inventory (not loaded, or no container)", false;

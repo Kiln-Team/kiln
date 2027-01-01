@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "engine.h"
+#include "storage_guard.h"
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
 #include "kiln_game_enum.hpp"
@@ -248,6 +249,10 @@ void run_before(void* program) {
         if (t_count >= kPerRun || !runs_for(program, q.player) ||
             std::any_of(t_in, t_in + t_count, [&](const Injected& i) { return i.player == q.player; }))
             continue;
+        if (storage_departed(q.player)) {  // their last save has the piece: what came out of it would be lost
+            finish(q, KILN_SALVAGE_GONE);
+            continue;
+        }
         if (put_in(world, q, t_in[t_count])) q.state = State::Running, ++t_count;
     }
     count_locked();
