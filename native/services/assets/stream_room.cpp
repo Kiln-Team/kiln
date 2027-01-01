@@ -10,6 +10,7 @@
 #include "game_functions/assets.g.h"
 #include "game_functions/preview.g.h"
 #include "kiln_hook.hpp"
+#include "material_room.h"
 
 namespace ka {
 namespace gf = kiln::gate::functions;
@@ -91,9 +92,9 @@ struct Steps {
 };
 
 // ---- the count ----
-void count_all(Count* out) {
+void count_all(Count* out, material_room::Needs* materials) {
     const uintptr_t S = g_S.load(std::memory_order_acquire);
-    if (!S) return out->unsure();
+    if (!S) return out->unsure(), materials->unsure();
     auto* store = reinterpret_cast<void*>(S);
     // The whole chain, as the game's own question a moment later: with everything every mod and loader adds. A handle carries no
     // count (the game's own list gives it back into an empty slot), so taking one leaves nothing behind.
@@ -114,32 +115,36 @@ void count_all(Count* out) {
             *bytes = d.data;
             *size = d.size;
             return true;
-        });
+        },
+        *materials);
 }
-void count_or_doubt(Count* out) noexcept {
+void count_or_doubt(Count* out, material_room::Needs* materials) noexcept {
     try {
-        count_all(out);
+        count_all(out, materials);
     } catch (...) {
         out->unsure();
+        materials->unsure();
     }
 }
 // Every read is inside the size the game names. This is for a size that is wrong: the game ends at it a moment later, not here.
-bool count_guarded(Count* out) {
+bool count_guarded(Count* out, material_room::Needs* materials) {
     __try {
-        count_or_doubt(out);
+        count_or_doubt(out, materials);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
 }
 
-// The entry of the renderer's constructor: the one way to the cache, after everything that adds resources.
+// The entry of the renderer's constructor: the one way to the cache and to the tables of materials, after everything that adds resources.
 void on_renderer_init(const gf::preview::rendererInit::tap_entry::Event&) {
-    if (g_decided.exchange(true)) return;
+    if (g_decided.exchange(true) || (!g_possible && !materials_can_grow())) return;
     try {
         Count n;
-        if (!count_guarded(&n)) n.unsure();
-        if (places_for(n.textures(), n.doubt()) == kStock) return;
+        material_room::Needs materials;
+        if (!count_guarded(&n, &materials)) n.unsure(), materials.unsure();
+        renderer_needs_materials(materials);
+        if (!g_possible || places_for(n.textures(), n.doubt()) == kStock) return;
         LOGI("%s", counted(n).c_str());
         Steps steps;
         if (const char* why = raise(steps)) LOGW("streamed textures: the game's own number stays, %s", why);
@@ -149,16 +154,11 @@ void on_renderer_init(const gf::preview::rendererInit::tap_entry::Event&) {
 }
 gf::Subscription g_init;
 
-// Everything the larger cache leans on, before the first change. Null: possible.
-const char* missing() {
+// What the count leans on, and its moment.
+const char* start_missing() {
     if (!g_api->feature(str("assets.stream_room")) || !g_api->feature(str("qualified/assets.stream_room"))) return "this client is not measured for it";
-    if (!stream_rows_wide()) return "the rows for their shapes can't grow";
     if (!kiln::hooks_v2(g_api) || !kiln::hooks_v2(g_api)->read) return "kiln.hooks is not available";
-    const Layout at;
-    if (!measured("assets/stream_room.places", kStock) || !measured("assets/stream_room.places_at", static_cast<int64_t>(at.places_at)) ||
-        !measured("assets/stream_room.map", static_cast<int64_t>(at.map)) || !measured("assets/stream_room.map_limit", static_cast<int64_t>(at.map_limit)) ||
-        !measured("assets/stream_room.ui_images", kUiImages) || !measured("assets/stream_list.entry", kEntry))
-        return "the cache reads otherwise";
+    if (!measured("assets/stream_list.entry", kEntry)) return "the texture list reads otherwise";
     for (const Walk& w : kWalks) {
         uintptr_t type = 0;
         uint32_t hash = 0;
@@ -170,13 +170,6 @@ const char* missing() {
         }
         if (w.at && !measured(std::string("assets/stream_list.") + w.name + "_at", w.at)) return "the texture list reads otherwise";
     }
-    int64_t images = 0, head = 0, next = 0, range = 0;
-    if (!constant("assets/stream_room.images", &images) || !constant("assets/stream_room.free_head", &head) ||
-        !constant("assets/stream_room.free_next", &next) || !constant("assets/stream_room.free_range", &range))
-        return "the device's images read otherwise";
-    g_free = {static_cast<size_t>(images), static_cast<size_t>(head), static_cast<size_t>(next), static_cast<size_t>(range)};
-    for (int i = 0; i < kHooks; ++i)
-        if (g_api->symbol(str(kTargets[i]), &g_target[i]) != KILN_OK || !g_target[i]) return "a function is missing";
     // Without these the heap's fill is not known, and it isn't asked (stream_room.h).
     g_heap.known = constant("build/tlsf.heap", &g_heap.heap) && constant("build/tlsf.stats_used", &g_heap.used) &&
                    constant("build/heap.capacity", &g_heap.capacity) && constant("build/heap.name_ptr", &g_heap.name) &&
@@ -184,7 +177,32 @@ const char* missing() {
     g_init = gf::preview::rendererInit::tap_entry::observe<&on_renderer_init>(gf::bound(), g_self, 0, 0, "preview/RendererInit.textures");
     return g_init ? nullptr : "the renderer's start can't be watched";
 }
+
+// Everything the larger cache leans on, before the first change. Null: possible.
+const char* missing() {
+    if (const char* why = watch_renderer_start()) return why;
+    if (!stream_rows_wide()) return "the rows for their shapes can't grow";
+    const Layout at;
+    if (!measured("assets/stream_room.places", kStock) || !measured("assets/stream_room.places_at", static_cast<int64_t>(at.places_at)) ||
+        !measured("assets/stream_room.map", static_cast<int64_t>(at.map)) || !measured("assets/stream_room.map_limit", static_cast<int64_t>(at.map_limit)) ||
+        !measured("assets/stream_room.ui_images", kUiImages))
+        return "the cache reads otherwise";
+    int64_t images = 0, head = 0, next = 0, range = 0;
+    if (!constant("assets/stream_room.images", &images) || !constant("assets/stream_room.free_head", &head) ||
+        !constant("assets/stream_room.free_next", &next) || !constant("assets/stream_room.free_range", &range))
+        return "the device's images read otherwise";
+    g_free = {static_cast<size_t>(images), static_cast<size_t>(head), static_cast<size_t>(next), static_cast<size_t>(range)};
+    for (int i = 0; i < kHooks; ++i)
+        if (g_api->symbol(str(kTargets[i]), &g_target[i]) != KILN_OK || !g_target[i]) return "a function is missing";
+    return nullptr;
+}
 }  // namespace
+
+const char* watch_renderer_start() {
+    static const char* const why = start_missing();
+    return why;
+}
+bool render_heap_has_room(void* allocator) { return heap_has_room(g_game.heap(allocator)); }
 
 void install_stream_room() {
     const char* why = missing();

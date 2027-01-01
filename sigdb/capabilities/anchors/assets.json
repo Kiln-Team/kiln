@@ -153,6 +153,21 @@
     "native/services/assets/material_places.h#look": [
       "inline Look look(const"
     ],
+    "native/services/assets/material_room.cpp#missing": [
+      "const char* missing()"
+    ],
+    "native/services/assets/material_room.cpp#on_create": [
+      "void* on_create(void* allocator"
+    ],
+    "native/services/assets/material_room.h#Needs": [
+      "class Needs"
+    ],
+    "native/services/assets/material_room.h#make": [
+      "template <class Make"
+    ],
+    "native/services/assets/material_room.h#want": [
+      "constexpr Want want("
+    ],
     "native/services/assets/resource_room.h#make": [
       "inline Made make(Memory"
     ],
@@ -233,6 +248,9 @@
     ],
     "sigdb/symbols/client.d/material-places.json#assets.material_places": [
       "\"assets.material_places\": {"
+    ],
+    "sigdb/symbols/client.d/material-room.json#assets.material_room": [
+      "\"assets.material_room\":"
     ],
     "sigdb/symbols/client.d/stream-room.json#assets.stream_room": [
       "\"assets.stream_room\":"

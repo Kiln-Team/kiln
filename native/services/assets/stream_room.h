@@ -107,21 +107,23 @@ private:
 };
 
 // As the game goes through them, before it does. list(type, &keys, &n): the 32-byte keys of a type; data(key, &bytes, &size).
-template <class List, class Data>
-Count count(List list, Data data) {
+// more: others who count something in the same resources (material_room.h), each told of every one and of every doubt.
+template <class List, class Data, class... More>
+Count count(List list, Data data, More&... more) {
     Count c;
+    const auto unsure = [&] { c.unsure(), (more.unsure(), ...); };
     for (const Walk& w : kWalks) {
         const uint8_t* keys = nullptr;
         uint64_t n = 0;
         if (!list(w.type, &keys, &n) || n > kMostKeys || (n && !keys)) {
-            c.unsure();
+            unsure();
             continue;
         }
         for (uint64_t i = 0; i < n; ++i) {
             const uint8_t* bytes = nullptr;
             uint64_t size = 0;
-            if (data(keys + i * 32, &bytes, &size)) c.resource(w, bytes, size);
-            else c.unsure();
+            if (data(keys + i * 32, &bytes, &size)) c.resource(w, bytes, size), (more.resource(w, bytes, size), ...);
+            else unsure();
         }
     }
     return c;

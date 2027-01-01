@@ -864,13 +864,32 @@ with it; Kiln's sigdb entry is that pattern, checked to match once on all three 
 
 ### 5.1 The loader **[dis]**
 `MaterialAcquire 0xcf540` (from the model loader, `0xe105f`) finds or adds a GUID in a map, allocates a record of `0xb0` B, and `MaterialUpdate 0xd1490` walks it through states 0 to 3; 4 is failed.
-- **The block type is checked.** The loader keeps one table per effect, set at render system create (`0x103678`): {Pbr `PbrRfxRenderMaterial`, **4,096**}, {Gizmo, Grid, VfxGrid, TerraformingCursor, SkyTexture, 128 each}. A material whose `dataTypeSignature` isn't its effect's, or an effect with no table (Billboard, PbrTerrain, PbrBuilding, PbrRoof, Transparent), goes to state 4.
+- **The block type is checked.** The loader keeps one table per effect, set at render system create (`0x103678`): {Pbr `PbrRfxRenderMaterial`, **4,096**}, {Gizmo, Grid, VfxGrid, TerraformingCursor, SkyTexture, 128 each}. Kiln makes two of them larger when a start needs it ([room for more materials](#room-for-more-materials)). A material whose `dataTypeSignature` isn't its effect's, or an effect with no table (Billboard, PbrTerrain, PbrBuilding, PbrRoof, Transparent), goes to state 4.
 - **Slots come from a free list.** No slot left: state 4. A model with a material in state 4 stays unloaded and doesn't draw; nothing is logged and nothing aborts. Materials hold slots while a model holds them, so 4,096 is what's alive at once, of 3,403 Pbr materials in the game.
 - **A refusal leaves no trace.** The model loader (`0xe15c0`) asks each material for its state (`0xd07a0`), sees the 4, writes the model's error byte and gives all of its materials back in the same call. So the failed record is free again before anything else can look. Afterwards the model only holds error `0x27`, which a full cluster or model table gives too.
 - **Kiln tells the player (since 1.0.5).** `assets.material_places` observes `MaterialUpdate` (`0xd2920` in client 27410447), the only code that gives out a slot. Right after the game's own code, a material that was new has one of three ends: type written and no slot (refused: the type is written before the free count is read), a slot and a 0 among its feedback handles (blurry), or all it needs. `material_places.cpp` copies the GUID, and a thread of Kiln's finds the mods whose models name it. It writes one line per full table into `kiln.log` (later ones only for mods not named before), a notice for the player, and the highest counts into `limits.json` (`render.material.pbr`, `render.feedback`). It changes nothing of the game's. Each table keeps {items, free count, capacity} at `M + 0x168 + type * 0x50`, the feedback lists at the texture cache `+ 0x418`, their highest count at `+ 0x1090`.
 - **A block is at most `0x800` B** (fatal), **a feedback list at most 8 images** (fatal, "SmallDynamicArray is out of elements").
 - **A material can't bring a new texture late.** It looks each image up by `content.hash` (`0xb5580`) in the map the renderer filled at boot, and a texture that isn't there is fatal: "corrupted streamed texture parameters". So a material has to be there when the map is filled.
 - State 1 waits for the mip tail of every image. Then the block is copied, the bindless handle of each image is written at its `dataOffset` and the handle of each feedback list at its own, and the block is uploaded to `g_rfxMaterials`. So every texture and feedback slot is 0 in the data, 13,207 of 13,207.
+
+#### Room for more materials
+Since 1.0.6. Read in the code of all seven clients, seen in no game yet. RVAs are of 27410447, signatures in `sigdb/symbols/client.d/material-room.json`.
+
+**One table on a stack decides everything.** The renderer's constructor builds six entries (`0x104ddd`) of `0x18` B: kind, type, number. It hands them to the material system's constructor (`0xcf8e0`, this one caller at `0x104ef2`) as settings `+0x28` (entries) and `+0x30` (six). What follows from the numbers:
+
+| What | Read at | 4,096 | 8,192 |
+|---|---|---|---|
+| The block buffer on the card, number + 1 blocks of 244 B | `0xcfd73` | 0.95 MiB | 1.91 MiB |
+| The list of free places | `0xcfdb5` | 4,096 | 8,192 |
+| Records of `0xb0` B: the six numbers together, the next power of two | `0xcfb59` | 8,192 | 16,384 |
+| The map from GUIDs to records, and the lists of waiting and released ones | `0xcf400` | 8,192 | 16,384 |
+
+- Nothing else keeps the number. The shaders' view (`0xd0670`) divides the stored size by the stored stride, the upload (`0xd2eaf`) is a 32-bit product, the frame's work (`0xd2730`) goes through the waiting and released lists only.
+- **A handle holds the record in 16 bits**, so 65,536 records are the end.
+- **The place reaches the shaders as 32 bits** (`0xe2df0` writes it into the mesh draw record). In the 874 pipelines of the client the narrowest use is `and 0xffff`, in `Model_*_DetailScattering` and `VfxCpuDrawcall_GBuffer`. No shader compares it with a bound.
+- **The records have to outnumber the materials anybody can ask for.** One that waits for a place holds a record too, and a full map reads address 0 (`0xd0a06`). That is why the number isn't picked so that the records stay at 8,192.
+
+**What Kiln does** (`assets.material_room`, `native/services/assets/material_room.{h,cpp}`): the count of `assets.stream_room`, taken at the entry of the renderer's constructor, also counts the materials of the Pbr and the Grid effect, the game's and the mods'. With fewer than 256 places left, or when something could not be counted, the table says 8,192 for the length of the constructor; Grid says 1,024 with fewer than 32 left. No code is changed. When everything fits, nothing is hooked, written or logged. When the six entries read otherwise, or the renderer's heap is nearly full, the game's own numbers stay and `kiln.log` says why.
 
 ### 5.2 Textures **[dis] [data]**
 `RenderInit 0xbe410` runs once at boot. It lists 8 resource types through `ResourcesByType` (`S+0x7d0`, the slot kiln.assets answers): `BuildingMaterialBlendingResource`, `CardClusterResource`, `RenderDecal`, `DetailScatterResource`, `GiVoxelBuildingMaterialResource`, `RenderMaterialResource`, `SimpleWorldMaterialResource`, `WorldMaterialBlending2Resource`. Every `RenderStreamedTexture` in them goes to `0xb2fb0`, deduplicated by `content.hash`.

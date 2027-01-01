@@ -149,6 +149,18 @@ bool stream_rows_wide();
 void install_stream_room();
 uint32_t stream_places();       // of the renderer there is; before it is made, the game's own 16,384
 uint32_t stream_places_most();  // what a start can get at most, known from the install on: what a cook may fill
+// The one count before the renderer is made, for every room that can grow (stream_room.cpp). Null: it will come. Else why not.
+const char* watch_renderer_start();
+bool render_heap_has_room(void* allocator);  // the memory the renderer makes its tables in; yes when it can't be read
+// Room for more materials alive at once (material_room.cpp). materials_most: what a start can get at most of a kind, known from the install
+// on; once the renderer starts, what it is made with.
+namespace material_room {
+class Needs;
+}
+void install_material_room();
+void renderer_needs_materials(const material_room::Needs& needs);
+bool materials_can_grow();  // before the renderer's start
+uint32_t materials_most(uint32_t kind);
 // A boot-only snapshot for the streamed-texture census. Content blobs identify each mod
 // even when a service packed several mods' images into one building or terrain table.
 struct ShapeSources {

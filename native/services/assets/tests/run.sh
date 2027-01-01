@@ -356,4 +356,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 python3 -I "$here/stream_room_sigdb_test.py"
 }
 par stream_room t_stream_room
+# Room for more materials: the shared count, the decision, and the tables the game makes from the larger numbers.
+t_material_room() {
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  "$here/test_material_room.cpp" -o "$out/test_material_room"
+"$out/test_material_room"
+python3 -I "$here/material_room_sigdb_test.py"
+}
+par material_room t_material_room
 par_wait

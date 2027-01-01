@@ -417,6 +417,53 @@
       "confidence": "checked",
       "note": "Reads what the game's own code just left in a new material, in its type's table and in the room for texture feedback lists, and changes nothing. Off, no notice says that the game had no room for a model's materials. Static on seven clients, not seen in a game. See docs/re/vfx.md 5.1."
     },
+    "assets.material_room": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.assets",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "assets.stream_room"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "assets/MaterialTableCreate",
+          "mode": "steer",
+          "at": "native/services/assets/material_room.cpp#on_create"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Only in a start that needs more than the game's 4,096 PBR or 128 grid materials alive at once: two numbers of places in the settings the material system is made from say 8,192 and 1,024 for the length of that one constructor call. They are a local of its one caller and say the game's own again when the call is over.",
+          "via": [
+            "assets/MaterialTableCreate"
+          ],
+          "constants": [
+            "assets/material_room.pbr_places",
+            "assets/material_room.other_places",
+            "assets/material_room.kinds",
+            "assets/material_room.kinds_at",
+            "assets/material_room.count_at",
+            "assets/material_room.places_at"
+          ],
+          "at": "native/services/assets/material_room.h#make"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "native/services/assets/material_room.h#Needs",
+        "native/services/assets/material_room.h#want",
+        "native/services/assets/material_room.h#make",
+        "native/services/assets/material_room.cpp#missing",
+        "sigdb/symbols/client.d/material-room.json#assets.material_room"
+      ],
+      "confidence": "checked",
+      "note": "Static on seven qualified clients, not yet seen in a game. Mods that fit the game's own room: nothing is hooked, written or logged after the count, which is the one of assets.stream_room. No server change. See docs/re/vfx.md 5.1."
+    },
     "assets.stream_room": {
       "kind": "sigdb-feature",
       "sides": [
