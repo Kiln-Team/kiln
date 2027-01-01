@@ -276,7 +276,8 @@ public static class CharacterBones
     }
 
     /// <summary>How strongly one of the calling mod's own sets springs on this PC, 0 (not at all) to 4, 1 as made, until the mod
-    /// unloads. For a mod's own setting: it is not saved, so set it in <c>OnLoad</c>. Client. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
+    /// unloads. For a mod's own setting: it is not saved, so set it in <c>OnLoad</c>. It is the <see cref="SpringTuning.Strength"/> of the
+    /// set's <see cref="SetSpringTuning"/>, and leaves the rest of that alone. Client. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
     /// <param name="set">The set's name in the calling mod, or its full name <c>mod:set</c>.</param>
     /// <param name="strength">0 to 4.</param>
     /// <returns>False when the calling mod has no such set, or not yet: <c>blocks/*.json</c> and <c>cook.json</c> are read a moment after
@@ -288,24 +289,91 @@ public static class CharacterBones
     {
         RequireClient("CharacterBones.SetSpringStrength");
         Strength(strength, nameof(strength));
-        if (Caller("CharacterBones.SetSpringStrength", Assembly.GetCallingAssembly()) is not { } mod || string.IsNullOrEmpty(set)) return false;
-        var full = set.Contains(':') ? set : $"{mod}:{set}";
-        var own = BoneCatalog.FindSet(full);
-        if (own is null ? !full.StartsWith(mod + ":", StringComparison.Ordinal) : own.Mod != mod) return false;
-        SpringStrengths.Set(mod, own?.Full ?? full, strength);
+        if (Caller("CharacterBones.SetSpringStrength", Assembly.GetCallingAssembly()) is not { } mod || !OwnSet(mod, set, out var full, out var own)) return false;
+        SpringStrengths.Set(mod, full, null, was => was with { Strength = strength });
         return own is not null;
     }
 
-    /// <summary>What <see cref="SetSpringStrength"/> last said for a set on this PC: 1 when nobody said anything. The player's own
+    /// <summary>What <see cref="SetSpringStrength"/> or <see cref="SetSpringTuning"/> last said for a set on this PC: 1 when nobody said anything. The player's own
     /// <see cref="PlayerSpringStrength"/> is not in it. Client. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
     /// <param name="set">The set's full name <c>mod:set</c>, or its name in the calling mod.</param>
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static float GetSpringStrength(string set)
     {
         if (string.IsNullOrEmpty(set)) return 1f;
-        if (set.Contains(':')) return SpringStrengths.Of(set);
-        return Caller("CharacterBones.GetSpringStrength", Assembly.GetCallingAssembly()) is { } mod ? SpringStrengths.Of($"{mod}:{set}") : 1f;
+        if (set.Contains(':')) return SpringStrengths.Of(Current(set)).Strength;
+        return Caller("CharacterBones.GetSpringStrength", Assembly.GetCallingAssembly()) is { } mod ? SpringStrengths.Of(Current($"{mod}:{set}")).Strength : 1f;
     }
+
+    /// <summary>Tunes the springs of one of the calling mod's own sets, or of one bone of it, on this PC until the mod unloads: on every
+    /// character and in the previews, from the next picture on, and without a jump. The tuning is the whole of it: what it doesn't say is as
+    /// made again, the strength too. Change one number with
+    /// <c>GetSpringTuning("tail") with { Damping = 0.5f }</c>. For a mod's own setting: it is not saved, so set it in <c>OnLoad</c>. Client.
+    /// Since 1.1.2, not yet seen in a real game.</summary>
+    /// <param name="set">The set's name in the calling mod, or its full name <c>mod:set</c>.</param>
+    /// <param name="tuning">What the set's own numbers are multiplied by: <c>new SpringTuning { Stiffness = 1.5f }</c>.</param>
+    /// <param name="bone">One bone with a spring, as the glTF file has it: the tuning then is the bone's own and multiplies what the set's
+    /// gives it. Null: the whole set.</param>
+    /// <returns>False when the calling mod has no such set, or not yet: <c>blocks/*.json</c> and <c>cook.json</c> are read a moment after
+    /// <c>OnLoad</c>. The tuning is kept and counts once the set is there. Also false, and nothing is kept, when the set is there and has no
+    /// spring on <paramref name="bone"/>.</returns>
+    /// <exception cref="ArgumentNullException">No tuning: <see cref="ClearSpringTuning"/> takes one back.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A number of the tuning is out of its range; the exception names it.</exception>
+    /// <exception cref="InvalidOperationException">On a dedicated server, or outside mod code.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static bool SetSpringTuning(string set, SpringTuning tuning, string? bone = null)
+    {
+        RequireClient("CharacterBones.SetSpringTuning");
+        ArgumentNullException.ThrowIfNull(tuning);
+        tuning.Check();
+        if (Caller("CharacterBones.SetSpringTuning", Assembly.GetCallingAssembly()) is not { } mod || !OwnSet(mod, set, out var full, out var own)) return false;
+        if (bone is not null && (bone.Length == 0 || own is not null && !SpringStrengths.HasSpring(own, bone))) return false;
+        SpringStrengths.Set(mod, full, bone, _ => tuning);
+        return own is not null;
+    }
+
+    /// <summary>How a set's springs are tuned on this PC, or one bone's besides: <see cref="SetSpringTuning"/>'s last word with
+    /// <see cref="SetSpringStrength"/>'s in it, all 1 when nobody said anything. Never null. The player's own
+    /// <see cref="PlayerSpringStrength"/> is not in it. Client. Since 1.1.2, not yet seen in a real game.</summary>
+    /// <param name="set">The set's full name <c>mod:set</c>, or its name in the calling mod.</param>
+    /// <param name="bone">One bone: what was said for it alone, without the set's. Null: the whole set.</param>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static SpringTuning GetSpringTuning(string set, string? bone = null)
+    {
+        if (string.IsNullOrEmpty(set)) return SpringTuning.Made;
+        if (set.Contains(':')) return SpringStrengths.Of(Current(set), bone);
+        return Caller("CharacterBones.GetSpringTuning", Assembly.GetCallingAssembly()) is { } mod ? SpringStrengths.Of(Current($"{mod}:{set}"), bone) : SpringTuning.Made;
+    }
+
+    /// <summary>Takes the tuning of one of the calling mod's own sets back: the set, with each of its bones, springs as made again, at
+    /// strength 1. With <paramref name="bone"/>: only what was said for that bone. Client. Since 1.1.2, not yet seen in a real game.</summary>
+    /// <param name="set">The set's name in the calling mod, or its full name <c>mod:set</c>.</param>
+    /// <param name="bone">One bone. Null: the set and all its bones.</param>
+    /// <exception cref="InvalidOperationException">On a dedicated server, or outside mod code.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static void ClearSpringTuning(string set, string? bone = null)
+    {
+        RequireClient("CharacterBones.ClearSpringTuning");
+        if (Caller("CharacterBones.ClearSpringTuning", Assembly.GetCallingAssembly()) is not { } mod || !OwnSet(mod, set, out var full, out _)) return;
+        if (bone is null) SpringStrengths.Clear(full);
+        else SpringStrengths.Set(mod, full, bone, _ => SpringTuning.Made);
+    }
+
+    // A set of the mod's own, by its short or full name, and its entry when it is there. False: another mod's, or no name.
+    private static bool OwnSet(string mod, string set, out string full, out BoneSetEntry? own)
+    {
+        own = null;
+        full = "";
+        if (string.IsNullOrEmpty(set)) return false;
+        full = set.Contains(':') ? set : $"{mod}:{set}";
+        own = BoneCatalog.FindSet(full);
+        if (own is null) return full.StartsWith(mod + ":", StringComparison.Ordinal);
+        full = own.Full;
+        return own.Mod == mod;
+    }
+
+    // The set's name today, for one it had before.
+    private static string Current(string full) => BoneCatalog.FindSet(full)?.Full ?? full;
 
     // ---- names, checks, the calling mod ----
 

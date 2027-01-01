@@ -1,1 +1,27 @@
 #nullable enable
+Kiln.SpringTuning
+Kiln.SpringTuning.<Clone>$() -> Kiln.SpringTuning!
+Kiln.SpringTuning.Damping.get -> float
+Kiln.SpringTuning.Damping.init -> void
+Kiln.SpringTuning.Equals(Kiln.SpringTuning? other) -> bool
+Kiln.SpringTuning.GravityScale.get -> float
+Kiln.SpringTuning.GravityScale.init -> void
+Kiln.SpringTuning.Inertia.get -> float
+Kiln.SpringTuning.Inertia.init -> void
+Kiln.SpringTuning.SpringTuning() -> void
+Kiln.SpringTuning.Squash.get -> float
+Kiln.SpringTuning.Squash.init -> void
+Kiln.SpringTuning.Stiffness.get -> float
+Kiln.SpringTuning.Stiffness.init -> void
+Kiln.SpringTuning.Strength.get -> float
+Kiln.SpringTuning.Strength.init -> void
+Kiln.SpringTuning.Tilt.get -> float
+Kiln.SpringTuning.Tilt.init -> void
+override Kiln.SpringTuning.Equals(object? obj) -> bool
+override Kiln.SpringTuning.GetHashCode() -> int
+override Kiln.SpringTuning.ToString() -> string!
+static Kiln.CharacterBones.ClearSpringTuning(string! set, string? bone = null) -> void
+static Kiln.CharacterBones.GetSpringTuning(string! set, string? bone = null) -> Kiln.SpringTuning!
+static Kiln.CharacterBones.SetSpringTuning(string! set, Kiln.SpringTuning! tuning, string? bone = null) -> bool
+static Kiln.SpringTuning.operator !=(Kiln.SpringTuning? left, Kiln.SpringTuning? right) -> bool
+static Kiln.SpringTuning.operator ==(Kiln.SpringTuning? left, Kiln.SpringTuning? right) -> bool

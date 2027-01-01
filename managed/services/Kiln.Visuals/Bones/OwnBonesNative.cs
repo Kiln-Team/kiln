@@ -86,7 +86,16 @@ internal sealed unsafe class OwnBonesNative : IBoneSink, IOwnShapeSink, ISpringS
         public Vector3 Offset, Scale;
     }
 
-    /// <summary>KilnOwnBonesApi v1 (72 B base; 80 B with SetPlayerRest; 104 B with the shapes and the spring strength).</summary>
+    /// <summary>KilnOwnBonesTuning (32 B).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TuningRow
+    {
+        public ushort Joint, Reserved;  // joint 0: the whole set
+        public float Strength, Stiffness, Damping, Gravity, Inertia, Tilt, Squash;
+    }
+
+    /// <summary>KilnOwnBonesApi v1 (72 B base; 80 B with SetPlayerRest; 104 B with the shapes and the spring strength; 112 B with the
+    /// springs' tuning).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -103,14 +112,16 @@ internal sealed unsafe class OwnBonesNative : IBoneSink, IOwnShapeSink, ISpringS
         public delegate* unmanaged[Cdecl]<void*, int> Status;
         // Appended after v1's initial 72-byte table: read only when Header.Size >= RestSize.
         public delegate* unmanaged[Cdecl]<ulong, RestJointRow*, uint, uint, int> SetPlayerRest;
-        // Since 0.2.0-dev.33.46, together: read only when Header.Size >= sizeof(Table).
+        // Since 0.2.0-dev.33.46, together: read only when Header.Size >= ShapesSize.
         public delegate* unmanaged[Cdecl]<ulong, uint, ShapeRow*, uint, uint, int> SetShapes;
         public delegate* unmanaged[Cdecl]<ulong, int, ShapeRow*, uint, uint, int> SetPreviewShapes;
         public delegate* unmanaged[Cdecl]<ulong, uint, float, int> SetSpringStrength;
+        // Since 1.1.2: read only when Header.Size >= TuningSize.
+        public delegate* unmanaged[Cdecl]<ulong, uint, TuningRow*, uint, uint, int> SetSpringTuning;
     }
 
-    // kiln-game-value: not a game value: KilnOwnBonesApi v1 table size with set_player_rest (bytes)
-    internal const uint RestSize = 80;
+    // kiln-game-value: not a game value: KilnOwnBonesApi v1 table sizes with set_player_rest, with the shapes, and with set_spring_tuning (bytes)
+    internal const uint RestSize = 80, ShapesSize = 104, TuningSize = 112;
 
     /// <summary>The save slot that stands for the figure of the editor, the barber, the inventory and the dye window.</summary>
     internal const int Figure = -1;
@@ -129,6 +140,7 @@ internal sealed unsafe class OwnBonesNative : IBoneSink, IOwnShapeSink, ISpringS
     private bool _usesRest;
     private readonly Dictionary<int, OwnBoneRow[]> _previews = [];  // by save slot, as asked for: a set that isn't here yet too
     private readonly Dictionary<uint, float> _strengths = [];
+    private readonly Dictionary<uint, IReadOnlyList<SpringTuningRow>> _tunings = [];
     private long _retryRestAt = long.MaxValue;
 
     static OwnBonesNative() => ServiceCaps.WhenFound(Service, () => Instance.Found());
@@ -174,8 +186,10 @@ internal sealed unsafe class OwnBonesNative : IBoneSink, IOwnShapeSink, ISpringS
     private static bool HasPlayerRest(Table* t) =>
         t != null && t->Header.Size >= RestSize && t->SetPlayerRest != null;
 
-    private static bool HasShapes(Table* t) => t != null && t->Header.Size >= (uint)sizeof(Table) && t->SetShapes != null &&
+    private static bool HasShapes(Table* t) => t != null && t->Header.Size >= ShapesSize && t->SetShapes != null &&
         t->SetPreviewShapes != null && t->SetSpringStrength != null;
+
+    private static bool HasTuning(Table* t) => HasShapes(t) && t->Header.Size >= TuningSize && t->SetSpringTuning != null;
 
     private ulong Owner => _owner != 0 ? _owner : _owner = Backend.Current.OwnerCreate("kiln.visuals.bones");
 
@@ -301,6 +315,45 @@ internal sealed unsafe class OwnBonesNative : IBoneSink, IOwnShapeSink, ISpringS
         }
     }
 
+    public void Tuning(uint set, IReadOnlyList<SpringTuningRow> rows)
+    {
+        lock (_gate)
+        {
+            if (rows.Count == 0) _tunings.Remove(set);
+            else _tunings[set] = rows;
+            SendTuning(set, rows);
+        }
+    }
+
+    private bool _tuningMissed;
+
+    private void SendTuning(uint set, IReadOnlyList<SpringTuningRow> rows)
+    {
+        var t = T;
+        if (t == null) return;
+        if (!HasTuning(t))
+        {
+            if (rows.Count == 0 || _tuningMissed) return;
+            _tuningMissed = true;
+            Backend.Current.Log(0, LogLevel.Info, "visuals: bones: springs move as their mods made them here, and only how strongly can be changed: " +
+                "native kiln.visuals can't tune them (an older core or another game build)");
+            return;
+        }
+        var native = new TuningRow[rows.Count];
+        for (var i = 0; i < native.Length; i++)
+        {
+            var by = rows[i].By;
+            native[i] = new TuningRow
+            {
+                Joint = rows[i].Joint, Strength = by.Strength, Stiffness = by.Stiffness, Damping = by.Damping, Gravity = by.GravityScale,
+                Inertia = by.Inertia, Tilt = by.Tilt, Squash = by.Squash,
+            };
+        }
+        fixed (TuningRow* p = native)
+            if (t->SetSpringTuning(Owner, set, p, (uint)native.Length, (uint)sizeof(TuningRow)) == InvalidArgument)
+                Warn($"the springs of {BoneCatalog.FindSet(set)?.Full ?? $"number {set}"} could not be tuned");
+    }
+
     // Under _gate: what doesn't come again by itself, after native's table or the sets came.
     private void SendKept()
     {
@@ -308,6 +361,7 @@ internal sealed unsafe class OwnBonesNative : IBoneSink, IOwnShapeSink, ISpringS
         if (!HasShapes(t)) return;
         foreach (var (slot, rows) in _previews) SendPreview(slot, rows);
         foreach (var (set, strength) in _strengths) t->SetSpringStrength(Owner, set, strength);
+        foreach (var (set, rows) in _tunings) SendTuning(set, rows);
     }
 
     private void SendPreview(int slot, OwnBoneRow[] rows)

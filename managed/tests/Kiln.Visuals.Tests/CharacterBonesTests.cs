@@ -472,6 +472,7 @@ public sealed class CharacterBonesTests : IDisposable
     {
         public readonly List<(uint Set, float Strength)> Calls = [];
         public void Strength(uint set, float strength) => Calls.Add((set, strength));
+        public void Tuning(uint set, IReadOnlyList<SpringTuningRow> rows) => Assert.Fail("nobody tuned one");
     }
 
     /// <summary>A mod's blocks/*.json are read after its OnLoad, where it sets what the player chose in its settings.</summary>

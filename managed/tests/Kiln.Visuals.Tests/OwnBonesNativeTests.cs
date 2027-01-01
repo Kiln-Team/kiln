@@ -44,6 +44,7 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         Shapes.Clear();
         Previews.Clear();
         Strengths.Clear();
+        Tunings.Clear();
         Order.Clear();
         _table = (OwnBonesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(OwnBonesNative.Table));
         _table->Header = new ServiceHeader { Size = (uint)sizeof(OwnBonesNative.Table), Version = OwnBonesNative.Version };
@@ -57,6 +58,7 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         _table->SetShapes = &SetShapes;
         _table->SetPreviewShapes = &SetPreviewShapes;
         _table->SetSpringStrength = &SetSpringStrength;
+        _table->SetSpringTuning = &SetSpringTuning;
     }
 
     public void Dispose()
@@ -146,6 +148,17 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         return OwnBonesNative.Ok;
     }
 
+    private static readonly List<(uint Set, OwnBonesNative.TuningRow[] Rows)> Tunings = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetSpringTuning(ulong owner, uint set, OwnBonesNative.TuningRow* rows, uint count, uint rowSize)
+    {
+        var list = new OwnBonesNative.TuningRow[count];
+        for (var i = 0; i < count; i++) list[i] = *(OwnBonesNative.TuningRow*)((byte*)rows + i * rowSize);
+        Tunings.Add((set, list));
+        return OwnBonesNative.Ok;
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int DrawnOf(uint entity, uint set, uint joint, OwnBonesNative.DrawnRow* row)
     {
@@ -181,11 +194,16 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         Assert.Equal(28, (int)Marshal.OffsetOf<OwnBonesNative.RestJointRow>(nameof(OwnBonesNative.RestJointRow.Scale)));
         Assert.Equal(72u, OwnBonesNative.Table.V1BaseSize);
         Assert.Equal(80u, OwnBonesNative.RestSize);
-        Assert.Equal(104, sizeof(OwnBonesNative.Table));
+        Assert.Equal((104u, 112u), (OwnBonesNative.ShapesSize, OwnBonesNative.TuningSize));
+        Assert.Equal(112, sizeof(OwnBonesNative.Table));
         Assert.Equal(72, (int)Marshal.OffsetOf<OwnBonesNative.Table>(nameof(OwnBonesNative.Table.SetPlayerRest)));
         Assert.Equal(80, (int)Marshal.OffsetOf<OwnBonesNative.Table>(nameof(OwnBonesNative.Table.SetShapes)));
         Assert.Equal(88, (int)Marshal.OffsetOf<OwnBonesNative.Table>(nameof(OwnBonesNative.Table.SetPreviewShapes)));
         Assert.Equal(96, (int)Marshal.OffsetOf<OwnBonesNative.Table>(nameof(OwnBonesNative.Table.SetSpringStrength)));
+        Assert.Equal(104, (int)Marshal.OffsetOf<OwnBonesNative.Table>(nameof(OwnBonesNative.Table.SetSpringTuning)));
+        Assert.Equal(32, sizeof(OwnBonesNative.TuningRow));
+        Assert.Equal([4, 8, 12, 16, 20, 24, 28], new[] { "Strength", "Stiffness", "Damping", "Gravity", "Inertia", "Tilt", "Squash" }
+            .Select(f => (int)Marshal.OffsetOf<OwnBonesNative.TuningRow>(f)));
         Assert.Equal(48, sizeof(OwnBonesNative.ShapeRow));
         Assert.Equal(4, (int)Marshal.OffsetOf<OwnBonesNative.ShapeRow>(nameof(OwnBonesNative.ShapeRow.Joint)));
         Assert.Equal(8, (int)Marshal.OffsetOf<OwnBonesNative.ShapeRow>(nameof(OwnBonesNative.ShapeRow.Turn)));
@@ -388,6 +406,72 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         }
         finally
         {
+            BoneSinks.Own = null;
+            BoneCatalog.Reset();
+        }
+    }
+
+    [Fact]
+    public void TuningsReachNativeFieldByFieldAndComeAgainWithTheSets()
+    {
+        var sink = Shaping(out var elf);
+        try
+        {
+            sink.Tuning(elf.Number, [
+                new(0, new SpringTuning { Strength = 2, Stiffness = 3, Damping = 4, GravityScale = 5, Inertia = 6, Tilt = 7, Squash = 8 }),
+                new(103, new SpringTuning { Damping = 0.5f })]);
+            void Arrived()
+            {
+                var (set, rows) = Assert.Single(Tunings);
+                Assert.Equal((elf.Number, 2), (set, rows.Length));
+                var r = rows[0];
+                Assert.Equal(((ushort)0, (ushort)0, 2f, 3f, 4f, 5f, 6f, 7f, 8f), (r.Joint, r.Reserved, r.Strength, r.Stiffness, r.Damping, r.Gravity, r.Inertia, r.Tilt, r.Squash));
+                Assert.Equal(((ushort)103, 1f, 0.5f), (rows[1].Joint, rows[1].Stiffness, rows[1].Damping));
+                Tunings.Clear();
+            }
+            Arrived();
+            sink.Sets([new(elf.Number, elf.Cooked)]);
+            Arrived();
+            sink.Tuning(elf.Number, []);
+            Assert.Empty(Assert.Single(Tunings).Rows);
+            Tunings.Clear();
+            sink.Sets([new(elf.Number, elf.Cooked)]);
+            Assert.Empty(Tunings);
+        }
+        finally
+        {
+            BoneSinks.Own = null;
+            BoneCatalog.Reset();
+        }
+    }
+
+    /// <summary>The core of 1.1.1 and before: everything it can do goes on, a tuning is left out and said once.</summary>
+    [Fact]
+    public void ACoreWithoutTuningsKeepsShapesAndStrengths()
+    {
+        var previous = Backend.Current;
+        var sink = Shaping(out var elf);
+        var log = new List<string>();
+        try
+        {
+            _table->Header.Size = 104;
+            _table->SetSpringTuning = null;
+            Backend.Current = new BonesBackend(previous, (nint)_table) { OnLog = log.Add };
+            sink.Strength(elf.Number, 2);
+            sink.Shapes(5, [Shape(elf.Number, 102)]);
+            Assert.Equal((elf.Number, 2f), Strengths[^1]);
+            Assert.Single(Shapes);
+            sink.Tuning(elf.Number, []);
+            Assert.Empty(log);
+            sink.Tuning(elf.Number, [new(0, new SpringTuning { Damping = 2 })]);
+            sink.Sets([new(elf.Number, elf.Cooked)]);
+            Assert.Contains("can't tune them", Assert.Single(log, l => l.Contains("springs")));
+            Assert.Equal((elf.Number, 2f), Strengths[^1]);
+            Assert.Empty(Tunings);
+        }
+        finally
+        {
+            Backend.Current = previous;
             BoneSinks.Own = null;
             BoneCatalog.Reset();
         }
