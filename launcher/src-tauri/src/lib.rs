@@ -771,10 +771,11 @@ fn gated(
     handler: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
 ) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     move |invoke| {
-        // the close path's commands and the Windows frame-stall probe always get through: closing and frame recovery
-        // never wait for the folder (webproc.rs, winframes.rs; winframes never writes a held folder)
+        // the close path's commands, the Windows frame-stall probe and WebView2's memory target always get through:
+        // closing and frame recovery never wait for the folder (webproc.rs, winframes.rs; winframes never writes a held
+        // folder), and WebView2 never stays on "low"
         let cmd = invoke.message.command();
-        if let Some(e) = (!webproc::CLOSE_COMMANDS.contains(&cmd) && cmd != "app_render_stall")
+        if let Some(e) = (!webproc::CLOSE_COMMANDS.contains(&cmd) && !matches!(cmd, "app_render_stall" | "app_rest"))
             .then(|| folder::current().command_refusal(cmd))
             .flatten()
         {

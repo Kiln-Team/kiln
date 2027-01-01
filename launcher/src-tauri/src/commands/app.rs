@@ -648,10 +648,11 @@ pub async fn app_info(app: AppHandle) -> Result<AppInfo, Error> {
 /// The page's first screen is up (launcher/src/shell/started.ts calls it once per start, in every UI): the render
 /// watchdog stops waiting (crate::render). Only Linux has the watchdog; elsewhere it does nothing.
 #[tauri::command]
-pub async fn app_started() -> Result<(), Error> {
+pub async fn app_started(window: tauri::WebviewWindow) -> Result<(), Error> {
     crate::render::page_started();
     // a page after a web process ended: closes go through it again (webproc.rs)
     crate::webproc::page_started();
+    crate::winframes::page_started(&window);
     Ok(())
 }
 
@@ -706,7 +707,7 @@ pub async fn app_render_stall(
 }
 
 /// A client game runs and nobody uses the window (`on`), or that is over (launcher/src/shell/gpuRest.ts): WebView2's
-/// memory usage target, low or normal. Nothing off Windows.
+/// memory usage target, low or normal. Nothing off Windows. Open behind every gate of the data folder (lib.rs `gated`).
 #[tauri::command]
 pub async fn app_rest(window: tauri::WebviewWindow, on: bool) -> Result<(), Error> {
     crate::winframes::memory_target(&window, on);

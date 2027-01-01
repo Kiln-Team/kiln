@@ -491,6 +491,7 @@ pub fn says_gpu_fallback(fb: &GpuFallback) -> String {
 mod win_impl {
     use super::*;
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use tauri::Emitter;
     use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, POINT, RECT};
     use windows::Win32::System::Power::{
@@ -781,10 +782,22 @@ mod win_impl {
         rx.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
     }
 
+    /// What the page last asked of [`memory_target`].
+    static LOW: AtomicBool = AtomicBool::new(false);
+
+    /// A page started (`app_started`, after each load): one loaded again while the last one had asked for "low" (its
+    /// process ended) does not know of it, and WebView2 never goes back to normal by itself.
+    pub fn page_started(w: &tauri::WebviewWindow) {
+        if LOW.load(Ordering::SeqCst) {
+            memory_target(w, false);
+        }
+    }
+
     /// WebView2's own word for a window nobody uses: `low` lets it drop caches, scripts go on
     /// (`ICoreWebView2_19::put_MemoryUsageTargetLevel`; a runtime without it is left as it is). Not `TrySuspend`: that
     /// stops the page's scripts and needs a hidden controller.
     pub fn memory_target(w: &tauri::WebviewWindow, low: bool) {
+        LOW.store(low, Ordering::SeqCst);
         let _ = w.with_webview(move |pw| {
             let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
             // SAFETY: COM calls on the UI thread inside Tauri's `with_webview`.
@@ -1084,10 +1097,13 @@ mod win_impl {
 }
 
 #[cfg(windows)]
-pub use win_impl::{memory_target, on_gpu_process_exited, read_gpu_driver, report_stall, watch_display};
+pub use win_impl::{memory_target, on_gpu_process_exited, page_started, read_gpu_driver, report_stall, watch_display};
 
 #[cfg(not(windows))]
 pub fn memory_target(_w: &tauri::WebviewWindow, _low: bool) {}
+
+#[cfg(not(windows))]
+pub fn page_started(_w: &tauri::WebviewWindow) {}
 
 #[cfg(not(windows))]
 pub fn report_stall(_app: &tauri::AppHandle, _w: &tauri::WebviewWindow, _report: FrameStallReport) -> StallAction {

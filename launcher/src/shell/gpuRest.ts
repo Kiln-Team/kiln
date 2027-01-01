@@ -19,6 +19,7 @@ export const BIG_PIXELS = 256 * 256;
 const INPUT = ["pointermove", "pointerdown", "keydown", "wheel", "focus"] as const;
 
 let resting = false;
+let told: Promise<unknown> = Promise.resolve();
 let restAt = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const bringBack: (() => void)[] = [];
@@ -56,7 +57,7 @@ function setResting(on: boolean) {
   if (on) letGo();
   else for (const back of bringBack.splice(0)) back();
   listeners.forEach((f) => f());
-  void appRest(on).catch(() => {});
+  told = told.then(() => appRest(on)).catch(() => {}); // one after another: the last word is the last one heard
 }
 
 function check() {
