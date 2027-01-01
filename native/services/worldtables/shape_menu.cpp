@@ -33,6 +33,7 @@ struct Slot {
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 KilnHandle g_wrap = 0;
+bool g_served = false;
 void* g_next = nullptr;
 // Everything below is made by arm and then used by the menu's thread only: a fill allocates nothing.
 Menu g_menu;
@@ -182,8 +183,10 @@ bool arm(const KilnApi* api, KilnOwner owner, Menu menu, std::string* why) {
     return true;
 }
 
+void served() noexcept { g_served = true; }
+
 void disarm() noexcept {
-    if (!g_wrap) return;
+    if (!g_wrap || g_served) return;
     if (const KilnGateFunctionsApi* gate = gf::bound()) gate->unsubscribe(g_wrap);
     g_wrap = 0;
 }

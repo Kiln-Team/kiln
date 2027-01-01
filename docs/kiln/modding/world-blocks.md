@@ -856,6 +856,11 @@ Blocks.Define("arched-window", new BlueprintBlock
 or on the 4 m roof page with `Roof`, whatever its own size. A shape with a `MaterialPool` is there too. The order stays the same from start to start. A page shows
 at most 127 shapes, the game's among them; kiln.log says so when shapes are left out. On a game version where Kiln doesn't recognize the menu, shapes still work from the action
 bar, and the capability row `worldtables.shape_menu` is off. Before 1.0.6 no shape of a mod was in this menu.
+Three things to know:
+- The menu shows every shape to every player. A `Recipe` makes the item as well, but it doesn't lock the shape in the menu.
+- On a server that doesn't have the mod, a player who has it may still see the shape. Picking it does nothing there.
+- Picking a shape puts its item in the action bar's slot, in the hammer's place. Before you remove the mod, pick one of the game's shapes
+  there: otherwise that slot holds an item of a missing mod.
 
 **Roof shapes.** A shape with `Roof` is built from roof blocks (shingles, for example), as the game's own roofs are. A player who has wall blocks and no roof blocks can't
 place it. Leave `Roof` out for a shape that should be built from wall blocks, also when it looks like a roof.

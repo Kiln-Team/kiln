@@ -1158,6 +1158,8 @@ std::string shape_menu_list(std::unique_lock<std::mutex>& lock, const One& one, 
     return "";
 }
 
+bool any_building_shape() { return std::any_of(g_shapes_in.begin(), g_shapes_in.end(), [](const Shape& sh) { return sh.building(); }); }
+
 void merge_locked(std::unique_lock<std::mutex>& lock, bool& pools_published) {
     if (!g_layouts_ok) {
         std::string why;
@@ -1496,7 +1498,7 @@ void merge_locked(std::unique_lock<std::mutex>& lock, bool& pools_published) {
     // The building menu lists the mods' shapes too, each on the page of the shape it is made from.
     Output shape_list;
     bool shapes_listed = false;
-    if (g_client && !g_shapes_in.empty()) {
+    if (g_client && any_building_shape()) {
         const std::string mwhy = shape_menu_list(lock, one, pool_names, &shape_list);
         shapes_listed = mwhy.empty();
         if (shapes_listed) {
@@ -1554,6 +1556,7 @@ void merge_locked(std::unique_lock<std::mutex>& lock, bool& pools_published) {
             return;
         }
         if (&o == &outputs[pools_output_idx]) pools_published = true;
+        if (o.key.type == kTypeItemRegistry) shape_menu::served();
         put.push_back(&o);
         any = true;
     }
@@ -1640,7 +1643,7 @@ void merge_locked(std::unique_lock<std::mutex>& lock, bool& pools_published) {
 // has a ghost past the game's own room (at most kMaxPreviewCells).
 void decide_shape_rows() {
     if (g_state.load() == KILN_WT_OFF) return;  // go_off reported them
-    if (g_client && g_shapes_in.empty()) {
+    if (g_client && !any_building_shape()) {
         if (shape_menu::supported(g_api)) report_shape_menu(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "no mod has a shape: the menu's list is the game's");
         else report_shape_menu(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, "the building menu's shape pages were not recognized on this build");
     }
@@ -1721,7 +1724,7 @@ void KILN_CALL on_resources_ready(void*) {
     // A later failure cannot withdraw a span already handed to the game.
     if (g_state.load() != KILN_WT_OFF) observe_pool_limits();
     else if (!pools_published && pool_pager::armed()) pool_pager::disarm();
-    if (g_state.load() == KILN_WT_OFF) shape_menu::disarm();  // its list was not served
+    if (g_state.load() == KILN_WT_OFF) shape_menu::disarm();  // only when its list was not served
     // a required boot mod's blocks that could not be applied: kiln.boot stops the start (the call does not return then)
     for (const auto& [mod, why] : faults) kiln::boot::activation_fault(g_api, g_self, mod, "worldtables", "", "kiln.worldtables: " + why);
     for (const Writer& w : writers)

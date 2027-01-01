@@ -383,6 +383,12 @@ void shape_list_test() {
     known.item_id = ids[7];
     check("shape-list.each-id-once", merge_shape_list(game, kList, {known, twice, twice}, &out, &listed, &own, &why) && listed.size() == 53 && listed.back() == twice.item_id);
     check("shape-list.only-known-is-identical", merge_shape_list(game, kList, {known}, &out, &listed, &own, &why) && out == game && listed == ids);
+    // the brush of a mod's own tool is in the shapes' table too and is no shape to build with; a bigger terrain shape is one
+    Shape brush = shape("brush", false), hill = shape("hill", false);
+    brush.terrain_brush = hill.terrain_brush = true, hill.scale = 2;
+    check("shape-list.a-brush-alone-is-identical", merge_shape_list(game, kList, {brush}, &out, &listed, &own, &why) && out == game && listed == ids);
+    check("shape-list.no-brush-between-shapes", merge_shape_list(game, kList, {brush, hill, twice}, &out, &listed, &own, &why) && listed.size() == 54 &&
+                                                    listed[52] == hill.item_id && listed[53] == twice.item_id);
     Bytes broken = game;
     wr<uint32_t>(broken, kList + 4, 5000);
     for (const Bytes& b : {broken, Bytes(8, 0), Bytes(kSize, 0)})

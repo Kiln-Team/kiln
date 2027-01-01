@@ -135,7 +135,8 @@ menu. On a game client whose mods have a `BlueprintBlock` or a `ScaledShapeBlock
   the page room while the menu is drawn. It also puts shapes with a custom material pool on the pages of the pool they were made with.
 
 The longer list is served only when the wrapper is on. On a build where the menu's code was not recognized, the list stays the game's, the shapes work from the action bar and
-the row `worldtables.shape_menu` says `symbol-missing`. Without a shape of a mod nothing is served and nothing is hooked. A page shows at most 127 shapes, because the mouse wheel
+the row `worldtables.shape_menu` says `symbol-missing`. Once the game has the longer list, the wrapper stays, also when a later step of the start fails. Without a shape of a
+mod nothing is served and nothing is hooked; the brushes of a mod's own tool (`toolBrushShapes`) are no such shapes and are not listed. A page shows at most 127 shapes, because the mouse wheel
 counts them in a signed byte; kiln.log says once that some were left out. A scaled shape of a game shape that has no page itself (both stair corners and an old wood
 foundation) has none either. Not proven in a game: how a long page looks.
 Evidence: [docs/re/building.md](../../re/building.md) 11.

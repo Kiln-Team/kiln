@@ -947,7 +947,7 @@ bool merge_shape_list(const Bytes& game_res, uint32_t array, const std::vector<S
     }
     *game = listed->size();
     for (const Shape& s : shapes)
-        if (have.insert(s.item_id).second) listed->push_back(s.item_id);
+        if (s.building() && have.insert(s.item_id).second) listed->push_back(s.item_id);
     if (listed->size() == *game) return true;
     while (out->size() % 16) out->push_back(0);
     const size_t at = out->size();

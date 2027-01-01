@@ -225,6 +225,19 @@ void seventeenth() {
     assert(l[kWall4].size() == 17 && behind(l[kWall4], 10) == mods);
 }
 
+// A start that fails after the longer list went to the game: taking the wrapper off then would stop the game at the 17th shape.
+void served_list() {
+    const auto game = game_shapes();
+    const auto mods = add_shapes(7, 50000, kWalls, kFour);
+    start(game, mods);
+    served();
+    disarm();
+    assert(armed() && g_hook && draw()[kWall4].size() == 17);
+    g_served = false;
+    disarm();
+    assert(!armed() && !g_hook && stops([] { draw(false); }));
+}
+
 void very_many() {
     const auto game = game_shapes();
     start(game, {});
@@ -340,6 +353,7 @@ void run() {
     one_shape();
     roof_and_wall_shapes();
     seventeenth();
+    served_list();
     very_many();
     own_pools();
     random_lists();

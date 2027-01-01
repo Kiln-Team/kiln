@@ -56,7 +56,8 @@ struct Menu {
 // recognized: the list must then stay the game's.
 bool arm(const KilnApi* api, KilnOwner owner, Menu menu, std::string* why);
 bool armed() noexcept;
-void disarm() noexcept;  // the longer list was not served after all
+void served() noexcept;  // the game has the longer list: from now on the wrapper stays, whatever fails later
+void disarm() noexcept;  // the longer list was not served after all. Does nothing once it was: a page's 17th shape would stop the game
 bool supported(const KilnApi* api);
 
 }  // namespace kwt::shape_menu
