@@ -24,6 +24,7 @@ from pathlib import Path
 
 from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 
+from . import cookpaths as _cookpaths  # noqa: F401  enable Windows long paths before opening natives or recipes
 from . import asm, catalog, disasm, game as G, lint as L, patch, program as P, ops
 
 GUID_RX = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
