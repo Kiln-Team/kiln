@@ -169,8 +169,9 @@ reads it, so every table follows from it:
   that without a look, and every texture would then be written over somebody
   else's image.
 * **Memory**: about 5.1 MiB more in the heap "Game_Render" (450 MiB). What it
-  can't give comes out of "Fallback" (512 MiB), and the game ends only when
-  that is full too.
+  can't give comes out of "Fallback" (512 MiB; 8c305e, neither the heap nor the
+  constructor asks to be refused), and the game ends only when that is full too.
+  So a full heap is no reason to stay small: Kiln only writes how full it was.
 * **Graphics memory**: the small levels of every texture stay loaded, in one
   allocation. 4,096 more need 9 MiB for the usual BC7, BC5 and BC6H textures
   and 19 MiB at most, measured with the game's image settings on an AMD card
@@ -186,7 +187,10 @@ reads it, so every table follows from it:
    its boot list (bfae7): the eight resource types, every content hash once. It
    asks the resource service with every mod and loader in the chain, so it
    doesn't matter who brings a texture or in which form. This count runs in
-   every start. It only reads.
+   every start. It only reads: 4,114 resources, 1 to 2 ms on a desktop processor
+   (`tests/archive/count_archive.py` in `native/services/assets`, over the
+   installed game's archive), and for the calls through Kiln's hooks about 1 ms
+   more, reckoned from what one costs.
 2. Up to 16,127 textures nothing more happens: no hook, no write, no line in
    the log. 256 places stay free for what comes after the count.
 3. From 16,128 on, or when anything could not be read, the larger size. There
@@ -195,9 +199,9 @@ reads it, so every table follows from it:
    pool's constructor, the take of a range, and last the cache's constructor.
    When one fails, all go out again and the game's number stays.
 5. Before the constructor runs, Kiln looks at the device's list of free images
-   (+8d0, or +8c8 on the first two clients) and at the render heap. One free
-   stretch must hold the textures and everybody above with 1,024 to spare, and
-   the heap needs 32 MiB. Otherwise the game's number stays.
+   (+8d0, or +8c8 on the first two clients). One free stretch must hold the
+   textures and everybody above with 1,024 to spare. Otherwise the game's number
+   stays: the UI and the loaders store a refused range without a look too.
 6. The settings say 20,480 for the length of that one call. In it, and only in
    it, the pool gets 32,768, and a range that is refused is asked for again with
    16,384. Then the map's limit goes back to 16,384 as well, so the game takes

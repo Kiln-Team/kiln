@@ -177,7 +177,7 @@ const char* missing() {
     g_free = {static_cast<size_t>(images), static_cast<size_t>(head), static_cast<size_t>(next), static_cast<size_t>(range)};
     for (int i = 0; i < kHooks; ++i)
         if (g_api->symbol(str(kTargets[i]), &g_target[i]) != KILN_OK || !g_target[i]) return "a function is missing";
-    // Without these the heap's fill is not known, and it isn't asked (stream_room.h).
+    // Without these the line in the log doesn't say how full the heap is.
     g_heap.known = constant("build/tlsf.heap", &g_heap.heap) && constant("build/tlsf.stats_used", &g_heap.used) &&
                    constant("build/heap.capacity", &g_heap.capacity) && constant("build/heap.name_ptr", &g_heap.name) &&
                    constant("build/heap.name_len", &g_heap.length);
