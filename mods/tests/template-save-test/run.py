@@ -214,7 +214,7 @@ def all_there(name, run):
 
 
 def kiln(*names):
-    names = names or ("8192", "8193", "cube")
+    names = names or ("8192", "8193", "cube")  # "small" alone: the small world and its cabinets
     small()
     if "8192" in names:
         placed, again = world("8192", ROOM)

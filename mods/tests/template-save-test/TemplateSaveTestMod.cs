@@ -160,14 +160,32 @@ public sealed class TemplateSaveTestMod : Mod
         return slots is null ? [] : [.. slots.Select((s, i) => s.IsEmpty ? "" : $"{i}: {s.Item.Value} x{s.Count} {s.Level} {s.Rarity} {s.ItemState & ~IsNew}").Where(s => s != "")];
     }
 
-    private void LookAtCabinets()
+    private async Task LookAtCabinets()
     {
         if (!File.Exists(HeldPath)) return;
         var held = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(File.ReadAllText(HeldPath))!;
-        var now = World.Find("UsedItem").Where(e => World.TryRead<uint>(e, "UsedItem", out var item) && item != 0).Where(e => World.Position(e) is not null)
-            .GroupBy(e => World.Position(e) is { } p ? $"{p.X:0.0} {p.Y:0.0} {p.Z:0.0}" : "").ToDictionary(g => g.Key, g => g.ToList());
-        var wrong = held.Where(h => !now.TryGetValue(h.Key, out var there) || there.Count != 1 || !Stacks(there[0]).SequenceEqual(h.Value)).Select(h => h.Key).ToList();
-        Log.Info($"{Tag}: cabinets {held.Count - wrong.Count} of {held.Count} hold what they held, {held.Values.Sum(h => h.Count)} stacks; others: {string.Join(", ", wrong)}");
+        var wrong = Wrong();
+        var waited = 0;
+        for (; wrong.Count > 0 && waited < 1800; waited += 60, wrong = Wrong()) await Ticks(60);
+        Log.Info($"{Tag}: cabinets {held.Count - wrong.Count} of {held.Count} hold what they held, {held.Values.Sum(h => h.Count)} stacks, after {waited} ticks more; others: {string.Join("; ", wrong)}");
+
+        List<string> Wrong()
+        {
+            // what an item placed, by where it stands: the game keeps a place to a few centimetres
+            var now = World.Find("UsedItem").Where(e => World.TryRead<uint>(e, "UsedItem", out var item) && item != 0)
+                .Select(e => (e, p: World.Position(e))).Where(x => x.p is not null).ToList();
+            var bad = new List<string>();
+            foreach (var (at, want) in held)
+            {
+                var c = at.Split(' ').Select(double.Parse).ToArray();
+                var here = now.Where(x => Math.Abs(x.p!.Value.X - c[0]) < 0.3 && Math.Abs(x.p.Value.Y - c[1]) < 0.3 && Math.Abs(x.p.Value.Z - c[2]) < 0.3).ToList();
+                var has = here.Count == 1 ? Stacks(here[0].e) : [];
+                if (has.SequenceEqual(want)) continue;
+                bad.Add($"{at}: {here.Count} there, {(here.Count == 1 ? Items.Read(here[0].e)?.Slots.Count : null)} slots, {has.Count} of {want.Count} stacks, " +
+                        $"gone [{string.Join(", ", want.Except(has).Take(4))}] new [{string.Join(", ", has.Except(want).Take(4))}]");
+            }
+            return bad;
+        }
     }
 
     // 1 m apart, 38 x 38 places to a layer, half of them on each side of the border; or the 19 x 38 on one side of it
@@ -204,7 +222,7 @@ public sealed class TemplateSaveTestMod : Mod
         var now = await Standing(before.Keys);
         var other = before.Where(b => now[b.Key] != b.Value).Select(b => $"{Spawn.Templates.First(t => t.Id == b.Key).Name} {b.Value}->{now[b.Key]}").ToList();
         Log.Info($"{Tag}: there {before.Count - other.Count} of {before.Count} as often as before; others: {string.Join(", ", other)}");
-        LookAtCabinets();
+        await LookAtCabinets();
         if (_config.TakeAway > 0)
         {
             var gone = 0;
