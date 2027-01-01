@@ -102,6 +102,8 @@ def start(name, **config):
             break
         time.sleep(1)
     before_stop = tables()
+    if "request not accepted" in text and (pid := re.search(r"\d+", ctl("pid").stdout)):  # the save before it hangs: what does its thread do?
+        print(subprocess.run(["ps", "-L", "-o", "tid,stat,time,comm,wchan", "--sort=-time", "-p", pid[0]], capture_output=True, text=True).stdout[:900], flush=True)
     ctl("stop")
     text = LOG.read_text(errors="replace") if LOG.is_file() else ""
     (OUT / f"kiln-{name}.log").write_text(text)
@@ -293,33 +295,43 @@ def older():
     kept("8,193", placed, ROOM + 1)
     kept("8,193, started again", again, ROOM + 1)
     all_there("8,193", again)
-    copy = LAB / "world-of-8193"
     places = (SAVES, DATA, KILN / "data/worlds", KILN / "data/spawn")
 
-    def put_back():
+    def keep(copy):
+        for i, p in enumerate(places):
+            if p.exists():
+                shutil.copytree(p, LAB / copy / str(i))
+
+    def put_back(copy):
         for i, p in enumerate(places):
             shutil.rmtree(p, ignore_errors=True)
-            if (copy / str(i)).exists():
-                shutil.copytree(copy / str(i), p)
+            if (LAB / copy / str(i)).exists():
+                shutil.copytree(LAB / copy / str(i), p)
 
-    for i, p in enumerate(places):
-        if p.exists():
-            shutil.copytree(p, copy / str(i))
+    keep("world-of-8193")
     made = WORLD.read_bytes()
+    fewer = start("fewer", TakeAway=20)
+    check(fewer["different"] <= ROOM, f"20 templates less on this Kiln: {fewer['different']} are left")
+    kept("fewer", fewer, fewer["different"])
+    keep("world-of-fewer")
     back = older_kiln()
-    version = ""
-    for turn in ("once", "twice"):
-        run = start(f"older-{turn}", More=1)
+
+    def tell(name, what, copy, **config):
+        put_back(copy)
+        before = WORLD.read_bytes()
+        run = start(name, **config)
         version = (re.search(r"Kiln v?(\d+\.\d+\.\d+[^\s,]*)", run["text"]) or [None, "?"])[1]
-        print(f"INFO Kiln {version}, {turn}: {run['there']} things there, cabinets {run['cabinets']}, saves {run['saved']}, ended by itself {run['gone']}, "
-              f"the world file is {'as it was' if WORLD.read_bytes() == made else 'ANOTHER'}", flush=True)
-    run = start("older-fewer", TakeAway=20)
-    print(f"INFO Kiln {version}, 20 things less before the save: saves {run['saved']}, ended by itself {run['gone']}, {run['different']} different in the file, tables {run['tables']}", flush=True)
-    run = start("older-fewer-again")
-    print(f"INFO Kiln {version}, started again after that: {run['there']} things there, cabinets {run['cabinets']}, saves {run['saved']}, ended by itself {run['gone']}", flush=True)
-    put_back()
-    print(f"INFO Kiln {version} without the mod: {'saved' if without_the_mod('older-without-the-mod') else 'NOT SAVED'}", flush=True)
-    put_back()
+        print(f"INFO Kiln {version}, {what}: {run['there']} things there, cabinets {run['cabinets']}, saves {run['saved']}, ended by itself {run['gone']}, "
+              f"{run['different']} different in the file, tables {run['tables']}, the file is {'as it was' if WORLD.read_bytes() == before else 'a new one'}", flush=True)
+
+    tell("older-once", "the world as it is", "world-of-8193", More=1)
+    tell("older-no-furniture", "the world as it is, no furniture of Kiln's", "world-of-8193", Furniture=False)
+    tell("older-fewer", "20 templates taken away before its first save", "world-of-8193", TakeAway=20)
+    tell("older-after-fewer", "the world with 20 templates less from this Kiln", "world-of-fewer")
+    put_back("world-of-8193")
+    print(f"INFO the older Kiln without the mod: {'saved' if without_the_mod('older-without-the-mod') else 'NOT SAVED'}", flush=True)
+    check(WORLD.read_bytes() == made, "the older Kiln left the world file as it was")
+    put_back("world-of-8193")
     back()
     run = start("newer-again", More=1)
     kept("8,193, on this Kiln again", run, ROOM + 1)

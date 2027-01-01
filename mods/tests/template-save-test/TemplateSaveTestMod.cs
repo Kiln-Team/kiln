@@ -26,8 +26,10 @@ public sealed class TemplateSaveTestConfig
     public int More { get; set; }
     /// <summary>All on one side of x = 3840: one cube.</summary>
     public bool OneCube { get; set; }
-    /// <summary>After a restart, before the save: so many of the placed templates are taken out of the world.</summary>
+    /// <summary>After a restart, before the game's first save: so many of the placed templates are taken out of the world.</summary>
     public int TakeAway { get; set; }
+    /// <summary>False: the cabinets get no slots from Kiln in this start, and its part in the save stays away.</summary>
+    public bool Furniture { get; set; } = true;
 }
 
 public sealed class TemplateSaveTestMod : Mod
@@ -52,7 +54,7 @@ public sealed class TemplateSaveTestMod : Mod
         _config = Config.Register<TemplateSaveTestConfig>().Value;
         for (var i = 0; i < _config.Clones; i++)
             Content.Templates.Define(new GameDataClone { Guid = CloneOf(i), Name = $"Kiln_TemplateSave_{i:00000}", Base = Barrel });
-        Blocks.Define("cabinets", new GameFurnitureBlock { Pieces = [Cabinet], Holds = new FurnitureStorage { Slots = 48 } });
+        if (_config.Furniture) Blocks.Define("cabinets", new GameFurnitureBlock { Pieces = [Cabinet], Holds = new FurnitureStorage { Slots = 48 } });
         Log.Info($"{Tag}: OnLoad, {_config.Clones} clones, want {_config.Want} more {_config.More} one cube {_config.OneCube}");
         Content.OnReady(e => { _ = Run(); });
     }
@@ -163,7 +165,7 @@ public sealed class TemplateSaveTestMod : Mod
 
     private async Task LookAtCabinets()
     {
-        if (!File.Exists(HeldPath)) return;
+        if (!File.Exists(HeldPath) || !_config.Furniture) return;
         var held = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(File.ReadAllText(HeldPath))!;
         var wrong = Wrong();
         var waited = 0;
@@ -219,19 +221,24 @@ public sealed class TemplateSaveTestMod : Mod
     {
         var before = JsonSerializer.Deserialize<Dictionary<Guid, int>>(File.ReadAllText(FilePath))!;
         await Until(() => before.Keys.Take(20).Any(t => Spawn.Find(t, max: 1).Count > 0), 1800);
+        if (_config.TakeAway > 0)
+        {
+            var gone = 0;
+            foreach (var t in before.Keys.Reverse().Take(_config.TakeAway).ToList())
+            {
+                gone += Spawn.Find(t, max: 8).Count(Spawn.Destroy);
+                before.Remove(t);
+            }
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(before));
+            Log.Info($"{Tag}: took {gone} things of {_config.TakeAway} templates away");
+            await Ticks(120);
+            await Save("fewer");
+        }
         await Ticks(300);
         var now = await Standing(before.Keys);
         var other = before.Where(b => now[b.Key] != b.Value).Select(b => $"{Spawn.Templates.First(t => t.Id == b.Key).Name} {b.Value}->{now[b.Key]}").ToList();
         Log.Info($"{Tag}: there {before.Count - other.Count} of {before.Count} as often as before; others: {string.Join(", ", other)}");
         await LookAtCabinets();
-        if (_config.TakeAway > 0)
-        {
-            var gone = 0;
-            foreach (var t in before.Keys.Reverse().Take(_config.TakeAway))
-                gone += Spawn.Find(t, max: 8).Count(Spawn.Destroy);
-            await Ticks(300);
-            Log.Info($"{Tag}: took {gone} things of {_config.TakeAway} templates away");
-        }
         await Save("again");
     }
 }
