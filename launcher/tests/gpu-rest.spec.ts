@@ -1,6 +1,6 @@
 // (1.1.2) shell/gpuRest.ts: a game runs and the window is out of sight or untouched for a minute: big pictures, clips and
 // the admin map's relief leave the graphics card; all of it is back when the window is shown or touched (the mouse over it
-// is enough) or the game ends, and the page did not move for it.
+// is enough; for the relief it must stay over the map) or the game ends, and the page did not move for it.
 // (The 3D character: char3d-editor.spec.ts; the fire: fire-teardown.spec.ts; the timing: unit/gpu-rest.test.ts.)
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -123,6 +123,7 @@ test("a clip the player started plays on in sight, goes when the window is minim
 });
 
 test("the admin map: the relief's WebGL context goes, the flat tiles stay, and the relief is made again", async ({ page }) => {
+  await page.clock.install();
   const TILE = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#302d26"/></svg>';
   await page.route("**/assets-local/map/**", (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -150,4 +151,25 @@ test("the admin map: the relief's WebGL context goes, the flat tiles stay, and t
   await minimise(page, false);
   await expect(map).toHaveAttribute("data-relief", "ready", { timeout: 60_000 });
   await expect(page.locator(".ka-map .leaflet-tile-pane > canvas")).toHaveCount(1);
+
+  // in sight beside the game: a mouse that only crosses the map leaves it flat, one that stays brings the relief back
+  await blur(page);
+  const box = (await map.boundingBox())!, mid = [box.x + box.width / 2, box.y + box.height / 2] as const;
+  await page.mouse.move(box.x - 20, mid[1]);
+  await page.clock.fastForward(61_000);
+  await expect(map).toHaveAttribute("data-relief", "off", WAIT);
+  await page.mouse.move(...mid);
+  await page.mouse.move(box.x - 20, mid[1]);
+  await page.clock.fastForward(5_000);
+  await expect(map).toHaveAttribute("data-relief", "off");
+  await page.mouse.move(...mid);
+  await page.clock.fastForward(1_100);
+  await expect(map).toHaveAttribute("data-relief", "ready", { timeout: 60_000 });
+
+  // flat again, and the game's end alone is enough
+  await page.clock.fastForward(61_000);
+  await expect(map).toHaveAttribute("data-relief", "off", WAIT);
+  await game(page, false);
+  await page.clock.fastForward(4_000);
+  await expect(map).toHaveAttribute("data-relief", "ready", { timeout: 60_000 });
 });

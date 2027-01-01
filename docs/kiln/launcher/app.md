@@ -1413,9 +1413,10 @@ page never answers.
   or the graphics driver changes, unless you choose a mode in **Settings > Advanced > Drawing the launcher**.
 - **While a game runs** (1.1.2, all systems; `src/shell/gpuRest.ts`), the launcher gives graphics memory back. The fire
   and the 3D character are off for the whole run. Once the window is out of sight (minimised or in the tray, 3 s) or was
-  not touched for a minute, big pictures and clips go too, the admin map draws its flat tiles instead of the relief, and
-  WebView2 is asked to use less memory. Everything is back when the mouse moves over the window, at the first key or
-  focus, when the window is shown again, and when the game has ended. Nothing typed is lost.
+  not touched for a minute, big pictures and clips go too (a clip that plays in sight stays), the admin map draws its flat
+  tiles instead of the relief, and WebView2 is asked to use less memory. Everything is back when the mouse moves over the
+  window, at the first key or focus, when the window is shown again, and when the game has ended; while the game runs the
+  relief waits until the mouse has been over the map for a second. Nothing typed is lost.
 - **Closing always works** (Linux and Windows; on macOS Tauri and the page's close guard close the window as before
   31.13): while the page is dead (ended, not yet started again) or the fallback is up, closing the window quits at once.
   Otherwise the page gets the close and its listener answers first (`app_close_seen`): `asking` when it asks about
