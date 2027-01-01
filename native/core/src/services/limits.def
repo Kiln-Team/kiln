@@ -113,13 +113,13 @@ KILN_LIMIT(14, "assets.kfc.bytes", "KFC unpacked data area in bytes",
 KILN_LIMIT(15, "render.stream.shapes", "Streamed texture shapes",
     Client, Instance, Renderer, Shapes, 176, ClassA | ClassB | ClassD, AlreadyGood, ReplaceFixedLayout,
     "assets", "distinct_width_height_levels_format", Live, "stream_texture_sorted_list", "sigdb:assets/shape.page", "assets.stream_shapes",
-    128ULL, 0ULL, 128ULL, 16384ULL, 0, 0, DescNone,
+    128ULL, 0ULL, 128ULL, 20480ULL, 0, 0, DescNone,
     "", "render.stream.hashes", "texture", 121LL, "clean client 27410447 measured 121 / 128")
 
 KILN_LIMIT(16, "render.stream.hashes", "Streamed content hashes",
-    Client, Instance, Renderer, Hashes, 16, ClassA | ClassD, Extend3, SizeAtCreation,
-    "assets", "distinct_nonempty_16b_content_hash", Live, "stream_texture_sorted_list", "sigdb:assets/shape.slots", "render.stream_hashes",
-    16383ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescExcludesNullSlot,
+    Client, Instance, Renderer, Hashes, 16, ClassA | ClassD, AlreadyGood, SizeAtCreation,
+    "assets", "distinct_nonempty_16b_content_hash", Live, "stream_texture_sorted_list", "sigdb:assets/shape.slots", "assets.stream_room",
+    16383ULL, 0ULL, 1ULL, 20479ULL, 0, 0, DescExcludesNullSlot,
     "", "render.stream.shapes", "texture", 14169LL, "clean client 27410447 measured 14,169")
 
 KILN_LIMIT(17, "render.material.feedback_images", "Feedback images per material",

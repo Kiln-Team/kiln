@@ -177,6 +177,33 @@
     "native/services/assets/store.cpp#store_shape_sources": [
       "ShapeSources store_shape_sources"
     ],
+    "native/services/assets/stream_room.cpp#missing": [
+      "const char* missing()"
+    ],
+    "native/services/assets/stream_room.cpp#on_cache": [
+      "void* on_cache(void*"
+    ],
+    "native/services/assets/stream_room.cpp#on_pool": [
+      "void* on_pool(void* allocator"
+    ],
+    "native/services/assets/stream_room.cpp#on_range": [
+      "uint64_t on_range(void"
+    ],
+    "native/services/assets/stream_room.cpp#on_renderer_init": [
+      "void on_renderer_init"
+    ],
+    "native/services/assets/stream_room.h#Cache": [
+      "template <class Host"
+    ],
+    "native/services/assets/stream_room.h#count": [
+      "template <class List"
+    ],
+    "native/services/assets/stream_room.h#places_for": [
+      "constexpr uint32_t places_for"
+    ],
+    "native/services/assets/stream_room.h#raise": [
+      "template <class Steps"
+    ],
     "native/services/assets/stream_shapes.cpp#expand": [
       "if (!g_api->feature(str(\"assets.stream_shapes\"))"
     ],
@@ -185,6 +212,9 @@
     ],
     "native/services/assets/stream_shapes.cpp#on_list": [
       "void on_list(KilnRegisters"
+    ],
+    "native/services/assets/stream_shapes.cpp#stream_rows": [
+      "bool stream_rows(uint32_t"
     ],
     "native/services/assets/stream_shapes.h#insert": [
       "uint8_t insert(uint8_t* table"
@@ -203,6 +233,9 @@
     ],
     "sigdb/symbols/client.d/material-places.json#assets.material_places": [
       "\"assets.material_places\": {"
+    ],
+    "sigdb/symbols/client.d/stream-room.json#assets.stream_room": [
+      "\"assets.stream_room\":"
     ],
     "sigdb/symbols/client.d/stream-shapes.json#assets.stream_shapes": [
       "\"assets.stream_shapes\": {"

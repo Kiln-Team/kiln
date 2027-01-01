@@ -95,6 +95,10 @@
  * on top (e.g. kiln.visuals body-regions composition), looks beneath it to the underlying owner (or GAME when the entry
  * is a game asset). Writes KILN_ASSETS_OWNER_* to *out_kind; for MOD writes the mod id using registry_entry's buffer
  * protocol. Any thread; takes the store's lock; never throws.
+ *
+ * stream_textures() (appended in 1.0.6; check header.size): the most streamed textures this start can have, the game's own
+ * included: 16,383, or 20,479 where Kiln can make the renderer's cache larger when a start needs it (stream_room.cpp). Known from
+ * the service's install on, so a cook that runs before the renderer fills no more than that. Any thread, lock-free.
  */
 #pragma once
 #include <stddef.h>
@@ -222,8 +226,19 @@ typedef struct KilnAssetsInternalApi {
      * a call, each given once. Lines: "models" (not drawn) or "textures" (blurry); "first" or "more" (mods hit later);
      * "others" or "" (models no mod of Kiln's brought); then one mod id each. *out_len 0: nothing to say. */
     KilnResult(KILN_CALL* material_notice)(char* out, size_t cap, size_t* out_len);
+    uint32_t(KILN_CALL* stream_textures)(void); /* 1.0.6 */
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus
+}
+/* stream_textures() of the kiln.assets that is there, else `known`. */
+inline uint32_t kiln_assets_stream_textures(const KilnApi* api, uint32_t known) {
+    const auto* a = api && api->service
+                        ? static_cast<const KilnAssetsInternalApi*>(api->service(
+                              KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION))
+                        : nullptr;
+    return a && a->header.size >= offsetof(KilnAssetsInternalApi, stream_textures) + sizeof a->stream_textures && a->stream_textures
+               ? a->stream_textures()
+               : known;
 }
 #endif

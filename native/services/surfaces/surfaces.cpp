@@ -171,7 +171,7 @@ bool table_bytes(uint32_t type, KilnAssetKey* key, Bytes* out) {
     return g_assets->resource_read(key, out->data(), out->size(), &need) == KILN_OK && need == out->size();
 }
 
-// What kiln.vfx already added to the game's streamed textures: the same 16,384 slots.
+// What kiln.vfx already added to the game's streamed textures: the same places.
 uint32_t vfx_streamed() {
     const auto* vfx = static_cast<const KilnVfxApi*>(g_api->service(KilnStr{KILN_VFX_SERVICE, sizeof(KILN_VFX_SERVICE) - 1}, KILN_VFX_VERSION));
     if (!vfx || vfx->header.size < offsetof(KilnVfxApi, build_status) + sizeof(void*) || !vfx->build_status) return 0;
@@ -290,9 +290,9 @@ void KILN_CALL write_tables(const KilnWorldTablesApi* wt, void*) {
             return g_assets->blob_read(&h, out->data(), out->size(), &got) == KILN_OK && got == out->size();
         };
         const kvb::GameCounts game;
-        const kvb::Capacity cap;
-        const uint32_t vfx = vfx_streamed();
-        opt.streamed_room = cap.streamed_textures > game.streamed_textures + vfx ? cap.streamed_textures - game.streamed_textures - vfx : 0;
+        const uint32_t most = kiln_assets_stream_textures(g_api, kvb::Capacity{}.streamed_textures);
+        const uint32_t used = game.streamed_textures + vfx_streamed();
+        opt.streamed_room = most > used ? most - used : 0;
 
         const uint64_t t0 = GetTickCount64();
         WriteResult w;
