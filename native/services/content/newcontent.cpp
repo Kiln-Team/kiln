@@ -2850,14 +2850,16 @@ void id_lists_boot() {
     }
 }
 
-bool g_in_update_hook = false;  // early_sync is on the stack (the registry's thread)
+// The world whose early_sync is on this thread's stack; 0: none. A hosted server world has its own thread and registries: what is
+// quiet for the client world that loads is not for it.
+thread_local uintptr_t g_in_update_hook = 0;
 
 // Whether nothing else can read `world`'s registries now.
 bool registries_quiet(uintptr_t world, bool pre) {
 #if KC_GAMEDATA
     if (gd_quiet_point(world)) return true;  // in kiln.content's own Pre of it: its ready check, a mod's OnReady
 #endif
-    return pre || g_in_update_hook;
+    return pre || (world && g_in_update_hook == world);
 }
 
 // Whose list it is, for the log.
@@ -6344,7 +6346,7 @@ void note_registered(uint32_t kind, uintptr_t world, WorldState& ws) {
         LOGI("new content: server world %p: definitions registered %llu ms after its first step (it loads its registries while it "
              "steps, before the save is read; %s): %zu item(s), %zu recipe(s)",
              reinterpret_cast<void*>(world), static_cast<unsigned long long>(g_first_step_ms[kind] ? ws.registered_ms - g_first_step_ms[kind] : 0),
-             g_in_update_hook ? "at registry load" : "in its Pre", items, ws.recipes.size());
+             g_in_update_hook == world ? "at registry load" : "in its Pre", items, ws.recipes.size());
     else if (ws.items_early)  // recipes beyond the game's own room wait for the world's exclusive phase
         LOGI("new content: %s world %p: definitions registered: %zu item(s) before its first step, the last of %zu recipe(s) %llu ms after it "
              "(they waited for that step)",
@@ -6585,11 +6587,11 @@ void early_sync() {
         if (!g_early_test && g_api->world(g_early_kind) == w) return;  // it runs: its Pre takes over
         const WorldState& ws = g_ws[g_early_kind];
         if (ws.world == w && ws.done == g_version.load()) return;
-        g_in_update_hook = true;
+        g_in_update_hook = w;
         sync_world(g_early_kind, w);
-        g_in_update_hook = false;
+        g_in_update_hook = 0;
     } catch (...) {
-        g_in_update_hook = false;
+        g_in_update_hook = 0;
         // /EHa also routes hardware faults here: match the outer SEH guard and stop frame-by-frame retries.
         if (g_early_ireg.exchange(0))
             LOGE("new content: exception in the early registration; early registration disabled; the world's first Pre tries again");
@@ -6600,6 +6602,7 @@ void early_sync_guarded() {
     __try {
         early_sync();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_in_update_hook = 0;
         g_early_ireg.store(0);
         LOGE("new content: the early registration faulted (0x%08lx); the world's first Pre tries again", GetExceptionCode());
     }

@@ -4,7 +4,7 @@
 // HashMap, its create, find and destroy). Covers: 8,191, 8,192, 8,193 and 16,213 items, 4,095 to 4,097 and 10,546 recipes; nothing
 // of the list but the new entries is written while it fits, and nothing is logged; one growth for all that is still to come; the old
 // table whole for a step, then freed once; where a list may not grow now, what comes after waits for the world's next Pre without a
-// word; the client world before its first step; the main menu; a joined player whose game cannot; a create that fails, a copy that
+// word; the client world before its first step, also while a hosted server runs; the main menu; a joined player whose game cannot; a create that fails, a copy that
 // does not check out, a list another loader rewrote, a build Kiln does not know: today's room, the reason once; the world's end, a
 // second world, one with fewer mods, hot reload; the server world's random-loot list, which the game makes for one size.
 #include "item_lists_world.h"
@@ -156,9 +156,7 @@ void case_ready_check() {
 }
 
 // The client world's registry loads before its first step: on the thread that ran the game's update.
-void case_client_load() {
-    the_game(), lists_grow();
-    add_items(0, 5000), add_recipes(0, 3000);
+void client_loads() {
     kc::g_early_kind = KILN_WORLD_CLIENT;
     start(client, 0x80000);
     fake::client_world = 0;  // it does not run yet
@@ -166,6 +164,11 @@ void case_client_load() {
     kc::reset_ws(KILN_WORLD_CLIENT, client.at, client.session);
     kc::g_ws[KILN_WORLD_CLIENT].early = true;
     kc::early_sync();  // what the hook on the game's update of this registry does
+}
+void case_client_load() {
+    the_game(), lists_grow();
+    add_items(0, 5000), add_recipes(0, 3000);
+    client_loads();
     check(found(client.item_map(), kItems, 5000) == 5000 && found(client.recipe_map(), kRecipes, 3000) == 3000, "all are in before its first step");
     check(well_made(client.item_map(), 16384) && game_whole(client.item_map(), game_items), "the list is as the game makes it");
     fake::client_world = client.at, fake::client_session = client.session;
@@ -234,6 +237,28 @@ void case_hosting() {
     step(client), step(client);
     check(destroys == 4, "in its own steps");
     check(lines("make a backup") == 1, "and what an older Kiln would do to the world is said once");
+}
+
+// Hosting, and a mod defines on the server's thread while the client world's registry loads on the other: that moment is quiet
+// for the client world alone, the server's list is read by the server's programs.
+bool create_as_the_server_defines(uintptr_t header, uintptr_t allocator, uint64_t count) {
+    kc::idmap::g_game.create = &game_create;
+    std::thread([] { kc::sync_world(KILN_WORLD_SERVER, server.at); }).join();
+    return game_create(header, allocator, count);
+}
+void case_hosting_loads() {
+    the_game(), lists_grow();
+    start(server, 0x40000);
+    add_items(0, kFullItems);
+    step(server);
+    add_items(kFullItems, kFullItems + 3);
+    const uintptr_t keys = get<uintptr_t>(server.item_map() + 0x28);
+    kc::idmap::g_game.create = &create_as_the_server_defines;
+    client_loads();
+    check(kc::idmap::g_game.create == &game_create && found(client.item_map(), kItems, kFullItems + 3) == kFullItems + 3, "the client world's list grew as it loaded");
+    check(get<uintptr_t>(server.item_map() + 0x28) == keys && count_of(server.item_map()) == kItemRoom, "the server's stays as it is in the middle of its step");
+    step(server);
+    check(found(server.item_map(), kItems, kFullItems + 3) == kFullItems + 3 && well_made(server.item_map(), 16384), "and grows at its next Pre");
 }
 
 // Whatever does not check out: the game's own room stays as it was and as full as it gets, the reason is said once.
@@ -556,6 +581,7 @@ int main() {
         {"the main menu", &case_menu},
         {"a player without the mods joins", &case_joins},
         {"hosting", &case_hosting},
+        {"hosting, and the client world loads", &case_hosting_loads},
         {"the game's create fails", &case_create_fails},
         {"a copy that does not check out", &case_bad_copy},
         {"another loader's list", &case_other_loader},
