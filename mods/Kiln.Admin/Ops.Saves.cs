@@ -76,6 +76,10 @@ internal static partial class Ops
             ["dataGeneration"] = s?.DataGeneration,
             ["dataMatch"] = s?.DataMatch.ToString(),
             ["pendingRestore"] = Saves.PendingRestore,
+            // (1.0.5) null while saving works: since when nothing of this world is saved any more, and why
+            ["stopped"] = Saves.SavingStopped is { } stop
+                ? new JsonObject { ["since"] = stop.Since.ToString("O"), ["title"] = stop.DisplayName, ["reason"] = stop.Reason }
+                : null,
         };
     }
 
