@@ -223,8 +223,8 @@
     "native/services/content/gamedata_span_arena.h#Manager::ensure_room": [
       "auto write_word = [&](uintptr_t addr"
     ],
-    "native/services/content/gamedata_template_room.cpp#count_need": [
-      "Need count_need() {"
+    "native/services/content/gamedata_template_room.cpp#grow_now": [
+      "Growth grow_now(uintptr_t storage"
     ],
     "native/services/content/gamedata_template_room.cpp#on_before_register": [
       "bool on_before_register"
@@ -232,8 +232,8 @@
     "native/services/content/gamedata_template_room.h#Manager::before_destroy": [
       "bool before_destroy("
     ],
-    "native/services/content/gamedata_template_room.h#Manager::first_template": [
-      "Outcome first_template"
+    "native/services/content/gamedata_template_room.h#Manager::grow": [
+      "Outcome grow(uintptr_t storage"
     ],
     "native/services/content/ground_start.cpp#arm_impl": [
       "if (!api->feature(kstr"

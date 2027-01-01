@@ -2117,8 +2117,7 @@
           "gamedata.template_table_layout"
         ],
         "capabilities": [
-          "gamedata.template_span_overflow",
-          "kiln.assets"
+          "gamedata.template_span_overflow"
         ]
       },
       "hooks": [
@@ -2135,7 +2134,7 @@
       ],
       "writes": [
         {
-          "what": "a world's template table (data, capacity) and its GUID map's limit point at a Kiln-owned block of 16,384 records before the world's first template; the game's inline block is put back before the storage's destructor runs",
+          "what": "when a template does not fit, a world's template table (data, capacity) points at a Kiln-owned block for 65,534 records that takes over what the table holds, and its GUID map's limit goes to half its slots (16,384); when that is full too, the game's own grow gives the map four times the slots, with the map's own allocator in its header for that one call, only before the world's first step or in Kiln's Pre of it; the game's inline block is put back before the storage's destructor runs",
           "via": [
             "gamedata/RegisterTemplateInfo",
             "gamedata/DestroyTemplateStorage",
@@ -2158,22 +2157,23 @@
             "gamedata/tmap.limit",
             "gamedata/tmap.count",
             "gamedata/tmap.slots_abs",
-            "gamedata/tmap.count_abs"
+            "gamedata/tmap.count_abs",
+            "gamedata/tmap.bits_alloc"
           ],
-          "at": "native/services/content/gamedata_template_room.h#Manager::first_template"
+          "at": "native/services/content/gamedata_template_room.h#Manager::grow"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_template_room.h#Manager::first_template",
+        "native/services/content/gamedata_template_room.h#Manager::grow",
         "native/services/content/gamedata_template_room.h#Manager::before_destroy",
-        "native/services/content/gamedata_template_room.cpp#count_need",
+        "native/services/content/gamedata_template_room.cpp#grow_now",
         "native/services/content/gamedata_template_room.cpp#on_before_register"
       ],
       "confidence": "checked",
-      "note": "off (symbol-missing) on a build whose table layout sigdb did not verify, (service-missing) without the span arena's hooks, (policy) with expandedRoom false; the game's limit of 13,000 then stays, and a template past it is left out instead of crashing the game"
+      "note": "off (symbol-missing) on a build whose table layout sigdb did not verify, (service-missing) without the span arena's hooks, (policy) with expandedRoom false, (faulted) after a growth that failed, until a world grows again; the game's limit of 13,000 then stays, and a template past it is left out instead of crashing the game. Without gamedata.template_map_grow the table stops at 16,384. The bound is the save's: it numbers a world's templates with 16 bits"
     },
     "gamedata.template_span_layout": {
       "kind": "sigdb-feature",
@@ -2425,6 +2425,21 @@
       "confidence": "checked",
       "note": "Authoritative server worlds only (dedicated server or host); joined-client worlds are untouched and Debuff stays 16. Off (symbol-missing/service-missing/faulted) if sigdb, kiln.types, original-code or 5-byte CALL verification fails; off (policy) when expandedRoom is false in kiln/config/content.json or held by capability policy. Verified on host tests and static sigdb/exe probes; not yet seen in a real game."
     },
+    "gamedata.template_map_grow": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/client.d/gamedata.json#gamedata.template_map_grow",
+        "sigdb/symbols/server.d/gamedata.json#gamedata.template_map_grow"
+      ],
+      "confidence": "checked",
+      "note": "the grow of a world's template GUID map, which the game's own insert calls for a map that has an allocator: that it does nothing without one, makes a new map, moves every entry over and frees the old arrays, and where the allocator of the map's arrays is kept. What Kiln needs to take more than 16,384 templates (gamedata.template_room)"
+    },
     "gamedata.template_table_layout": {
       "kind": "sigdb-feature",
       "sides": [
@@ -2438,7 +2453,7 @@
         "sigdb/symbols/server.d/gamedata.json#gamedata.template_table_layout"
       ],
       "confidence": "checked",
-      "note": "where a world's template table and its GUID map are, the two limits in the map (it cannot grow) and what the storage's destructor does with a table above its inline capacity: what Kiln needs to give a world a larger table (gamedata.template_room)"
+      "note": "where a world's template table and its GUID map are, the two limits in the map (it does not grow by itself), the 16 bits a template's place is kept in, and what the storage's destructor does with a table above its inline capacity: what Kiln needs to give a world a larger table (gamedata.template_room)"
     },
     "gamedata.template_span_overflow": {
       "kind": "service-row",
