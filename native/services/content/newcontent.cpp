@@ -2535,6 +2535,8 @@ bool makes_stand_in(WorldState& ws, uint32_t kind, const Def& recipe) {
     return false;
 }
 
+// not a game value: how many items get a line of their own in kiln.log in one pass. Thousands of them push a start's first lines out of a report.
+constexpr uint32_t kItemLines = 200;
 uint32_t loot_sync(WorldState& ws, uintptr_t world, bool quiet, bool* settled);  // distribution (below)
 void drops_sync();
 void note_registered(uint32_t kind, uintptr_t world, WorldState& ws);  // early registration (below)
@@ -3266,10 +3268,12 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         }
         if (active && !d.internal) add_kc_entry(KILN_CONTENT_ITEMS, d, clone);
         record_item(d);  // for the game's knowledge table, from the next start (the backpack's "new" mark)
-        ++added_items;
-        LOGI("new content: item %s (0x%08x, %s) %s the %s world's registry (clone of %s at %p)", d.name.c_str(), d.id,
-             d.guid_s.c_str(), rc == 4 ? "replaced in" : "added to", wname(kind), d.base.c_str(), reinterpret_cast<void*>(clone));
+        if (++added_items <= kItemLines)
+            LOGI("new content: item %s (0x%08x, %s) %s the %s world's registry (clone of %s at %p)", d.name.c_str(), d.id,
+                 d.guid_s.c_str(), rc == 4 ? "replaced in" : "added to", wname(kind), d.base.c_str(), reinterpret_cast<void*>(clone));
     }
+    if (added_items > kItemLines)
+        LOGI("new content: %u more item(s) went into the %s world's registry; only the first %u have a line here", added_items - kItemLines, wname(kind), kItemLines);
     items_timer.reset();
     if (settled && !ws.items_ms) {
         ws.items_ms = GetTickCount64();
@@ -3664,6 +3668,7 @@ uint32_t loot_sync(WorldState& ws, uintptr_t world, bool quiet, bool* settled) {
     // The game's rolls must be able to choose from as many as there are (loot_candidates.h), before the first one joins them.
     std::string rolls_why;
     const bool rolls = std::none_of(defs.begin(), defs.end(), [&](const DefPtr& d) { return wants(*d); }) || lootroom::ready(&rolls_why);
+    uint32_t told = 0;
     for (size_t at = 0; at < defs.size(); ++at) {
         Def& d = *defs[at];
         if (!wants(d)) continue;
@@ -3718,8 +3723,9 @@ uint32_t loot_sync(WorldState& ws, uintptr_t world, bool quiet, bool* settled) {
             continue;
         }
         if (rc == 1 || rc == 4) {
-            LOGI("new content: item %s drops as random loot like %s", d.name.c_str(),
-                 (lj.is_object() && lj.contains("like") ? lj["like"].get<std::string>() : d.base).c_str());
+            if (++told <= kItemLines)
+                LOGI("new content: item %s drops as random loot like %s", d.name.c_str(),
+                     (lj.is_object() && lj.contains("like") ? lj["like"].get<std::string>() : d.base).c_str());
             if (active_world() == world) {
                 std::lock_guard lock(store_mutex());
                 Registry& R = reg(KILN_CONTENT_LOOT);
@@ -3733,6 +3739,7 @@ uint32_t loot_sync(WorldState& ws, uintptr_t world, bool quiet, bool* settled) {
         }
         extra.push_back(d.loot_entry);
     }
+    if (told > kItemLines) LOGI("new content: %u more item(s) drop as random loot; only the first %u have a line here", told - kItemLines, kItemLines);
     std::lock_guard lock(g_loot_mu);
     if (extra != g_loot_extra || g_loot_reg != lreg) {
         g_loot_extra = extra;
