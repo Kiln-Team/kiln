@@ -73,7 +73,7 @@ asks once before the game starts (`shell/worldMods.ts`, `saves_world_needs`): th
   world that was last saved without Kiln, or by a Kiln that noted nothing yet, is never spoken of. Neither is a mod that
   is no longer in the Library, or one that changes the world without placing things in it.
 - **Switch on and play** switches the mods on in the profile, each with its settings part, as the Mods page does, and
-  with the switched-off mods they need to load. Nothing else changes. What they need first
+  with the switched-off mods they need to load; the question names those too. Nothing else changes. What they need first
   (files to prepare) is done before the game starts. When they can't be switched on, the launcher says why and the game
   doesn't start; the next Play asks again.
 - **Play anyway** starts the game as it is and changes nothing. With **Don't ask again for this world** ticked, that

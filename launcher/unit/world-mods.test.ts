@@ -36,7 +36,7 @@ test("switching on takes the mod's settings part along, as the Mods page does, u
   expect(on(profile)).toEqual([]);
 });
 
-test("the mods a needed one needs to load go on with it, and no other", () => {
+test("the mods a needed one needs to load go on with it, and no other; the question names the same ones", () => {
   const m = (id: string) => ({ id, version: "1.0.0", hash: id, enabled: false });
   const entry = (kind: string, id: string, manifest: object | null = null) => ({ kind, id, name: id.toUpperCase(), versions: [{ version: "1.0.0", hash: id, manifest }] });
   const library = [entry("kiln", "chairs", { dependencies: { wood: "*", tools: "*" } }), entry("kiln", "wood", { dependencies: { nails: "*" } }), entry("kiln", "nails"),

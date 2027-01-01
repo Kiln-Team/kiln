@@ -12,7 +12,8 @@ import { toast } from "../ui";
 import { applyBulk, buildRows, bulkPlan, hasCompanionOptOut, neededToo, type ModRow } from "./mods";
 import { askWorldMods, canceledStart, pageStore, within, type PlayedStore } from "./sfiWarnings";
 
-/** How long a start waits at most for the answer (some small reads, and a world's file when a mod of it is off). */
+/** How long a start waits at most for what the question says (some small reads, and a world's file when a mod of it is
+ *  off; then the profile and the Library for the names of the mods that go on too). */
 export const WORLD_NEEDS_WAIT_MS = 2000;
 
 /** localStorage: the ids of the worlds the player doesn't want to be asked about, the newest at the end. */
@@ -75,9 +76,12 @@ async function switchOn(profileId: ProfileId, worlds: readonly WorldNeeds[], qc?
 export async function worldModsFirst(gameId: string, req: LaunchRequest, qc?: QueryClient): Promise<void> {
   if (req.mode !== "profile" || !req.profileId) return;
   const quiet = new Set(quietWorlds());
+  const until = Date.now() + WORLD_NEEDS_WAIT_MS;
   const worlds = (await within(api.savesWorldNeeds(gameId, req.profileId), WORLD_NEEDS_WAIT_MS) ?? []).filter((w) => !quiet.has(w.world));
   if (!worlds.length) return;
-  const answer = await askWorldMods(worlds);
+  // (no answer in what is left of the time: the question comes without that line)
+  const now = await within(Promise.all([api.profileGet(req.profileId), api.libraryList()]), Math.max(0, until - Date.now()));
+  const answer = await askWorldMods(worlds, now ? alsoNeeded(now[0], worlds, now[1]).map((r) => r.name) : []);
   if (answer === "cancel") throw canceledStart();
   if (answer !== "on") return;
   try {

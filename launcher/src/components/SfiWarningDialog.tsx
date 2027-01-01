@@ -439,6 +439,7 @@ function WorldModsDialog({ ask, deck }: { ask: Extract<StartAsk, { kind: "world-
         ))}
       </ul>
       <p style={{ margin: 0 }}>{t("worldMods.note")}</p>
+      {ask.also.length > 0 && <p style={{ margin: 0, overflowWrap: "anywhere" }} data-testid="world-mods-also">{t("worldMods.also", { button: t("worldMods.switchOn"), mods: ask.also.join(", ") })}</p>}
       <label className="k-mem-mute" style={{ alignSelf: "flex-start", ...(deck ? { fontSize: 18, padding: "6px 0" } : {}) }} data-testid="world-mods-quiet">
         <input type="checkbox" checked={quiet} onChange={(e) => setQuiet(e.target.checked)} />
         <span>{t("worldMods.quiet", { count: ask.worlds.length })}</span>

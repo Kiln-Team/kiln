@@ -12001,6 +12001,7 @@
     },
     "row": "{world}: {mods}",
     "note": "Dinge aus einer ausgeschalteten Mod können fehlen oder anders aussehen. Manche gehen vielleicht verloren, wenn du die Welt spielst, in der sie stehen.",
+    "also": "„{button}“ schaltet auch ein: {mods}",
     "switchOn": "Einschalten und spielen",
     "quiet": {
       "one": "Für diese Welt nicht mehr fragen",

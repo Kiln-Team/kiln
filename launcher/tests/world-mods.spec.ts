@@ -15,6 +15,17 @@ const isOn = (page: Page) => page.evaluate(async () => {
   const api = (await import("/src/api/commands.ts")) as unknown as { profileGet: (id: string) => Promise<{ mods: { kiln: { id: string; enabled: boolean }[] } }> };
   return (await api.profileGet("ember-run")).mods.kiln.find((m) => m.id === "big-stacks")!.enabled;
 });
+/** More Hotbars and New Items, which it needs, both off. */
+const hotbarsOff = (page: Page) => page.evaluate(async () => {
+  const api = (await import("/src/api/commands.ts")) as unknown as { profileGet: (id: string) => Promise<{ mods: { kiln: { id: string; enabled: boolean }[] } }>; profileSave: (p: unknown) => Promise<unknown> };
+  const p = await api.profileGet("ember-run");
+  for (const m of p.mods.kiln) if (m.id === "more-hotbars" || m.id === "new-items") m.enabled = false;
+  await api.profileSave(p);
+});
+const kilnOn = (page: Page) => page.evaluate(async () => {
+  const api = (await import("/src/api/commands.ts")) as unknown as { profileGet: (id: string) => Promise<{ mods: { kiln: { id: string; enabled: boolean }[] } }> };
+  return (await api.profileGet("ember-run")).mods.kiln.filter((m) => m.enabled).map((m) => m.id).sort();
+});
 const shot = async (page: Page, name: string) => {
   if (!process.env.SHOTS_DIR) return;
   mkdirSync(process.env.SHOTS_DIR, { recursive: true });
@@ -24,6 +35,7 @@ const shot = async (page: Page, name: string) => {
 
 const WORLD = { world: "6f1c2a3b-0000-4000-8000-00000000000a", name: "Embervale", file: "world0.ksd",
   mods: [{ id: "big-stacks", name: "Big Stacks" }, { id: "new-items", name: "New Items" }] };
+const NEEDING = { ...WORLD, mods: [{ id: "more-hotbars", name: "More Hotbars" }] };
 
 test.beforeEach(async ({ context }) => {
   await context.route(/^https?:\/\//, (route) =>
@@ -44,6 +56,7 @@ test.describe("on the desktop", () => {
     const d = dialog(page);
     await expect(d).toBeVisible();
     await expect(d.getByRole("listitem")).toHaveText(["Embervale: Big Stacks"]);
+    await expect(d.getByTestId("world-mods-also")).toHaveCount(0); // it needs no other
     await shot(page, "desktop");
     await d.getByRole("button", { name: "Cancel" }).click();
     await expect(d).toHaveCount(0);
@@ -101,6 +114,20 @@ test.describe("on the desktop", () => {
     await expect(d).toHaveCount(0);
   });
 
+  test("a mod that needs another switched-off one: the question names it, and it goes on too", async ({ page }) => {
+    await mock(page, "setWorldNeeds", [NEEDING]);
+    const before = await kilnOn(page);
+    await hotbarsOff(page);
+    await play(page);
+    const d = dialog(page);
+    await expect(d.getByRole("listitem")).toHaveText(["Embervale: More Hotbars"]);
+    await expect(d.getByTestId("world-mods-also")).toHaveText("“Switch on and play” also switches on: New Items");
+    await shot(page, "desktop-also");
+    await d.getByRole("button", { name: "Switch on and play" }).click();
+    await expect.poll(() => running(page), { timeout: 15_000 }).toBe(true);
+    expect(await kilnOn(page)).toEqual(before); // both are on again, and no other
+  });
+
   test("a world Kiln knows nothing about, and an answer that never comes, hold no start up", async ({ page }) => {
     await mock(page, "setWorldNeeds", []);
     await play(page);
@@ -132,14 +159,15 @@ test.describe("on the Deck, with a controller", () => {
   const focused = (page: Page) => page.evaluate(() => { const e = document.activeElement as HTMLElement | null; return e?.tagName === "INPUT" ? "checkbox" : e?.dataset?.deckId ?? e?.textContent ?? ""; });
 
   /** Home with the focus on Play, then A: the question. */
-  const ask = async (page: Page) => {
+  const ask = async (page: Page, world = WORLD) => {
     await page.goto("/?deck=steamdeck#/");
     await expect(page.locator('[data-deck-screen="home"]')).toBeVisible();
     await expect.poll(() => focused(page)).toBe("mouth");
-    await mock(page, "setWorldNeeds", [WORLD]);
+    await mock(page, "setWorldNeeds", [world]);
+    if (world === NEEDING) await hotbarsOff(page);
     await pad(page, "a");
     const d = page.locator('[data-deck-dialog="world-mods"]');
-    await expect(d).toContainText("Embervale: Big Stacks");
+    await expect(d).toContainText(`Embervale: ${world.mods[0].name}`);
     await expect.poll(() => focused(page)).toBe("Switch on and play");
     return d;
   };
@@ -161,8 +189,9 @@ test.describe("on the Deck, with a controller", () => {
     expect(await isOn(page)).toBe(true);
   });
 
-  test("in every language nothing of the question is cut off", async ({ page }) => {
-    await ask(page);
+  test("in every language nothing of the question is cut off, with the line that names the mods that go on too", async ({ page }) => {
+    const d = await ask(page, NEEDING);
+    await expect(d.getByTestId("world-mods-also")).toContainText("New Items");
     for (const lang of LANGUAGES) {
       await speak(page, lang);
       await shot(page, "deck-" + lang);

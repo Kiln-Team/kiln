@@ -11999,6 +11999,7 @@
     },
     "row": "{world}: {mods}",
     "note": "Le cose di una mod spenta possono mancare o avere un altro aspetto. Alcune potrebbero andare perse se giochi nel mondo in cui si trovano.",
+    "also": "“{button}” accende anche: {mods}",
     "switchOn": "Accendi e gioca",
     "quiet": {
       "one": "Non chiedere più per questo mondo",

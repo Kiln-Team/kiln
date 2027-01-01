@@ -39,7 +39,7 @@ type StartWarningRequest =
   | { kind: "unverified-build"; build: string }
   | { kind: "doctor"; quick: DoctorQuick }
   | { kind: "memory-commit"; gameId: GameId; notice: MemoryNotice }
-  | { kind: "world-mods"; worlds: WorldNeeds[]; switchOn: () => void }
+  | { kind: "world-mods"; worlds: WorldNeeds[]; also: string[]; switchOn: () => void }
   | { kind: "vanilla-voxel-guard"; gameId: GameId; report: VoxelEnvelopeReport }
   | { kind: "rollback-voxel-guard"; gameId: GameId; targetVersion: string; report: VoxelEnvelopeReport };
 
@@ -127,10 +127,10 @@ export function askMemoryCommit(gameId: GameId, notice: MemoryNotice): Promise<b
 
 /** Mods with things in the player's worlds are switched off (shell/worldMods.ts): switch them on and play, play as it is,
  *  or cancel. With no dialog host the start goes on as it is. */
-export async function askWorldMods(worlds: WorldNeeds[]): Promise<"on" | "play" | "cancel"> {
+export async function askWorldMods(worlds: WorldNeeds[], also: string[]): Promise<"on" | "play" | "cancel"> {
   if (useStartWarnings.getState().hosts <= 0) return "play";
   let on = false;
-  const go = await queueStartWarning({ kind: "world-mods", worlds, switchOn: () => { on = true; } });
+  const go = await queueStartWarning({ kind: "world-mods", worlds, also, switchOn: () => { on = true; } });
   return !go ? "cancel" : on ? "on" : "play";
 }
 

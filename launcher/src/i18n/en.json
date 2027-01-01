@@ -11914,6 +11914,7 @@
     },
     "row": "{world}: {mods}",
     "note": "Things from a mod that is switched off can be missing or look different. Some may be lost if you play that world.",
+    "also": "“{button}” also switches on: {mods}",
     "switchOn": "Switch on and play",
     "quiet": {
       "one": "Don't ask again for this world",

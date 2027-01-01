@@ -12001,6 +12001,7 @@
     },
     "row": "{world}: {mods}",
     "note": "As coisas de um mod desativado podem sumir ou ficar diferentes. Algumas podem se perder se você jogar no mundo onde elas estão.",
+    "also": "“{button}” também ativa: {mods}",
     "switchOn": "Ativar e jogar",
     "quiet": {
       "one": "Não perguntar de novo para este mundo",

@@ -12002,6 +12002,7 @@
     },
     "row": "{world} : {mods}",
     "note": "Les éléments d'un mod désactivé peuvent manquer ou avoir un autre aspect. Certains risquent d'être perdus si vous jouez dans le monde où ils se trouvent.",
+    "also": "« {button} » active aussi : {mods}",
     "switchOn": "Activer et jouer",
     "quiet": {
       "one": "Ne plus demander pour ce monde",
