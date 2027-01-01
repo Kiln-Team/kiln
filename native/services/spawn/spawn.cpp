@@ -355,15 +355,16 @@ std::filesystem::path sidecar_of(const std::string& key) {
 // A hosted world tracked in memory takes its own sidecar once kiln.saves names it: at the game's load (a brand-new world
 // has its name then too). An adventure is never named, and what is spawned in it is forgotten with it. Only the running
 // world's tracker: a closed world's records never move into the next one's sidecar. Tick thread.
-void adopt_world() {
-    if (!g_client || !g_started || !tracker::memory_only()) return;
+bool adopt_world() {
+    if (!g_client || !g_started || !tracker::memory_only()) return false;
     std::string key, save;
-    if (!world_identity(key, save)) return;
+    if (!world_identity(key, save)) return false;
     const std::filesystem::path file = sidecar_of(key);
     tracker::adopt(file, key, save);
     g_session_start = now_s();
     if (g_world_running.load()) g_run_pending.store(true);  // re-find what the sidecar holds
     logi("kiln.spawn: world %s, sidecar %s (%zu tracked records)", key.c_str(), u8s(file).c_str(), tracker::count());
+    return true;
 }
 
 // A mod can spawn on a running world's first tick before this service's own Pre.
@@ -977,7 +978,7 @@ void pre_impl() {
              rows.size(), with_tmpl, game::entity_map_stats().c_str());
         part("the first entity scan");
     }
-    adopt_world();  // a hosted world's name comes with the game's load
+    if (adopt_world()) part("opening the hosted world's sidecar");  // its name comes with the game's load
     if (g_steps == 250 || g_steps == 2500) {
         const double t0 = now_s();
         std::vector<EntityRow> rows;
@@ -1106,7 +1107,6 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     }
     if (ev->event == KILN_WORLD_STOPPING) {
         gate_spawn_drop("the server world closed before the spawn ran");
-        adopt_world();  // named only as it closes: what was spawned in it still goes into its sidecar
         drop_world("the game is closing it");
     } else if (ev->event == KILN_WORLD_STARTED) {
         if (ev->session > 1 && !g_closed) {
@@ -1325,9 +1325,13 @@ KilnResult KILN_CALL t_template_at(size_t index, KilnTemplateInfo* out) {
     return KILN_OK;
 }
 
+// A mod may ask in its WorldLoadedEvent handler, before kiln.spawn's next Pre: the world's own records and key by then.
+void adopt_if_asked() {
+    if (g_client && !g_closed && on_tick()) guarded("the hosted world's sidecar", [] { return adopt_world(), KILN_OK; });
+}
+
 size_t KILN_CALL t_tracked_count() {
-    // a mod may ask in its WorldLoadedEvent handler, before kiln.spawn's next Pre: the world's own records by then
-    if (!g_closed && on_tick()) adopt_world();
+    adopt_if_asked();
     return tracker::count();
 }
 
@@ -1415,6 +1419,7 @@ KilnResult i_refresh(uint32_t* live) {
 }
 
 KilnResult KILN_CALL t_world_key(char* buffer, size_t capacity, size_t* out_len) {
+    adopt_if_asked();
     const std::string k = tracker::world_key();
     if (out_len) *out_len = k.size();
     if (k.empty()) return KILN_ERR_UNAVAILABLE;

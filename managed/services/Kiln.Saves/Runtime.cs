@@ -314,6 +314,7 @@ internal static unsafe partial class SavesRuntime
             Store.OnWorldLoaded(prior == 0 ? null : id, prior, WorldFileTime(id, prior), prior == 0);
         }
         if (id != null) Adopt(id, revision);
+        Adventure = false;  // the game saves it after all
         _boundFromSave = true;
         if (_loadedEventDeferred != null) _loadedEventSeen = true;
         if (Store.LoadDeferred) InstanceCapabilities.Refresh();

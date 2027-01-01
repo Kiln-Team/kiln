@@ -984,7 +984,13 @@ void test_hosted_worlds() {
     // a normal world after an adventure
     open(0);
     g_saves_world = 1;
-    check(t_tracked_count() == 2, "a mod that asks at the load, before kiln.spawn's next Pre, gets the world's own list");
+    const auto world_key = [] {
+        char text[64] = "";
+        size_t n = 0;
+        return t_world_key(text, sizeof text, &n) == KILN_OK ? std::string(text, n) : std::string();
+    };
+    check(world_key() == guid_of(1).text(), "a mod that asks at the load, before kiln.spawn's next Pre, gets the world's own key");
+    check(t_tracked_count() == 2, "and its own list");
     steps(1);
     check(tags() == Tags{"own", "w1"}, "a normal world after an adventure has its own records only");
     leave();
@@ -1007,9 +1013,21 @@ void test_hosted_worlds() {
     // a world that is named only late and already has records: what was spawned meanwhile joins them
     open(0);
     spawn("unnamed");
+    const auto serial_of = [](const char* tag) {
+        for (const auto& r : tracker::snapshot())
+            if (r.tag == tag) return r.serial;
+        return uint64_t{0};
+    };
+    const uint64_t held = serial_of("unnamed");  // a mod can hold it from here on
+    const KilnEntity its_entity = g_next_entity;
     g_saves_world = 1;
     steps(1);
     check(tags() == Tags{"own", "unnamed", "w1"}, "a late name adds to the world's records, it replaces none");
+    KilnEntitySnapshot seen{};
+    seen.size = sizeof seen;
+    check(held && serial_of("unnamed") == held && i_entity_info(its_entity, &seen) == KILN_OK && seen.serial == held &&
+              serial_of("own") == 1,
+          "no serial changes with the name: not the one a mod may hold, not the file's");
     std::set<uint64_t> serials;
     for (const auto& r : tracker::snapshot()) serials.insert(r.serial);
     check(serials.size() == 3, "and every record keeps a serial of its own");
@@ -1019,14 +1037,48 @@ void test_hosted_worlds() {
     leave();
     check(has(sidecar(1), "unnamed") && has(sidecar(1), "own") && has(sidecar(1), "after"), "all of it is written");
 
-    // named at the very end: the world closes in the step after its name is known
+    // closed before it was named: kiln.saves hears of the close first (its DLL loads first) and names nothing any more
+    const std::string before_close = text(sidecar(1));
     open(0);
     spawn("last");
-    g_saves_world = 1;
-    world_event(KILN_WORLD_STOPPING);
-    g_saves_world = 0;
-    g_reloaded.clear();
-    check(has(sidecar(1), "last"), "a world named as it closes still gets what was spawned in it");
+    leave();
+    check(text(sidecar(1)) == before_close && text(shared) == shared_before, "a world closed without a name writes nothing");
+    open(1);
+    check(tags().count("last") == 0 && tracker::count() == 4, "and leaves nothing to the next one");
+    leave();
+
+    // Records an earlier session left that match nothing any more. The world has two things of the same template: one on the
+    // record's spot with another SpawnTime, one without a SpawnTime elsewhere. Neither is Kiln's.
+    std::filesystem::remove(sidecar(7));
+    {
+        std::ofstream f(sidecar(7));
+        f << R"({"format":1,"next_serial":5,"entities":[{"serial":4,"template":")" << guid_of(50001).text()
+          << R"(","name":"Barrel","spawn_time":777,"pos":[1,0,0],"tag":"old"}]})";
+    }
+    g_destroyed.clear();
+    for (int visit = 1; visit <= 3; ++visit) {
+        open(0);
+        g_reloaded = {{3001, 1.0, 999}, {3002, 5.0, 0}};
+        g_saves_world = 7;
+        steps(1);
+        tracker::Record r;
+        check(tracker::at(0, &r) && r.serial == 4 && !r.live, "an old record claims nothing that is not its own, visit " + std::to_string(visit));
+        g_session_start = now_s() - 601;  // the world has run for ten minutes
+        check(i_refresh(nullptr) == KILN_OK && tracker::count() == (visit < 3 ? 1u : 0u),
+              "it is kept for three sessions, as on a dedicated server: visit " + std::to_string(visit));
+        leave();
+    }
+    check(!has(sidecar(7), "old") && g_destroyed.empty(), "then it is gone from the sidecar too, and nothing was destroyed");
+
+    // a hosted world whose sidecar is broken: it is kept aside, and what is spawned is written
+    { std::ofstream(sidecar(8)) << "{ \"entities\": [ {"; }
+    const std::string broken = text(sidecar(8));
+    open(0);
+    spawn("early8");
+    g_saves_world = 8;
+    steps(1);
+    leave();
+    check(text(sidecar(8).string() + ".broken") == broken && has(sidecar(8), "early8"), "a broken sidecar is kept aside, not lost");
 
     // a dedicated server, whose new world has no file yet: as before
     g_client = false;

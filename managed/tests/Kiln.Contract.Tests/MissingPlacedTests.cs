@@ -296,6 +296,24 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Run(500);
     }
 
+    /// <summary>The hosted world is saved as its <paramref name="revision"/>, and only now does kiln.saves name it: the game's load
+    /// was not seen, or it could not be told whose it was.</summary>
+    private static void SaveThatNamesIt(Guid world, uint revision)
+    {
+        static void Pump(SavesNative.Event ev, Guid world)
+        {
+            world.TryWriteBytes(new Span<byte>(ev.Guid, 16));
+            Queued.Add(ev);
+            Assert.True(_pump != 0, "nothing listens to the saves service");
+            ((delegate* unmanaged[Cdecl]<uint, void*, void>)_pump)(ev.Kind, null);
+        }
+        var saving = ++_seq;
+        (_world, _revision, _unix) = (world, revision, 1000 + revision);
+        Pump(new SavesNative.Event { Kind = SavesNative.EvSaving, Seq = saving, Revision = revision, Flags = SavesNative.FlagHasGuid | SavesNative.FlagSync }, world);
+        Pump(new SavesNative.Event { Kind = SavesNative.EvWritten, Seq = ++_seq, SaveSeq = saving, Revision = revision, WorldUnix = _unix, Flags = SavesNative.FlagHasGuid }, world);
+        SavesRuntime.Store.Writer.Drain("a test's save");
+    }
+
     /// <summary>The player leaves the hosted world.</summary>
     private static void Leave()
     {
@@ -502,6 +520,38 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         NoCopy();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]  // it passed for an adventure (a game update): its save says it is none
+    public void A_world_named_by_its_first_save_has_its_record_in_that_save(bool adventure)
+    {
+        Templates.Add(new Template(Chest, "big_chest"));
+        Items.Add(StarGem);
+        StartClient();
+        if (adventure) HostAdventure();
+        else
+        {
+            Host(WorldB, 0, loads: false);
+            _state = 2;
+            Run(200);
+        }
+        Assert.Equal(adventure, SavesRuntime.Adventure);
+        Assert.False(Saves.WorldDataReady);
+        Assert.DoesNotContain(AllLines(), l => l.Contains(" recorded", StringComparison.Ordinal));
+        SaveThatNamesIt(WorldB, 1);
+        Assert.False(SavesRuntime.Adventure);
+        Leave();  // no second save
+
+        // the next start without the mods: both are missed, and the item has its stand-in before the chests are read
+        Templates.Clear();
+        Items.Clear();
+        StartClient();
+        Host(WorldB, 1, loads: false);
+        Assert.True(Sent(Gem));
+        _state = 2;
+        Loaded(WorldB, 1);
+        Assert.Equal(["chestmod:big_chest"], Missing(OneCopy()));
+    }
 
     [Fact]
     public void Mod_is_gone_the_world_is_copied_before_its_first_save()

@@ -32,8 +32,8 @@ struct Record {
 void open(const std::filesystem::path& file, const std::string& world_key, const std::string& save_file);
 bool opened();
 // Opened with an empty file (a hosted world kiln.saves cannot name), the records are in memory only. adopt gives such a
-// tracker its world's sidecar: the file's records are read, those made meanwhile are added to them (with a new serial
-// where the file has theirs) and all of it is written.
+// tracker its world's sidecar: the file's records are read, those made meanwhile are added to them (with the serials they
+// have: open gives a tracker without a file serials of its own) and all of it is written.
 bool memory_only();
 void adopt(const std::filesystem::path& file, const std::string& world_key, const std::string& save_file);
 // Moves the records to another sidecar (the world got its first save after boot) and deletes the old file.
