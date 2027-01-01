@@ -90,7 +90,8 @@ within_s = 30
 
 [[step]]
 who = "Ada"
-do  = "leave"
+do  = "leaves_in_a_save"
+by  = "Ben"
 
 [[step]]
 who = "Ada"

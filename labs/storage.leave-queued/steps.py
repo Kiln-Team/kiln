@@ -1,6 +1,22 @@
 # SPDX-License-Identifier: MIT
 """What leave-lab said of its moves (REPORT) and of what is there (TALLY)."""
+import time
+
 from lab import seen
+from lab.play import NotDone
+
+
+def leaves_in_a_save(lab, who, by):
+    """The player logs out by the mod's hand, right after a world save was accepted; `by` stays and gives the order."""
+    bot = who.bot
+    lab.do("command", by, line=f"leavelab out {who.name}", mod="leave-lab", within_s=30)
+    end = time.monotonic() + 60
+    while (info := lab.call(bot.info))["phase"] not in ("Left", "Failed", "Free"):
+        if time.monotonic() > end:
+            raise NotDone(f"player {who.name} did not leave: {info['phase']}")
+        lab.turn(0.1)
+    who._bot, who.here = None, False  # as the verb leave does
+    return dict(phase=info["phase"], reason=info.get("reason", ""))
 
 
 def same(record, before, after):

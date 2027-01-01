@@ -4,6 +4,7 @@
 //   leavelab setup       a chest of the player's own beside the base's altar; backpack, storage and chest get their items
 //   leavelab go          from now on each step queues one item along each way of Ways, until the player has been gone for AfterSteps
 //   leavelab go saves    the same, with one world save right after the other, so that the leave comes while one is written
+//   leavelab out NAME    logs bot NAME out in the step that saw a world save accepted: that save reads the character, and the leave after it gets none
 //   leavelab swing       each step queues one item there or back, so nothing ever runs out; until the player has been gone for AfterSteps, or stop
 //   leavelab stop        ends this player's traffic
 //   leavelab report NAME what became of the moves of NAME's last traffic                                   REPORT { ways, left, ... }
@@ -52,6 +53,8 @@ public sealed class LeaveLabMod : Mod
     private readonly Dictionary<string, EntityId> _chests = [];
     private readonly Dictionary<string, Traffic> _traffic = [];
     private ulong _step;
+    private int _out;          // the bot to log out once a save was accepted, 0: none
+    private long _accepted;
     private bool _busy;
 
     public override void OnLoad()
@@ -89,6 +92,7 @@ public sealed class LeaveLabMod : Mod
         "stop" => Halt(player),
         "tally" => Tally(player),
         _ when words.StartsWith("report ", StringComparison.Ordinal) => Report(words["report ".Length..]),
+        _ when words.StartsWith("out ", StringComparison.Ordinal) => Out(words["out ".Length..]),
         _ => throw new ArgumentException($"leavelab {words}: there is no such command"),
     };
 
@@ -179,6 +183,15 @@ public sealed class LeaveLabMod : Mod
     private void Step(in TickInfo tick)
     {
         _step = tick.Step;
+        if (_out != 0 && Saves.Status is { } s && s.Accepted != _accepted)
+        {
+            _accepted = s.Accepted;
+            if (s is { State: "saving", LastReason: SaveReason.Request })
+            {
+                LabBots.Leave(_out);
+                _out = 0;
+            }
+        }
         foreach (var t in _traffic.Values.Where(t => !t.Over))
         {
             try
@@ -238,6 +251,14 @@ public sealed class LeaveLabMod : Mod
             var m = r.IsCompletedSuccessfully ? new Moved(way, step + (ulong)r.Result.Steps, r.Result.Status, r.Result.Done) : new Moved(way, step, ItemsStatus.Unavailable, -1);
             lock (t.Results) t.Results.Add(m);
         }, TaskContinuationOptions.ExecuteSynchronously);
+    }
+
+    private async Task Out(string name)
+    {
+        _accepted = Saves.Status?.Accepted ?? 0;
+        _out = LabBots.All().First(b => b.InGame && b.Name.EndsWith(name, StringComparison.Ordinal)).Id;
+        for (var n = 0; n < 600 && _out != 0; n++) await Steps(1);
+        if (_out != 0) throw new InvalidOperationException("no world save was accepted");
     }
 
     private void Gone(PlayerLeftEvent e)
