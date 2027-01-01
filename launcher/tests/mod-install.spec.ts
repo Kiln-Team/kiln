@@ -673,10 +673,20 @@ test.describe("Deck", () => {
     await expect(frame(page)).toContainText("Looking up this mod…");
     await expect(page.locator(".deck-dialog.k-mi-deck.full")).toHaveCount(1);
     await expect.poll(() => at(page, "[data-testid='mi-close']")).toBe(true);
-    await expect(row(page)).toBeAttached({ timeout: 10_000 });
-    await tap(page, "a");
+    // (in the page, in the frame that brings the row: one that comes later is a press on the place the focus is on)
+    await page.evaluate(() => new Promise<void>((done) => {
+      const press = (pressed: boolean) => (window as unknown as W).__kilnMock.emit("kiln://gamepad", { kind: "button", button: "a", pressed, repeat: false, device: "event9" });
+      const look = () => {
+        if (!document.querySelector("[data-testid='install-window'] [data-testid='mi-row']")) return void requestAnimationFrame(look);
+        press(true);
+        press(false);
+        done();
+      };
+      look();
+    }));
     await page.waitForTimeout(600);
     expect(await calls(page, "mod_install_start")).toEqual([]);
+    await expect(inside(page, "mi-into-profile-ember-run")).toHaveAttribute("aria-pressed", "true");
     await seek(page, "[data-testid='mi-go']");
     await pad(page, "a");
     await expect(frame(page)).toHaveCount(0);
