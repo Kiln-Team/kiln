@@ -2822,6 +2822,41 @@ void last_save_tests() {
         t.step();
         CHECK(!t.live(0) && !components.count({holder, kHashInventorySetup}) && LeaveTest::changeable(stays));
     }
+    for (bool on : {true, false}) {
+        std::puts(on ? "  last save: such a leave is settled by the step alone, whoever asks later"
+                     : "  last save: the same with the storages off, and an idle step looks at no player's record");
+        LeaveTest t;
+        t.with_saves();
+        const uint32_t holder = t.with_storage(0, 0x40, 55, 0xC1), page = LeaveTest::page_of(0);
+        kitems::enabled = on;
+        static uint32_t looks = 0;
+        const auto status = fake_players.status;
+        static decltype(fake_players.status) real = nullptr;
+        real = status;
+        fake_players.status = +[](KilnPlayersStatus* out) -> KilnResult { return ++looks, real(out); };
+        looks = 0;
+        for (int i = 0; i < 200 && !on; ++i)
+            t.step();
+        CHECK(!looks);
+        CHECK(LeaveTest::request_save());
+        t.world_save({0});
+        CHECK(!t.leave(0));
+        t.step();
+        LeaveTest::save_written();
+        t.step();
+        CHECK(LeaveTest::request_save()); // it would read the character again
+        t.step();
+        CHECK(storage_departed(1) && storage_departed_players() == 1 && (!on || LeaveTest::unchangeable(holder, page)));
+        t.world_save({0});
+        LeaveTest::save_written();
+        t.step();
+        looks = 0;
+        for (int i = 0; i < 200 && !on; ++i)
+            t.step();
+        CHECK(!looks);
+        fake_players.status = status;
+        kitems::enabled = true;
+    }
     {
         std::puts("  last save: a leave while an accepted save has not read the characters yet");
         LeaveTest t;

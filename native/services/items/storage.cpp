@@ -62,6 +62,7 @@ std::array<Connections, 16> connections{};
 // The leaving connection of each slot whose last world save is past (past_last_save); 0: none.
 std::array<uint32_t, 16> sealed{};
 uint64_t captured_save = 0; // KilnSavesStatus.accepted of the world save that captured the characters last
+bool captured_writing = false; // and that save is still being written (settle_leaves)
 std::atomic<bool> join_hook_lost{false}; // kiln.gate.functions dropped the JoinApply hook after a fault
 // The "why is this storage not ready" line (report_not_ready), per slot and connection.
 struct Waiting {
@@ -489,17 +490,17 @@ bool past_last_save(uint32_t slot, const uint8_t* rec) {
 void note_captured() {
     KilnSavesStatus st{};
     st.size = sizeof st;
-    if (saves_api && saves_api->status && saves_api->status(&st) == KILN_OK)
+    if (saves_api && saves_api->status && saves_api->status(&st) == KILN_OK) {
         captured_save = st.accepted;
+        captured_writing = true;
+    }
     const uint8_t* records = player_records();
     for (uint32_t slot = 0; records && slot < 16; ++slot) {
         uint32_t handle = 0;
-        if (record_leaving(slot, records + slot * player_stride, &handle))
-            sealed[slot] = handle;
+        sealed[slot] = record_leaving(slot, records + slot * player_stride, &handle) ? handle : 0;
     }
 }
-// One bit per slot whose player is past_last_save. Each step asks it once too (storage_pre), so that a leave no save was
-// to capture any more stays settled when the next save is accepted.
+// One bit per slot whose player is past_last_save.
 uint32_t departed_players() {
     std::lock_guard lock(storage_mu);
     uint32_t mask = 0;
@@ -508,6 +509,18 @@ uint32_t departed_players() {
         if (past_last_save(slot, records + slot * player_stride))
             mask |= 1u << slot;
     return mask;
+}
+// Each step. Who leaves while a save is written that has read the characters already gets no save of their own, and that
+// has to be known before the next one is accepted. Every other leave has its own save, and note_captured settles it: so
+// this is one flag to look at, except while such a save is written.
+void settle_leaves() {
+    if (!captured_writing)
+        return;
+    departed_players();
+    KilnSavesStatus st{};
+    st.size = sizeof st;
+    captured_writing = saves_api && saves_api->status && saves_api->status(&st) == KILN_OK &&
+                       st.state == KILN_SAVES_STATE_SAVING && st.accepted == captured_save;
 }
 // The game took this player's character out of the world: either another connection already holds the slot, or the
 // player is leaving/gone and its entity no longer has InventorySetup. An applied player still in game (or not yet
@@ -2785,7 +2798,7 @@ void storage_pre(uint64_t current) {
     deliver_returns();
     std::lock_guard lock(storage_mu);
     step = current;
-    departed_players(); // settles the leaves of this step, with the storages off too: the characters need it
+    settle_leaves(); // with the storages off too: the characters need it
     if (enabled && players_api) {
         if (!baseline_authored && current % 50 == 1)
             resolve_main_baseline();
@@ -2903,6 +2916,7 @@ void storage_reset() {
     connections = {};
     sealed = {};
     captured_save = 0;
+    captured_writing = false;
     waiting = {};
     last_not_ready_check = 0;
     structural_access = {};
