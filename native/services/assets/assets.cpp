@@ -2008,7 +2008,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         // still publish the table so managed code sees "unavailable" cleanly via each op's checks
     } else {
         std::string why;
-        if (g_client) install_stream_shapes();
+        if (g_client) install_stream_shapes(), install_stream_room();
         if (install_resource_hooks(&why)) {
             LOGI("assets: resource service hooked");
             if (install_content_hooks(&why))

@@ -48,7 +48,7 @@ void on_list(KilnRegisters& r) {
             --it;
             return address - it->first < it->second.bytes ? it->second.mod : std::string{};
         };
-        Census totals;
+        Census totals(stream_places());
         const auto* list = reinterpret_cast<const uint8_t* const*>(r.rbx);
         for (size_t i = 0; i < r.rax; ++i) totals.note(list[i], source);
         const std::string line = totals.line(g_rows);

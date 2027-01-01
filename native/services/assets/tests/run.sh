@@ -337,7 +337,14 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
   "$here/test_stream_shapes.cpp" -o "$out/test_stream_shapes"
 "$out/test_stream_shapes"
 python3 -I "$here/stream_shapes_sigdb_test.py"
-python3 -I "$here/stream_room_sigdb_test.py"
 }
 par stream_shapes t_stream_shapes
+t_stream_room() {
+# kiln#536: the count, the decision and the larger cache, over a model of the game's.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  "$here/test_stream_room.cpp" -o "$out/test_stream_room"
+"$out/test_stream_room"
+python3 -I "$here/stream_room_sigdb_test.py"
+}
+par stream_room t_stream_room
 par_wait
