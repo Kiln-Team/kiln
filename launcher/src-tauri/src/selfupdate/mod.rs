@@ -33,6 +33,7 @@ pub mod kind;
 pub mod mod_updates;
 mod blueprints;
 mod browse;
+mod install_progress;
 mod mod_install;
 mod site;
 #[cfg(test)]

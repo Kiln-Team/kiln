@@ -4518,7 +4518,7 @@ const handlers: Record<string, Handler> = {
     if (!refs.length) reject("invalid_argument", "Nothing to add.");
     return startTask("server_mods_add", `Adding mods to ${rec.inst.id}`, ["Checking the Library entries", "Copying", "Writing markers"], (): ServerAddResult => {
       const running = rec.status.state === "running";
-      const items = refs.map((r) => serverAddItem(r, running));
+      const items = refs.map((r) => serverAddItem(r, running, rec.inst.id));
       const refused = items.filter((i) => i.action === "refused");
       if (refused.length) reject("refused", `${refused.length} mod(s) can't go on this server: ${refused.map((i) => `${i.name}: ${i.reason}`).join("; ")}`);
       const stop = items.filter((i) => i.live === "stop");
@@ -4529,19 +4529,19 @@ const handlers: Record<string, Handler> = {
       const byHand = opts.replaceByHand ? [] : go.filter((i) => i.byHand).map((i) => i.name);
       const chars = opts.changesCharacters ? [] : go.filter((i) => i.effects?.changesCharacters).map((i) => ({ id: i.entry.id, name: i.name, what: i.effects!.changesCharacters! }));
       if (byHand.length || chars.length) reject("consent_required", `Confirm first. ${[...byHand, ...chars.map((c) => c.name)].join(", ")}`, { byHand, changesCharacters: chars });
-      const backup = go.some((i) => i.byHand) ? serverModsMockHooks.remove(go.filter((i) => i.byHand).map((i) => ({ kind: i.entry.kind, folder: i.entry.id })), "replace") : null;
+      const backup = go.some((i) => i.byHand) ? serverModsMockHooks.remove(go.filter((i) => i.byHand).map((i) => ({ kind: i.entry.kind, folder: i.entry.id })), "replace", rec.inst.id) : null;
       serverModsMockHooks.put(items.filter((i) => i.action === "new" || i.action === "update").map((i) => ({
         id: i.entry.id, version: i.entry.version, folder: i.entry.id, enabled: !i.staysOff, source: i.entry, clients: i.clients,
         state: i.live === "hot" ? "loaded" : null, kind: i.entry.kind,
-      })));
-      return { items, mods: serverModsMockHooks.list() as unknown as ServerAddResult["mods"], live: running && items.some((i) => i.live === "hot"), backup };
+      })), rec.inst.id);
+      return { items, mods: serverModsMockHooks.list(rec.inst.id) as unknown as ServerAddResult["mods"], live: running && items.some((i) => i.live === "hot"), backup };
     }, 300);
   },
   // (0.2.0-dev.32.25) the two panes of the server's Mods page (kiln_manage::server::manage)
   server_mods_check: (a) => {
     const rec = srvOf(a);
     const running = rec.status.state === "running";
-    return ((a.entries as LibraryRef[]) ?? []).map((r) => serverAddItem(r, running));
+    return ((a.entries as LibraryRef[]) ?? []).map((r) => serverAddItem(r, running, rec.inst.id));
   },
   server_mods_remove: (a) => {
     const rec = srvOf(a);
@@ -4549,7 +4549,7 @@ const handlers: Record<string, Handler> = {
     const targets = (a.mods as { kind: string | null; folder: string }[]) ?? [];
     if (!targets.length) reject("invalid_argument", "Nothing to remove.");
     const opts = (a.options ?? {}) as { byHand?: boolean; skillCosts?: boolean };
-    const rows = serverModsMockHooks.list() as { id: string; name?: string | null; folder: string; kind?: string | null; source: unknown; effects?: { skillCosts?: string[] } }[];
+    const rows = serverModsMockHooks.list(rec.inst.id) as { id: string; name?: string | null; folder: string; kind?: string | null; source: unknown; effects?: { skillCosts?: string[] } }[];
     const found = targets.map((t) => rows.find((m) => m.folder === t.folder && (m.kind ?? "kiln") === (t.kind ?? "kiln")) ?? reject("not_found", `No mod ${t.folder} on ${rec.inst.id}.`));
     const admin = found.find((m) => m.id === "kiln-admin");
     if (admin) reject("refused", "Kiln.Admin can't be removed: it is part of Kiln. It runs the launcher's live pages (players, console, configs) and Kiln's updates on this server, and it is installed and updated with Kiln.");
@@ -4560,9 +4560,9 @@ const handlers: Record<string, Handler> = {
     const skillCosts = opts.skillCosts ? [] : found.filter((m) => m.effects?.skillCosts?.length).map((m) => ({ id: m.id, name: m.name || m.id, where: m.effects!.skillCosts! }));
     if (byHand.length || skillCosts.length) reject("consent_required", "Confirm first.", { byHand, skillCosts });
     return startTask("server_mods_remove", `Removing ${targets.length} mod(s) from ${rec.inst.id}`, ["Checking", "Backing up", "Moving"], () => {
-      const backup = serverModsMockHooks.remove(targets);
+      const backup = serverModsMockHooks.remove(targets, "remove", rec.inst.id);
       const b = serverModsMockHooks.backups().find((x) => x.name === backup)!;
-      return { backup, backupDir: b.dir, removed: b.mods, unloaded: running ? found.filter((m) => (m.kind ?? "kiln") === "kiln").map((m) => m.id) : [], nextStart: [], notes: [], mods: serverModsMockHooks.list() };
+      return { backup, backupDir: b.dir, removed: b.mods, unloaded: running ? found.filter((m) => (m.kind ?? "kiln") === "kiln").map((m) => m.id) : [], nextStart: [], notes: [], mods: serverModsMockHooks.list(rec.inst.id) };
     }, 200);
   },
   server_mods_undo: (a) => {
@@ -4570,8 +4570,8 @@ const handlers: Record<string, Handler> = {
     const name = S(a.backup);
     if (!serverModsMockHooks.backups().some((b) => b.name === name)) reject("not_found", `No backup ${name}.`);
     return startTask("server_mods_undo", `Putting back mods on ${rec.inst.id}`, ["Checking", "Moving"], () => {
-      const b = serverModsMockHooks.undo(name)!;
-      return { restored: b.mods, canceled: [], loaded: [], notes: [], mods: serverModsMockHooks.list() };
+      const b = serverModsMockHooks.undo(name, rec.inst.id)!;
+      return { restored: b.mods, canceled: [], loaded: [], notes: [], mods: serverModsMockHooks.list(rec.inst.id) };
     }, 200);
   },
   server_mods_backups: () => serverModsMockHooks.backups(),
@@ -4585,13 +4585,13 @@ const handlers: Record<string, Handler> = {
     for (const kind of MOD_KINDS) {
       for (const m of p.mods[kind] ?? []) {
         if (!m.enabled) { off.add(`${kind}:${m.id}`); continue; }
-        const i = serverAddItem({ kind, id: m.id, version: m.version, hash: m.hash }, running);
+        const i = serverAddItem({ kind, id: m.id, version: m.version, hash: m.hash }, running, rec.inst.id);
         if (i.clientOnly) { notNeeded.push(i); continue; }
         want.add(`${kind}:${m.id}`);
         (i.action === "refused" ? refused : i.action === "same" ? same : add).push(i);
       }
     }
-    const rows = serverModsMockHooks.list() as { id: string; name?: string | null; version: string | null; folder: string; kind?: string | null; source: unknown; side?: string | null; effects?: unknown }[];
+    const rows = serverModsMockHooks.list(rec.inst.id) as { id: string; name?: string | null; version: string | null; folder: string; kind?: string | null; source: unknown; side?: string | null; effects?: unknown }[];
     const remove = rows.filter((m) => m.id !== "kiln-admin" && !want.has(`${m.kind ?? "kiln"}:${m.id}`)).map((m) => {
       const e = library.find((l) => l.kind === (m.kind ?? "kiln") && l.id === m.id);
       return { kind: (m.kind ?? "kiln") as ModKind, folder: m.folder, id: m.id, name: m.name ?? e?.name ?? null, version: m.version, byHand: !m.source,
@@ -4962,7 +4962,7 @@ const SERVER_ROOTS: Partial<Record<string, string>> = {
   enshwick: "mods", flame: "mods", shroudtopia: "mods", greeneye: "greeneye", shroudlink: "shroudlink_mods", ember: "ember/mods",
 };
 /** One mod of a server drop (kiln_manage::server::add::plan_one) against the mock server's mods. */
-function serverAddItem(ref: LibraryRef, running: boolean): ServerAddItem {
+function serverAddItem(ref: LibraryRef, running: boolean, serverId?: string): ServerAddItem {
   const e = library.find((l) => l.kind === ref.kind && l.id === ref.id);
   const v = e?.versions.find((x) => x.hash === ref.hash) ?? e?.versions.find((x) => x.version === ref.version);
   const item: ServerAddItem = { entry: ref, name: e?.name ?? ref.id, action: "refused", to: null, side: v?.side ?? null, clients: v?.clients ?? null };
@@ -4975,7 +4975,7 @@ function serverAddItem(ref: LibraryRef, running: boolean): ServerAddItem {
   }
   if (item.side === "client") return { ...item, clientOnly: true, profileEntry: ref, reason: "Made for the game client only: a dedicated server does not run it." };
   const to = `${root}/${ref.id}`;
-  const cur = (serverModsMockHooks.list() as { id: string; folder: string; kind?: string | null; enabled: boolean; version: string | null; source: LibraryRef | null; effects?: ServerAddItem["effects"] }[])
+  const cur = (serverModsMockHooks.list(serverId) as { id: string; folder: string; kind?: string | null; enabled: boolean; version: string | null; source: LibraryRef | null; effects?: ServerAddItem["effects"] }[])
     .find((m) => m.folder === ref.id && (m.kind ?? "kiln") === ref.kind);
   const engine = !["kiln", "native", "plugin"].includes(ref.kind);
   // (dev.32.25) a copy put there by hand is replaced on the player's yes for Kiln/native; engine/EMF hand copies stay untouched

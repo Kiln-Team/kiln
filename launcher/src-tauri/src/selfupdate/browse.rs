@@ -8,11 +8,12 @@
 //! - A press looks, views and plans as the install window does (mod_install.rs). What needs an answer opens that window;
 //!   the rest goes in as a task of its own, which goes on when the page closes.
 
+use super::install_progress::{self, Bytes, InstallProgress};
 use super::mod_install::{self, Target};
 use super::mod_updates::{bring, for_preview, kiln_for, running_or_starting, with_ctx};
 use super::site::{Connections, chosen_with, count};
 use kiln_launcher_lib::commands::TaskId;
-use kiln_launcher_lib::commands::app::{Sink, launcher_log, spawn_task_to, to_value};
+use kiln_launcher_lib::commands::app::{Sink, launcher_log, spawn_task_with_id, to_value};
 use kiln_launcher_lib::state::{blocking, dirs};
 use kiln_manage::paths::DataDirs;
 use kiln_manage::server::{add, instance};
@@ -32,7 +33,6 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 /// The commands of this file (their names on the page's side: src/modInstall/site/browse/api.ts).
@@ -93,7 +93,7 @@ pub async fn mod_browse_feedback(project: String, report: Option<kiln_launcher_l
 /// The kind of the task of an install from a card.
 const TASK: &str = "mod_browse_install";
 /// The bytes of such a download as they come.
-const BYTES: &str = "kiln://mod-browse-bytes";
+const BYTES: &str = install_progress::BYTES_EVENT;
 /// The most projects one page asks marks for.
 const MAX_MARKS: usize = 200;
 
@@ -310,17 +310,6 @@ pub enum Going {
     Failed { trouble: Trouble },
 }
 
-/// An install from a card that runs, and how much of its download is here.
-#[derive(Debug, Clone, Serialize)]
-pub struct Bytes {
-    /// Empty for the moment before its task has an id.
-    task: TaskId,
-    project: String,
-    target: Target,
-    done: u64,
-    total: u64,
-}
-
 /// By target and project.
 static RUNNING: Mutex<BTreeMap<(String, String), Bytes>> = Mutex::new(BTreeMap::new());
 /// One press at a time starts its task, so that two for the same mod are one.
@@ -343,55 +332,6 @@ struct Runs {
 impl Drop for Runs {
     fn drop(&mut self) {
         running().remove(&self.key);
-    }
-}
-
-/// The task's progress, with the bytes of the download beside it.
-struct Counted<'a> {
-    inner: &'a mut dyn Progress,
-    runs: &'a Runs,
-    /// The file is here: what is reported now is its import.
-    here: bool,
-    told: Option<Instant>,
-}
-
-impl Counted<'_> {
-    /// `now`: told whatever was told a moment ago.
-    fn at(&mut self, fraction: f32, now: bool) {
-        let mut running = running();
-        let Some(bytes) = running.get_mut(&self.runs.key).filter(|b| b.total > 0) else { return };
-        let done = (f64::from(fraction.clamp(0.0, 1.0)) * bytes.total as f64) as u64;
-        if done <= bytes.done {
-            return;
-        }
-        bytes.done = done;
-        if now || self.told.is_none_or(|t| t.elapsed() >= Duration::from_millis(100)) {
-            let bytes = bytes.clone();
-            drop(running);
-            self.told = Some(Instant::now());
-            self.runs.sink.emit(BYTES, bytes);
-        }
-    }
-}
-
-impl Progress for Counted<'_> {
-    fn report(&mut self, fraction: Option<f32>, message: &str) {
-        self.inner.report(fraction, message);
-        if let Some(fraction) = fraction.filter(|_| !self.here) {
-            self.at(fraction, false);
-        }
-    }
-
-    fn stage(&mut self, id: &str) {
-        if id == "import" && !self.here {
-            self.at(1.0, true);
-            self.here = true;
-        }
-        self.inner.stage(id);
-    }
-
-    fn canceled(&self) -> bool {
-        self.inner.canceled()
     }
 }
 
@@ -507,11 +447,19 @@ fn press_inner(sink: &Sink, dirs: &DataDirs, project: &str, version: Option<Stri
     if let Some(task) = task_of(&key) {
         return Ok(Going::Going { task });
     }
-    running().insert(key.clone(), Bytes { task: String::new(), project: project.to_string(), target: target.clone(), done: 0, total });
+    running().insert(key.clone(), Bytes::new(String::new(), project.to_string(), Some(target.clone()), total));
     let runs = Runs { key: key.clone(), sink: sink.clone() };
     let (dirs, title) = (dirs.clone(), format!("Installing {}", found.about().title));
-    let task = spawn_task_to(sink, TASK, title, move |p| {
-        let mut p = Counted { inner: p, runs: &runs, here: false, told: None };
+    let project_id = project.to_string();
+    let task_target = target.clone();
+    let task = spawn_task_with_id(sink, TASK, title, move |task_id, p| {
+        let obs_key = runs.key.clone();
+        let mut p = InstallProgress::new(p, runs.sink.clone(), TASK, task_id, project_id, Some(task_target), total)
+            .with_observer(move |b| {
+                if let Some(slot) = running().get_mut(&obs_key) {
+                    *slot = b.clone();
+                }
+            });
         if before != destination(&dirs, &target)? { return Err(changed_target()); }
         go(&dirs, game_id.as_deref(), found, &target, stay, &mut p)
     });
@@ -544,6 +492,7 @@ fn go(dirs: &DataDirs, game_id: Option<&str>, found: Box<Found>, target: &Target
             }
             let refs = server::fetch(ctx, &site, &plan, p)?;
             launcher_log("links", &format!("{id}: downloaded {} mod(s) for the server", refs.len()));
+            p.stage("switch");
             let added = add_now(dirs, &to, &refs, p)?;
             if added.is_some() {
                 count(dirs, plan.versions());
@@ -598,6 +547,7 @@ pub async fn mod_browse_going() -> Result<Vec<Bytes>, Error> {
 mod tests {
     use super::*;
     use std::sync::{Arc, mpsc::channel};
+    use std::time::Duration;
 
     /// The same names here, in the handler and on the page's side, and no other.
     #[test]
@@ -629,20 +579,31 @@ mod tests {
         let sink = Sink::Fn(Arc::new(move |event, value| tell.lock().unwrap().send((event.to_string(), value)).unwrap()));
         let target = Target::Profile { id: "bytes-test".into() };
         let key = (target.key(), "prj_x".to_string());
-        running().insert(key.clone(), Bytes { task: "t".into(), project: key.1.clone(), target, done: 0, total: 1000 });
+        running().insert(key.clone(), Bytes::new("t".into(), key.1.clone(), Some(target.clone()), 1000));
         assert_eq!(task_of(&key).as_deref(), Some("t"));
         let runs = Runs { key: key.clone(), sink };
         let mut quiet = Quiet;
-        let mut p = Counted { inner: &mut quiet, runs: &runs, here: false, told: None };
-        for at in [Some(0.25), None, Some(0.1), Some(0.5)] {
-            p.report(at, "Downloading");
+        {
+            let obs_key = runs.key.clone();
+            let mut p = InstallProgress::new(&mut quiet, runs.sink.clone(), TASK, "t".into(), key.1.clone(), Some(target), 1000)
+                .quiet_log()
+                .with_observer(move |b| {
+                    if let Some(slot) = running().get_mut(&obs_key) {
+                        *slot = b.clone();
+                    }
+                });
+            for at in [Some(0.25), None, Some(0.1), Some(0.5)] {
+                p.report(at, "Downloading");
+            }
+            p.stage("import");
+            p.stage("import");
+            p.report(Some(0.2), "Reading");
         }
-        p.stage("import");
-        p.stage("import");
-        p.report(Some(0.2), "Reading");
         let all: Vec<(String, Value)> = std::iter::from_fn(|| told.recv_timeout(Duration::from_millis(50)).ok()).collect();
         assert!(all.iter().all(|(event, v)| event == BYTES && v["total"] == 1000 && v["task"] == "t" && v["target"]["id"] == "bytes-test"));
-        assert_eq!(all.iter().map(|(_, v)| v["done"].as_u64().unwrap()).collect::<Vec<_>>(), [250, 1000], "at most ten a second, and the last one");
+        let bytes_only: Vec<u64> = all.iter().filter(|(_, v)| v["stage"].is_null()).map(|(_, v)| v["done"].as_u64().unwrap()).collect();
+        assert_eq!(bytes_only, [250, 1000], "at most ten a second, and the last one");
+        assert!(all.iter().any(|(_, v)| v["stage"] == "import"));
         drop(runs);
         assert!(task_of(&key).is_none());
     }

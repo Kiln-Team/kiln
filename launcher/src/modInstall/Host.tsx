@@ -7,11 +7,14 @@ import { useDistribution } from "../api/hooks";
 import { useT } from "../i18n";
 import { useModUpdates } from "../shell/modUpdates";
 import { Button } from "../ui";
+import { registerTaskDetail } from "../ui/taskDetail";
 import { keyOf, NEWS_EVENT, type Blocked } from "./api";
 import { BlockedActions } from "./BlockedActions";
 import { closeWindow, sayNews, useModInstallStore, type Win } from "./flows";
 import { Frame } from "./Frame";
 import { HistoryWindow } from "./HistoryWindow";
+import { useInstallTaskDetail } from "./site/InstallActivity";
+import { useInstallProgressFeed } from "./site/installProgress";
 import { InstallHost } from "./site/InstallWindow";
 import { MatchWindow } from "./site/MatchWindow";
 import { ServerBackWindow } from "./Server";
@@ -37,6 +40,8 @@ function returnFocus(win: Win) {
   });
 }
 
+registerTaskDetail(useInstallTaskDetail);
+
 export function ModUpdateHost() {
   return useDistribution() === "direct" ? <Direct /> : null;
 }
@@ -47,6 +52,7 @@ function Direct() {
   const win = useModInstallStore((s) => s.win);
   const seq = useModInstallStore((s) => s.seq);
   const updates = useModUpdates();
+  useInstallProgressFeed();
 
   useEffect(() => {
     let live = true;

@@ -42,6 +42,7 @@ export function firstUseful(box: HTMLElement): HTMLElement | undefined {
   const body = all.filter((x) => x.closest(".deck-dialog-body"));
   return all.find((x) => x.hasAttribute("data-deck-autofocus"))
     ?? all.find((x) => x.getAttribute("role") === "radio" && x.getAttribute("aria-checked") === "true")
+    ?? all.find((x) => x.getAttribute("aria-pressed") === "true")
     ?? all.find((x) => x.classList.contains("k-btn-primary") || x.classList.contains("primary"))
     ?? body.find((x) => x.tagName === "BUTTON")
     ?? all.find((x) => !x.closest(".deck-dialog-body"))

@@ -10,6 +10,7 @@ import { t, useT } from "../i18n";
 import { IconButton } from "./Button";
 import { inWords } from "./format";
 import { useExitGhost } from "./motion";
+import { useTaskDetail } from "./taskDetail";
 import { displayTaskMessage, displayTaskTitle } from "./taskTitle";
 import { toast } from "./Toast";
 
@@ -246,6 +247,7 @@ export function TaskProgress({ task, taskId, cancel = true }: { task?: Task; tas
   const fromStore = useTasks((s) => (taskId ? s.tasks[taskId] : undefined));
   const tk = task ?? fromStore;
   const step = useTaskStep(tk);
+  const detail = useTaskDetail(tk);
   if (!tk) return null;
   const running = !finished(tk);
   // a task that ended badly shows the step it stopped at: by its progress, else the first
@@ -256,16 +258,17 @@ export function TaskProgress({ task, taskId, cancel = true }: { task?: Task; tas
   const failed = Array.isArray(mods) ? mods.filter((m) => !m.ok) : [];
   const failure = failed.length === 1 ? t("shell.cook.oneNotCooked", { name: failed[0].name })
     : failed.length ? [t("shell.cook.manyNotCooked", { count: failed.length }), failed.map((m) => m.name).join(", ")].join(" · ") : null;
-  const message = tk.error?.message ?? failure ?? (tk.message ? displayTaskMessage(tk.message, t) : null);
+  const message = tk.error?.message ?? failure ?? (running && detail ? detail.message : tk.message ? displayTaskMessage(tk.message, t) : null);
+  const pct = running && detail ? detail.percent : tk.progress === null || tk.progress === undefined ? undefined : Math.round(tk.progress * 100);
   const word = failure ? t("doctor.level.warning") : tk.state === "done" ? t("ui.taskProgress.done") : tk.state === "failed" ? t("ui.taskProgress.failed") : tk.state === "canceled" ? t("ui.taskProgress.canceled") : null;
   const title = displayTaskTitle(tk.title, t);
   return (
     <div className="k-task" role="status" aria-label={word ? t("ui.taskProgress.titleState", { title, state: word }) : title}>
       <div className="k-task-head">
-        <StepTrack step={at} end={ended} small label={title} indeterminate percent={tk.progress === null || tk.progress === undefined ? undefined : Math.round(tk.progress * 100)} />
+        <StepTrack step={at} end={ended} small label={title} indeterminate percent={pct ?? undefined} />
         <span className="k-ellipsis" style={{ flex: 1 }}>{title}</span>
         {word && <span className={`k-word-sm k-tone-${failure ? "warn" : tk.state === "done" ? "ok" : tk.state === "failed" ? "err" : "idle"}`}>{word}</span>}
-        {running && tk.progress !== null && tk.progress !== undefined && <span className="k-task-pct">{Math.round(tk.progress * 100)}%</span>}
+        {running && pct !== null && pct !== undefined && <span className="k-task-pct">{pct}%</span>}
         {running && (cancel || tk.stage === "runtime_download") && <IconButton label={t("ui.taskProgress.cancelTask", { title })} size="s" icon={<X />} onClick={() => taskCancel(tk.id).catch((e) => toast.error(e))} />}
       </div>
       {message && <div className="k-task-msg" data-menu-copy={message} title={message}>{message}</div>}
@@ -367,6 +370,7 @@ export function TaskTray() {
   const runningIds = order.filter((id) => !finished(tasks[id]));
   const lead = runningIds.length ? tasks[runningIds[0]] : undefined;
   const step = useTaskStep(lead);
+  const leadDetail = useTaskDetail(lead);
   const pop = useRef<HTMLDivElement>(null);
   useExitGhost(pop, open);
   useEffect(() => {
@@ -380,10 +384,11 @@ export function TaskTray() {
   if (!order.length) return null;
   const leadTitle = lead ? displayTaskTitle(lead.title, t) : "";
   const label = lead ? (runningIds.length > 1 ? t("ui.taskProgress.andMore", { title: leadTitle, count: runningIds.length - 1 }) : leadTitle) : t("ui.taskProgress.tasks");
+  const trayTip = lead && leadDetail ? `${label} · ${leadDetail.message}` : label;
   return (
     <div className="k-tray" ref={ref}>
       <button type="button" className={"k-tray-btn" + (lead ? "" : " idle")} onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog"
-        aria-label={lead ? t("ui.taskProgress.tasksLabel", { label }) : t("ui.taskProgress.tasks")} title={label}>
+        aria-label={lead ? t("ui.taskProgress.tasksLabel", { label }) : t("ui.taskProgress.tasks")} title={trayTip}>
         <span className="k-sc">{label}</span>
         {/* (33.12 R3 §3.3) Hearth Dusk's count of running tasks: keyed by the count, so it pops (160 ms) when it changes */}
         {lead && <span className="k-tray-count" key={runningIds.length} aria-hidden>{runningIds.length}</span>}

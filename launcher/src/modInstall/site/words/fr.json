@@ -190,7 +190,63 @@
       "byHand": "La page du mod propose d'autres fichiers à télécharger à la main.",
       "unknown": "Impossible de vérifier les fichiers facultatifs pour le moment.",
       "menu": "Fichiers facultatifs…",
-      "done": "Fichiers facultatifs de {name} modifiés"
+      "done": "Fichiers facultatifs de {name} modifiés",
+      "differ": "Pas présent partout : {names}. Chaque destination garde ses fichiers tant que vous ne changez aucune case. Ensuite, les cases valent pour toutes.",
+      "goes": "Retire : {names}",
+      "stay": "Ses fichiers facultatifs restent tels quels."
+    },
+    "pickOne": "Choisissez au moins une destination.",
+    "multi": {
+      "installIn": {
+        "one": "Installer dans {count} endroit",
+        "other": "Installer dans {count} endroits"
+      },
+      "anywayIn": {
+        "one": "Installer quand même dans {count} endroit",
+        "other": "Installer quand même dans {count} endroits"
+      },
+      "new": "Nouveau",
+      "inLibrary": "Déjà dans la bibliothèque",
+      "already": "Déjà présent",
+      "done": {
+        "one": "Installé dans {count} endroit",
+        "other": "Installé dans {count} endroits"
+      },
+      "failedHead": {
+        "one": "Échec dans {count} endroit",
+        "other": "Échec dans {count} endroits"
+      },
+      "alreadyHead": "Déjà présent",
+      "asksHead": "Pose une question avant",
+      "skippedHead": "Non installé",
+      "changed": "Quelque chose a changé ici, donc rien n'a été installé.",
+      "lookAgain": "Regarder encore",
+      "serverAsks": "Téléchargé. Il y a d'abord une question.",
+      "installed": "Installé",
+      "undone": "Annulé",
+      "working": "Installation dans {place}…",
+      "doneToast": {
+        "one": "{name} installé dans {count} endroit",
+        "other": "{name} installé dans {count} endroits"
+      },
+      "partialToast": "{name} : installé dans {done}, échec dans {failed}"
+    },
+    "progress": {
+      "waiting": "En attente d'une autre installation",
+      "downloading": "Téléchargement",
+      "checking": "Vérification du téléchargement",
+      "unpacking": "Extraction",
+      "placing": "Ajout dans {place}",
+      "placingAny": "Ajout en cours",
+      "linking": "Lien avec kiln.nexus",
+      "of": "{done} sur {total}",
+      "resumed": "Reprend à {at}",
+      "itemOf": "{item} sur {items}",
+      "etaSec": "environ {n} s restantes",
+      "etaMin": "environ {n} min restantes",
+      "etaHour": "environ {h} h {m} min restantes",
+      "stalled": "Aucune donnée de kiln.nexus depuis {seconds} secondes, Kiln continue d'essayer",
+      "stalledAny": "Aucune donnée depuis {seconds} secondes, Kiln continue d'essayer"
     }
   },
   "pack": {

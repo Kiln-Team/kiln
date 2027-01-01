@@ -231,7 +231,11 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
       return { outcomes: [{ state: "updated", profile: p.id, created: p.created, group: `${mod.kind}/${mod.id}`, notes: [], notActivated: [], history: deps.record(p.id, [ref], m.title), mods: [{ kind: mod.kind, id: mod.id, name: m.title, from, to: ref, switchOn: true }] }], asks: [], stays: stay };
     }, ms);
     going.set(at, { task, project: id(m.slug), target });
-    for (let i = 1; i <= steps; i++) setTimeout(() => emit(BYTES_EVENT, { task, project: id(m.slug), target, done: Math.round((total * i) / steps), total }), ms * i);
+    emit(BYTES_EVENT, { task, project: id(m.slug), target, done: 0, total, stage: "download" });
+    for (let i = 1; i <= steps; i++) setTimeout(() => {
+      if (!going.has(at)) return;
+      emit(BYTES_EVENT, { task, project: id(m.slug), target, done: Math.round((total * i) / steps), total, stage: i === steps ? "import" : "download" });
+    }, ms * i);
     return task;
   };
 

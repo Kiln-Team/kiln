@@ -190,7 +190,63 @@
       "byHand": "Auf der Seite der Mod gibt es weitere Dateien zum Herunterladen von Hand.",
       "unknown": "Die optionalen Dateien konnten gerade nicht geprüft werden.",
       "menu": "Optionale Dateien…",
-      "done": "Optionale Dateien von {name} geändert"
+      "done": "Optionale Dateien von {name} geändert",
+      "differ": "Nicht in jedem Ziel vorhanden: {names}. Jedes Ziel behält seine Dateien, bis du ein Häkchen änderst. Dann gelten die Häkchen für alle Ziele.",
+      "goes": "Entfernt: {names}",
+      "stay": "Die optionalen Dateien hier bleiben, wie sie sind."
+    },
+    "pickOne": "Wähle mindestens ein Ziel.",
+    "multi": {
+      "installIn": {
+        "one": "In {count} Ziel installieren",
+        "other": "In {count} Zielen installieren"
+      },
+      "anywayIn": {
+        "one": "Trotzdem in {count} Ziel installieren",
+        "other": "Trotzdem in {count} Zielen installieren"
+      },
+      "new": "Neu",
+      "inLibrary": "Schon in der Bibliothek",
+      "already": "Schon vorhanden",
+      "done": {
+        "one": "In {count} Ziel installiert",
+        "other": "In {count} Zielen installiert"
+      },
+      "failedHead": {
+        "one": "Fehlgeschlagen bei {count} Ziel",
+        "other": "Fehlgeschlagen bei {count} Zielen"
+      },
+      "alreadyHead": "Schon vorhanden",
+      "asksHead": "Hat zuerst eine Frage",
+      "skippedHead": "Nicht installiert",
+      "changed": "Hier hat sich etwas geändert, deshalb wurde nichts installiert.",
+      "lookAgain": "Nochmal ansehen",
+      "serverAsks": "Heruntergeladen. Vorher gibt es noch eine Frage.",
+      "installed": "Installiert",
+      "undone": "Rückgängig gemacht",
+      "working": "Wird in {place} installiert …",
+      "doneToast": {
+        "one": "{name} in {count} Ziel installiert",
+        "other": "{name} in {count} Zielen installiert"
+      },
+      "partialToast": "{name}: in {done} installiert, bei {failed} fehlgeschlagen"
+    },
+    "progress": {
+      "waiting": "Wartet auf eine andere Installation",
+      "downloading": "Wird heruntergeladen",
+      "checking": "Download wird geprüft",
+      "unpacking": "Wird entpackt",
+      "placing": "Wird in {place} eingefügt",
+      "placingAny": "Wird eingefügt",
+      "linking": "Wird mit kiln.nexus verknüpft",
+      "of": "{done} von {total}",
+      "resumed": "Weiter ab {at}",
+      "itemOf": "{item} von {items}",
+      "etaSec": "noch etwa {n} s",
+      "etaMin": "noch etwa {n} Min.",
+      "etaHour": "noch etwa {h} Std. {m} Min.",
+      "stalled": "Seit {seconds} Sekunden keine Daten von kiln.nexus, es wird weiter versucht",
+      "stalledAny": "Seit {seconds} Sekunden keine Daten, es wird weiter versucht"
     }
   },
   "pack": {
