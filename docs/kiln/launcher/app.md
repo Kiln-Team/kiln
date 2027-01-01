@@ -258,7 +258,7 @@ text is about Kiln's own kind it says "Kiln mods".
 - **On** means in the loaded profile and enabled. Switching on a mod the profile lacks adds the Library's newest
   version, enabled; switching off keeps the entry, disabled, so its version, order and settings stay. The mods it needs
   that are in the Library and switched off go on with it, by the row's switch and for the selection, and one line names
-  them (since 1.1.2, `neededToo` in `shell/mods.ts`). Edits go through the profile's save queue
+  them (since 1.0.5, `neededToo` in `shell/mods.ts`). Edits go through the profile's save queue
   (`pages/profiles/useProfileEdit.ts`), and `profile_save` writes the game's profile.json again where the profile is
   loaded (not while the game runs: then at the next Play).
 - **A game-folder mod** has no switch (nothing per mod could honour one): its state ("Loads from the game folder",

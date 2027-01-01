@@ -1111,7 +1111,7 @@ export const engineOf = (r: ModRow) => (r.kind === "kiln" || r.kind === "native"
 /** What the manifest of another mod can call this one by. */
 export const modIds = (r: ModRow) => [r.id, activeVersionForRow(r)?.manifestId].flatMap((id) => (id ? [id.toLowerCase()] : []));
 
-/** The switched-off mods `picked` need to load, and what those need (since 1.1.2): switched on without them they would
+/** The switched-off mods `picked` need to load, and what those need (since 1.0.5): switched on without them they would
  *  stay out of the game. Only what is in the Library; a need that is on already, or that loads from the game folder, is
  *  met. The Mods page's switches ([`withNeeded`]) and Play's question about a world (./worldMods.ts) both ask here. */
 export function neededToo(picked: readonly ModRow[], rows: readonly ModRow[]): ModRow[] {
