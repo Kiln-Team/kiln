@@ -1,9 +1,1 @@
 #nullable enable
-Kiln.BoneSetBlock.FollowSprings.get -> string?
-Kiln.BoneSetBlock.FollowSprings.init -> void
-Kiln.VfxBlock.Load.get -> Kiln.VfxLoad?
-Kiln.VfxBlock.Load.init -> void
-Kiln.VfxLoad
-Kiln.VfxLoad.Auto = 0 -> Kiln.VfxLoad
-Kiln.VfxLoad.Play = 2 -> Kiln.VfxLoad
-Kiln.VfxLoad.Start = 1 -> Kiln.VfxLoad
