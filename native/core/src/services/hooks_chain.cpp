@@ -1197,8 +1197,8 @@ bool put_detour(Target& t, uint32_t* unchecked, bool no_world, Kind kind, KilnOw
     const auto because = [&](const std::string& text) {
         if (why) *why = text;
     };
-    // What the detour writes for code_state: exactly the instructions it overwrites, nop padding included (not the 5 or
-    // 14 bytes the map's foreign check reads).
+    // What the detour writes for code_state: exactly the instructions it overwrites, nop padding included (not only the
+    // jump, and a nop in front of it, which the map's foreign check reads).
     PatchBytes physical;
     const bool physical_known = make_patch(t, physical);
     const std::vector<uint8_t>& saved = t.is_brought() ? t.brought_original : t.hook.original_bytes();
@@ -1326,12 +1326,14 @@ bool put_detour(Target& t, uint32_t* unchecked, bool no_world, Kind kind, KilnOw
 // g_mutex and the code lock held. Takes the detour of a target nobody hooks any more off the function: the exe file's bytes
 // go back, and the next hook on it writes the detour again (target_for). Its stubs, its trampoline or brought instructions
 // and its links stay, for the calls still inside them. A thread is never strictly inside these bytes (they are one jump and
-// the nops after it), so one that cannot be read does not hold this up; with a nop in front of the jump (make_patch) it
-// does, it may stand between the two. False, and nothing written: a link is live, the bytes at the target are not exactly
-// Kiln's jump over the exe file's (another module's change is under or over it), the target is in another module, or the
-// threads could not be listed. Also false while a call wrapped at this address has a wrapper (calls reach it through this
-// detour); once it has none, a detour that was placed over the changed call puts the game's own call back.
-bool take_off(Target& t) {
+// the nops after it), so one that cannot be read does not hold this up. With a nop in front of the jump (make_patch) one may
+// stand between the two: it is waited for for some milliseconds (checked_take_off; the thread needs neither lock), with
+// `no_world` longer. False, and nothing written: a link is live, the bytes at the target are not exactly Kiln's jump over
+// the exe file's (another module's change is under or over it), the target is in another module, a thread stays between the
+// nop and the jump, or the threads could not be listed (`why`, if given). Also false while a call wrapped at this address
+// has a wrapper (calls reach it through this detour); once it has none, a detour that was placed over the changed call puts
+// the game's own call back.
+bool take_off(Target& t, bool no_world = false, std::string* why = nullptr) {
     State& s = S();
     if (!t.written) return true;
     CallSite* under = nullptr;
@@ -1345,6 +1347,7 @@ bool take_off(Target& t) {
     const bool over_call = under && under->written && original.size() == sizeof under->patched &&
                            std::memcmp(original.data(), under->patched, sizeof under->patched) == 0;
     const uint8_t* const game = over_call ? under->original : original.data();  // what goes back over the function
+    if (why) *why = "another module changed the same bytes";
     if (!t.order.empty() || !t.suspended.empty() || outside_exe(t.addr) || !make_patch(t, pb) || pb.len != original.size() || !s.env.file_bytes ||
         !s.env.file_bytes(t.addr, file, pb.len) || std::memcmp(file, game, pb.len) != 0 ||
         !read_guarded(t.addr, now, pb.len) || std::memcmp(now, pb.b, pb.len) != 0)
@@ -1353,8 +1356,23 @@ bool take_off(Target& t) {
     const CodeSpan span{t.addr, game, original.size()};
     code::registry().remove_locked(t.code_token);  // before the bytes go back (hooks_code.h add_locked)
     if (over_call) code::registry().remove_locked(under->code_token);
-    const SpanWrite w = write_spans_stopped(&span, 1, !pb.nop);
+    SpanWrite w;
+    uint32_t attempts = 1;
+    bool patched_meanwhile = false;  // by another module, during a wait: its jump stays
+    if (pb.nop) {
+        w = checked_take_off(checked_retry_waits(no_world, s.waited_in_vain), [&](bool even_unchecked) {
+            patched_meanwhile = !read_guarded(t.addr, now, pb.len) || std::memcmp(now, pb.b, pb.len) != 0;
+            return patched_meanwhile ? SpanWrite{} : write_spans_stopped(&span, 1, even_unchecked);
+        }, [](uint32_t ms) { Sleep(ms); }, attempts);
+        if (!patched_meanwhile) s.waited_in_vain = w.unchecked != 0;
+    } else {
+        w = write_spans_stopped(&span, 1, true);
+    }
     if (!w.written) {
+        if (why && !patched_meanwhile)
+            *why = w.inside           ? "a thread stands in them"
+                   : w.protect_failed ? "their memory could not be made writable"
+                                      : "the process's threads could not be listed";
         t.code_token = code::registry().add_locked(t.addr, original, installed, true);
         if (over_call)
             under->code_token = code::registry().add_locked(
@@ -1367,8 +1385,8 @@ bool take_off(Target& t) {
     t.code_token = 0;
     t.over_present = false;
     t.over = {};
-    KLOG_D("hooks: nobody hooks %s any more: the game's own bytes are back (the other threads stood still for %.2f ms)",
-           t.where.text.c_str(), w.stopped_ms);
+    KLOG_D("hooks: nobody hooks %s any more: the game's own bytes are back (the other threads stood still for %.2f ms; "
+           "attempt %u, %u thread(s) could not be checked)", t.where.text.c_str(), w.stopped_ms, attempts, w.unchecked);
     return true;
 }
 
@@ -2910,6 +2928,7 @@ SpanWrite write_spans_stopped(const CodeSpan* spans, size_t count, bool even_unc
 
 std::string take_off_idle(uintptr_t address, size_t size) {
     State& s = S();
+    const bool no_world = s.env.no_world && s.env.no_world();  // before the mutex
     std::lock_guard lock(s.mutex);
     auto code_guard = code::registry().lock();
     for (Target* t : s.targets) {
@@ -2922,9 +2941,9 @@ std::string take_off_idle(uintptr_t address, size_t size) {
             if (const auto call = s.calls.find(t->addr);
                 call != s.calls.end() && (!call->second->order.empty() || !call->second->suspended.empty()))
                 return t->where.text + " (the call there is wrapped by " + link_owners(*call->second) + ")";
-            if (take_off(*t)) continue;
-            return t->where.text + " (no mod's any more, but it cannot be taken off: another module changed the same bytes, "
-                                   "or the threads could not be listed)";
+            std::string why;
+            if (take_off(*t, no_world, &why)) continue;
+            return t->where.text + " (no mod's any more, but its bytes cannot be put back now: " + why + ")";
         }
         if (t->order.empty()) return t->where.text + " (paused for reload)";
         std::vector<std::string> seen;

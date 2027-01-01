@@ -473,10 +473,11 @@ nothing back and never wait for a game or window thread.
 | `KILN_CODE_UNKNOWN` (3) | The live bytes could not be read or changed between the two reads, or Kiln's record of what it wrote does not lead back to the file's bytes. |
 
 An unreadable page is `KILN_OK` with `KILN_CODE_UNKNOWN`, never the file's bytes passed off as live ones. A detour owns
-exactly the instructions it overwrote, nop padding included: not the whole function, and not the 5 or 14 bytes the
-foreign check above reads. It keeps them after its last link is revoked, because the detour stays (an empty chain calls
-the real function); since 1.0 a detour with brought instructions is taken off then, and one that is in the way of a patch
-group. A patch owns its bytes until `unpatch`, `revoke` or `revoke_owner`; `write` owns nothing.
+exactly the instructions it overwrote, nop padding included: not the whole function, and not only the jump, which the
+foreign check above reads (5 or 14 bytes, one more with a nop in front). It keeps them after its last link is revoked,
+because the detour stays (an empty chain calls the real function); since 1.0 a detour with brought instructions is taken
+off then, and one that is in the way of a patch group. A patch owns its bytes until `unpatch`, `revoke` or
+`revoke_owner`; `write` owns nothing.
 Patches over patches are unwound newest first, so another module's byte inside a range Kiln owns still reads as
 foreign. The hook map's `foreignBefore` and `foreignOver` play no part in the answer. For a support report of every
 changed place, see the map's `codePatches` below.
@@ -671,9 +672,11 @@ and `group.Remove()`.
 - The places are the group's while it exists, on or off. A second group, a `patch`, or a new Kiln hook on one of them
   is refused and told who has it. A group over a place that is already patched or hooked is refused the same way.
   `write` is not stopped, as for any patch. One bad place refuses the whole group, and `last_refusal` says which.
-- A Kiln detour that no mod hooks any more is not in the way: it is taken off first. Kiln's own hook on a named game
-  function (`GameFunctions`) stays once a mod has used that name, so a group over the start of such a function is
-  refused with `kiln` as the holder until the game restarts.
+- A Kiln detour that no mod hooks any more is not in the way: it is taken off first. Right behind a call (one nop in
+  front of the jump, see below) a thread can stand between the two; Kiln then waits up to 31 ms for it (255 ms while no
+  world runs), and refuses the group if it still stands there. `last_refusal` names the hook and the reason; try again
+  later. Kiln's own hook on a named game function (`GameFunctions`) stays once a mod has used that name, so a group over
+  the start of such a function is refused with `kiln` as the holder until the game restarts.
 - `group_set(group, on)` stops the game's other threads once (no mod stops threads itself) and writes every place, or
   none. It never waits.
 - A thread standing in the middle of a place: nothing is written, and Kiln tries again by itself (after 1 ms, 2, 4 and so
