@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // gate: binder assets (reads the content keys of the game's archive header, docs/re/texture-shapes.md)
-// What the game itself ships (kiln#536). A loader that writes mods into the game's files (kiln-eml, Kiln's hosted
-// ShroudForge) keeps a journal of every content a mod made, also one whose bytes the game already has: a mod's own flat
-// normal map, say. Such a texture is the game's, and the limit never leaves it out.
+// What the game itself ships (kiln#536). A mod may bring bytes the game already has: its own flat normal map, say. Kiln then
+// has a mod's name for that content, from a loader's journal, a cook or a blob it serves, but the texture is the game's, and
+// the limit never leaves it out. Only a start that is over the limit asks.
 #pragma once
 
 #include "stream_shapes.h"
@@ -10,14 +10,16 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <string>
 #include <utility>
 
 namespace ka::limit {
 
 class Originals {
 public:
-    // file: the game's .kfc as it was before a loader wrote it. Read at the first question only.
-    explicit Originals(std::filesystem::path file) : file_(std::move(file)) {}
+    // installed: the game's .kfc, into which a loader may have written mods. kept: the loader's copy of it from before. Read at
+    // the first question only.
+    Originals(std::filesystem::path kept, std::filesystem::path installed) : kept_(std::move(kept)), installed_(std::move(installed)) {}
 
     // A file that cannot be read answers yes: a texture is left out only when it is sure the game does not ship it.
     bool has(const shapes::Hash& content) {
@@ -25,43 +27,75 @@ public:
         return !ok_ || std::binary_search(keys_.begin(), keys_.end(), content);
     }
     bool failed() const { return read_ && !ok_; }
+    bool from_copy() const { return copy_; }
 
 private:
+    // kiln-game-value: kept: the KFC4 header (tools/kfc/kfc/archive.py). Every reference is an offset from its own place and a
+    // count: at +10 the build tag, at +48 the content keys; a key is a content hash as a descriptor holds it, {u32 size, u32 hash[3]}.
+    static constexpr uint64_t kTag = 0x10, kKeys = 0x48;
+    struct File {
+        std::ifstream in;
+        uint64_t size = 0;
+        char head[kKeys + 8]{};
+        explicit File(const std::filesystem::path& path) : in(path, std::ios::binary | std::ios::ate) {
+            if (!in) return;
+            const auto end = static_cast<std::streamoff>(in.tellg());
+            in.seekg(0);
+            if (end > 0 && in.read(head, sizeof head) && !std::memcmp(head, "KFC4", 4)) size = static_cast<uint64_t>(end);
+        }
+        // `count` things of `each` bytes the header's reference at `at` names. false: outside the file, or none.
+        bool refers(uint64_t at, size_t each, uint64_t& first, uint32_t& count) const {
+            if (!size) return false;
+            uint32_t offset = 0;
+            std::memcpy(&offset, head + at, 4);
+            std::memcpy(&count, head + at + 4, 4);
+            first = at + offset;
+            return count && first <= size && count <= (size - first) / each;
+        }
+        bool read(uint64_t first, void* out, uint64_t bytes) {
+            in.seekg(static_cast<std::streamoff>(first));
+            return static_cast<bool>(in.read(static_cast<char*>(out), static_cast<std::streamsize>(bytes)));
+        }
+        std::string tag() {
+            uint64_t first = 0;
+            uint32_t count = 0;
+            if (!refers(kTag, 1, first, count) || count > 4096) return {};
+            std::string out(count, '\0');
+            return read(first, out.data(), count) ? out : std::string{};
+        }
+    };
+
     void load() {
         if (read_) return;
         read_ = true;
-        std::ifstream f(file_, std::ios::binary | std::ios::ate);
-        if (!f) return;
-        const auto end = static_cast<std::streamoff>(f.tellg());
-        // kiln-game-value: kept: the KFC4 header (tools/kfc/kfc/archive.py). At +48 the content keys, as an offset from
-        // there and a count; a key is a content hash as a descriptor holds it, {u32 size, u32 hash[3]}.
-        constexpr uint64_t kKeys = 0x48;
-        char head[kKeys + 8];
-        f.seekg(0);
-        if (end < 0 || !f.read(head, sizeof head) || std::memcmp(head, "KFC4", 4)) return;
-        uint32_t offset = 0, count = 0;
-        std::memcpy(&offset, head + kKeys, 4);
-        std::memcpy(&count, head + kKeys + 4, 4);
-        const uint64_t size = static_cast<uint64_t>(end), first = kKeys + offset;
-        if (!count || first > size || count > (size - first) / sizeof(shapes::Hash)) return;
+        File kept(kept_), installed(installed_);
+        std::error_code ec;
+        copy_ = std::filesystem::exists(kept_, ec);
+        // A copy from before a game update knows the old game: then the installed file answers (kiln_manage::doctor::backup_stale
+        // goes by the same tag). It also has what a loader wrote, and that stays too.
+        if (copy_ && kept.size && installed.size && kept.tag() != installed.tag()) copy_ = false;
+        File& file = copy_ ? kept : installed;
+        uint64_t first = 0;
+        uint32_t count = 0;
+        if (!file.refers(kKeys, sizeof(shapes::Hash), first, count)) return;
         keys_.resize(count);
-        f.seekg(static_cast<std::streamoff>(first));
-        if (!f.read(reinterpret_cast<char*>(keys_.data()), static_cast<std::streamsize>(count * sizeof(shapes::Hash)))) return;
+        if (!file.read(first, keys_.data(), count * uint64_t{sizeof(shapes::Hash)})) return;
         std::sort(keys_.begin(), keys_.end());
         ok_ = true;
     }
 
-    std::filesystem::path file_;
+    std::filesystem::path kept_, installed_;
     std::vector<shapes::Hash> keys_;
-    bool read_ = false, ok_ = false;
+    bool read_ = false, ok_ = false, copy_ = false;
 };
 
-// Whether a mod brought this content, so that it may be left out. served: Kiln serves it, and installed() says whether
-// the installed game has it too (1 yes, 0 no, -1 unknown). created: a loader's journal or a cook named it as a mod's.
+// Whether somebody added this content, so that it is not one the game ships. installed(): the installed game has it (1 yes,
+// 0 no, -1 unknown). named: Kiln knows a mod for these bytes. Content of the installed game without such a name counts as the
+// game's: a loader that keeps no journal may have written it, but nothing says so.
 template <class Installed>
-bool brought(const shapes::Hash& content, bool served, Installed installed, bool created, Originals& originals) {
-    if (served) return installed() == 0;
-    return created && !originals.has(content);
+bool added_content(const shapes::Hash& content, bool named, Installed installed, Originals& originals) {
+    if (installed() == 0) return true;
+    return named && !originals.has(content);
 }
 
 }  // namespace ka::limit

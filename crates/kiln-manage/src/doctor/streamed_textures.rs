@@ -25,10 +25,11 @@ const PREFIX: &str = "streamed textures: ";
 pub struct Over {
     /// How many textures more than the game holds: `200`.
     pub over: String,
-    /// The game stopped: Kiln could not make room.
+    /// The game stopped: Kiln could not leave enough of them out.
     pub stops: bool,
     /// Started: what each mod lost of what it brought, `a.big 200/1,000`. Stopped: the mods with the most textures,
-    /// `a.big 1,000, b.middle 300`. Empty when the log does not say.
+    /// `a.big 1,000, b.middle 300`. Ten at most, then `, and 2 more mods`: the launcher says that end, and the numbers, in the
+    /// player's language (launcher/src/pages/doctor/words.ts). Empty when the log does not say.
     pub mods: String,
 }
 
@@ -176,6 +177,17 @@ mod tests {
         assert_eq!(f.level, Level::Problem);
         assert!(f.text.contains("c.small 50."), "{}", f.text);
         assert_eq!(parse(&boot(&[line(1)])).unwrap().mods, "");
+        // The other reasons the game's stop can have (stream_limit.h) read the same.
+        for why in ["Kiln can leave out only 10 of them (only textures that mods added)", "Kiln cannot leave out that many", "Kiln cannot leave any out on this game build"] {
+            let other = line(1).replace("Kiln knows of none that it can leave out (only textures that mods added)", why);
+            assert!(other.contains(why) && parse(&boot(&[&other])).unwrap().stops, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_list_of_more_than_ten_mods_keeps_its_end() {
+        let started = line(0).replace("a.big 200 of 1,000.", "a.big 200 of 1,000, b.two 3 of 4, and 2 more mods.");
+        assert_eq!(parse(&boot(&[&started])).unwrap().mods, "a.big 200/1,000, b.two 3/4, and 2 more mods");
     }
 
     #[test]

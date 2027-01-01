@@ -42,39 +42,42 @@ bool texture_colour(const Hash&, uint8_t format, const uint8_t* descriptor, uint
 }
 
 // Near or over the game's limit (stream_limit.h). renderer: null when this build's map is not the one Kiln knows, and then
-// only the lines are written. Runs before the game's first registration, and never again.
+// only the lines are written. Runs before the game's first registration, and never again. Only a list that is over reads files.
 template <class Source>
 void limit_textures(uint8_t* renderer, const uint8_t* const* list, size_t count, const ShapeSources& mods, Source source) {
     const auto key = [](const Hash& h) { return HashK{h[0], h[1], h[2], h[3]}; };
-    // The game's files as they were before a loader wrote mods into them: its copy, or the file itself when there is none.
-    const std::filesystem::path game = widen(api_path(KILN_PATH_GAME));
-    std::error_code ec;
-    const bool copy = std::filesystem::exists(game / L"enshrouded.kfc.bak", ec);
-    limit::Originals originals(game / (copy ? L"enshrouded.kfc.bak" : L"enshrouded.kfc"));
+    const auto served = store_served_names();
+    // The census's names, and for a replacement with content of its own the mod that serves it.
     const auto owner = [&](const Hash& h, const uint8_t* p) {
-        if (mods.created.count(key(h)) && originals.has(h)) return std::string{};  // the game's own bytes, made again by a mod
         std::string name = source(h, p);
         if (!name.empty()) return name;
-        const auto served = mods.served.find(key(h));  // a replacement with content of its own
-        return served != mods.served.end() && game_blob_known(key(h)) == 0 ? served->second : name;
+        const auto it = served.find(key(h));
+        return it != served.end() && game_blob_known(key(h)) == 0 ? it->second : name;
     };
-    // New content a mod brought: served by Kiln and not among the game's, or written into the game's files by a loader
-    // and not among what the game ships.
+    const std::filesystem::path game = widen(api_path(KILN_PATH_GAME));
+    limit::Originals originals(game / L"enshrouded.kfc.bak", game / L"enshrouded.kfc");
     const auto added = [&](const Hash& h) {
-        const auto installed = [&] { return game_blob_known(key(h)); };
-        return limit::brought(h, mods.served.count(key(h)) > 0, installed, mods.created.count(key(h)) > 0, originals);
+        return limit::added_content(h, mods.blobs.count(key(h)) > 0, [&] { return game_blob_known(key(h)); }, originals);
     };
     const limit::Result result = limit::relieve(renderer, list, count, owner, added, texture_colour);
     if (originals.failed())
         LOGW("streamed textures: the game's %s could not be read, so what loaders wrote into the game is not left out",
-             copy ? "enshrouded.kfc.bak" : "enshrouded.kfc");
+             originals.from_copy() ? "enshrouded.kfc.bak" : "enshrouded.kfc");
     if (!result.fill.empty()) g_api->log(g_self, KILN_LOG_INFO, {result.fill.data(), result.fill.size()});
     if (!result.warning.empty()) g_api->log(g_self, KILN_LOG_WARN, {result.warning.data(), result.warning.size()});
 }
 
-// One pass over the pointers the renderer just sorted. No changes to descriptors. Only a list near the texture limit is
-// looked at further, and only one over it reads any texture. This hook stands alone so a build without either repair still
-// gets the warnings.
+// The renderer whose boot list this is. null: not this build's, or its map cannot be read, and then the list is only counted.
+uint8_t* renderer_of(const KilnRegisters& r) {
+    uint8_t *renderer = nullptr, map[limit::kMapCount + 4];
+    if (!g_limit || !game_copy(&renderer, reinterpret_cast<const void*>(r.rbp + static_cast<uintptr_t>(g_renderer)), sizeof renderer) ||
+        !renderer || !game_copy(map, renderer + limit::kMap, sizeof map)) return nullptr;
+    return renderer;
+}
+
+// One pass over the pointers the renderer just sorted. No KFC reads, reflection, decoding or changes to descriptors. Only a list
+// near the texture limit is looked at further, and only one over it reads a file (limit_textures). This hook stands alone so a
+// build without either repair still gets the warnings.
 void on_list(KilnRegisters& r) {
     try {
         if (r.rax > (1u << 20) || (r.rax && !r.rbx)) {
@@ -91,8 +94,7 @@ void on_list(KilnRegisters& r) {
             --it;
             return address - it->first < it->second.bytes ? it->second.mod : std::string{};
         };
-        uint8_t* renderer = nullptr;
-        if (g_limit) std::memcpy(&renderer, reinterpret_cast<const void*>(r.rbp + static_cast<uintptr_t>(g_renderer)), sizeof renderer);
+        uint8_t* renderer = renderer_of(r);
         const limit::Table table = limit::table_of(renderer);
         Census totals(table.places);
         const auto* list = reinterpret_cast<const uint8_t* const*>(r.rbx);

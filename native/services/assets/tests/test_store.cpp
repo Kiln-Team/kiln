@@ -3099,6 +3099,17 @@ int main(int argc, char** argv) {
               "texture shapes: an archive package owns its new content without an asset registration");
         check(sources.blobs.at({ph.size, ph.hash0, ph.hash1, ph.hash2}) == "beta.mod",
               "texture shapes: a service's named mod owns its picture");
+        {  // the limit on streamed textures asks who serves a blob, replacements too: of two mods the first by name
+            const auto name = [&](const KilnContentHash& h) {
+                const auto served = store_served_names();
+                const auto it = served.find({h.size, h.hash0, h.hash1, h.hash2});
+                return it == served.end() ? std::string("nobody") : it->second;
+            };
+            check(name(added) == "alpha.mod" && name(ph) == "beta.mod" && name(sh) == "nobody", "texture limit: who serves a blob");
+            check(op_blob_override(301, &ph, picture.data(), picture.size()) == KILN_OK && name(ph) == "alpha.mod",
+                  "texture limit: two mods serve it, the first by name");
+            check(op_blob_remove(301, &ph) == KILN_OK && name(ph) == "beta.mod", "texture limit: one of them took it back");
+        }
         check(op_blob_override(302, &sh, stock.data(), stock.size()) == KILN_OK, "memory: effect data of kiln.vfx's own");
         auto now = held();
         check(now.at("cooked").get<uint64_t>() - before.at("cooked").get<uint64_t>() == 1000 &&

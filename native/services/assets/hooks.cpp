@@ -1776,7 +1776,7 @@ bool game_blob_find(const HashK& h, GameBlob* out, bool lazy) {
 
 int game_blob_known(const HashK& h) {
     GameBlob blob;
-    if (game_blob_find(h, &blob)) return 1;
+    if (game_blob_find(h, &blob, /*lazy=*/false)) return 1;
     MapView v;
     return view_map(g_game_map.load(), &v) ? 0 : -1;
 }
