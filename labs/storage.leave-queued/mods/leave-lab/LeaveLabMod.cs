@@ -42,7 +42,9 @@ public sealed class LeaveLabMod : Mod
         public bool Stop, Over;
         public ulong Left;      // the step whose start saw the player leaving, 0: still here
         public int Standing;    // steps after it in which the character could still be read
-        public string Save = "";  // what the world save did at that step
+        public bool Saving;     // what the world save did at that step
+        public string Reason = "", Why = "";
+        public int Round, Waited, Unreadable;
     }
 
     private PlayerStorage? _storage;
@@ -54,7 +56,7 @@ public sealed class LeaveLabMod : Mod
     public override void OnLoad()
     {
         _storage = Items.RegisterPlayerStorage("pouch", 32, StorageFilter.Any);
-        Context.Tick.Pre += (in TickInfo t) => _step = t.Step;
+        Context.Tick.Pre += Step;
         Events.On<PlayerLeftEvent>(Gone);
         Commands.Register("leavelab", Run, CommandPermission.Everyone, "setup|go|swing|stop|report|tally", "lab: moves items while a player leaves");
     }
@@ -158,8 +160,7 @@ public sealed class LeaveLabMod : Mod
         var name = NameOf(player);
         var t = new Traffic { Player = player, Holder = await Ready(player), Chest = _chests[name], Swing = swing };
         _traffic[name] = t;
-        _ = Drive(t);
-        if (saves) _ = Save(t);
+        if (saves) (_, _) = (Save(t), Save(t));  // two: the next one waits already while one is written
         await Steps(saves ? 20 : 5);
     }
 
@@ -172,26 +173,46 @@ public sealed class LeaveLabMod : Mod
         catch (Exception e) { Log.Info($"FAILED the saves: {e.Message.ReplaceLineEndings(" ")}"); }
     }
 
-    private async Task Drive(Traffic t)
+    // In the step's Pre: what is queued here runs in this step's own item program, so a move's step is exact.
+    private void Step(in TickInfo tick)
     {
-        try
+        _step = tick.Step;
+        foreach (var t in _traffic.Values.Where(t => !t.Over))
         {
-            for (var n = 0; !t.Stop && (t.Left == 0 || _step <= t.Left + AfterSteps); n++)
+            try
             {
-                for (var k = 0; k < Ways.Length; k++)
+                if (t.Stop || (t.Left != 0 && _step > t.Left + AfterSteps))
+                {
+                    t.Over = Answered(t) || ++t.Waited > 300;
+                    continue;
+                }
+                if (t.Left != 0 && Read(t, t.Player) is { Initialized: true }) t.Standing++;
+                for (var k = 0; k < (t.Swing ? 2 : Ways.Length); k++)
                 {
                     var (item, from, to) = Ways[k];
-                    if (t.Swing && k >= 2) break;
-                    if (t.Swing && n % 2 == 1) (from, to) = (to, from);
+                    if (t.Swing && t.Round % 2 == 1) (from, to) = (to, from);
                     Queue(t, item, from, to);
                 }
-                await Context.Scheduler.NextTick();
-                if (t.Left != 0 && Items.Read(t.Player) is { Initialized: true }) t.Standing++;
+                t.Round++;
             }
-            for (var n = 0; n < 300 && !Answered(t); n++) await Steps(1);
+            catch (Exception e)
+            {
+                t.Over = true;
+                Log.Info($"FAILED the traffic: {e.GetType().Name}: {e.Message.ReplaceLineEndings(" ")}");
+            }
         }
-        catch (Exception e) { Log.Info($"FAILED the traffic: {e.GetType().Name}: {e.Message.ReplaceLineEndings(" ")}"); }
-        finally { t.Over = true; }
+    }
+
+    // null: there is no such inventory. A read that throws is counted, and the traffic goes on with what it knows
+    private static InventoryContents? Read(Traffic t, EntityId entity)
+    {
+        try { return Items.Read(entity); }
+        catch (NotSupportedException e)
+        {
+            t.Unreadable++;
+            t.Why = e.Message;
+            return null;
+        }
     }
 
     private static bool Answered(Traffic t)
@@ -204,7 +225,7 @@ public sealed class LeaveLabMod : Mod
         EntityId Of(Place p) => p == Place.Backpack ? t.Player : p == Place.Storage ? t.Holder : t.Chest;
         var id = Items.All.First(i => i.Name == item).Id;
         // the fullest stack, as it is now; of somebody who left, where it was last: that is what a mod that heard of nothing asks for
-        var best = Items.Read(Of(from))?.Slots.Where(s => s.Item == id && s.Count > 0).MaxBy(s => s.Count);
+        var best = Read(t, Of(from))?.Slots.Where(s => s.Item == id && s.Count > 0).MaxBy(s => s.Count);
         if (best is not null) t.Slots[(from, item)] = best.Slot;
         if (!t.Slots.TryGetValue((from, item), out var slot)) return;
         var way = $"{from} to {to}";
@@ -222,7 +243,8 @@ public sealed class LeaveLabMod : Mod
         foreach (var t in _traffic.Values.Where(t => t.Player == e.Player.Entity && t.Left == 0 && !t.Over))
         {
             t.Left = e.Step;
-            t.Save = $"{Saves.Status?.State}, newest: {Saves.Status?.LastReason}";
+            t.Saving = Saves.Status?.State == "saving";
+            t.Reason = $"{Saves.Status?.LastReason}";
         }
     }
 
@@ -260,7 +282,7 @@ public sealed class LeaveLabMod : Mod
                 ["answers_after"] = Count(mine.Where(m => !Before(m) && m.Ran > t.Left)),
             };
         }
-        Say("REPORT", new() { ["player"] = name, ["left"] = t.Left, ["standing"] = t.Standing, ["save"] = t.Save, ["ways"] = ways });
+        Say("REPORT", new() { ["player"] = name, ["left"] = t.Left, ["standing"] = t.Standing, ["saving"] = t.Saving, ["reason"] = t.Reason, ["unreadable"] = t.Unreadable, ["why"] = t.Why, ["ways"] = ways });
     }
 
     // ---- a base, as gate-keeper founds one ----

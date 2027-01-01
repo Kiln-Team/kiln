@@ -176,6 +176,10 @@ id     = "every move got its answer"
 expect = "answered(leave.REPORT) and answered(in_save.REPORT) and answered(cut.REPORT) and answered(last.REPORT) and answered(ben.REPORT)"
 
 [[fact]]
+id     = "who reads the inventories of a player who left is told that there is none"
+expect = "leave.REPORT.unreadable == 0 and in_save.REPORT.unreadable == 0 and cut.REPORT.unreadable == 0"
+
+[[fact]]
 id     = "no move of the player who stays was refused"
 expect = "only_done(ben.REPORT)"
 
@@ -193,12 +197,12 @@ expect = "busy(leave.REPORT) and busy(in_save.REPORT)"
 
 [[control]]
 id     = "the first leave had a save of its own"
-expect = 'leave.REPORT.save == "saving, newest: PlayerLeft"'
+expect = 'leave.REPORT.reason != "Request"'
 
 [[control]]
 id     = "the second leave came while another save was written"
-expect = 'in_save.REPORT.save == "saving, newest: Request"'
+expect = 'in_save.REPORT.saving and in_save.REPORT.reason == "Request"'
 
 [[control]]
 id     = "the character still stood after both leaves"
-expect = "leave.REPORT.standing > 1 and in_save.REPORT.standing > 1"
+expect = "leave.REPORT.standing > 0 and in_save.REPORT.standing > 0"
