@@ -2898,6 +2898,7 @@ IdRoom id_list_room(IdListKind& k, IdList& list, uintptr_t reg, const char* wher
     idmap::Old old;
     if (const std::string reason = idmap::grow(map, allocator, limit, &n, &old); !reason.empty()) return refuse(reason);
     const bool frees = k.frees && !old.header.empty();
+    const bool first = m.cap / 2 == list.stock;
     list.reg = reg, list.bits = n.bits, list.pres = 0;
     if (frees) list.old.push_back(std::move(old));
     LOGI("new content: the %s's %s list grew from room for %llu to room for %llu: %u in it, %llu more to come (made and freed by the "
@@ -2905,6 +2906,10 @@ IdRoom id_list_room(IdListKind& k, IdList& list, uintptr_t reg, const char* wher
          where, k.one, static_cast<unsigned long long>(m.cap / 2), static_cast<unsigned long long>(n.cap / 2), n.count,
          static_cast<unsigned long long>(more), static_cast<unsigned long long>(idmap::table_bytes(m.cap)),
          frees ? "is freed after the next step" : "stays allocated");
+    // The game leaves a saved stack out when the item list does not have its item (docs/re/gamedata.md "Item room").
+    if (first && &k == &g_item_kind && where == std::string_view(list_place(KILN_WORLD_SERVER)))
+        LOGI("new content: before you go back to a Kiln older than 1.1.2, make a backup: it has no room for the items past the first %llu "
+             "and leaves them out of chests and bags at its next save", static_cast<unsigned long long>(list.stock));
     return IdRoom::Yes;
 }
 

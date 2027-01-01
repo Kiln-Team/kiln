@@ -33,7 +33,7 @@ TAG = "item-room-test"
 LAB, OUT, CTL = Path(os.environ["KILN_LAB_DIR"]), Path(os.environ["KILN_LAB_OUT"]), os.environ["KILN_LAB_CTL"]
 LOG, SAVES, DATA, GAME_LOG = LAB / "kiln/logs/kiln.log", LAB / "savegame", LAB / "kiln/data", LAB / "logs/enshrouded_server.log"
 OLDER = "https://github.com/Kiln-Team/kiln/releases/download/v1.0.5-beta.1/"  # kiln-server-1.0.5.zip and its SHA256SUMS
-ABOUT = re.compile(r"list grew from room|could not make it longer|stays allocated|not registered in the|has no random-loot entry|"
+ABOUT = re.compile(r"list grew from room|make a backup|could not make it longer|stays allocated|not registered in the|has no random-loot entry|"
                    r"missing content: (?!item )|\bcop(y|ied)\b.*world|world.*\bcop(y|ied)\b|maxContentKiB|workshop list|recipe room|random loot: |the sync of the|\[E ")
 fails = 0
 
@@ -162,6 +162,7 @@ def edges():
         log = stop(name)
         want = {"item": (8192, 16384, 8192), "recipe": (4096, 8192, 4096)} if over > 0 or later else {}
         check(grew(log) == want and log.count("list grew") == len(want), f"{name}: each list grew {'once' if want else 'never'} ({grew(log)})")
+        check(log.count("before you go back to a Kiln older than 1.1.2, make a backup") == bool(want), f"{name}: going back to an older Kiln is {'warned of once' if want else 'not spoken of'}")
 
 
 def player():

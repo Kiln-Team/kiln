@@ -47,7 +47,7 @@ bool well_made(uintptr_t map, uint64_t room, uintptr_t grows = kAllocator) {
            get<uint64_t>(map + 0x30) == cap * 4 && get<uint64_t>(map + 0x48) == cap * 8;
 }
 size_t lines(const char* part) { return fake::logged(part); }
-size_t words_about_room() { return lines("grew from room") + lines("could not make it longer") + lines("no room left") + lines("list is full") + lines("stays allocated"); }
+size_t words_about_room() { return lines("grew from room") + lines("could not make it longer") + lines("no room left") + lines("list is full") + lines("stays allocated") + lines("make a backup"); }
 void kiln_pre(World& w) {  // kiln.content's own Pre of the world is on the stack: its ready check
     fake::quiet_world = w.at;
     kc::nc_world_ready(w.at, w.kind);
@@ -86,6 +86,8 @@ void grows(uint32_t items, uint32_t recipes, uint64_t item_room, uint64_t recipe
     check(game_whole(server.item_map(), game_items) && game_whole(server.recipe_map(), game_recipes), "and every one of its own, each with its own record");
     check(well_made(server.item_map(), item_room) && well_made(server.recipe_map(), recipe_room), "both tables are as the game makes them");
     check(creates == made + 2 && lines("grew from room") == 2, "each list grew once, for all that was to come, and says so once");
+    check(lines("before you go back to a Kiln older than 1.1.2, make a backup: it has no room for the items past the first 8192") == 1,
+          "once, what an older Kiln would do to them");
     check(destroys == 0 && get<uint32_t>(old_items) != 0xddddddddu, "the old tables stay whole through the Pre");
     step(server);
     check(destroys == 0, "and through the step after it");
@@ -116,6 +118,7 @@ void case_during_play() {
     add_items(16384 - kGameItems, 16384 - kGameItems + 1), step(server);
     check(creates == made + 3 && well_made(server.item_map(), 32768) && found(server.item_map(), kItems, 16384 - kGameItems + 1) == 16384 - kGameItems + 1,
           "then once more");
+    check(lines("make a backup") == 1, "what an older Kiln would do is said with the first growth only");
 }
 
 // Away from the world's Pre (a command, a mod's tick) what fits goes in; the rest waits a step, and nobody calls it an error.
@@ -170,6 +173,7 @@ void case_client_load() {
     check(destroys == 0, "the old tables stay through its first step");
     step(client);
     check(destroys == 2, "and are freed after it");
+    check(lines("make a backup") == 0, "what an older Kiln would do to the world is said where the world is kept");
 }
 
 // The main menu shows characters in mods' gear: a registry of its own, no world.
@@ -229,6 +233,7 @@ void case_hosting() {
     check(destroys == 2, "each world frees its own");
     step(client), step(client);
     check(destroys == 4, "in its own steps");
+    check(lines("make a backup") == 1, "and what an older Kiln would do to the world is said once");
 }
 
 // Whatever does not check out: the game's own room stays as it was and as full as it gets, the reason is said once.
