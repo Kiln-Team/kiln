@@ -116,7 +116,7 @@ internal sealed unsafe class OwnBonesNative : IBoneSink, IOwnShapeSink, ISpringS
         public delegate* unmanaged[Cdecl]<ulong, uint, ShapeRow*, uint, uint, int> SetShapes;
         public delegate* unmanaged[Cdecl]<ulong, int, ShapeRow*, uint, uint, int> SetPreviewShapes;
         public delegate* unmanaged[Cdecl]<ulong, uint, float, int> SetSpringStrength;
-        // Since 1.1.2: read only when Header.Size >= TuningSize.
+        // Since 1.0.5: read only when Header.Size >= TuningSize.
         public delegate* unmanaged[Cdecl]<ulong, uint, TuningRow*, uint, uint, int> SetSpringTuning;
     }
 

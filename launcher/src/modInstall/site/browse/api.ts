@@ -268,7 +268,7 @@ export function buttonOf(m: Mark | undefined): CardButton {
 /** Why the install window has to open first (it words the case itself; this is for a hint or a test). */
 export type AskWhy = "also" | "kiln" | "elsewhere" | "newer" | "pack" | "players" | "adult" | "withdrawn" | "pulled" | "new-owner" | "parts" | "unknown-fit"
   | "server-bound" | "no-way-back" | "stopped" | "game-only" | "files";
-/** What a press on Install or Update came to. Nothing was written unless it says `going`.
+/** What a press on Install or Update came to. Nothing was written unless it says `going` or `linked`.
  *  - `going`: the task installs it. It goes on when the page closes; a second press for the same project and target answers
  *    with the same task. Cancel: `taskCancel(task)`.
  *  - `ask`: open the install window: `useInstallStore.getState().open(link)`, with this target picked.

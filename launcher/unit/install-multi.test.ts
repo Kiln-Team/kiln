@@ -64,6 +64,7 @@ describe("classifyView and orderInstallTargets", () => {
     expect(classifyView(baseView({ row: "in-library" }))).toBe("install");
     expect(classifyView(baseView({ row: "older", have: "0.9.0" }))).toBe("install");
     expect(classifyView(baseView({ row: "elsewhere", from: "github" }))).toBe("install");
+    expect(classifyView(baseView({ row: "same", key: "kiln/a", from: "github" }))).toBe("install");
     expect(classifyView(baseView({ row: "same", key: "kiln/a" }))).toBe("same");
     for (const row of ["newer", "pack", "no-kiln", "needs-kiln", "older-kiln"] as const) {
       expect(classifyView(baseView({ row }))).toBe("skip");

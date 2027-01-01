@@ -2,7 +2,7 @@
 // `start` are the links that wait when the launcher opens, `cases` what each link answers; `__kilnInstallMock.link(l)`
 // is one that arrives later. A link without a case is a new mod.
 import type { LibraryRef, ModKind, Profile } from "../../api/commands";
-import type { HistoryEntry } from "../api";
+import type { HistoryEntry, Ready } from "../api";
 import { BYTES_EVENT } from "./browse/api";
 import { above, linkCase, overReal } from "./browse/mock";
 import type { About, OptionalFile, View } from "./install";
@@ -60,15 +60,13 @@ export interface LinkCase {
   kiln?: "game" | "launcher" | null;
   then?: LinkCase;
   lookMs?: number;
-  /** How long the first looks at a place take, one after the other. */
-  viewMs?: number[];
   installMs?: number;
   /** No network: the first so many asks of that step fail. */
   fail?: { view?: number; start?: number };
   /** Per-target failure count (`kind/id` -> `{ view?, start? }`), useful for testing Try again on one place. */
   failByTarget?: Record<string, { view?: number; start?: number }>;
-  /** Optional delay per target for `mod_install_view`, keyed by `kind/id`. */
-  viewMs?: Record<string, number>;
+  /** How long `mod_install_view` takes: per target, keyed by `kind/id`, or the first looks one after the other. */
+  viewMs?: Record<string, number> | number[];
   /** Scripted transfer timeline for testing live progress (step, amount, speed, resume, stall, multi-mod). */
   transfer?: MockTransfer;
 }
@@ -89,6 +87,7 @@ export interface LinkMockDeps {
 }
 /** A mod of an optional file that is taken away. */
 type Gone = NonNullable<Ready["leaving"]>[number];
+type At = { kind: string; id: string };
 const partsOf = (key: string): [ModKind, string] => [key.slice(0, key.indexOf("/")) as ModKind, key.slice(key.indexOf("/") + 1)];
 
 const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpMIQAAAABJRU5ErkJggg==";
@@ -101,7 +100,9 @@ function sameAsShown(said: View, now: View): boolean {
 
 export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unknown) => void, deps: LinkMockDeps) {
   let pending = [...(seed.start ?? [])];
-  const looked = new Map<number, { link: string; case: LinkCase; about: About; viewed: Map<string, View>; afterFirst: boolean }>();
+  /** `viewed`: the last answer for each place, and the ticks it was given for: the button installs those. */
+  interface Looked { link: string; case: LinkCase; about: About; viewed: Map<string, { view: View; ticks: string[] | null }>; afterFirst: boolean }
+  const looked = new Map<number, Looked>();
   let tokens = 0;
   const of = (token: unknown) => looked.get(token as number) ?? (() => { throw { code: "not_found", message: "That window's answer is gone. Click the link again." }; })();
   const moved = new Set<string>();
@@ -136,7 +137,7 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
 
   const modOf = (c: LinkCase, about: About) => c.mod ?? { kind: "kiln" as const, id: "night-lamp", version: about.version };
 
-  const viewOf = (c: LinkCase, about: About, target: { kind: string; id: string }, afterFirst: boolean): View => {
+  const viewOf = (c: LinkCase, about: About, target: At, afterFirst: boolean): View => {
     const key = `${target.kind}/${target.id}`;
     const base: View = {
       row: "new", also: [], parts: [], leaves: [], stopped: null, newOwner: false, withdrawn: false, downloadBytes: 1_200_000, unknownFit: false, running: false,
@@ -150,11 +151,43 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
     }
     return allInLib ? { ...base, downloadBytes: 0 } : base;
   };
-  /** A mod of Browse's list, over what the profile has of it. */
-  const over = (link: string, c: LinkCase, target: { kind: string; id: string }, v: View): View => {
+  /** What `target` has of a mod. */
+  const there = (target: At, key: string): LibraryRef | null => {
+    if (target.kind === "server") return deps.serverHas(target.id, key);
+    const [kind, id] = partsOf(key);
+    const has = deps.profile(target.id).mods[kind]?.find((m) => m.id === id);
+    return has ? { kind, id, version: has.version, hash: has.hash } : null;
+  };
+  /** A mod of Browse's list, or one with optional files, over what the profile has of it. */
+  const over = (link: string, c: LinkCase, about: About, target: At, v: View): View => {
+    if (c.files && seed.cases?.[link]) {
+      const m = modOf(c, about);
+      const has = there(target, `${m.kind}/${m.id}`)?.version;
+      return !has || !["new", "in-library"].includes(v.row) ? v : { ...v, have: has, row: has === m.version ? "same" : "older" };
+    }
     const has = !seed.cases?.[link] && c.mod && target.kind === "profile" ? deps.profile(target.id).mods[c.mod.kind]?.find((x) => x.id === c.mod!.id)?.version : undefined;
     return !has || v.row !== "new" ? v : { ...v, have: has, row: has === c.mod!.version ? "same" : above(has, c.mod!.version) ? "newer" : "older" };
   };
+  /** The files that are there, and those that are after the button. */
+  const picked = (c: LinkCase, about: About, target: At, ticks: string[] | null) => {
+    const have = (c.files ?? []).filter((f) => f.mods.every((m) => there(target, m)?.version === modOf(c, about).version));
+    const on = ticks ? (c.files ?? []).filter((f) => ticks.includes(f.id)) : have;
+    return { have, on, comes: on.filter((f) => !have.includes(f)), goes: have.filter((f) => !on.includes(f)) };
+  };
+  const withFiles = (c: LinkCase, about: About, target: At, ticks: string[] | null, v: View): View => {
+    if (!c.files) return v;
+    const { have, on, comes, goes } = picked(c, about, target, ticks);
+    const same = v.row === "same";
+    const load = comes.filter((f) => !f.mods.every((m) => inLibrary.has(`${m}@${modOf(c, about).version}`)));
+    return {
+      ...v, nothing: same && !comes.length && !goes.length, also: same ? comes.flatMap((f) => f.also ?? []) : [...v.also, ...comes.flatMap((f) => f.also ?? [])],
+      downloadBytes: (same ? 0 : v.downloadBytes) + load.reduce((n, f) => n + (f.size ?? 240_000), 0),
+      optional: c.files.map(({ also: _, ...f }) => ({ about: null, size: 240_000, needs: [], instead: [], cannot: null, ...f, have: have.some((x) => x.id === f.id), ticked: on.some((x) => x.id === f.id) })),
+    };
+  };
+  /** What the window is told of `target` now. */
+  const answerOf = (l: Looked, target: At, ticks: string[] | null): View =>
+    withFiles(l.case, l.about, target, ticks, over(l.link, l.case, l.about, target, viewOf(l.case, l.about, target, l.afterFirst)));
 
   const fetchIntoLibrary = (m: { kind: ModKind; id: string; version: string }): LibraryRef => {
     const k = modKey(m);
@@ -189,12 +222,13 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
       const target = a.target as { kind: string; id: string };
       const key = `${target.kind}/${target.id}`;
       offline(l.link, "view", key);
+      const ticks = (a.optional as string[] | null | undefined) ?? null;
       const compute = () => {
-        const v = over(l.link, l.case, target, viewOf(l.case, l.about, target, l.afterFirst));
-        l.viewed.set(key, v);
-        return v;
+        const view = answerOf(l, target, ticks);
+        l.viewed.set(key, { view, ticks });
+        return view;
       };
-      const ms = l.case.viewMs?.[key];
+      const ms = Array.isArray(l.case.viewMs) ? l.case.viewMs.shift() : l.case.viewMs?.[key];
       return ms ? new Promise((done) => setTimeout(() => done(compute()), ms)) : compute();
     },
     mod_install_start: (a) => {
@@ -207,15 +241,26 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
       const res = c.results?.[key] ?? c.result;
       const failed = (error: Record<string, unknown>) =>
         ({ outcomes: [{ state: "failed", group: `${mod.kind}/${mod.id}`, names: [about.title], mods: [`${mod.kind}/${mod.id}`], error }], asks: [] });
-      const previewNow = over(link, c, target, viewOf(c, about, target, entry.afterFirst));
+      const said = entry.viewed.get(key);
+      const ticks = said?.ticks ?? null;
+      const previewNow = answerOf(entry, target, ticks);
+      const files = picked(c, about, target, ticks);
+      /** The main mod is there: only its optional files change. */
+      const main = !(c.files && previewNow.row === "same");
+      const nameOf = (f: FileCase, mod: string) => (f.mods.length === 1 ? f.title : partsOf(mod)[1]);
       const tr = c.transfer;
-      const isLibraryOnly = !tr?.bytes && !tr?.items?.length && (previewNow.row === "in-library" || previewNow.downloadBytes === 0);
-      const taskKind = target.kind === "server" && !previewNow.update ? "mod_install_fetch" : "mod_install";
+      const isLink = previewNow.row === "same" && !!previewNow.from;
+      const isLibraryOnly = !isLink && !tr?.bytes && !tr?.items?.length && (previewNow.row === "in-library" || previewNow.downloadBytes === 0);
+      const taskKind = isLink ? "mod_install_link" : target.kind === "server" && !previewNow.update ? "mod_install_fetch" : "mod_install";
 
       // Compute timeline of `kiln://mod-browse-bytes` emissions and total duration so `startTask` finishes right after.
       const timeline: { at: number; payload: Record<string, unknown> }[] = [];
       let totalMs = c.installMs ?? 120;
-      if (isLibraryOnly) {
+      if (isLink) {
+        const placeMs = tr?.placeMs ?? (c.installMs ?? 120);
+        timeline.push({ at: 0, payload: { done: 0, total: 0, stage: "link" } });
+        totalMs = Math.max(80, placeMs);
+      } else if (isLibraryOnly) {
         const placeMs = tr?.placeMs ?? (c.installMs ?? 120);
         timeline.push({ at: 0, payload: { done: 0, total: 0, stage: "switch" } });
         totalMs = Math.max(80, placeMs);
@@ -225,7 +270,8 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
           timeline.push({ at: cursor, payload: { done: 0, total: 0, stage: "waiting" } });
           cursor += tr.waitingMs;
         }
-        const items = tr.items?.length ? tr.items : [{ name: about.title, bytes: tr.bytes ?? (previewNow.downloadBytes || about.size || 1_200_000) }];
+        const own = [...(main ? [{ name: about.title, bytes: about.size }] : []), ...files.comes.map((f) => ({ name: f.title, bytes: f.size ?? 240_000 }))];
+        const items = tr.items?.length ? tr.items : files.comes.length ? own : [{ name: about.title, bytes: tr.bytes ?? (previewNow.downloadBytes || about.size || 1_200_000) }];
         const multiItems = items.length > 1;
         for (let idx = 0; idx < items.length; idx++) {
           const item = items[idx];
@@ -271,11 +317,12 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
         totalMs = stepMs;
       }
 
-      const steps = isLibraryOnly ? ["Putting it in"] : ["Downloading", "Unpacking"];
+      const steps = isLink ? ["Linking to kiln.nexus"] : isLibraryOnly ? ["Putting it in"] : ["Downloading", "Unpacking"];
       const stepMs = Math.max(40, Math.round(totalMs / steps.length));
       let finishedTask = false;
       const timers: ReturnType<typeof setTimeout>[] = [];
-      const task = deps.startTask(taskKind, `${taskKind === "mod_install_fetch" ? "Downloading" : "Installing"} ${about.title}`, steps, () => {
+      const taskTitle = isLink ? `Linking ${about.title}` : `${taskKind === "mod_install_fetch" ? "Downloading" : "Installing"} ${about.title}`;
+      const task = deps.startTask(taskKind, taskTitle, steps, () => {
         finishedTask = true;
         for (const tm of timers) clearTimeout(tm);
         if (res === "changed") {
@@ -284,20 +331,28 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
         }
         // Reproduce Rust's `as_shown` / `as_shown_on`: if the view changed since `mod_install_view` (including
         // `new` -> `in-library` after an earlier target downloaded it), reject with `conflict` (`reason: "changed"`).
-        const said = entry.viewed.get(key);
-        const now = over(link, c, target, viewOf(c, about, target, entry.afterFirst));
-        if (said && !sameAsShown(said, now)) {
+        const now = answerOf(entry, target, ticks);
+        // (a copy that is only linked is linked as it is: it takes no ticks)
+        if (now.nothing && !now.from || now.from && now.row === "same" && ticks || said && !sameAsShown(said.view, now)) {
           throw { code: "conflict", message: "Something changed while this window was open, so nothing was installed.", detail: { reason: "changed" } };
         }
+        if (now.row === "same" && now.from) {
+          if (a.stay) deps.stay(mod.kind + "/" + mod.id);
+          entry.afterFirst = true;
+          return { linked: true };
+        }
         const newerKiln = { code: "unsupported", message: "Night Lamp 1.0.0 needs a newer Kiln (Kiln >=1.1.0). Update Kiln first.", detail: { needsKiln: ">=1.1.0" } };
+        const fetchFiles = () => files.comes.flatMap((f) => f.mods.map((key) => { const [kind, id] = partsOf(key); return { ref: fetchIntoLibrary({ kind, id, version: mod.version }), name: nameOf(f, key) }; }));
+        const gone = files.goes.flatMap((f) => f.mods.map((key): Gone => { const from = there(target, key)!; return { kind: from.kind, id: from.id, name: nameOf(f, key), from, enabled: true, chosen: true }; }));
         if (target.kind === "server") {
           if (res === "needs-kiln") throw newerKiln;
           if (res === "failed") return failed({ code: "refused", message: "The file doesn't hold what kiln.nexus says. Nothing was installed." });
-          const r = fetchIntoLibrary(mod);
+          const r = main ? [fetchIntoLibrary(mod)] : [];
+          const beside = fetchFiles();
           const extras = (c.alsoAdds ?? []).map(fetchIntoLibrary);
           entry.afterFirst = true;
-          if (!now.update) return { refs: [r, ...extras] };
-          return deps.serverInstall(target.id, { kind: mod.kind, id: mod.id, name: about.title, to: r });
+          if (!now.update) return { refs: [...r, ...beside.map((m) => m.ref), ...extras] };
+          return deps.serverInstall(target.id, [...r.map((to) => ({ kind: mod.kind, id: mod.id, name: about.title, to })), ...beside.map((m) => ({ kind: m.ref.kind, id: m.ref.id, name: m.name, to: m.ref }))], gone);
         }
         if (res === "failed") return failed({ code: "refused", message: "The file doesn't hold what kiln.nexus says. Nothing was installed." });
         if (res === "needs-kiln") {
@@ -306,23 +361,23 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
         }
         if (res === "authors" && !a.confirmed)
           return failed({ code: "conflict", message: "other authors", detail: { reason: "authors", name: about.title, candidate: ["Ash"], installed: ["Ember"] } });
-        const r = fetchIntoLibrary(mod);
+        const r = main ? [fetchIntoLibrary(mod)] : [];
+        const beside = fetchFiles();
         const extras = (c.alsoAdds ?? []).map(fetchIntoLibrary);
         entry.afterFirst = true;
         const p = deps.profile(target.id);
-        const to = { ...r, version: mod.version };
-        const added = comes();
-        const gone = goes();
         const ready = { profile: p.id, created: p.created, group: `${mod.kind}/${mod.id}`, notes: [],
-          mods: [{ kind: mod.kind, id: mod.id, name: about.title, from: null, to, switchOn: true }] };
+          mods: [...r.map((to) => ({ kind: mod.kind, id: mod.id, name: about.title, from: null, to, switchOn: true })),
+            ...beside.map((m) => ({ kind: m.ref.kind, id: m.ref.id, name: m.name, from: null, to: m.ref, switchOn: true }))] };
         if (res === "waiting" || now.running) return { outcomes: [{ state: "waiting", ...ready }], asks: [] };
         const next: Profile["mods"] = { ...p.mods };
         const addToList = (refItem: LibraryRef) => {
           const list = next[refItem.kind] ?? [];
           next[refItem.kind] = [...list.filter((m) => m.id !== refItem.id), { id: refItem.id, version: refItem.version, hash: refItem.hash, enabled: true }];
         };
-        addToList(r);
-        for (const ex of extras) addToList(ex);
+        for (const g of gone) next[g.kind] = (next[g.kind] ?? []).filter((m) => m.id !== g.id);
+        const added = [...r, ...beside.map((m) => m.ref), ...extras];
+        for (const x of added) addToList(x);
         const changes = (c.updates ?? []).flatMap((u) => {
           const was = next[u.kind]?.find((m) => m.id === u.id);
           if (!was) return [];
@@ -332,7 +387,7 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
         });
         deps.save({ ...p, mods: next });
         if (a.stay) deps.stay(mod.kind + "/" + mod.id);
-        return { outcomes: [{ state: "updated", ...ready, history: deps.record(p.id, [r, ...extras], about.title, changes), notActivated: [] }], asks: [] };
+        return { outcomes: [{ state: "updated", ...ready, history: deps.record(p.id, added, main ? about.title : "", changes, gone), notActivated: [] }], asks: [] };
       }, stepMs);
 
       for (const ev of timeline) {

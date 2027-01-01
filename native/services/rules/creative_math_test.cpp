@@ -48,7 +48,7 @@ int main() {
     check(s.count() / kSweepPerFrame < 120, "and in under 120 frames");
     check(darkest(s, 10240) == 255, "every fog texel of a 10 km map is fully uncovered by its cell's circle");
     check(darkest(sweep_for(8192, 8192), 8192) == 255, "and of an 8 km map");
-    // the model of the painter must see the fault it is here for: cells that only fit the whole circle (before 1.1.1)
+    // the model of the painter must see the fault it is here for: cells that only fit the whole circle (before 1.0.5)
     Sweep wide;
     wide.step = kSweepRadius * 1.41421356f * 0.99f;
     wide.nx = wide.ny = static_cast<int>(std::ceil(10240 / wide.step));

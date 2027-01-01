@@ -1,6 +1,6 @@
 //! Effects turned invisible because the game had no room for a texture (since `0.2.0-dev.33.28`). The game keeps the textures of
 //! all effects in one block of graphics memory with a fixed number of texture slots; kiln.vfx makes that block larger at boot for what
-//! the mods bring (native/services/vfx/texture_pool.h), and warns once when a texture still finds no room. Since 1.1.1 effects take
+//! the mods bring (native/services/vfx/texture_pool.h), and warns once when a texture still finds no room. Since 1.0.5 effects take
 //! turns where not all fit (texture_turns.h), so the warning means: too much at the same moment.
 //!
 //! This check reads that warning of the latest boot in `kiln/logs/kiln.log`:

@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Kiln.Contract.Tests;
 
-/// <summary>Vfx.Prepare, Vfx.LoadInfo and Vfx.Usage.Pictures over a made-up kiln.vfx table (kiln_vfx.h, since 1.1.1).</summary>
+/// <summary>Vfx.Prepare, Vfx.LoadInfo and Vfx.Usage.Pictures over a made-up kiln.vfx table (kiln_vfx.h, since 1.0.5).</summary>
 public sealed unsafe class VfxLoadingTests : FakeTableTest
 {
     private static readonly VfxId Effect = VfxId.Of("826ea0d6-2181-4fea-8aba-3491cd40c39d");

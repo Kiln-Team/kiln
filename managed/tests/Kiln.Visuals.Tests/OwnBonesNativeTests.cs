@@ -445,7 +445,7 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         }
     }
 
-    /// <summary>The core of 1.1.1 and before: everything it can do goes on, a tuning is left out and said once.</summary>
+    /// <summary>The core of 1.0.4 and before: everything it can do goes on, a tuning is left out and said once.</summary>
     [Fact]
     public void ACoreWithoutTuningsKeepsShapesAndStrengths()
     {

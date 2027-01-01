@@ -467,7 +467,7 @@ struct VfxDef {
     std::vector<DecalDef> decals;
     std::string sound;    // counted in the budget; not written yet (needs kiln_sound, docs/re/vfx.md 3.6)
     float cull_min = 50, cull_max = 75;
-    kvx::texpool::Load load = kvx::texpool::Load::automatic;  // when its textures load, where those of all mods do not fit (since 1.1.1)
+    kvx::texpool::Load load = kvx::texpool::Load::automatic;  // when its textures load, where those of all mods do not fit (since 1.0.5)
     bool game_sprite = false;  // a diagnostic: draw with one of the game's own sprite modules (see kGameSpriteModules)
     ContentHash game_sprite_module{};  // which of those this game has; set by cook_mods
 };

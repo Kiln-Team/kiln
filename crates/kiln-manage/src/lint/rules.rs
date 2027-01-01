@@ -176,9 +176,7 @@ pub(crate) fn run(l: &mut Linter) {
         perk_values(&mut out, m);
         skipped_refs += vfx(&mut out, m, cat);
         hook_modules(&mut out, m);
-        material_kiln(&mut out, m);
         vfx_kiln(&mut out, m);
-        screen_kiln(&mut out, m);
         spring_kiln(&mut out, m);
         surfaces(&mut out, m);
         quests_native(&mut out, m);
@@ -4591,29 +4589,28 @@ fn newer_hook_module(dir: &Path, depth: u32) -> Option<PathBuf> {
     None
 }
 
-/// KL326: a module of hook ABI 2 (its hook reads what 0.2.0-dev.33.28 added to KilnContext) is not linked by an older Kiln, which
-/// draws the particle without it, so a manifest that still lets one load the mod is told what to write.
-fn hook_modules(out: &mut Out, m: &LMod) {
+/// A mod that uses what Kiln `first` brought while its manifest still lets an older Kiln load it is told what to write. `why` finds
+/// the use and says what an older Kiln does with it; it is asked only when the manifest lets one in.
+fn wants_kiln(out: &mut Out, m: &LMod, code: &'static str, first: &str, why: impl FnOnce() -> Option<String>) {
     let Some(mf) = m.manifest().filter(|f| f.kind == "manifest") else { return };
     let (Some(root), Ok(text)) = (&mf.root, std::str::from_utf8(&mf.bytes)) else { return };
     let Ok(manifest) = crate::manifest::parse_kiln(text) else { return };
-    let Some(before) = crate::semver::SemVersion::try_parse("0.2.0-dev.33.27") else { return };
+    let Some(version) = crate::semver::SemVersion::try_parse(first) else { return };
+    // a release's own test builds have it too
+    let from = if version.is_prerelease() { version } else { version.lowest() };
     let floor = manifest.dependencies.iter().any(|d| {
-        d.id == "kiln" && !d.optional && crate::semver::VersionRange::try_parse(&d.range).is_ok_and(|r| !r.satisfies_kiln(&before))
+        d.id == "kiln" && !d.optional && crate::semver::VersionRange::try_parse(&d.range).is_ok_and(|r| !r.admits_kiln_before(&from))
     });
     if floor {
         return;
     }
-    let Some(module) = newer_hook_module(&m.root.join("shaders"), 0) else { return };
-    let shown = module.strip_prefix(&m.root).unwrap_or(&module).to_string_lossy().replace('\\', "/");
+    let Some(why) = why() else { return };
     let stated = root.get("dependencies").and_then(|d| d.get("kiln"));
     let span = stated.map_or(root.span, |n| n.span);
-    let mut d = Diagnostic::new(&mf.display, codes::VFX_HOOK_KILN, span, &format!(
-        "{shown} has a hook that reads the particle's index, the camera or the effect's numbers, new in Kiln 0.2.0-dev.33.28: an older Kiln loads this mod and draws those particles without the hook. Write \"kiln\": \">=0.2.0-dev.33.28\" under \"dependencies\""
-    ));
+    let mut d = Diagnostic::new(&mf.display, code, span, &format!("{why} Write \"kiln\": \">={first}\" under \"dependencies\""));
     // a range of several parts (an upper bound) is the author's to rewrite: the fix would drop the rest of it
     if let Some(n) = stated.filter(|n| n.as_str().is_some_and(|r| !r.trim().contains(|c: char| c.is_whitespace() || "<|,".contains(c)))) {
-        d = d.with_fix(Fix::new("Require Kiln 0.2.0-dev.33.28", vec![TextEdit::new(&mf.display, n.span, "\">=0.2.0-dev.33.28\"")]));
+        d = d.with_fix(Fix::new(&format!("Require Kiln {first}"), vec![TextEdit::new(&mf.display, n.span, &format!("\">={first}\""))]));
     }
     out.push(d);
 }
@@ -4633,61 +4630,23 @@ fn hook_modules(out: &mut Out, m: &LMod) {
     });
 }
 
-/// KL328: a material with a field Kiln 1.1 brought (a second layer, a detail map, a shader on a solid kind). An older Kiln refuses the block.
-fn material_kiln(out: &mut Out, m: &LMod) {
-    wants_kiln(out, m, codes::MATERIAL_KILN, "1.1.0", || {
-        let (file, name, field) = m.files.iter().filter(|f| f.kind == "blocks").find_map(|f| {
-            f.root.as_ref()?.get("materials")?.as_object()?.iter().find_map(|b| {
-                let solid = b.value.get("kind").and_then(Node::as_str) != Some("transparent");
-                let field = ["secondLayer", "detail"].into_iter().chain(solid.then_some("shader")).find(|k| b.value.get(k).is_some())?;
-                Some((in_mod(m, &f.path), &b.key, field))
-            })
-        })?;
-        Some(format!("material \"{name}\" in {file} has \"{field}\", {}new in Kiln 1.1.0: an older Kiln loads this mod and refuses that material.",
-            if field == "shader" { "on a solid material " } else { "" }))
-    });
-}
-
-/// KL329: an effect with a field Kiln 1.1.1 brought. An older Kiln refuses the block.
+/// KL329: an effect with a field Kiln 1.0.5 brought. An older Kiln refuses the block.
 fn vfx_kiln(out: &mut Out, m: &LMod) {
-    wants_kiln(out, m, codes::VFX_KILN, "1.1.1", || {
+    wants_kiln(out, m, codes::VFX_KILN, "1.0.5", || {
         let (file, name, field) = m.files.iter().filter(|f| f.kind == "blocks").find_map(|f| {
             f.root.as_ref()?.get("vfx")?.as_object()?.iter().find_map(|b| {
                 let field = ["load"].into_iter().find(|k| b.value.get(k).is_some())?;
                 Some((in_mod(m, &f.path), &b.key, field))
             })
         })?;
-        Some(format!("effect \"{name}\" in {file} has \"{field}\", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that effect."))
+        Some(format!("effect \"{name}\" in {file} has \"{field}\", new in Kiln 1.0.5: an older Kiln loads this mod and refuses that effect."))
     });
 }
 
-/// KL335: a screen effect on the world alone or by the distance, in `screenEffects` or written in place (a status's, an effect's `screen`).
-/// A Kiln before 1.1.1 refuses the block.
-fn screen_kiln(out: &mut Out, m: &LMod) {
-    fn placed(effect: &Node) -> Option<&'static str> {
-        ["distance", "place"].into_iter().find(|k| effect.get(k).is_some())
-    }
-    fn inline(n: &Node) -> Option<&'static str> {
-        let own = |x: &super::json::Member| if x.key == "screen" { placed(&x.value) } else { None };
-        let members = n.as_object().into_iter().flatten().find_map(|x| own(x).or_else(|| inline(&x.value)));
-        members.or_else(|| n.as_array().into_iter().flatten().find_map(inline))
-    }
-    wants_kiln(out, m, codes::SCREEN_KILN, "1.1.1", || {
-        let (file, what, field) = m.files.iter().filter(|f| f.kind == "blocks").find_map(|f| {
-            let root = f.root.as_ref()?;
-            let mut named = root.get("screenEffects").and_then(Node::as_object).into_iter().flatten();
-            let found = named.find_map(|b| Some((format!("screen effect \"{}\"", b.key), placed(&b.value)?)));
-            let (what, field) = found.or_else(|| Some(("a screen effect".to_string(), inline(root)?)))?;
-            Some((in_mod(m, &f.path), what, field))
-        })?;
-        Some(format!("{what} in {file} has \"{field}\", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that effect and what uses it."))
-    });
-}
-
-/// KL338: a bone set that follows another mod's springs, a block or a step of assets/cook.json. A Kiln before 1.1.2 refuses the block, and
+/// KL338: a bone set that follows another mod's springs, a block or a step of assets/cook.json. A Kiln before 1.0.5 refuses the block, and
 /// can't read the cooked file.
 fn spring_kiln(out: &mut Out, m: &LMod) {
-    wants_kiln(out, m, codes::SPRING_KILN, "1.1.2", || {
+    wants_kiln(out, m, codes::SPRING_KILN, "1.0.5", || {
         let (file, name) = m.files.iter().find_map(|f| {
             let root = f.root.as_ref()?;
             let follows = |n: &Node| n.get("followSprings").is_some_and(|v| v.as_str().is_some());
@@ -4698,7 +4657,7 @@ fn spring_kiln(out: &mut Out, m: &LMod) {
             };
             Some((in_mod(m, &f.path), name))
         })?;
-        Some(format!("bone set \"{name}\" in {file} has \"followSprings\", new in Kiln 1.1.2: an older Kiln loads this mod and refuses that set."))
+        Some(format!("bone set \"{name}\" in {file} has \"followSprings\", new in Kiln 1.0.5: an older Kiln loads this mod and refuses that set."))
     });
 }
 

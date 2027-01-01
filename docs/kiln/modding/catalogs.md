@@ -224,7 +224,7 @@ Each class also has `Ids` (`const uint`) and `Guids` (`const string`) where entr
 names the build: `Side`, `SteamBuild`, `DataBuild`, `KfcVersion`, `Generated`. XML docs carry the English name, facts
 (kind, rarity, tier, stack, id, GUID) and the description, so the IDE shows them on hover and in completion.
 
-**What ends up in your mod (since 1.1.1).** The editor shows every name, and a build writes only the names your source uses. A name
+**What ends up in your mod (since 1.0.5).** The editor shows every name, and a build writes only the names your source uses. A name
 counts as used when it stands as a word anywhere in the project's C# code: through an alias, `using static`, `nameof` and a doc
 comment's `cref` too. So the dll doesn't carry the game's lists, and it comes out the same whichever catalog of a game build your PC
 has, as long as you don't use `GameCatalog`. The game's texts are for the editor and don't go into your mod's XML file.
@@ -244,7 +244,7 @@ Identifiers:
 | Property | Default | |
 |---|---|---|
 | `KilnGameIds` | `Items;Perks;Buffs;Skills;Workshops;Materials` | sections (with or without `Game`); any of those plus `Recipes`, `Templates`, `Sequences`, `Sounds`, `Vfx`; `Fields` or `Fields.Items` for typed paths ([typed-fields.md](typed-fields.md)); `All`; `None` |
-| `KilnGameIdsKeepUnused` | `false` | since 1.1.1. `true`: a build writes every name of the sections, used or not |
+| `KilnGameIdsKeepUnused` | `false` | since 1.0.5. `true`: a build writes every name of the sections, used or not |
 | `KilnCatalog` | `$KILN_CATALOG`, else the default folder | a catalog file or folder |
 | `KilnCatalogSide` | `server` for `KilnSide` server, else `client` | which file of a folder first; the other one when it is missing (the server catalog has no display names) |
 
@@ -272,7 +272,7 @@ wires it:
 - `Kiln.GameIds.Editor.globalconfig`, added when an editor asks for the project (`DesignTimeBuild`, Rider's
   `JetBrainsDesignTimeBuild`, or `SkipCompilerExecution`): it asks for every name.
 
-The generated code is compiled into the mod: the constants are plain strings and numbers. Since 1.1.1 no game data is shipped beyond
+The generated code is compiled into the mod: the constants are plain strings and numbers. Since 1.0.5 no game data is shipped beyond
 the ids the mod uses itself.
 
 ## Kiln.Game from your game
@@ -310,7 +310,7 @@ dotnet build managed/Kiln.Game -c Release --artifacts-path $KILN_OUT/dotnet -p:K
   (`Test_Frost_Blade`, `Enemy_Test_Frostling`, …, two 8x8 pictures drawn for the test). The field names and section
   shapes mirror the game's reflection names (`maxStackSize`, `damageSetup.dmgMod`, enum names like `Common`/`Rare`),
   as the data-pack docs do. The catalog unit tests build synthetic KFC4/PE files in a temp folder.
-- **In a mod's build output**: since 1.1.1 a mod that uses `Kiln.GameIds` compiles the names its source uses (names, ids, GUIDs
+- **In a mod's build output**: since 1.0.5 a mod that uses `Kiln.GameIds` compiles the names its source uses (names, ids, GUIDs
   of game entries) into its own dll, the same identifiers its data packs would spell out by hand, and a mod that uses none gets
   nothing. The game's texts go into neither the dll nor the XML. An older SDK, or `KilnGameIdsKeepUnused`, puts every name, id and GUID
   of the chosen sections into the dll, and with the game's texts into the XML, used or not. With an older SDK, a mod that uses none of

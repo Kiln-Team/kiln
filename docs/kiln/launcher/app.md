@@ -62,7 +62,7 @@ are translated into the launcher's eleven built-in languages. Dedicated servers 
   controls the pre-Play note and Windows commit confirm, and can also be turned off via "Don't show again" on the note;
   the profile breakdown stays visible either way.
 
-## A mod your world needs is switched off (since 1.1.2)
+## A mod your world needs is switched off (since 1.0.5)
 
 A world can have things in it from a mod: chairs, chests, lamps. When such a mod is switched off in the profile, Play
 asks once before the game starts (`shell/worldMods.ts`, `saves_world_needs`): the world's name, the mods' names, and
@@ -82,7 +82,7 @@ asks once before the game starts (`shell/worldMods.ts`, `saves_world_needs`): th
 - It never holds a start up: no answer within two seconds, or a file that can't be read, and the game starts as before.
   A start without mods, from Steam or of a server doesn't ask.
 
-## Delete a shared pack (since 1.1.2)
+## Delete a shared pack (since 1.0.5)
 
 Wherever the launcher shows the link and code of a pack shared from it, there is **Delete the shared pack**: in Share to
 Crucible on Play and on the Deck, on a server's Modpack page (Pack code for players), and on Pack Studio's Publish tab.
@@ -501,7 +501,7 @@ the form.
 
 ## Preparing mods
 
-**Preparing** a mod makes its files fit this game version. Players read this word everywhere (since 1.1.1); mod authors
+**Preparing** a mod makes its files fit this game version. Players read this word everywhere (since 1.0.5); mod authors
 call it cooking, and so do `kiln cook`, `cook.json`, the task kinds and the rest of this section.
 
 **Starting a local server.** After the backup, the launcher prepares the server's own enabled mods, including
@@ -548,7 +548,7 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   Its task's Cancel stops all running mods; that game's cook then waits for the next Play or the next change. While it
   waits the task says so (its stage is then `<game>/`, so no row says "Preparing"). Closing the launcher, or its restart
   into an update, ends the tools first, and nothing half done counts.
-- **It goes on where it was cut off** (what is counted and said: since 1.1.2). Each mod is recorded the moment it is
+- **It goes on where it was cut off** (what is counted and said: since 1.0.5). Each mod is recorded the moment it is
   done, so a start of the game, a Cancel, the end of the launcher, a crash or a power cut costs only the mods that were
   in the middle: they get back the files they had, and begin again. Everything finished stays, unless the mod or the game
   changed. The count goes on too: with 12 of 64 mods done, the next round, also of a launcher started later, says "13 of
@@ -641,7 +641,7 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   "<mod> was not prepared", each such mod's name with the tools' own last lines (a missing input after a game update, a
   glTF the cook refuses), how many others were prepared, and that a mod that could not be prepared keeps running on
   the files it has (those from the last time, or none if it was never prepared here). Its **Prepare again** button
-  (1.1.2) does what the mod's menu does, for every mod the notice names that still needs it; the notice comes back with
+  (1.0.5) does what the mod's menu does, for every mod the notice names that still needs it; the notice comes back with
   the reason when it fails again, or when the game runs. On the Deck the notice is the dialog that holds long text and closes
   with B. When no tool can run at all (Linux without Python 3.10 or newer, or without a zstd decoder), every due mod
   gets the one sentence that says what to install. The failed mod is tried again at the next start. The background cook
@@ -1411,7 +1411,7 @@ page never answers.
   pauses for games, and nudges WebView2 once after five seconds without a frame in the local foreground window.
   If a second check fails and no edits or work are at risk, Kiln can restart once with `--disable-gpu` until WebView2
   or the graphics driver changes, unless you choose a mode in **Settings > Advanced > Drawing the launcher**.
-- **While a game runs** (1.1.2, all systems; `src/shell/gpuRest.ts`), the launcher gives graphics memory back. The fire
+- **While a game runs** (1.0.5, all systems; `src/shell/gpuRest.ts`), the launcher gives graphics memory back. The fire
   and the 3D character are off for the whole run. Once the window is out of sight (minimised or in the tray, 3 s) or was
   not touched for a minute, big pictures and clips go too (a clip that plays in sight stays), the admin map draws its flat
   tiles instead of the relief, and WebView2 is asked to use less memory. Everything is back when the mouse moves over the
@@ -1863,7 +1863,7 @@ Taskbars, docks and app menus show the launcher with Kiln's icon (`launcher/src-
   Only unchanged metadata added by Kiln is removed; UserChoice is never written. Opening one runs the drop flow
   (commands/mod_files.rs) in the launcher that runs ("One launcher per data folder" above). Inbox errors do not discard a
   file held for this start.
-  Since 1.1.2 the hooks also override Tauri's `CheckIfAppIsRunning`: when a program other than the launcher holds
+  Since 1.0.5 the hooks also override Tauri's `CheckIfAppIsRunning`: when a program other than the launcher holds
   `kiln-launcher.exe`, the setup and the uninstaller name it (Windows' Restart Manager knows it) instead of "Kiln Launcher is
   running!"; when Windows names none, Tauri's sentence stays. `python -I launcher/src-tauri/nsis/test_file_in_use.py` checks
   which sentence is said.
@@ -1934,7 +1934,7 @@ extension); notifications need `notify-send` or `gdbus`, not a tray.
   notification's markup; control characters and direction overrides are dropped. The processes that wait for a click
   are bounded: at most 3 wait at once (a newer one ends the oldest's wait, its notification stays without its click),
   each at most 30 minutes (notify-send is ended then: GNOME's list and mako keep a notification until it is dismissed),
-  all ended and reaped at the launcher's exit and before it restarts in place. Since 1.1.2 the support replies' too: one
+  all ended and reaped at the launcher's exit and before it restarts in place. Since 1.0.5 the support replies' too: one
   left on screen kept a closed launcher's AppImage mounted.
 - **No tray, no notifications**: Steam Deck Game Mode (gamescope) has neither, a Linux desktop without a StatusNotifier
   host (GNOME without the AppIndicator extension) or without the appindicator library has no tray, a Linux without

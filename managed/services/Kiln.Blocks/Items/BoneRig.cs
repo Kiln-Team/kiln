@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Bones of a set that follow the body's proportions, take a character's own shape or swing on a spring (0.2.0-dev.33.46): the fields
-// followProportions, adjustable, bones, springs and (1.1.2) followSprings of a boneSets block, their checks, and the KRG1 block they become in the cooked
+// followProportions, adjustable, bones, springs and (1.0.5) followSprings of a boneSets block, their checks, and the KRG1 block they become in the cooked
 // <set>.kbones. The table of a spring's numbers has a twin in tools/modelcook/cook/rig.py, which writes the files, and one in
 // native/services/visuals/strand_file_core.h, which reads them. docs/kiln/modding/springs.md.
 using System.Globalization;

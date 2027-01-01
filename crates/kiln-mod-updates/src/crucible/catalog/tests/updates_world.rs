@@ -325,13 +325,18 @@ impl World {
 
     /// [`World::publish`] with these optional files.
     pub fn publish_with(&mut self, v: New, files: &[Beside]) -> String {
+        self.put_beside(files);
+        self.publish(v)
+    }
+
+    /// The next version has these optional files.
+    pub fn put_beside(&mut self, files: &[Beside]) {
         for f in files {
             let zip = f.zip();
             let sha = crate::hash::sha256_hex(&zip);
             self.beside.push(f.listed(&sha, zip.len()));
             self.b.site.put(&format!("https://cdn.frostdev.io/f/{sha}.zip"), ok(zip));
         }
-        self.publish(v)
     }
 
     fn put_record(&self, mv: &str) {

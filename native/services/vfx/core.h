@@ -259,7 +259,7 @@ KilnResult core_usage(KilnVfxUsage* out);
 KilnResult core_get_culling(KilnOwner, const uint8_t*, KilnVfxCullingInfo*);
 KilnResult core_set_culling(KilnOwner, const uint8_t*, float, float);
 KilnResult core_clear_culling(KilnOwner, const uint8_t*);
-KilnResult core_prepare(KilnOwner, const uint8_t guid[16], float seconds);  // since 1.1.1, as the next two
+KilnResult core_prepare(KilnOwner, const uint8_t guid[16], float seconds);  // since 1.0.5, as the next two
 KilnResult core_load_info(KilnOwner, const uint8_t guid[16], KilnVfxLoadInfo*);
 KilnResult core_picture_use(KilnVfxPictureUse*);
 void core_prepare_retire(KilnOwner);

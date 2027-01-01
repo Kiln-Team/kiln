@@ -1,4 +1,4 @@
-//! Delete a pack shared from here (since 1.1.2): a profile's, a server's players' pack, or one published from Pack
+//! Delete a pack shared from here (since 1.0.5): a profile's, a server's players' pack, or one published from Pack
 //! Studio. The site knows two kinds of owner, fixed when the pack was shared: the account (`DELETE /packs/<id>`), or
 //! the owner key this PC keeps for a link shared without one (`DELETE /anonymous/packs/<id>`). The share is forgotten
 //! here once the site said the pack is gone, and never before: on every other answer, and with no connection, all of

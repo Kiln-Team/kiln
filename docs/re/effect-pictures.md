@@ -84,7 +84,7 @@ Two small parts. The test runs Kiln's own code for them (`texture_turns.cpp`) ar
 2. **Once a frame, from the effects' update:** while the ring is empty and less than a working room is free, `Evict` idle effects *of mods*,
    the longest idle first, until it is. If a picture was refused although that much is free, the room lies in pieces: as much again.
 
-kiln.vfx does both since 1.1.1 (`native/services/vfx/texture_turns.h`; sigdb feature `vfx.texture_turns`, whose places and values
+kiln.vfx does both since 1.0.5 (`native/services/vfx/texture_turns.h`; sigdb feature `vfx.texture_turns`, whose places and values
 `tests/texture_turns_sigdb_test.py` compares on the six builds).
 
 | Case (tiny pool, all six builds) | Result |

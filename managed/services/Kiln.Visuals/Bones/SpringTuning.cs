@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// How a mod tunes the springs of its bone sets while the game runs (1.1.2): CharacterBones.SetSpringTuning takes it, SpringStrengths
+// How a mod tunes the springs of its bone sets while the game runs (1.0.5): CharacterBones.SetSpringTuning takes it, SpringStrengths
 // keeps it. docs/kiln/modding/springs.md.
 namespace Kiln;
 
@@ -7,7 +7,7 @@ namespace Kiln;
 /// Each number multiplies what the set has for it: 1, which each is from the start, leaves it as made, 2 doubles it, 0.5 halves it. Say only
 /// what you change: <c>new SpringTuning { Damping = 0.5f }</c>. How far a bone may go (<see cref="SpringInfo.MinOffset"/>,
 /// <see cref="SpringInfo.MaxOffset"/>, <see cref="SpringInfo.MaxTilt"/>, <see cref="SpringInfo.MaxSquash"/>) always stays as made, and a
-/// product past what a set may say itself is brought back to that. Since 1.1.2, not yet seen in a real game.</summary>
+/// product past what a set may say itself is brought back to that. Since 1.0.5, not yet seen in a real game.</summary>
 public sealed record SpringTuning
 {
     /// <summary>How far the bones go, as <see cref="CharacterBones.SetSpringStrength"/>: 0 (not at all) to 4.</summary>

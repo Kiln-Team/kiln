@@ -1,4 +1,4 @@
-// "Delete the shared pack" (since 1.1.2; src/crucible/DeleteShare.tsx) wherever a share is shown: a profile's (desktop
+// "Delete the shared pack" (since 1.0.5; src/crucible/DeleteShare.tsx) wherever a share is shown: a profile's (desktop
 // and Deck), a server's pack, and one published from Pack Studio. The question, the answer for each refusal, and what
 // is left afterwards; with the mouse, the keyboard and a controller. Browser mock (mockCrucible.ts crucible_unshare).
 //   bun x playwright test tests/crucible-delete.spec.ts   (SHOTS_DIR=... keeps screenshots)

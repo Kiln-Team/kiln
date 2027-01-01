@@ -466,7 +466,7 @@ busy?}, markers?}` (`AdminMapNoArt`): `title` (null: no banner over the map, the
 or the host's elements; taller than the map, the banner scrolls inside it) and `action` replace the banner's "Preparing
 map art…" / "Map art needs the Enshrouded client" (the banner's box has the class `ka-map-noart`), `markers` (default:
 the title; with neither, the launcher's line) the Markers tab's "No map data yet: the launcher prepares it…";
-undefined: the launcher's words; `tests/admin-map-noart.spec.ts`), `useMapFlat()` (1.1.2, a hook: true while the map
+undefined: the launcher's words; `tests/admin-map-noart.spec.ts`), `useMapFlat()` (1.0.5, a hook: true while the map
 should draw its flat tiles instead of the relief, which holds about 200 MB of graphics memory; default: never),
 `crashReportsFromDisk(serverId)` (the launcher reads a stopped server's crash
 reports), `restartManagedServer(serverId)` (the launcher restarts a server it manages: its Tauri command

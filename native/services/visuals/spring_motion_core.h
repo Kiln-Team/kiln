@@ -18,7 +18,7 @@
 // space, carried along by the anchor (the bone's parent). A spring's `frame` turns a vector in the anchor's own axes into that
 // frame. It is the anchor's turn in the model at the bind pose. The records are KRG1's as strand_file_core.h reads them.
 //
-// Tuning (since 1.1.2): mods multiply a spring's numbers while it swings (kop::SpringTuning). The products stay within the ranges a
+// Tuning (since 1.0.5): mods multiply a spring's numbers while it swings (kop::SpringTuning). The products stay within the ranges a
 // cooked spring has, and the limits, max_tilt and max_squash are never touched. The mass keeps its place and its speed; the factors
 // go over to new ones within kEases, as those of what is drawn (strength, tilt, squash) would make the bone jump otherwise.
 #pragma once

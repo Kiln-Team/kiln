@@ -165,7 +165,7 @@ A mod's packs apply whole from one version, never half:
   its packs apply`). The report's `setApart` list has one row per mod set apart in that application (`mod`, `file`: the
   pack that threw, `reason`: what it threw, `previous`: whether its packs from before apply again), and the reply of a
   `reload <id>` names them (0.2.0-dev.31.18; [architecture.md](../architecture.md#what-reload-id-covers)). Its `restartRequired`
-  list (since 1.1, only when there is something in it) has the changed parts of mods' templates and sequences that are in the game
+  list (since 1.0.5, only when there is something in it) has the changed parts of mods' templates and sequences that are in the game
   from the next start, as of the moment you read the report. What a service does with its own state beyond its section (a creature it already spawned from it)
   is the service's.
 - Inside one application the layers change under one store lock: no reader that takes it (a drop table being acquired,

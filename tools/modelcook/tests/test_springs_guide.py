@@ -90,7 +90,7 @@ class Guide(unittest.TestCase):
 
     def test_an_add_on_that_follows(self):
         (name, of), = self.addon["boneSets"].items()
-        manifest = dict(self.manifest, id="ear-rings", name="Ear Rings", dependencies={"kiln": ">=1.1.2"})
+        manifest = dict(self.manifest, id="ear-rings", name="Ear Rings", dependencies={"kiln": ">=1.0.5"})
         look = {"model": of["model"], "bones": name}
         blocks = dict(self.addon, bodyParts={"rings": {"name": "Ear Rings", "part": "head", "look": look}})
         k = self.cook("ear-rings", {"kiln.mod.json": manifest, "blocks/rings.json": blocks}, {of["model"]: (EARS, ["j17_Head", "ear_L", "ear_R"])})[2]

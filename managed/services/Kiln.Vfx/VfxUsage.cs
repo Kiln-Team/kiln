@@ -25,7 +25,7 @@ public readonly record struct VfxUsage
     public VfxPoolUse Simulating { get; init; }
 
     /// <summary>The store for the effects' textures. Null while no mod brings an effect with a texture, and on a game build where Kiln can't
-    /// read it (<c>Capabilities.Why("vfx.texture_turns")</c>). Since 1.1.1.</summary>
+    /// read it (<c>Capabilities.Why("vfx.texture_turns")</c>). Since 1.0.5.</summary>
     public VfxPictureUse? Pictures { get; init; }
 }
 

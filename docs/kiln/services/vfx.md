@@ -34,11 +34,11 @@ Vfx.Preload(Boom);                                                              
 ```
 - **Preload** keeps the VFX loaded for the session while there is room for it; else it loads when it first plays. The effect blocks Kiln preloads itself
   follow the same rule. Room is two things the game limits, both counted since 0.2.0-dev.33.28: its effect texture pool (while the mods' effect textures
-  do not all fit it, Kiln holds the effect blocks that fit beside a room in which the others take turns, since 1.1.1, and none of the game's own effects;
+  do not all fit it, Kiln holds the effect blocks that fit beside a room in which the others take turns, since 1.0.5, and none of the game's own effects;
   [when not everything fits](../modding/vfx.md#when-not-everything-fits)), and its store for
   effect data, which Kiln makes bigger by what the mods' effects bring ([effect data](../modding/vfx.md#effect-data)). Preloads of the game's own
   effects count the same. Without mod effects the store stays as the game made it, and Kiln holds at most 128 KiB of it.
-- **Prepare** (since 1.1.1) loads an effect for a while, for one that is not kept: [Is it loaded?](#is-it-loaded-since-111)
+- **Prepare** (since 1.0.5) loads an effect for a while, for one that is not kept: [Is it loaded?](#is-it-loaded-since-105)
 - **Names.** VFX have none of their own. `VfxId.Game` takes a template that carries one (`VfxComponentResource.vfx`), a sequence that plays one (its first
   `VfxNotifierEvent`), or a GUID's text.
 - **Client:** any thread. The call returns a handle at once, and the game is called inside its next FxController update. With no world there is no controller:
@@ -447,7 +447,7 @@ Where the numbers are was read from the game's code, on every client build Kiln 
 null in a running world: Kiln also read the game's own peak of `Effects`, which the game never gives a start value. Kiln counts
 that peak itself now. Nobody has reported these numbers from a running game yet.
 
-## Is it loaded? (since 1.1.1)
+## Is it loaded? (since 1.0.5)
 
 An effect that is not in graphics memory starts a few frames late, by the time its textures take to read. While the textures of
 all mods' effects fit, Kiln keeps every effect block loaded and you need none of this. When they don't, some load when they first

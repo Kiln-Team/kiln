@@ -40,7 +40,7 @@ public sealed record VfxBlock : IBlock
     /// <summary>When the effect loads. It matters while the textures of all mods' effects don't fit the game's pool: then some stay loaded from the start of the game, and the others load
     /// when they first play, a few frames late. <see cref="VfxLoad.Start"/>: this one stays loaded before all others, for a hit that has to show at once. <see cref="VfxLoad.Play"/>: it never
     /// does, also while everything fits, for a rare effect with large textures. Default <see cref="VfxLoad.Auto"/>. <c>Vfx.LoadInfo</c> says what became of it. An older Kiln refuses the
-    /// block. Since 1.1.1.</summary>
+    /// block. Since 1.0.5.</summary>
     public VfxLoad? Load { get; init; }
     /// <summary>The name this block had before a rename. Ids come from the oldest name.</summary>
     public string? Was { get; init; }
@@ -381,7 +381,7 @@ public sealed record SpawnShape
     public static SpawnShape Line(float length) => new() { Kind = "line", A = length };
 }
 
-/// <summary>When an effect loads (<see cref="VfxBlock.Load"/>). Since 1.1.1.</summary>
+/// <summary>When an effect loads (<see cref="VfxBlock.Load"/>). Since 1.0.5.</summary>
 public enum VfxLoad
 {
     /// <summary>Kiln decides: at the start while there is room for all mods' effects, else those with the smallest textures first.</summary>

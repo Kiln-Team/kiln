@@ -124,7 +124,7 @@ pub enum Check {
     ModelRoom,
     /// Spells and buffs of mods that do nothing: the game's list of effect programs was full (0.2.0-dev.33.40).
     ProgramRoom,
-    /// Files Windows' app control did not let the game load (1.1.2).
+    /// Files Windows' app control did not let the game load (1.0.5).
     WindowsBlocked,
     /// Windows compatibility layers (RUNASADMIN, RUNASHIGHEST, ELEVATECREATEPROCESS, older OS modes) in HKCU/HKLM (0.2.0-dev.33.17).
     CompatLayers,

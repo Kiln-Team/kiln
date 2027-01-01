@@ -1,4 +1,4 @@
-// (1.1.2) shell/gpuRest.ts: when the window lets go of its big pictures and when it takes them back.
+// (1.0.5) shell/gpuRest.ts: when the window lets go of its big pictures and when it takes them back.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { GAME_EXIT_GRACE_MS, gameActive } from "../src/shell/gameActive";
 import { followGpuRest, LEFT_MS, USED_MS } from "../src/shell/gpuRest";

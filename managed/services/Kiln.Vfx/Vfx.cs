@@ -801,7 +801,7 @@ public static unsafe partial class Vfx
 
     /// <summary>Client: keeps the VFX loaded for the session while there is room for it, so its first real play does not start late
     /// (pipelines load in the background on first use); else it loads when it first plays. While the effect textures of all mods don't
-    /// fit the game's pool, the effects take turns in it, and only those with the smallest textures stay loaded (since 1.1.1). No effect
+    /// fit the game's pool, the effects take turns in it, and only those with the smallest textures stay loaded (since 1.0.5). No effect
     /// on a server. A request kiln.vfx
     /// doesn't take (it can't reach the game, or 4,096 other VFX already wait for the game's VFX system) is dropped:
     /// <see cref="IsPreloaded"/> reads false for it.</summary>

@@ -1260,7 +1260,7 @@ pub struct Finding {
     /// `effect-data-full` (0.2.0-dev.33.28: the game had no room for an effect's data, so effects are invisible),
     /// `model-room-full` (0.2.0-dev.33.35: the game had no room for a model, so it is missing),
     /// `program-room-full` (0.2.0-dev.33.40: the game's list of effect programs was full, so spells and buffs of mods do nothing),
-    /// `windows-blocked` (1.1.2: Windows' app control did not let the game load a file of a mod or of Kiln),
+    /// `windows-blocked` (1.0.5: Windows' app control did not let the game load a file of a mod or of Kiln),
     /// `mod-failed`, `boot-content`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
     /// `sf-profile-missing`, `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,

@@ -49,7 +49,7 @@ Buttons use the imperative ("Salva", "Aggiorna"); status lines use past particip
 | enable / disable (a setting) | attivare / disattivare; attivo / spento | |
 | install / uninstall | installare / disinstallare | |
 | roll back | tornare indietro / tornare a {version} | |
-| cook (build mod assets) | preparare; "Prepare again" = Prepara di nuovo | players read "prepare", since 1.1.1 |
+| cook (build mod assets) | preparare; "Prepare again" = Prepara di nuovo | players read "prepare", since 1.0.5 |
 | safe idle | modalità sicura | |
 | step aside | farsi da parte / lasciare il posto | "si è fatto da parte", never "messo da parte" |
 | drop-in folder | cartella drop-in | |
@@ -178,7 +178,7 @@ UI resources on 2026-12-06; they quote Steam's wording rather than translating t
 - **Mod gender**: I used feminine (la mod / le mod, "accesa", "rimossa"). If you prefer masculine, many adjectives and participles need changing.
 - **Server settings names** (`admin.gameSettings.*`) use the game's wording. The choices of "Bottino perduto alla morte" (Aggiungi materiali dello zaino, Tutto, Nessuna lapide) have no text in the game and are ours; so are "abbandonare" and "reclamare" in the Flame Altar menu hint.
 - **Words we kept beside the game's**: "Corporatura" (the game: "Tipo di corporatura") and "Preimpostazione" for the character creator's preset (the game says "Predefinito", which the launcher uses for "Default").
-- **"Cook" = preparare** (until 1.1.0: compilare): Kiln makes a mod's models, animations and sounds fit the game. The English text says "prepare" too since 1.1.1.
+- **"Cook" = preparare** (until 1.0.4: compilare): Kiln makes a mod's models, animations and sounds fit the game. The English text says "prepare" too since 1.0.5.
 - **"Lit / Out" flame wording** (servers Mods page, mod lists): rendered as Accesa / Spenta, so the flame image is weaker than in English.
 - `servers.list.namePlaceholder` "Ember Isles" became "Isole di Brace" (a sample server name).
 - `checks.verdict` PASS / FAIL as "OK" / "KO" (short, common in Italian test talk).

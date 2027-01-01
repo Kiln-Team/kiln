@@ -1,4 +1,4 @@
-// A mod the player's world has things from is switched off: one question before Play (since 1.1.2). With the mouse,
+// A mod the player's world has things from is switched off: one question before Play (since 1.0.5). With the mouse,
 // the keyboard and a controller: Switch on and play, Play anyway, Cancel, and "Don't ask again for this world".
 //   bun x playwright test tests/world-mods.spec.ts   (SHOTS_DIR=... keeps screenshots)
 import { expect, test, type Page } from "@playwright/test";

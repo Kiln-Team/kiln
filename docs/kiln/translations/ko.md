@@ -101,7 +101,7 @@ Confirm words (common.confirmWord.*): clean 정리, delete 삭제, forget 잊기
   끄기, and "The flame decides what loads" became "스위치가 정합니다".
 - **In the game, not yet the game's word.** The creative menu's item category "Building" is 건축 (the game has 건물,
   which means a structure).
-- **"cook"** is 준비 (준비 중, 준비 완료, 다시 준비) since 1.1.1, when the English text became "prepare"; before, the loan 쿡.
+- **"cook"** is 준비 (준비 중, 준비 완료, 다시 준비) since 1.0.5, when the English text became "prepare"; before, the loan 쿡.
 - **Phase names.** dllmain is left as Dllmain (a code name); early, boot, world are 초기, 부팅, 월드.
 - **Deck tab "Kiln", "Rich Presence", "Mod Manager Download", "Enshrouded Interactive Map"** stay in English (product
   or Discord/Nexus feature names).

@@ -11,7 +11,7 @@
 // item 3): kiln.content set the mod apart (what its packs did came off; its packs from before apply again, or none do), and
 // before, only kiln.log and Content.PackReport() said so. The pack report's "setApart" rows of an application newer than the
 // one before the reload (its generation) name the mod, the file and the throw; data.packs carries them (known, setApart[]).
-// And (since 1.1) which parts of the reloaded mods' clones wait: a template's bytes are built once in a process, so a component
+// And (since 1.0.5) which parts of the reloaded mods' clones wait: a template's bytes are built once in a process, so a component
 // a definition adds or removes later is in the game from the next start. The pack report's "restartRequired" rows, as of now.
 using System.Text.Json;
 

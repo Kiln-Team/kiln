@@ -1975,7 +1975,7 @@ pub struct CookedState {
     #[serde(default)]
     pub mods: BTreeMap<String, CookedMod>,
     /// The mods that were due in a run that is not finished yet: a start of the game, a Cancel or the launcher's end came
-    /// first. The rest goes on with their number, so the player sees how far it is ([`done_before`]). Since 1.1.2.
+    /// first. The rest goes on with their number, so the player sees how far it is ([`done_before`]). Since 1.0.5.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub unfinished: BTreeSet<String>,
 }

@@ -229,14 +229,51 @@ pub async fn mod_install_start(app: AppHandle, token: u64, target: Target, confi
     let project = found.project.id.clone();
     match target {
         Target::Profile { id } => {
-            let total = of(token, |o| o.profiles.get(&id).map(|v| v.download_bytes))?;
+            let said = of(token, |o| o.profiles.get(&id).cloned())?;
             let target_meta = Target::Profile { id: id.clone() };
+            if matches!(said.row, install::Row::Same { from: Some(_), .. }) {
+                let dirs = blocking(dirs).await?;
+                let sink = Sink::from(&app);
+                let progress_sink = sink.clone();
+                return Ok(spawn_task_with_id(&sink, "mod_install_link", format!("Linking {name}"), move |task_id, p| {
+                    let mut p = InstallProgress::new(p, progress_sink, "mod_install_link", task_id, project, Some(target_meta), 0);
+                    p.stage("link");
+                    let connections = Connections::new(false);
+                    let site = site_of(&connections, &dirs)?;
+                    with_ctx(&dirs, game_id.as_deref(), &for_preview, |ctx| {
+                        install::take_over_as_shown(ctx, &site, &found, &id, &said, confirmed)?;
+                        if stay == Some(true) {
+                            stay_for(&dirs, &found);
+                        }
+                        Ok(serde_json::json!({ "linked": true }))
+                    })
+                }));
+            }
+            let total = said.download_bytes;
             install_linked(app, game_id, format!("Installing {name}"), stay_version(token, stay)?, project, target_meta, total, profile_plan(token, id, confirmed)?).await
         }
         Target::Server { id } => {
             let said = of(token, |o| o.servers.get(&id).cloned())?;
-            let total = said.download_bytes;
             let target_meta = Target::Server { id: id.clone() };
+            if matches!(said.row, install::Row::Same { from: Some(_), .. }) {
+                let dirs = blocking(dirs).await?;
+                let sink = Sink::from(&app);
+                let progress_sink = sink.clone();
+                return Ok(spawn_task_with_id(&sink, "mod_install_link", format!("Linking {name}"), move |task_id, p| {
+                    let mut p = InstallProgress::new(p, progress_sink, "mod_install_link", task_id, project, Some(target_meta), 0);
+                    p.stage("link");
+                    let connections = Connections::new(false);
+                    let site = site_of(&connections, &dirs)?;
+                    with_ctx(&dirs, game_id.as_deref(), &for_preview, |ctx| {
+                        server::take_over_as_shown(ctx, &site, &found, &instance::get(&id)?, &said, confirmed)?;
+                        if stay == Some(true) {
+                            stay_for(&dirs, &found);
+                        }
+                        Ok(serde_json::json!({ "linked": true }))
+                    })
+                }));
+            }
+            let total = said.download_bytes;
             // (an older copy there, or a server on another computer: the update's own way, its task and its questions)
             if said.update {
                 return install_linked(app, game_id, format!("Installing {name}"), None, project, target_meta, total, move |ctx| {

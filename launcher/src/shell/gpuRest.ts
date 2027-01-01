@@ -1,4 +1,4 @@
-// (1.1.2) What the window gives back of the graphics card while a client game runs (shell/gameActive.ts) and nobody uses
+// (1.0.5) What the window gives back of the graphics card while a client game runs (shell/gameActive.ts) and nobody uses
 // the window: big pictures become an empty drawing of the same size (nothing moves, every address is kept), clips let go
 // of their file (useGpuRest: GalleryMedia.tsx), the admin map's relief gives way to its tiles (useMapRest). All of it is
 // back at the first touch (the mouse over the window is one, focus or not; the relief waits until the mouse stays over

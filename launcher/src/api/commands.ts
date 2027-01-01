@@ -3774,7 +3774,7 @@ export interface VoxelEnvelopeReport {
 export const savesVoxelEnvelope = (gameId: GameId) =>
   call<VoxelEnvelopeReport>("saves_voxel_envelope", { gameId });
 
-/** (since 1.1.2) A world with things in it from mods the profile has switched off (kiln_manage::saves::world_mods). */
+/** (since 1.0.5) A world with things in it from mods the profile has switched off (kiln_manage::saves::world_mods). */
 export interface WorldNeeds {
   /** The world's own id, the same in every copy of its save. */
   world: string;

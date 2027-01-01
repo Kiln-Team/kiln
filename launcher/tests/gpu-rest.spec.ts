@@ -1,4 +1,4 @@
-// (1.1.2) shell/gpuRest.ts: a game runs and the window is out of sight or untouched for a minute: big pictures, clips and
+// (1.0.5) shell/gpuRest.ts: a game runs and the window is out of sight or untouched for a minute: big pictures, clips and
 // the admin map's relief leave the graphics card; all of it is back when the window is shown or touched (the mouse over it
 // is enough; for the relief it must stay over the map) or the game ends, and the page did not move for it.
 // (The 3D character: char3d-editor.spec.ts; the fire: fire-teardown.spec.ts; the timing: unit/gpu-rest.test.ts.)

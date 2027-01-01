@@ -116,7 +116,7 @@ Failures midway: the pack and the version are written into the source (published
 Crucible answers step 3, so a publish that stops later (an upload, the credits, the visibility) resumes that pack and
 version when the same version is published again (POST /uploads for what is still missing). A pack Crucible says is
 gone (410: deleted or taken down) is never quietly made anew: the error says so (detail.gone) and the creator chooses
-"Publish as a new pack" (PublishRequest.fresh); the local version history stays. **Delete the shared pack** (since 1.1.2;
+"Publish as a new pack" (PublishRequest.fresh); the local version history stays. **Delete the shared pack** (since 1.0.5;
 [crucible.md](crucible.md), Delete a shared pack) deletes it from here: the versions stay, and the next publish makes a new
 pack. A public pack Crucible did not take
 yet (its checks still running, a Discord account too new) stays link-only with Crucible's reasons as needs; **Make

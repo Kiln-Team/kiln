@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// CharacterBones.SetSpringTuning and its get and clear (1.1.2): what reaches the sink, for a set and for one bone, and when; and sets that follow
+// CharacterBones.SetSpringTuning and its get and clear (1.0.5): what reaches the sink, for a set and for one bone, and when; and sets that follow
 // another one's (followSprings).
 using Kiln;
 using Xunit;

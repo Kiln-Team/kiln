@@ -182,7 +182,7 @@ typedef struct KilnVfxCullingInfo {
     KilnVfxDistance game, shown, wanted, mine;
 } KilnVfxCullingInfo;
 
-/* Since 1.1.1. Where an effect's textures and data are, and what keeps them there. */
+/* Since 1.0.5. Where an effect's textures and data are, and what keeps them there. */
 enum { KILN_VFX_UNLOADED = 0, KILN_VFX_LOADING = 1, KILN_VFX_LOADED = 2 };
 enum {
     KILN_VFX_LOAD_HELD = 1,     /* Kiln keeps it loaded for the session (preload) */
@@ -197,7 +197,7 @@ typedef struct KilnVfxLoadInfo {
     uint32_t pictures;      /* how many different textures it has */
     uint32_t pad;
 } KilnVfxLoadInfo;
-/* Since 1.1.1. The game's effect texture pool, as the last frame read it (docs/re/vfx.md 10). */
+/* Since 1.0.5. The game's effect texture pool, as the last frame read it (docs/re/vfx.md 10). */
 typedef struct KilnVfxPictureUse {
     uint32_t size;          /* set by the caller: sizeof(KilnVfxPictureUse) */
     uint32_t takes_turns;   /* 1: not all of the mods' effects fit, so they take turns */
@@ -339,7 +339,7 @@ typedef struct KilnVfxApi {
     KilnResult(KILN_CALL* set_culling)(KilnOwner owner, const uint8_t guid[16], float min_m, float max_m);
     KilnResult(KILN_CALL* clear_culling)(KilnOwner owner, const uint8_t guid[16]);
 
-    /* ---- when an effect is loaded: appended since 1.1.1 (version stays 1). Check header.size covers a member ---- */
+    /* ---- when an effect is loaded: appended since 1.0.5 (version stays 1). Check header.size covers a member ---- */
     /* Loads the VFX now and keeps it that many seconds, so that a play in them is not late: kiln.vfx plays it once far out of sight, and
      * stops that when no owner's time is left. Counted from the call; again: from the new call; 0 takes this owner's back. Ends early with
      * the owner and with the world. Waits for the world and the VFX system. Where the textures of what plays do not fit, it loads nothing.

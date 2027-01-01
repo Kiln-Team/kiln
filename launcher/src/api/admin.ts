@@ -418,7 +418,7 @@ export interface AdminHost {
   useMapNoArt: (art: AdminArtStatus | undefined) => AdminMapNoArt | undefined;
   /** A hook: true while the map should draw its flat tiles instead of the relief, which holds about 200 MB of graphics
    *  memory (the launcher: a game runs and nobody uses the window). The relief is made again after it. Absent: always
-   *  the relief. Since 1.1.2; a host must not rely on it with an older @kiln/admin-ui. */
+   *  the relief. Since 1.0.5; a host must not rely on it with an older @kiln/admin-ui. */
   useMapFlat?: () => boolean;
   /** The launcher reads a stopped server's crash reports from its folder. */
   crashReportsFromDisk?: (serverId: ServerId) => Promise<AdminCrashFile[]>;

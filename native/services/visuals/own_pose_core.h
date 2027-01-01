@@ -149,7 +149,7 @@ constexpr uint32_t kMaxShapes = 256;
 constexpr float kMaxSpringStrength = 4.f;
 constexpr int32_t kFigure = -1;  // the preview that is no save slot of the character list
 
-// What a spring's cooked numbers are multiplied by (since 1.1.2; spring_motion_core.h does it, within a cooked spring's ranges).
+// What a spring's cooked numbers are multiplied by (since 1.0.5; spring_motion_core.h does it, within a cooked spring's ranges).
 struct SpringTuning {
     float strength = 1.f, stiffness = 1.f, damping = 1.f, gravity = 1.f, inertia = 1.f, tilt = 1.f, squash = 1.f;
 

@@ -23,8 +23,8 @@ says what *should* happen.
 - Sets without these fields work and cook as before.
 
 On this page: [first ears](#first-ears) · [in Blender](#in-blender) · [following the body](#following-the-body) ·
-[sliders](#sliders) · [springs](#springs) · [tuning them in the game](#tune-springs-while-the-game-runs-since-112) ·
-[an add-on that follows](#an-add-on-whose-springs-follow-another-mods-since-112) · [resting pose and female body](#resting-pose-and-female-body) ·
+[sliders](#sliders) · [springs](#springs) · [tuning them in the game](#tune-springs-while-the-game-runs-since-105) ·
+[an add-on that follows](#an-add-on-whose-springs-follow-another-mods-since-105) · [resting pose and female body](#resting-pose-and-female-body) ·
 [replace a game model](#replace-one-of-the-games-own-models) · [C#](#the-same-in-c) ·
 [when something is wrong](#when-something-is-wrong) · [limits](#limits)
 
@@ -261,7 +261,7 @@ use `SetSpringStrength`, which changes only your set. Client only, and gone when
 _ = CharacterBones.SetSpringStrength("ear-bones", 0.5f);    // half as far; 0 switches them off
 ```
 
-## Tune springs while the game runs (since 1.1.2)
+## Tune springs while the game runs (since 1.0.5)
 
 Not yet seen in a real game. `CharacterBones.SetSpringTuning` changes how your bones spring while somebody plays: stiffer, bouncier,
 with more lean. The numbers **multiply** the ones in your bone set, so 1 is always "as I made it". Nothing is cooked again, and the
@@ -331,9 +331,9 @@ The player finds the two sliders in Kiln's menu, **Settings**, on the page of yo
 - It lasts until your mod unloads, and only on this PC: that is why the example sets it in `OnLoad`. There it returns false when the
   set comes from your `blocks/*.json` or `cook.json`, which are read a moment later. It is kept and counts once the set is there.
 - You can only tune sets of your own mod. The player's `graphics.springStrength` still lies on top.
-- Your mod needs `"kiln": ">=1.1.2"` in its `dependencies`.
+- Your mod needs `"kiln": ">=1.0.5"` in its `dependencies`.
 
-## An add-on whose springs follow another mod's (since 1.1.2)
+## An add-on whose springs follow another mod's (since 1.0.5)
 
 Not yet seen in a real game. A model is always cooked on a bone set of its own mod. So earrings for the elf ears above, made by
 somebody else, have a set of their own with the same two bones and the same springs. They swing together, until Elf Ears or its player
@@ -372,7 +372,7 @@ With `followSprings` your set says whose springs it goes with: `"<mod id>:<set>"
 - A set can only follow one that follows none. In a longer row the one at the end springs as made, and `kiln.log` says so.
 - Nobody can change a set that doesn't ask for it.
 - `CharacterBones.Sets` gives it back as `FollowSprings`; in C# the field of `BoneSetBlock` has the same name.
-- Your mod needs `"kiln": ">=1.1.2"` in its `dependencies`: an older Kiln refuses the set
+- Your mod needs `"kiln": ">=1.0.5"` in its `dependencies`: an older Kiln refuses the set
   ([KL338](lint.md#kl338-spring-kiln) says so).
 
 ## Resting pose and female body
@@ -426,7 +426,7 @@ foreach (var set in CharacterBones.Sets)
 - The cook doesn't read code. A set that is only in C# also needs its step in `assets/cook.json`
   ([bone sets](character-bones.md#cooking)).
 - `CharacterBones.Sets` gives it all back, with every default filled in: `FollowingBones`, `AdjustableBones`, `Springs`,
-  `FemaleSprings` and, since 1.1.2, `FollowSprings`.
+  `FemaleSprings` and, since 1.0.5, `FollowSprings`.
 
 ## When something is wrong
 

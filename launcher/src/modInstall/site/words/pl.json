@@ -164,7 +164,7 @@
     },
     "updates": "Aktualizuje też:",
     "also": "Instaluje też:",
-    "neededBy": "wymaga: {by}",
+    "neededBy": "wymagany przez: {by}",
     "partOf": "razem z: {by}",
     "leaves": "Nie jest już częścią, więc zniknie z profilu: {names}",
     "leavesServer": "Nie jest już częścią, więc zniknie z serwera: {names}",
@@ -185,7 +185,24 @@
     "serverStaged": "Serwer działa dalej. Zacznie działać po następnym restarcie.",
     "working": "Instalowanie…",
     "done": "Zainstalowano {name}",
+    "linked": "{name}: aktualizacje pochodzą teraz z kiln.nexus",
     "failed": "Nic nie zainstalowano",
+    "optional": {
+      "title": "Pliki opcjonalne",
+      "needs": "Wymaga: {names}",
+      "github": "Zastąpi {name} {version} z GitHuba.",
+      "nexus": "Zastąpi {name} {version} z Nexus Mods.",
+      "file": "Zastąpi {name} {version} z pliku.",
+      "newerKiln": "Wymaga nowszego Kiln.",
+      "olderKiln": "Zrobiony dla starszego Kiln.",
+      "byHand": "Na stronie moda jest więcej plików do ręcznego pobrania.",
+      "unknown": "Nie udało się teraz sprawdzić plików opcjonalnych.",
+      "menu": "Pliki opcjonalne…",
+      "done": "Zmieniono pliki opcjonalne: {name}",
+      "differ": "Nie wszędzie: {names}. Każde miejsce zachowa swoje pliki, dopóki nie zmienisz zaznaczenia. Potem zaznaczenia obowiązują we wszystkich miejscach.",
+      "goes": "Usunie: {names}",
+      "stay": "Pliki opcjonalne pozostaną tu bez zmian."
+    },
     "pickOne": "Wybierz co najmniej jedno miejsce.",
     "multi": {
       "installIn": {

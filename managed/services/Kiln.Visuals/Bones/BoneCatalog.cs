@@ -62,7 +62,7 @@ public sealed class BoneSetInfo
     public IReadOnlyList<SpringInfo> FemaleSprings { get; }
     /// <summary>The full name (<c>mod:set</c>) of the set whose <see cref="CharacterBones.SetSpringTuning"/> and
     /// <see cref="CharacterBones.SetSpringStrength"/> count for this one's springs too, as its block says. Null: it follows none. The other set
-    /// needn't be there: this one then springs as it was made. Since 1.1.2, not yet seen in a real game.</summary>
+    /// needn't be there: this one then springs as it was made. Since 1.0.5, not yet seen in a real game.</summary>
     public string? FollowSprings { get; }
     /// <summary>The set's name as players read it, never empty.</summary>
     public string DisplayName { get; }

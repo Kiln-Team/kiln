@@ -76,7 +76,7 @@ typedef struct KilnOwnBonesShape {
     float scale[3];    /* factors, each above 0 and at most 1000 */
 } KilnOwnBonesShape;
 
-/* What the cooked numbers of a set's springs are multiplied by (since 1.1.2): 1 leaves one as it is. Each from 0 to 100. A spring's
+/* What the cooked numbers of a set's springs are multiplied by (since 1.0.5): 1 leaves one as it is. Each from 0 to 100. A spring's
  * numbers stay within the ranges a cooked one may have (docs/re/bone-layer.md), and its limits are never changed. C#'s SpringTuning
  * takes less on purpose: a strength to 4, stiffness and damping from 0.1 to 10, the others to 10. */
 typedef struct KilnOwnBonesTuning {
@@ -157,7 +157,7 @@ typedef struct KilnOwnBonesApi {
     /* How strongly a set's springs move its bones: 0 (not at all) to 4; 1 is what the mod made, and what a set nobody set has.
      * set 0: every set, on top of a set's own strength (the player's setting). A change is gone over to in 0.15 s. */
     KilnResult (KILN_CALL* set_spring_strength)(KilnOwner owner, uint32_t set, float strength);
-    /* Since 1.1.2; callers check header.size as for set_player_rest.
+    /* Since 1.0.5; callers check header.size as for set_player_rest.
      * How this owner tunes the springs of one set, for every character and preview, from the next step on (count 0: as cooked); gone
      * over to like the strength. The set needn't be there yet. KILN_ERR_INVALID_ARGUMENT: set 0, more than 154 rows, a row_size
      * smaller than sizeof(KilnOwnBonesTuning), or a row that is not as KilnOwnBonesTuning says. */

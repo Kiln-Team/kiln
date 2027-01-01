@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! The switched-off mods a world needs, for the question before Play (since 1.1.2).
+//! The switched-off mods a world needs, for the question before Play (since 1.0.5).
 //!
 //! Two things have to agree before a mod is named. Kiln's record of exactly this save (`missing-gamedata` of
 //! `kiln.gamedata`, Kiln.Content's GameDataMissing.Placed.cs) says which mod each placeable thing came from: every one

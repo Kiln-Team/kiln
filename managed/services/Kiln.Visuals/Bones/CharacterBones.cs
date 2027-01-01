@@ -312,7 +312,7 @@ public static class CharacterBones
     /// made again, the strength too. Change one number with
     /// <c>GetSpringTuning("tail") with { Damping = 0.5f }</c>. For a mod's own setting: it is not saved, so set it in <c>OnLoad</c>. Sets of
     /// other mods that say they follow this one (<see cref="BoneSetInfo.FollowSprings"/>) take it over, each bone's for their bone of the same
-    /// name; a set that follows another keeps what is said for it here for the time that one isn't there. Client. Since 1.1.2, not yet seen in
+    /// name; a set that follows another keeps what is said for it here for the time that one isn't there. Client. Since 1.0.5, not yet seen in
     /// a real game.</summary>
     /// <param name="set">The set's name in the calling mod, or its full name <c>mod:set</c>.</param>
     /// <param name="tuning">What the set's own numbers are multiplied by: <c>new SpringTuning { Stiffness = 1.5f }</c>.</param>
@@ -339,7 +339,7 @@ public static class CharacterBones
     /// <summary>How a set's springs are tuned on this PC, or one bone's besides: <see cref="SetSpringTuning"/>'s last word with
     /// <see cref="SetSpringStrength"/>'s in it, all 1 when nobody said anything. Never null. Of a set that follows another one
     /// (<see cref="BoneSetInfo.FollowSprings"/>) it is that one's, while it is there. The player's own
-    /// <see cref="PlayerSpringStrength"/> is not in it. Client. Since 1.1.2, not yet seen in a real game.</summary>
+    /// <see cref="PlayerSpringStrength"/> is not in it. Client. Since 1.0.5, not yet seen in a real game.</summary>
     /// <param name="set">The set's full name <c>mod:set</c>, or its name in the calling mod.</param>
     /// <param name="bone">One bone: what was said for it alone, without the set's. Null: the whole set.</param>
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
@@ -351,7 +351,7 @@ public static class CharacterBones
     }
 
     /// <summary>Takes the tuning of one of the calling mod's own sets back: the set, with each of its bones, springs as made again, at
-    /// strength 1. With <paramref name="bone"/>: only what was said for that bone. Client. Since 1.1.2, not yet seen in a real game.</summary>
+    /// strength 1. With <paramref name="bone"/>: only what was said for that bone. Client. Since 1.0.5, not yet seen in a real game.</summary>
     /// <param name="set">The set's name in the calling mod, or its full name <c>mod:set</c>.</param>
     /// <param name="bone">One bone. Null: the set and all its bones.</param>
     /// <exception cref="InvalidOperationException">On a dedicated server, or outside mod code.</exception>

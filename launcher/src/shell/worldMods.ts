@@ -1,4 +1,4 @@
-// Before Play: a mod the player's world has things from is switched off (since 1.1.2). One question, with the mods'
+// Before Play: a mod the player's world has things from is switched off (since 1.0.5). One question, with the mods'
 // names: Switch on and play, Play anyway, or Cancel. Which mods a world needs, the backend answers
 // (kiln_manage::saves::world_mods): only what stands in the world and what Kiln noted at that save; about a world it
 // knows nothing of, nothing. Only a start with the profile asks: one without mods has its own note. Nothing here ever

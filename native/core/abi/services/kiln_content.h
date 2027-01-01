@@ -268,7 +268,7 @@ typedef struct KilnContentApi {
     KilnResult(KILN_CALL* reload_packs)(void);
     /* JSON report of the last data-pack application: generation, packs, errors, conflicts, skipped, and setApart (the mods a
      * pack of which threw while it applied: [{"mod", "file", "reason", "previous"}], previous = their packs from before apply
-     * again). Since 1.1 also restartRequired, when there is any: the parts of clones that a definition changed after they were
+     * again). Since 1.0.5 also restartRequired, when there is any: the parts of clones that a definition changed after they were
      * built, as of this call: [{"mod", "section", "name", "what", "reason"}]. NUL-terminated, cut at cap (*out_len: the whole length). */
     KilnResult(KILN_CALL* report)(char* buffer, size_t cap, size_t* out_len);
 

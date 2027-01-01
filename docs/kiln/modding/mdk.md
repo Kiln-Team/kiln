@@ -66,7 +66,7 @@ copied); copies NuGet dependencies next to the mod (they load into the mod's own
 | `KilnPackExclude` | `assets/cooked/**` | globs KilnPack leaves out, relative to the mod folder. Cooked files are made from the player's own game, so they never ship. A list of your own replaces the default: write `assets/cooked/**` in it too. Since 0.2.0-dev.33.34 the pack stops with [KILN047](analyzers.md) where a list lets one through that holds a part of the game's own models |
 | `KilnAnalyzers` | true | false: no KILN1xx analyzers ([analyzers.md](analyzers.md)) |
 | `KilnGameIds` | `Items;Perks;Buffs;Skills;Workshops;Materials` | game-id constants generated from the local catalog; `All`, `None` ([catalogs.md](catalogs.md)) |
-| `KilnGameIdsKeepUnused` | false | since 1.1.1 a build writes only the game ids the source uses; true: all of them, for reflection ([catalogs.md](catalogs.md#c-kilngameids-intellisense-for-game-ids)) |
+| `KilnGameIdsKeepUnused` | false | since 1.0.5 a build writes only the game ids the source uses; true: all of them, for reflection ([catalogs.md](catalogs.md#c-kilngameids-intellisense-for-game-ids)) |
 | `KilnBake`, `KilnBakeSteps` | true when `KilnServices` names Quests, Skills, Blocks or Vfx; 10 | bake what the code defines (quests, game-tree nodes, VFX, materials) into the mod, so the first start has it ([baked.md](baked.md)); false: no bake |
 | `KilnCatalog`, `KilnCatalogSide` | `$KILN_CATALOG`, else `<data>/catalog`; server for `KilnSide` server, otherwise client | which catalog file `KilnGameIds` reads |
 

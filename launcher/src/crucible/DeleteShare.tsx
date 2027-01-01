@@ -1,4 +1,4 @@
-// "Delete the shared pack" (since 1.1.2), wherever the launcher shows the link and code of a pack shared from here: a
+// "Delete the shared pack" (since 1.0.5), wherever the launcher shows the link and code of a pack shared from here: a
 // profile's (Share.tsx, DeckCrucible.tsx), a server's (ServerPlayersPack.tsx) and one published from Pack Studio
 // (PublishTab.tsx). Asks first, says why when Crucible did not do it, and stays open then to be tried again. The engine
 // (kiln_manage::crucible::delete) forgets the share only once the pack is gone. A share that still uploads is stopped

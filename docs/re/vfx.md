@@ -1151,7 +1151,7 @@ Addresses are RVAs of client 27410447 (exe `189a2b13…`); the six builds from 2
 
 kiln.vfx (`texture_pool.h`, `texture_pool_hook.cpp`) hooks the constructor once mods bring effect textures, and only for the
 effects' call puts a pool size into the config that holds the mods' textures too; the game's own value is back in it right after
-the call. When the game cannot allocate that pool, the call is made once more with the game's own. Since 1.1.1
+the call. When the game cannot allocate that pool, the call is made once more with the game's own. Since 1.0.5
 it also hooks the routine that makes one texture and lets idle effects of mods make room when one finds none (`texture_turns.h`, sigdb feature
 `vfx.texture_turns`; [effect-pictures.md](effect-pictures.md) §3). Nothing of this was seen in a running game yet.
 

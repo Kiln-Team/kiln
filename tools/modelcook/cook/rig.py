@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Bones of a mod's own that follow the body's proportions, take a character's own shape, or swing on a spring: the block
 fields "followProportions", "adjustable", "bones" and "springs" of a bone set, and the KRG1 block they become in <set>.kbones.
-Since 0.2.0-dev.33.46 (mod API 0.2.86). Since 1.1.2 "followSprings": the set of another mod whose tuning its springs take over.
+Since 0.2.0-dev.33.46 (mod API 0.2.86). Since 1.0.5 "followSprings": the set of another mod whose tuning its springs take over.
 
 SETTINGS is the one table of a spring's numbers: their order in the file, their ranges and defaults. The same table stands in
 managed/services/Kiln.Blocks/Items/BoneRig.cs, native/services/visuals/strand_file_core.h and schema/kiln-blocks.schema.json,
@@ -9,8 +9,8 @@ and the tests hold them together. docs/re/bone-layer.md describes the file.
 
 KRG1, little-endian, after the names of a KBN1 and after its KST1 when there is one:
   char[4] "KRG1"; u16 version 1; u16 spring solver 1; u32 payload bytes; then the payload:
-  u16 bodies (1 or 2); u16 0; u32 flags (1: the bind pose, the female rest and the routes are here, which is so without a KST1; 2, since 1.1.2: the
-  name of the set its springs follow is at the end, and a Kiln before 1.1.2 refuses the file);
+  u16 bodies (1 or 2); u16 0; u32 flags (1: the bind pose, the female rest and the routes are here, which is so without a KST1; 2, since 1.0.5: the
+  name of the set its springs follow is at the end, and a Kiln before 1.0.5 refuses the file);
   u32 routes; u32 0; u8 flags of each own bone (1: follows, 2: adjustable), zeros to a multiple of 4;
   with flag 1: own x { f32 turn[4], place[3] } the bind pose, and once more for a female body's rest;
   bodies x { u16 springs; u16 0; springs x { u16 joint; u16 settings; u32 flags (1: scaleWithBoneSize); f32 settings[] } };

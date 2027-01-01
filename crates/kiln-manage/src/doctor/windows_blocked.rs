@@ -1,4 +1,4 @@
-//! Files Windows did not let the game load (since 1.1.2). An Application Control policy (Smart App Control, or a rule of whoever
+//! Files Windows did not let the game load (since 1.0.5). An Application Control policy (Smart App Control, or a rule of whoever
 //! manages the PC) refuses a program file it does not trust with error 4551, and whoever wanted to load it writes that down:
 //! - ShroudForge, in its own log and through Kiln's in kiln.log: `... dll=\\?\C:\...\mods\x\bin\x.dll error=Windows could not load
 //!   the native DLL: An Application Control policy has blocked this file. (os error 4551)` (Windows' words are in its language);
@@ -149,7 +149,7 @@ mod tests {
             r"[W 10:00:01.143] [kiln] late: kiln\x.dll failed to load (error 126)",
             r"[W 10:00:01.143] [kiln] late: kiln\x.dll failed to load (error 45510)",
             r"[I 10:00:01.143] [mod:x] took 4551 ms for x.dll",
-            r"its DLL did not load (Windows error 4551)", // (an EMF mod's before 1.1.2)
+            r"its DLL did not load (Windows error 4551)", // (an EMF mod's before 1.0.5)
             r"[I 10:00:01.143] [mod:x] x.dll: 12 tables (4551)",
         ] {
             assert_eq!(blocked_file(line, game), None, "{line}");
@@ -173,13 +173,13 @@ mod tests {
             std::fs::write(p, text).unwrap();
         };
         put("kiln/logs/kiln.log", concat!(
-            "[I 09:00:00.000] [kiln] Kiln 1.1.2 starting\n",
+            "[I 09:00:00.000] [kiln] Kiln 1.0.5 starting\n",
             "[W 09:00:01.000] [kiln] late: old.dll failed to load (error 4551)\n",
-            "[I 10:00:00.000] [kiln] Kiln 1.1.2 starting\n",
+            "[I 10:00:00.000] [kiln] Kiln 1.0.5 starting\n",
             "[E 10:00:01.000] [early:kiln-shroudforge.dll] [sf] dll=C:\\Else\\harvest.dll error=x (os error 4551)\n"));
         assert_eq!(files(game), ["harvest.dll"]);
 
-        put("kiln/state/boot.json", r#"{"format":2,"kiln":"1.1.2","pid":7,"started":"2026-01-05T10:00:00Z",
+        put("kiln/state/boot.json", r#"{"format":2,"kiln":"1.0.5","pid":7,"started":"2026-01-05T10:00:00Z",
             "written":"2026-01-05T10:00:20Z","side":"client","hooks":true,"profile":{"mode":"active","id":"p1"}}"#);
         put("shroudforge/logs/shroudforge-client.log", concat!(
             "[E 2026-01-04 10:00:01,140 UTC] [dll_manager] dll=C:\\Else\\yesterday.dll error=x (os error 4551)\n",

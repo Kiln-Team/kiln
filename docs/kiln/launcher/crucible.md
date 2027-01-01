@@ -328,7 +328,7 @@ mirror of its mod folders and its settings from the copy `rented::ops::players_s
 (read only; of `enshrouded_server.json` only `gameSettings` is kept on this PC); `crucible_share_server` reads them
 again first ([servers.md](servers.md), modpack).
 
-## Delete a shared pack (since 1.1.2)
+## Delete a shared pack (since 1.0.5)
 `crucible::delete` (`crates/kiln-manage/src/crucible/delete.rs`), Tauri `crucible_unshare`, the window
 `launcher/src/crucible/DeleteShare.tsx`. The site knows two kinds of owner, fixed when the pack was shared:
 
@@ -470,7 +470,7 @@ Tauri commands (launcher/src-tauri/src/commands/pack.rs; the network side is "Th
 | `crucible_server_put` (task) | `serverId, versionId, consent, answers?` | `ServerInstallResult` (0.2.0-dev.32.37) | `crucible::put_on_server` |
 | `server_players_pack`, `server_players_pack_set` | `serverId[, clientMods]` | `players_pack::Plan`, `Setup` (0.2.0-dev.32.37) | `server::players_pack` |
 | `crucible_share_server` (task), `crucible_server_shared` | `serverId[, title]` | `ShareResult`, `SharedState \| null` (0.2.0-dev.32.37) | `crucible::share_server`, `shared_server` |
-| `crucible_unshare` | `place` ({profile}, {server} or {studio}: an id), `pack` (its id), `visibility` | `Deleted {deleted}` (since 1.1.2) | `crucible::delete::delete_shared`, `delete_published` |
+| `crucible_unshare` | `place` ({profile}, {server} or {studio}: an id), `pack` (its id), `visibility` | `Deleted {deleted}` (since 1.0.5) | `crucible::delete::delete_shared`, `delete_published` |
 
 Routing a dropped zip: `pack::peek_format(path)` is 1 (the server modpack consent) or 2 (the pack preview).
 

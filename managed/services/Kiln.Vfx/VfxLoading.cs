@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Vfx.Prepare, Vfx.LoadInfo and VfxUsage.Pictures (since 1.1.1): when an effect is loaded, and what the effects' textures take on this
+// Vfx.Prepare, Vfx.LoadInfo and VfxUsage.Pictures (since 1.0.5): when an effect is loaded, and what the effects' textures take on this
 // client (kiln_vfx.h prepare, load_info, picture_use; docs/kiln/services/vfx.md "Is it loaded?").
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 
 namespace Kiln;
 
-/// <summary>Where an effect's textures and data are (<see cref="VfxLoadInfo.State"/>). Since 1.1.1.</summary>
+/// <summary>Where an effect's textures and data are (<see cref="VfxLoadInfo.State"/>). Since 1.0.5.</summary>
 public enum VfxLoadState
 {
     /// <summary>Not in graphics memory. Its next play loads it and starts a few frames late.</summary>
@@ -18,7 +18,7 @@ public enum VfxLoadState
     Loaded,
 }
 
-/// <summary>Whether an effect is loaded on this client, and what keeps it so (<see cref="Vfx.LoadInfo"/>). Since 1.1.1.</summary>
+/// <summary>Whether an effect is loaded on this client, and what keeps it so (<see cref="Vfx.LoadInfo"/>). Since 1.0.5.</summary>
 public readonly record struct VfxLoadInfo
 {
     /// <summary>Where it is now. An effect nobody plays or keeps can stay loaded for a long time, until another needs the room.</summary>
@@ -39,7 +39,7 @@ public readonly record struct VfxLoadInfo
     public long? PictureBytes { get; init; }
 }
 
-/// <summary>The game's effect texture pool on this client (<see cref="VfxUsage.Pictures"/>). Since 1.1.1.</summary>
+/// <summary>The game's effect texture pool on this client (<see cref="VfxUsage.Pictures"/>). Since 1.0.5.</summary>
 public readonly record struct VfxPictureUse
 {
     /// <summary>How large the pool is, in bytes. The game's own effects use it too.</summary>
@@ -70,7 +70,7 @@ public static unsafe partial class Vfx
     /// raises the staff, not when the spell lands. It matters for an effect that is not kept anyway (<see cref="VfxLoadInfo.Held"/>). When
     /// the time is over it stays until another effect needs the room. Calling again starts the time again, 0 takes it back. Ends when your mod unloads or
     /// the world closes. It asks for room as a play does: where what plays takes all of it, nothing loads. Read it back with
-    /// <see cref="LoadInfo"/>. This game client only: a server answers false. Since 1.1.1.</summary>
+    /// <see cref="LoadInfo"/>. This game client only: a server answers false. Since 1.0.5.</summary>
     /// <param name="vfx">The effect.</param>
     /// <param name="seconds">0 to 600.</param>
     /// <returns>True: taken (a game name that is not looked up yet waits for that). False: on a server, seconds out of range, an effect the
@@ -95,7 +95,7 @@ public static unsafe partial class Vfx
 
     /// <summary>Whether an effect is loaded on this client, what keeps it so and what its textures take. Null on a server, for an effect the
     /// game doesn't have (or a game name not looked up yet), before the game has set its effects up, and on a game build where Kiln can't read it
-    /// (<c>Capabilities.Why("vfx.texture_turns")</c>). Since 1.1.1.</summary>
+    /// (<c>Capabilities.Why("vfx.texture_turns")</c>). Since 1.0.5.</summary>
     /// <seealso cref="Prepare"/>
     [AnyThread, ClientOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static VfxLoadInfo? LoadInfo(VfxId vfx)
@@ -157,7 +157,7 @@ internal static unsafe partial class VfxNative
         public uint Slots, SlotsUsed;
     }
 
-    /// <summary>The table with what 1.1.1 appended (kiln_vfx.h).</summary>
+    /// <summary>The table with what 1.0.5 appended (kiln_vfx.h).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct LoadingTable
     {
@@ -167,7 +167,7 @@ internal static unsafe partial class VfxNative
         public delegate* unmanaged[Cdecl]<PictureAnswer*, int> PictureUse;
     }
 
-    /// <summary>The same table, or null: no kiln.vfx here, or one older than 1.1.1.</summary>
+    /// <summary>The same table, or null: no kiln.vfx here, or one older than 1.0.5.</summary>
     public static LoadingTable* Loading
     {
         get

@@ -53,7 +53,7 @@ public sealed record BoneSetBlock : IBlock
     /// says with <see cref="CharacterBones.SetSpringTuning"/> and <see cref="CharacterBones.SetSpringStrength"/> then counts for this set's
     /// <see cref="Springs"/> too, for the whole set and for each bone of the same name, as soon as it is said. While that set isn't there these
     /// springs are as they were made, and nothing is wrong. Both keep their own bones and springs. A set can only follow one that follows none. Null:
-    /// it follows none. Since 1.1.2, not yet seen in a real game.</summary>
+    /// it follows none. Since 1.0.5, not yet seen in a real game.</summary>
     public string? FollowSprings { get; init; }
 
     /// <summary>Optional glTF or GLB file in the mod's folder holding the resting pose of the set's own bones (no mesh needed; only for

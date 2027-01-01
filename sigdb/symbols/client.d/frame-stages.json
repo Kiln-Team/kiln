@@ -3,38 +3,8 @@
   "side": "client",
   "comment": "Primary frame reads. MIT, Copyright (c) 2026 GreeneyeDS (Town Portals 2.0.14) and Greeneye0 (The Worst Map Mod 1.4.7). The client's own call supplies [client + preview/client.ready] as the scene. Compare it and the live camera world at entry. Never adopt the first view by order. Two witnesses for each attachment, plus the exact four-way predicate used by the scene caller after PassRecord. No function is invoked through these patterns.",
   "symbols": {
-    "render/PostUpscale": {
-      "comment": "Glow, colour table, tone curve and encoding, then FXAA and sharpening: (pass scope, post object, description). The description begins with the image it leaves the picture in.",
-      "find": [
-        {"pattern": "48 8B C4 48 89 58 20 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 ?? ?? FF FF 48 81 EC ?? ?? 00 00 48 8B 72 18 4C 8B E9 48 8B 0A 4C 8B FA 0F 29 70 B8 4D 8B F0"}
-      ]
-    },
-    "@stages/FinishedCall": {
-      "comment": "SceneRender's call of render/PostUpscale, the only one.",
-      "find": [
-        {"pattern": "8B 43 10 C1 E8 13 24 01 88 85 ?? ?? 00 00 0F B7 87 ?? ?? 00 00 66 0F 6E C0 0F 5B C0 F3 0F 11 85 ?? ?? 00 00 0F 10 8B ?? ?? 00 00 0F 11 8D ?? ?? 00 00 E8 {render/PostUpscale:rel32}"}
-      ]
-    },
-    "@stages/FinishedTarget": {
-      "comment": "The target at +0 and the second image at +16 of the description change places when one of FXAA and sharpening runs, so the last step always writes the target.",
-      "find": [
-        {"scope": {"symbol": "render/PostUpscale", "size": 512}, "pattern": "41 0F 10 06 41 0F B6 46 ?? 0F 29 45 ?? 41 0F 10 46 10 0F 29 45 ?? 41 38 46 ?? 74 0C 41 0F 10 0E"}
-      ]
-    },
-    "@stages/FinishedEncoding": {
-      "comment": "How the picture is encoded: 0 SDR, 1 and 2 HDR.",
-      "find": [
-        {"scope": {"symbol": "render/PostUpscale", "size": 1024}, "pattern": "41 0F B6 4E {stages/finished.encoding:d8} 45 33 E4 F3 44 0F 10 05"}
-      ]
-    },
-    "@stages/FinishedEncodingAgain": {
-      "comment": "The second, independent read of the encoding, before the choice of the output's shader flags.",
-      "find": [
-        {"scope": {"symbol": "render/PostUpscale", "size": 2048}, "pattern": "41 0F B6 4E {stages/finished.encoding:d8} 44 0F 28 F0 0F C6 FF AA 0B D8"}
-      ]
-    },
     "@stages/WaterCall": {
-      "comment": "SceneRender's call of render/PreWater (since 1.1.2). The description at r8 begins with the scene's depth ([rbp+0x50] on 27410447), the half-size one follows. The scope in rcx lies in the caller's stack frame, and so does the offset of @stages/Jitter: that is the way from one to the other.",
+      "comment": "SceneRender's call of render/PreWater (since 1.0.5). The description at r8 begins with the scene's depth ([rbp+0x50] on 27410447), the half-size one follows. The scope in rcx lies in the caller's stack frame, and so does the offset of @stages/Jitter: that is the way from one to the other.",
       "find": [
         {"pattern": "0F 28 45 50 4C 8D 85 ?? ?? 00 00 48 8B 44 24 58 48 8D 8D {stages/scene.scope:d32} 0F 11 85 ?? ?? 00 00 0F 10 8B ?? ?? 00 00 0F 11 8D ?? ?? 00 00 48 8B 90 ?? ?? ?? 00 E8 {render/PreWater:rel32}"}
       ]
@@ -107,7 +77,6 @@
     "stages/view.aa": {"min_votes": 2},
     "stages/view.colour": {"min_votes": 2},
     "stages/view.output": {"min_votes": 2},
-    "stages/finished.encoding": {"min_votes": 2},
     "stages/scene.scope": {"min_votes": 1},
     "stages/scene.jitter": {"min_votes": 2}
   },
