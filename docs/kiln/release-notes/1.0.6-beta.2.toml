@@ -1,0 +1,21 @@
+schema   = 1
+version  = "1.0.6-beta.2"
+api      = "1.0.5"
+channels = ["beta"]
+sdk_site = true
+headline = "More room for the materials of mods, so their models should no longer stay invisible. Back up your worlds before testing."
+summary  = "A small beta update: twice as much room for the materials of models when your mods need it, and Browse shows Installed for mods from anywhere. Mod API 1.0.5."
+hold     = ""
+
+[nexus]
+banner = ""
+files  = []
+
+[build]
+nexus = "off"
+after = "0.2.0-dev.33.47"
+
+[[sign_off]]
+name     = "the server labs and the one full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]
