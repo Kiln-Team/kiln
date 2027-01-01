@@ -200,10 +200,10 @@
         "other": "Fehlgeschlagen bei {count} Zielen"
       },
       "alreadyHead": "Schon vorhanden",
-      "asksHead": "Hat zuerst eine Frage",
+      "asksHead": "Erst eine Frage",
       "skippedHead": "Nicht installiert",
       "changed": "Hier hat sich etwas geändert, deshalb wurde nichts installiert.",
-      "lookAgain": "Nochmal ansehen",
+      "lookAgain": "Erneut ansehen",
       "serverAsks": "Heruntergeladen. Vorher gibt es noch eine Frage.",
       "installed": "Installiert",
       "undone": "Rückgängig gemacht",

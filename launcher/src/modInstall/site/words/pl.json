@@ -216,7 +216,7 @@
         "other": "Nie udało się w {count} miejscach"
       },
       "alreadyHead": "Już tu jest",
-      "asksHead": "Najpierw ma pytanie",
+      "asksHead": "Najpierw pytanie",
       "skippedHead": "Nie zainstalowano",
       "changed": "Coś się tutaj zmieniło, więc nic nie zainstalowano.",
       "lookAgain": "Sprawdź ponownie",
@@ -230,7 +230,7 @@
         "many": "Zainstalowano {name} w {count} miejscach",
         "other": "Zainstalowano {name} w {count} miejscach"
       },
-      "partialToast": "{name}: zainstalowano w {done}, błąd w {failed}"
+      "partialToast": "{name}: zainstalowano — {done}, błąd — {failed}"
     },
     "progress": {
       "waiting": "Oczekiwanie na inną instalację",
