@@ -3,7 +3,8 @@
 //! - ShroudForge, in its own log and through Kiln's in kiln.log: `... dll=\\?\C:\...\mods\x\bin\x.dll error=Windows could not load
 //!   the native DLL: An Application Control policy has blocked this file. (os error 4551)` (Windows' words are in its language);
 //! - Greeneye Loader, in `greeneye/loader.log`: `x 1.0: could not load C:\...\greeneye\x\x.dll (error 4551)`;
-//! - Kiln, in kiln.log and proxy.log: `kiln\x.dll failed to load (error 4551)`, `early plugin x.dll: LoadLibrary failed (4551)`.
+//! - Kiln, in kiln.log and proxy.log: `kiln\x.dll failed to load (error 4551)`, `early plugin x.dll: LoadLibrary failed (4551)`, of an
+//!   EMF mod `x 1.0: its DLL x.dll did not load (Windows error 4551)`.
 //!
 //! The check names the files of the last start. Nothing here changes a protection, and no step tells the player to.
 
@@ -14,7 +15,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// How a line gives the error: a number, or what .NET makes of it.
-const MARKS: [&str; 3] = ["error 4551", "(4551)", "0x800711c7"];
+const MARKS: [&str; 3] = ["error 4551", "failed (4551)", "0x800711c7"];
 /// Files are loaded at the start of a session: a long one's kiln.log is read from further back than for the other checks.
 const LOG_MAX: u64 = 16 << 20;
 /// Names shown at most.
@@ -138,6 +139,7 @@ mod tests {
             (r"[10:00:01.639] My Mod 1.0.1: could not load d:\steam games (x86)\enshrouded\greeneye\my-mod\my-mod.dll (error 4551)", "greeneye/my-mod/my-mod.dll"),
             (r"[W 10:00:01.143] [kiln] late: kiln\x.dll failed to load (error 4551)", "x.dll"),
             (r"[E 10:00:01.143] [kiln] early plugin kiln-x.dll: LoadLibrary failed (4551)", "kiln-x.dll"),
+            (r"[E 10:00:01.143] [emf:my-mod] my-mod 1.0.1: its DLL harvest.dll did not load (Windows error 4551)", "harvest.dll"),
             (r"chain: chain.ini [chain]: ..\helper.dll failed to load (error 4551)", "helper.dll"),
             (r"Could not load file or assembly 'C:\Users\Somebody\lib.dll'. Richtlinie. (0x800711C7)", "lib.dll"),
         ] {
@@ -147,7 +149,8 @@ mod tests {
             r"[W 10:00:01.143] [kiln] late: kiln\x.dll failed to load (error 126)",
             r"[W 10:00:01.143] [kiln] late: kiln\x.dll failed to load (error 45510)",
             r"[I 10:00:01.143] [mod:x] took 4551 ms for x.dll",
-            r"its DLL did not load (Windows error 4551)",
+            r"its DLL did not load (Windows error 4551)", // (an EMF mod's before 1.1.2)
+            r"[I 10:00:01.143] [mod:x] x.dll: 12 tables (4551)",
         ] {
             assert_eq!(blocked_file(line, game), None, "{line}");
         }
