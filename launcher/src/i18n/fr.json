@@ -10905,6 +10905,14 @@
         "texture": "La première laissée de côté : {texture}.",
         "mods": "Mods avec le plus de textures d’effets : {mods}."
       },
+      "streamed-textures": {
+        "title": "Certaines textures de mods apparaissent unies : le jeu ne peut pas en contenir davantage",
+        "text": "Vos mods apportent plus de textures que le jeu ne peut en contenir ({over} en trop). Pour que le jeu puisse démarrer, Kiln affiche à leur place des textures unies du jeu.",
+        "replaced": "Textures remplacées, sur le total de chaque mod : {mods}.",
+        "stopsTitle": "Le jeu s’arrête au démarrage : trop de textures",
+        "stops": "Vos mods apportent plus de textures que le jeu ne peut en contenir ({over} en trop), et Kiln n’a pas pu leur faire de la place.",
+        "biggest": "Mods avec le plus de textures : {mods}."
+      },
       "effect-data": {
         "title": "Effets invisibles : plus de place pour leurs données",
         "text": "Le jeu garde les données de tous les effets chargés dans un seul bloc de mémoire graphique, et elles n’ont pas toutes tenu. Certains effets, du jeu ou d’un mod, restent invisibles.",
@@ -11000,6 +11008,10 @@
       "program-room": "Si kiln/config/content.json contient \"expandedRoom\": false, mettez true à la place.\nMettez à jour Kiln et vos mods, puis relancez le jeu.\nSi des sorts ou des bonus ne font toujours rien, envoyez un rapport d’assistance depuis Kiln pour que nous voyions pourquoi.",
       "windows-blocked": "Regardez s'il existe une version plus récente du mod auquel appartient le fichier, et mettez-le à jour.\nSi Windows bloque aussi cette version, donnez le nom du fichier à l'auteur du mod. Si c'est un fichier de Kiln lui-même, envoyez-nous un rapport d'assistance depuis Kiln.\nSi quelqu'un d'autre s'occupe de ce PC, demandez-lui.",
       "effect-textures": "Vous n’avez rien à faire : un effet laissé de côté peut s’afficher la prochaine fois qu’il est joué.\nMettez vos mods à jour : une version plus récente utilise peut-être des textures plus petites.\nSi des effets restent invisibles, relancez le jeu. Si cela ne suffit pas, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
+      "streamed-textures": {
+        "plain": "Pour retrouver les textures, désactivez quelques mods qui ont beaucoup de textures.\nUn monde chargé sans un mod perd les objets que ce mod a ajoutés : faites d’abord une copie de votre monde.",
+        "stops": "Désactivez quelques mods qui ont beaucoup de textures, puis relancez le jeu.\nUn monde chargé sans un mod perd les objets que ce mod a ajoutés : faites d’abord une copie de votre monde."
+      },
       "effect-data": "Fermez le jeu et relancez-le.\nMettez à jour Kiln et vos mods.\nSi des effets restent invisibles, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "missing-content": {
         "copied": "Fermez le jeu ou arrêtez le serveur. Ne continuez pas à jouer dans ce monde avant cela : la copie ne contient rien de ce qui se passe ensuite.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSur la page des sauvegardes (pour un serveur : sa page de copies de secours), restaurez la copie marquée « copie de sécurité du contenu de mods ». Elle ne remet que ce monde.\nRelancez avec Kiln.",

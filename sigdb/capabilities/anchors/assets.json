@@ -177,6 +177,12 @@
     "native/services/assets/store.cpp#store_shape_sources": [
       "ShapeSources store_shape_sources"
     ],
+    "native/services/assets/stream_limit.h#relieve": [
+      "template <class Source,"
+    ],
+    "native/services/assets/stream_limit.h#write": [
+      "inline bool write(uint8_t"
+    ],
     "native/services/assets/stream_room.cpp#missing": [
       "const char* missing()"
     ],
@@ -207,6 +213,12 @@
     "native/services/assets/stream_shapes.cpp#expand": [
       "if (!g_api->feature(str(\"assets.stream_shapes\"))"
     ],
+    "native/services/assets/stream_shapes.cpp#limit_checked": [
+      "bool limit_checked()"
+    ],
+    "native/services/assets/stream_shapes.cpp#limit_textures": [
+      "template <class Source"
+    ],
     "native/services/assets/stream_shapes.cpp#on_add": [
       "uint8_t on_add(uint8_t* table"
     ],
@@ -233,6 +245,9 @@
     ],
     "sigdb/symbols/client.d/material-places.json#assets.material_places": [
       "\"assets.material_places\": {"
+    ],
+    "sigdb/symbols/client.d/stream-limit.json#assets.stream_limit": [
+      "\"assets.stream_limit"
     ],
     "sigdb/symbols/client.d/stream-room.json#assets.stream_room": [
       "\"assets.stream_room\":"

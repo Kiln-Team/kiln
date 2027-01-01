@@ -109,9 +109,9 @@
     }
   },
   "declared": {
-    "symbols": 4303,
-    "constants": 3850,
-    "features": 723
+    "symbols": 4307,
+    "constants": 3857,
+    "features": 724
   },
   "features": {
     "abilities.attributes": true,
@@ -127,6 +127,7 @@
     "assets.material_places": true,
     "assets.resource_room": true,
     "assets.resources": true,
+    "assets.stream_limit": true,
     "assets.stream_room": true,
     "assets.stream_shape_count": true,
     "assets.stream_shapes": true,
@@ -3635,7 +3636,14 @@
     "assets/shape.rows": "0x10",
     "assets/shape.slots": "0x4000",
     "assets/shape.stride": "0xb0",
+    "assets/stream.bits": "0xf90",
+    "assets/stream.capacity": "0xf98",
+    "assets/stream.count": "0xfdc",
+    "assets/stream.keys": "0xfb0",
+    "assets/stream.map": "0xf88",
     "assets/stream.ranges": "0x4c",
+    "assets/stream.renderer": "0x130",
+    "assets/stream.values": "0xfc8",
     "assets/stream_list.blending": "0x20",
     "assets/stream_list.cards_a": "0x10",
     "assets/stream_list.cards_b": "0x68",
@@ -16564,6 +16572,29 @@
       },
       "features": {
         "visuals.strands_figure": "static"
+      }
+    },
+    "stream-limit": {
+      "level": "static",
+      "date": "2027-01-01",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@assets/StreamLimit.lookup": "static",
+        "@assets/StreamLimit.loop": "static",
+        "@assets/StreamLimit.register": "static",
+        "@assets/StreamLimit.teardown": "static"
+      },
+      "constants": {
+        "assets/stream.bits": "static",
+        "assets/stream.capacity": "static",
+        "assets/stream.count": "static",
+        "assets/stream.keys": "static",
+        "assets/stream.map": "static",
+        "assets/stream.renderer": "static",
+        "assets/stream.values": "static"
+      },
+      "features": {
+        "assets.stream_limit": "static"
       }
     },
     "stream-room": {

@@ -454,9 +454,39 @@ slots below still count different content hashes.
 | What | Room | Over it |
 |---|---|---|
 | Pbr materials | 4,096 alive at once, and the game has 3,471: 625 for all mods | A warning, and the mod loads. Once the table is full, models that need another material do not draw, whichever mod or game model it is |
-| Streamed textures | 20,479 since 1.0.6, and the game uses 14,169: about 6,310 for all mods. The game's own table holds 16,383; Kiln makes it larger at a start that needs it (not yet seen in a real game). Where it can't, 2,214 for all mods. A texture shared by materials counts once | The whole mod is refused, by name |
+| Streamed textures | 20,479 since 1.0.6, and the game uses 14,169: about 6,310 for all mods. The game's own table holds 16,383; Kiln makes it larger at a start that needs it (not yet seen in a real game). Where it can't, 2,214 for all mods. A texture shared by materials counts once | The cook refuses a mod whose own materials would take them over, whole and by name. What the cook does not count can still take a start over the limit: [then the game starts and some mods' textures show a plain one](#a-start-with-more-streamed-textures-than-the-game-holds) |
 
-For example, `vfx: built 5 Kiln material(s): Pbr 3471+4 of 4096, Grid 1 (shared pool of 128), streamed textures 14169+12 of 20479` counts four new Pbr materials and one transparent material. The log names a refused mod with `vfx: <mod>: over the game's limits, ...`. Without the refusal the textures would stop the game at boot. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.
+For example, `vfx: built 5 Kiln material(s): Pbr 3471+4 of 4096, Grid 1 (shared pool of 128), streamed textures 14169+12 of 20479` counts four new Pbr materials and one transparent material. The log names a refused mod with `vfx: <mod>: over the game's limits, ...`. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.
+
+### A start with more streamed textures than the game holds
+
+The game stops at start with "too many streamed textures" when the models, materials, decals and building surfaces it loads name more than 16,383 different textures. Since 1.0.6 Kiln has that table made for 20,479 when a start needs more (not yet seen in a real game), so this section is about a start with more than that, or one where the table can't be made larger (`kiln.log` then says why). The cook counts the game's own and what it cooks itself. It does not count textures that come ready-made, in a content pack or a model.
+
+Kiln counts the game's own list just before the game takes it, and when the list is over the limit it gives the surplus textures no place of their own: they are shown by a plain texture of the game's, so the game starts (kiln#536).
+
+- **Only textures that mods added are left out.** The game's own never are, and neither is a texture the game and a mod share, nor one of a loader that keeps no record of what it added (a player's own ShroudForge, for one). A mod's file with the same bytes as one of the game's is the game's.
+- **What is missed least goes first,** over all mods: normal maps (a flat one stands in), the packed surface maps and masks. Colour maps follow only when no other map is left. A surface, mask or colour map is replaced by the plain one of the game's that is closest to its average colour, and a dark colour map never by a brighter one, since it may be a glow map.
+- **As few mods as possible.** At each of these two steps the mod with the most such textures gives first; equal ones go by name. The same mods give the same result at every start.
+- **Last come the textures no plain one is like:** colour maps with see-through parts (the stand-in is solid, so cut-out leaves show as full cards) and colours far from every plain one. They look wrong, and go only when the game would not start otherwise.
+- **Never left out:** HDR (BC6H) textures, and the four maps of a foliage card (`CardClusterResource`), whose mask is its shape.
+
+kiln.log says what happened, in one warning:
+
+```
+streamed textures: 200 more than the game's 16,383 (16,583 in all). So that the game can start, 200 textures of mods show a plain one of the game's instead: a.big 200 of 1,000. To get them all back, switch off some mods with many textures (a world can lose the items of a mod that is off).
+```
+
+Whenever fewer than 500 places are free, it also names what fills the table, the biggest ten mods:
+
+```
+streamed textures: 16,583 of 16,383, 200 over; game or unknown 15,233, a.big 1,000, b.middle 300, c.small 50
+```
+
+A line names ten mods and counts the rest ("and 2 more mods"). Doctor shows the warning too. If Kiln cannot help (more textures over the limit than it can leave out, or a game build it has not checked), nothing is changed, the warning says why, and the game stops as it would without Kiln.
+
+When all textures fit the game's own table with a little to spare (up to 16,127), nothing is changed in the game: Kiln only counts.
+
+**If you make a mod**, a texture of yours costs one place whether it is on screen or not. Share textures between materials, leave a channel empty when it is flat, and use the game's own where they fit.
 
 **Walls, floors and terrain aren't materials like these.** They are slots in tables of their own, drawn by other shaders (`docs/re/building.md`). A `MaterialBlock` draws on models: items, props, creatures.
 

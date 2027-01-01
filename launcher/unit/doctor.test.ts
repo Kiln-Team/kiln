@@ -1,13 +1,14 @@
 // Kiln Doctor's page words and its Undo rule (pages/DoctorPage.tsx, api/commands.ts doctorCanUndo).
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
+import { registerLocale, resetLocalesForTests, setLanguage, t as shown } from "../src/i18n";
 import { fill, flatten, placeholders } from "../src/i18n/format";
 import en from "../src/i18n/en.json";
 import { doctorSteps, doctorWords } from "../src/pages/doctor/words";
 import { fmtTime } from "../src/ui/format";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
-const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library", "voxel-store", "creature-room", "effect-textures", "effect-data", "model-room", "program-room", "windows-blocked", "embervale-toolkit", "emf-lua-host"];
+const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library", "voxel-store", "creature-room", "effect-textures", "effect-data", "model-room", "program-room", "streamed-textures", "windows-blocked", "embervale-toolkit", "emf-lua-host"];
 
 describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
@@ -766,6 +767,64 @@ describe("Kiln Doctor", () => {
       expect(title, name).toBe(table["doctor.finding.windows-blocked.title"]);
       expect(text, name).toContain("mods/my-mod/bin/my.dll, second.dll");
       expect(doctorSteps(t, finding).length, name).toBe(3);
+    }
+  });
+
+  test("mods' textures over the game's limit: both cases in every language, with the world's warning", () => {
+    const dir = new URL("../src/i18n/", import.meta.url);
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+      const table = flatten(JSON.parse(readFileSync(new URL(name, dir), "utf8")));
+      const t = (key: string, ...values: unknown[]) => fill(table[key], values, name.slice(0, -5));
+      for (const reason of ["plain", "stops"]) {
+        const finding = {
+          id: "streamed-textures-over",
+          check: "streamed-textures" as const,
+          level: "warning" as const,
+          title: "Backend title",
+          text: "Backend English",
+          args: { reason, over: "200", mods: "a.big 200/1,000" },
+          fix: { kind: "advice" as const, changes: [], lines: [], undo: false, gameClosed: false, steps: ["Backend English step"], token: "" },
+        };
+        const { title, text } = doctorWords(t, finding);
+        expect(title, name).toBe(table[`doctor.finding.streamed-textures.${reason === "stops" ? "stopsTitle" : "title"}`]);
+        expect(text, name).toContain("200");
+        expect(text, name).toContain("a.big 200/1,000");
+        expect(text, name).not.toContain("{");
+        expect(text, name).not.toContain("Backend");
+        const steps = doctorSteps(t, finding);
+        expect(steps.length, name).toBe(2);
+        expect(steps.join(" "), name).not.toContain("Backend");
+      }
+    }
+  });
+
+  test("mods' textures over the game's limit: numbers and the list's end as the shown language writes them", () => {
+    const dir = new URL("../src/i18n/", import.meta.url);
+    try {
+      for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+        const tag = name.slice(0, -5);
+        const file = JSON.parse(readFileSync(new URL(name, dir), "utf8"));
+        if (tag !== "en") registerLocale(tag, file);
+        setLanguage(tag);
+        const n = (value: number) => value.toLocaleString(tag === "en" ? undefined : tag);
+        const words = (reason: string, mods: string) => doctorWords(shown, {
+          id: "streamed-textures-over", check: "streamed-textures", level: "warning", title: "Backend title", text: "Backend English",
+          args: { reason, over: "12,617", mods },
+        }).text;
+        const andMore = (list: string, count: number) => fill(flatten(file)["ui.taskProgress.andMore"], [{ title: list, count }], tag);
+        const plain = words("plain", "a.big 1,200/21,000, b.2 3/300, and 2 more mods");
+        expect(plain, name).toContain(n(12617));
+        expect(plain, name).toContain(andMore(`a.big ${n(1200)}/${n(21000)}, b.2 3/300`, 2));
+        const stops = words("stops", "a.big 21,000, b.middle 300, and 1 more mod");
+        expect(stops, name).toContain(n(12617));
+        expect(stops, name).toContain(andMore(`a.big ${n(21000)}, b.middle 300`, 1));
+        if (tag !== "en") expect(plain + stops, name).not.toContain("more mod");
+        if (tag === "de") expect(stops).toContain("a.big 21.000, b.middle 300 und 1 weitere");
+        expect(words("plain", "a.big 200/1,000"), name).toContain(`a.big 200/${n(1000)}`);
+      }
+    } finally {
+      resetLocalesForTests();
+      setLanguage("en");
     }
   });
 

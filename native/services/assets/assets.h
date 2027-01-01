@@ -164,7 +164,13 @@ struct ShapeSources {
 };
 void KILN_CALL store_texture_source(KilnStr mod, const KilnContentHash* hash);
 ShapeSources store_shape_sources();
+// Every blob Kiln serves for a mod, replacements too: of several mods' the first by name, the same at every start. Asked only by
+// a start near or over the game's limit on streamed textures (stream_limit.h).
+std::unordered_map<HashK, std::string, HashKHash> store_served_names();
 bool verify_content_map(std::string* why);  // the game's map reads the way hooks.cpp assumes
+// Whether this content is in the installed game: 1 yes, 0 no, -1 the game has not opened its content index yet, or it cannot be
+// read. Never asks the game for it.
+int game_blob_known(const HashK& h);
 bool ioring_gate_on();  // the game's I/O ring lookups are refused, so it reads through the queue Kiln serves (ioring_gate.h)
 // The start's I/O ring decision (assets.cpp, ioring_gate.h), made once at the first call (the game making its async IO):
 // true = Kiln serves files this start, so the game's I/O ring is hidden and Kiln's container joins its queue.

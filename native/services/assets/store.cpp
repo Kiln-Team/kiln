@@ -4317,6 +4317,26 @@ ShapeSources store_shape_sources() {
     return out;
 }
 
+std::unordered_map<HashK, std::string, HashKHash> store_served_names() {
+    std::vector<std::pair<HashK, std::pair<KilnOwner, std::string>>> entries;
+    {
+        const std::lock_guard lock(g_mu);
+        entries.reserve(g_blobs.size());
+        for (const auto& b : g_blobs) entries.push_back({b.hash, {b.owner, b.for_mod.empty() ? b.ctx.mod : b.for_mod}});
+    }
+    std::map<KilnOwner, std::string> names;
+    std::unordered_map<HashK, std::string, HashKHash> out;
+    for (const auto& [hash, from] : entries) {
+        const auto& [owner, mod] = from;
+        if (mod.empty() && !names.count(owner)) names[owner] = owner_mod(owner);
+        const std::string& who = mod.empty() ? names.at(owner) : mod;
+        if (who.empty()) continue;  // a Kiln service's own
+        const auto [it, fresh] = out.try_emplace(hash, who);
+        if (!fresh && who < it->second) it->second = who;
+    }
+    return out;
+}
+
 void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash& hash) {
     HashK h;
     std::memcpy(&h, &hash, 16);

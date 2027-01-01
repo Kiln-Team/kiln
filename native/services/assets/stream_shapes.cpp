@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
-// gate: binder assets (the renderer's streamed texture rows, docs/re/texture-shapes.md)
+// gate: binder assets (the renderer's streamed texture rows and content map, docs/re/texture-shapes.md)
 // gate: raw-function the sorted boot list and the shape insertion's continuation. No calls into the renderer elsewhere.
 #include "assets.h"
 
 #include "../../core/src/hooks_protect_internal.h"
 #include "../../core/src/limits_watch.h"
 #include "kiln_hook.hpp"
+#include "stream_limit.h"
+#include "stream_limit_colour.h"
+#include "stream_limit_original.h"
 #include "stream_shapes.h"
 
 namespace ka {
@@ -21,6 +24,8 @@ struct RowSite {
     std::array<uint8_t, 5> game{};
     KilnHandle handle = 0;
 } g_row_site;
+bool g_limit = false;  // the renderer's content map is the one Kiln knows: a list over the limit can be helped (kiln#536)
+int64_t g_renderer = 0;  // assets/stream.renderer: where the boot loop's frame keeps the renderer
 
 KilnStr str(const char* s) { return {s, std::strlen(s)}; }
 bool measured(const char* name, int64_t expected) {
@@ -63,8 +68,55 @@ void report(const Census& totals, uint32_t places) {
     observe("render.stream.shapes", kPage, g_rows.wide ? g_rows.count : kPage, totals.owners.size(), shapes);
 }
 
-// One pass over the pointers the renderer just sorted. No KFC reads, reflection, decoding or
-// changes to descriptors. This hook stands alone so a build without the repair still gets the warning.
+// The texture's colour on the whole: the last block of its mip tail, from what Kiln serves or from the game's files.
+bool texture_colour(const Hash&, uint8_t format, const uint8_t* descriptor, uint8_t rgba[4]) {
+    KilnContentHash hash{};
+    std::memcpy(&hash, descriptor + limit::kTail, sizeof hash);  // the mip tail's content
+    if (!hash.size) std::memcpy(&hash, descriptor + limit::kContent, sizeof hash);
+    if (!hash.size || hash.size > (4u << 20)) return false;
+    std::vector<uint8_t> bytes(hash.size);
+    size_t got = 0;
+    return op_blob_read(&hash, bytes.data(), bytes.size(), &got, false) == KILN_OK && got == bytes.size() &&
+           limit::last_pixel(format, bytes.data(), bytes.size(), rgba);
+}
+
+// Near or over the game's limit (stream_limit.h). renderer: null when this build's map is not the one Kiln knows, and then
+// only the lines are written. Runs before the game's first registration, and never again. Only a list that is over reads files.
+template <class Source>
+void limit_textures(uint8_t* renderer, const uint8_t* const* list, size_t count, const ShapeSources& mods, Source source) {
+    const auto key = [](const Hash& h) { return HashK{h[0], h[1], h[2], h[3]}; };
+    const auto served = store_served_names();
+    // The census's names, and for a replacement with content of its own the mod that serves it.
+    const auto owner = [&](const Hash& h, const uint8_t* p) {
+        std::string name = source(h, p);
+        if (!name.empty()) return name;
+        const auto it = served.find(key(h));
+        return it != served.end() && game_blob_known(key(h)) == 0 ? it->second : name;
+    };
+    const std::filesystem::path game = widen(api_path(KILN_PATH_GAME));
+    limit::Originals originals(game / L"enshrouded.kfc.bak", game / L"enshrouded.kfc");
+    const auto added = [&](const Hash& h) {
+        return limit::added_content(h, mods.blobs.count(key(h)) > 0, [&] { return game_blob_known(key(h)); }, originals);
+    };
+    const limit::Result result = limit::relieve(renderer, list, count, owner, added, texture_colour, stream_places());
+    if (originals.failed())
+        LOGW("streamed textures: the game's %s could not be read, so what loaders wrote into the game is not left out",
+             originals.from_copy() ? "enshrouded.kfc.bak" : "enshrouded.kfc");
+    if (!result.fill.empty()) g_api->log(g_self, KILN_LOG_INFO, {result.fill.data(), result.fill.size()});
+    if (!result.warning.empty()) g_api->log(g_self, KILN_LOG_WARN, {result.warning.data(), result.warning.size()});
+}
+
+// The renderer whose boot list this is. null: not this build's, or its map cannot be read, and then the list is only counted.
+uint8_t* renderer_of(const KilnRegisters& r) {
+    uint8_t *renderer = nullptr, map[limit::kMapCount + 4];
+    if (!g_limit || !game_copy(&renderer, reinterpret_cast<const void*>(r.rbp + static_cast<uintptr_t>(g_renderer)), sizeof renderer) ||
+        !renderer || !game_copy(map, renderer + limit::kMap, sizeof map)) return nullptr;
+    return renderer;
+}
+
+// One pass over the pointers the renderer just sorted. No KFC reads, reflection, decoding or changes to descriptors. Only a list
+// near the texture limit is looked at further, and only one over it reads a file (limit_textures). This hook stands alone so a
+// build without either repair still gets the warnings.
 void on_list(KilnRegisters& r) {
     try {
         if (r.rax > (1u << 20) || (r.rax && !r.rbx)) {
@@ -81,12 +133,14 @@ void on_list(KilnRegisters& r) {
             --it;
             return address - it->first < it->second.bytes ? it->second.mod : std::string{};
         };
-        const uint32_t places = stream_places();
+        uint8_t* renderer = renderer_of(r);
+        const uint32_t places = limit::table_of(renderer, stream_places()).places;  // the renderer's own number, else what it was made with
         Census totals(places);
         const auto* list = reinterpret_cast<const uint8_t* const*>(r.rbx);
         for (size_t i = 0; i < r.rax; ++i) totals.note(list[i], source);
         const std::string line = totals.line(g_rows);
         g_api->log(g_self, (g_rows.wide && !totals.saturated()) ? KILN_LOG_INFO : KILN_LOG_WARN, {line.data(), line.size()});
+        if (totals.textures + limit::kNearly > usable_textures(places)) limit_textures(renderer, list, r.rax, mods, source);
         report(totals, places);
     } catch (...) {
         LOGW("streamed texture shapes: count unavailable, %u rows", g_rows.wide ? g_rows.count : kPage);
@@ -185,6 +239,15 @@ bool expand() {
     }
     return true;
 }
+bool limit_checked() {
+    if (!g_api->feature(str("assets.stream_limit")) || !g_api->feature(str("qualified/assets.stream_limit"))) return false;
+    if (g_api->constant(str("assets/stream.renderer"), &g_renderer) != KILN_OK || g_renderer <= 0 || g_renderer > 0x1000) return false;
+    using namespace limit;
+    const auto at = [](size_t field) { return static_cast<int64_t>(kMap + field); };
+    return measured("assets/stream.map", at(0)) && measured("assets/stream.count", at(kMapCount)) &&
+           measured("assets/stream.capacity", at(kMapCapacity)) && measured("assets/stream.bits", at(kMapBits)) &&
+           measured("assets/stream.keys", at(kMapKeys)) && measured("assets/stream.values", at(kMapValues));
+}
 }  // namespace
 
 // Before the renderer is made, on its thread: the next one allocates this many rows.
@@ -197,6 +260,7 @@ bool stream_rows_wide() { return g_rows.wide; }
 
 void install_stream_shapes() {
     g_rows.wide = expand();
+    g_limit = limit_checked();
     uintptr_t list = 0;
     if (!g_api->feature(str("assets.stream_shape_count")) || !measured("assets/stream.ranges", shapes::kRanges) ||
         !resolve("assets/StreamTextureList", list) ||
