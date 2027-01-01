@@ -109,8 +109,8 @@
     }
   },
   "declared": {
-    "symbols": 4353,
-    "constants": 3877,
+    "symbols": 4354,
+    "constants": 3879,
     "features": 728
   },
   "features": {
@@ -6189,6 +6189,7 @@
     "skills/node.position": "0x14",
     "skills/node.type": "0x4",
     "skills/page.active": "0x60",
+    "skills/page.app_data": "0xd0",
     "skills/page.app_input": "0x10",
     "skills/page.canvas": "0x40",
     "skills/page.canvas_centre": "0x20",
@@ -6236,6 +6237,7 @@
     "skills/page.rec_size": "0x44",
     "skills/page.rec_type": "0x4",
     "skills/page.rec_unlocked": "0x43",
+    "skills/page.request": "0x32e84",
     "skills/page.root_cap": "0x20",
     "skills/page.root_count": "0x5188",
     "skills/page.roots": "0x5088",
@@ -16332,6 +16334,7 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@skills/TreePage.overflow": "static",
+        "@skills/TreePage.request": "static",
         "@skills/TreePageCanUnlearn.layout": "static",
         "@skills/TreePageDrawNode.layout": "static",
         "@skills/TreePageDrawNodeVisual.layout": "static",
@@ -16353,6 +16356,7 @@
       },
       "constants": {
         "skills/page.active": "static",
+        "skills/page.app_data": "static",
         "skills/page.app_input": "static",
         "skills/page.canvas": "static",
         "skills/page.canvas_centre": "static",
@@ -16394,6 +16398,7 @@
         "skills/page.rec_size": "static",
         "skills/page.rec_type": "static",
         "skills/page.rec_unlocked": "static",
+        "skills/page.request": "static",
         "skills/page.root_cap": "static",
         "skills/page.root_count": "static",
         "skills/page.roots": "static",

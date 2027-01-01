@@ -943,6 +943,9 @@ hooks eight of the page's functions (`skills/TreePageInit`, `Update`, `RootWalk`
   the respec walk with `CanUnlearn` over the whole tree. Between frames the block holds only the nodes the page points
   at (the active, picked, selected, hovered and nearest ones), so the tooltip, the learn and unlearn input and the
   gamepad pick read the right node. Hover timing, the hover sound and the selection lock behave as in the game.
+- **A skill bonus on an item** opens the page at that skill, wherever it is in the tree: the game looks for it among its
+  256 entries right after `Init`, so Kiln lists it there for that search, and the game centres on it and marks it as it
+  does any other (not yet seen in a real game).
 - **When the open tree changes**, Kiln keeps hover and selection by node ID for nodes that remain. A tree that
   shrinks under the caps returns to the game's own page. Learning and unlearning update each frame without a rebuild.
   After a world change or an idle page eviction, the page starts with fresh picks when its records are available.
@@ -957,8 +960,7 @@ The host emulator (`native/services/skills/tests/test_page_overflow.cpp`) compar
 264 drawn nodes and their links, and exercises hover, learning and refunds on selected nodes beyond slot 256.
 **Seen in a real game** (a mod author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36, hosted and joined to a dedicated
 server): a tree of 320 nodes (243 of the game's and 77 shadow nodes, 69 added links) is drawn whole, nodes of both kinds
-can be learned, and they are still there in later sessions. Refunds past 256 nodes have not been reported yet. The
-game's request to centre the page on opening still finds only the first 256 nodes.
+can be learned, and they are still there in later sessions. Refunds past 256 nodes have not been reported yet.
 
 **A game tree another mod made bigger than 256 nodes** (kiln#395; not yet seen in a real game). Kiln builds on such a
 tree: every game node goes into Kiln's copy byte for byte, whatever its position, and every node a mod adds is a shadow

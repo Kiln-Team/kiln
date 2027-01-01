@@ -71,6 +71,39 @@
         }
       ]
     },
+    "@skills/TreePage.request": {
+      "comment": "The skill the item menus ask the page to open at: a node id in GameUiData ([[ui/UiApp]+app_data]+request), which skills/TreePage reads right after skills/TreePageInit, looks up among the block's entries (centring the view on it and marking it) and clears, found or not. The first two captures are the field; the last two patterns hold the order Kiln relies on: read after Init, searched in the block, then cleared.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "48 8B 05 ?? ?? ?? ?? 4C 8B 80 {skills/page.app_data:d32} 49 8B 00 48 85 C0 75"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "4D 8D A8 {skills/page.request:d32} 4D 8D B0"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "E8 ?? ?? ?? ?? 45 8B 4D 00 45 85 C9 74 ?? 45 0F B7 86 {skills/page.node_count:d32} 49 8B CF 4D 85 C0 74 ?? 49 8B C6"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "45 89 7D 00 48 8B 05 ?? ?? ?? ?? 49 8D 8E"
+        }
+      ]
+    },
     "@skills/TreePageInit.layout": {
       "comment": "Captures the G38UiPlayData::records map/links offsets, inline array caps, and SkillTreeNodeEntry fields from skills/TreePageInit.",
       "find": [
@@ -290,7 +323,9 @@
     "skills/page.rec_level": {"min_votes": 2},
     "skills/page.rec_unlocked": {"min_votes": 1},
     "skills/page.app_input": {"min_votes": 1},
-    "skills/page.gamepad_flag": {"min_votes": 1}
+    "skills/page.gamepad_flag": {"min_votes": 1},
+    "skills/page.app_data": {"min_votes": 1},
+    "skills/page.request": {"min_votes": 1}
   },
   "features": {
     "skills.page_overflow": {
@@ -298,6 +333,7 @@
         "skills/TreePage",
         "@skills/TreePage.states",
         "@skills/TreePage.overflow",
+        "@skills/TreePage.request",
         "@skills/TreePageInit.layout",
         "@skills/TreePageRootWalk.layout",
         "@skills/TreePageDrawNodes.layout",
@@ -367,7 +403,9 @@
         "skills/page.rec_level",
         "skills/page.rec_unlocked",
         "skills/page.app_input",
-        "skills/page.gamepad_flag"
+        "skills/page.gamepad_flag",
+        "skills/page.app_data",
+        "skills/page.request"
       ],
       "qualification": {
         "side": "client",
@@ -426,7 +464,9 @@
               "skills/page.rec_level": 65,
               "skills/page.rec_unlocked": 67,
               "skills/page.app_input": 16,
-              "skills/page.gamepad_flag": 1
+              "skills/page.gamepad_flag": 1,
+              "skills/page.app_data": 208,
+              "skills/page.request": 208516
             }
           },
           {
@@ -482,7 +522,9 @@
               "skills/page.rec_level": 65,
               "skills/page.rec_unlocked": 67,
               "skills/page.app_input": 16,
-              "skills/page.gamepad_flag": 1
+              "skills/page.gamepad_flag": 1,
+              "skills/page.app_data": 208,
+              "skills/page.request": 208516
             }
           },
           {
@@ -538,7 +580,9 @@
               "skills/page.rec_level": 65,
               "skills/page.rec_unlocked": 67,
               "skills/page.app_input": 16,
-              "skills/page.gamepad_flag": 1
+              "skills/page.gamepad_flag": 1,
+              "skills/page.app_data": 208,
+              "skills/page.request": 208516
             }
           },
           {
@@ -594,7 +638,9 @@
               "skills/page.rec_level": 65,
               "skills/page.rec_unlocked": 67,
               "skills/page.app_input": 16,
-              "skills/page.gamepad_flag": 1
+              "skills/page.gamepad_flag": 1,
+              "skills/page.app_data": 208,
+              "skills/page.request": 208516
             }
           },
           {
@@ -650,7 +696,9 @@
               "skills/page.rec_level": 65,
               "skills/page.rec_unlocked": 67,
               "skills/page.app_input": 16,
-              "skills/page.gamepad_flag": 1
+              "skills/page.gamepad_flag": 1,
+              "skills/page.app_data": 208,
+              "skills/page.request": 208516
             }
           }
         ]

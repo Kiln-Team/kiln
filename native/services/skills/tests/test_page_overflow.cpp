@@ -3,12 +3,14 @@
 // transcribed from the disassembly: skills/TreePage's frame, TreePageInit, TreePageUpdate, TreePageRootWalk,
 // TreePageCanUnlearn, TreePageDrawNodes with its epilogue, TreePageDrawNode (its hover, click, visibility and unlock
 // animation as a model), TreePageDrawNodeVisual's respec check, TreePageDrawLink and TreePageBestNode, plus the HUD
-// badge's Init + Update + BestNode). The emulated page calls its hooked functions through a dispatch, as the game calls
+// badge's Init + Update + BestNode). Its opening frame takes the skill the item menus ask for as client 27410447 does:
+// read after Init, looked up among the block's entries, centred and marked, cleared. The emulated page calls its hooked functions through a dispatch, as the game calls
 // them through Kiln's hooks; the Pager's GameOps are the emulated originals.
 //
 //   1. Equivalence: trees within the game's caps, with the Pager's layout told a cap is lower (nodes, links, roots,
 //      neighbours), so Kiln serves them: every frame of a scripted session (mouse hover in every direction, clicks,
-//      lock, learn and its animation, gamepad, hidden page, hover off, respec walks and unlearn, focus, the HUD badge)
+//      lock, learn and its animation, gamepad, hidden page, hover off, respec walks and unlearn, a requested skill,
+//      the HUD badge)
 //      draws the same nodes with the same widget ids, hover flags, respec marks and animation, the same links, plays the
 //      hover sound and sets the hover timer on the same frames, writes the same hover offset, and leaves the same r13,
 //      active, hovered, selected and badge as the game alone.
@@ -17,6 +19,8 @@
 //      and answer the respec check like a brute-force reference; SkillTreeCanvas gets all 264.
 //   3. Records that change under an open page (rebuild by id, back to the game's own page when it fits), a tree that
 //      grows past the caps after the game's Init, idle and world drops, faults (back to the game's 256-node page).
+//   4. The page opened at a skill an item asks for: inside and outside the page's 256, not in the tree, a game skill
+//      pushed out, twice in a row, 256 nodes and fewer, mouse and gamepad.
 //
 // `--vanilla` runs the Kiln worlds without Kiln (the game as shipped): the kiln#274 checks must fail (tests/canvas_test.sh
 // asserts that).
@@ -134,6 +138,8 @@ PageLayout client_layout() {
     l.rec_unlocked = 0x43;
     l.app_input = 0x10;
     l.gamepad_flag = 0x01;
+    l.app_data = 0xd0;
+    l.request = 0x32e84;
     return l;
 }
 
@@ -268,7 +274,6 @@ struct Input {
     bool click = false, gamepad = false, learn = false, unlearn = false, lock = false, hidden = false, respec = false;
     bool inactive = false;  // the page's UI takes no input this frame (0xa54650 false): no badge scan, no respec walk
     uint8_t allow = 1;
-    uint32_t focus = 0;  // a focus request when the page opens
     bool move = false;
     float cx = 0, cy = 0, view_half = 600.0f;
 };
@@ -276,6 +281,7 @@ struct Input {
 struct Drawn {
     uint32_t widget = 0, id = 0;
     uint8_t hovered = 0, visible = 0;
+    bool mark = false;  // DrawNodeVisual's marker on the skill the page was opened at
     int orphan = 0;  // DrawNodeVisual's respec check: 0 not made, 1 CanUnlearn false, 2 true
     bool anim = false;
     float sx = 0.0f, sy = 0.0f;  // the entry's screen position DrawNode draws it at (the page's projection)
@@ -308,6 +314,7 @@ struct Ops final : GameOps {
     void draw_link(void* frame, uintptr_t state, const uint16_t* pair) override;
     uintptr_t best_node(uintptr_t state) override;
     bool hover_input(bool* is_gamepad, float* radius) override;
+    uint32_t requested_node() override;
 };
 
 struct World {
@@ -320,6 +327,8 @@ struct World {
     uint64_t now = 1000;
     Frame* log = nullptr;
     bool int3 = false, page_new = true;
+    uint32_t request = 0;            // GameUiData: the skill the item menus ask the page to open at
+    bool request_unreadable = false;  // Kiln's read of it fails
     Ops ops;
     std::unique_ptr<Pager> pager;
     std::vector<std::string> faults;
@@ -600,6 +609,7 @@ struct World {
         d.widget = static_cast<uint32_t>(idx + 1);
         d.id = id;
         d.hovered = get<uint8_t>(e + G::E_HOV);
+        d.mark = get<uint32_t>(s + G::FOCUS) == id;
         d.sx = get<float>(e + G::E_SCREEN);
         d.sy = get<float>(e + G::E_SCREEN + 4);
         const float dx = std::fabs(get<float>(r + G::R_POS) - get<float>(c + G::C_CENTRE));
@@ -665,14 +675,17 @@ struct World {
             put<uint16_t>(s + G::VCOUNT, 0);
             put<uintptr_t>(s + G::CANVAS, canvas);
             d_init(s, records);
-            if (in.focus)
+            // the requested skill (0xcd3d60): the first entry with its id is marked and centred; cleared either way
+            if (request) {
                 for (uint16_t i = 0; i < get<uint16_t>(s + G::NCOUNT); ++i)
-                    if (get<uint32_t>(entry(s, i)) == in.focus) {
-                        put<uint32_t>(s + G::FOCUS, in.focus);
+                    if (get<uint32_t>(entry(s, i)) == request) {
+                        put<uint32_t>(s + G::FOCUS, request);
                         put<float>(canvas + G::C_CENTRE, get<float>(rec(entry(s, i)) + G::R_POS));
                         put<float>(canvas + G::C_CENTRE + 4, get<float>(rec(entry(s, i)) + G::R_POS + 4));
                         break;
                     }
+                request = 0;
+            }
             page_new = false;
         }
         put<uint32_t>(s + G::MODE, in.respec ? 1 : 0);
@@ -745,7 +758,6 @@ struct World {
         f.int3 = int3;
         log = nullptr;
         in.click = in.learn = in.unlearn = in.lock = false;
-        in.focus = 0;
         return f;
     }
     // the node a block index names, as the game reads it: the id in that entry
@@ -782,6 +794,7 @@ bool Ops::hover_input(bool* g, float* r) {
     *r = G::HOVER_RADIUS;
     return true;
 }
+uint32_t Ops::requested_node() { return w->request_unreadable ? 0 : w->request; }
 
 // ---- frame comparison ----
 
@@ -1025,9 +1038,9 @@ void drive(World& v, World& k, const char* tag) {
     run(2);
     hud();
     both([&](Input& in) { in.respec = false; });
-    // the page opens again, focused on a node
+    // the page opens again, at a skill an item asks for
     v.page_new = k.page_new = true;
-    both([&](Input& in) { in.focus = o[50 % N]; });
+    v.request = k.request = o[50 % N];
     run(3);
     hud();
     CHECK(v.int3 == false && k.int3 == false);
@@ -1770,6 +1783,164 @@ void test_bridge_policy() {
     }
 }
 
+// ---- the skill an item asks the page to open at ----
+
+bool centred_on(const World& w, uint32_t id) {
+    const uintptr_t r = w.rec_of(id);
+    return bits_eq(get<float>(w.canvas + G::C_CENTRE), get<float>(r + G::R_POS)) &&
+           bits_eq(get<float>(w.canvas + G::C_CENTRE + 4), get<float>(r + G::R_POS + 4));
+}
+void look_away(World& w) {
+    put<float>(w.canvas + G::C_CENTRE, 33.0f);
+    put<float>(w.canvas + G::C_CENTRE + 4, 44.0f);
+}
+bool looking_away(const World& w) {
+    return get<float>(w.canvas + G::C_CENTRE) == 33.0f && get<float>(w.canvas + G::C_CENTRE + 4) == 44.0f;
+}
+// A skill on an item is clicked: the page opens, asked for `id` (0: opened the usual way).
+Frame open_page(World& w, uint32_t id) {
+    look_away(w);
+    w.request = id;
+    w.page_new = true;
+    return w.frame();
+}
+std::vector<uint32_t> marked(const Frame& f) {
+    std::vector<uint32_t> out;
+    for (const Drawn& d : f.nodes)
+        if (d.mark) out.push_back(d.id);
+    return out;
+}
+std::vector<uint32_t> listed(uintptr_t s) {
+    std::vector<uint32_t> out;
+    for (uint16_t i = 0; i < get<uint16_t>(s + G::NCOUNT); ++i) out.push_back(get<uint32_t>(World::entry(s, i)));
+    return out;
+}
+
+void test_requested() {
+    std::puts("== the page opened at a skill an item asks for");
+    const PageLayout l = client_layout();
+    Tree t = tree_264();
+    for (uint32_t i : {100u, 256u, 260u, 263u}) t.nodes[i].type = 1;
+    World v(t, nullptr), k(t, &l);
+    for (World* w : {&v, &k}) w->in.view_half = 1e9f;
+    const auto o = k.order();
+    const uint32_t inside = o[100], pushed = o[256], far = o[260], last = o[263], none = 0x7fffffff;
+    CHECK(pushed < 0x10000 && far > 0x10000 && last > 0x10000);  // a game skill and two of mods, past the page's 256
+    const float zoom = get<float>(k.canvas + G::C_ZOOM);
+
+    for (const uint32_t id : {inside, pushed, far, last}) {
+        const Frame f = open_page(k, id);
+        CHECK(k.request == 0 && centred_on(k, id));
+        CHECK(get<uint32_t>(k.page + G::FOCUS) == id && marked(f) == std::vector<uint32_t>{id});
+        CHECK(f.nodes.size() == 264 && f.active == 0 && f.selected == 0);
+        CHECK(get<float>(k.canvas + G::C_ZOOM) == zoom);
+        // the next frames keep the mark; a mod that centres on the same skill changes nothing
+        k.in.move = true;
+        k.in.cx = get<float>(k.rec_of(id) + G::R_POS);
+        k.in.cy = get<float>(k.rec_of(id) + G::R_POS + 4);
+        const Frame again = k.frame();
+        k.in.move = false;
+        CHECK(centred_on(k, id) && marked(again) == std::vector<uint32_t>{id});
+    }
+    // the game alone opens at the skill inside its 256, not at one past them
+    open_page(v, inside);
+    CHECK(centred_on(v, inside));
+    const Frame gone = open_page(v, far);
+    CHECK(v.request == 0 && looking_away(v) && marked(gone).empty());
+
+    // twice in a row (the second time from the sidecar the page kept), then opened the usual way: used once
+    for (int i = 0; i < 2; ++i) {
+        const Frame f = open_page(k, far);
+        CHECK(centred_on(k, far) && marked(f) == std::vector<uint32_t>{far} && f.nodes.size() == 264);
+    }
+    const Frame plain = open_page(k, 0);
+    CHECK(looking_away(k) && marked(plain).empty() && plain.nodes.size() == 264);
+
+    // not in the tree: the page opens as it does today
+    const Frame missing = open_page(k, none);
+    CHECK(k.request == 0 && looking_away(k) && marked(missing).empty() && missing.nodes.size() == 264);
+    CHECK(missing.nodes == plain.nodes && missing.links == plain.links);
+
+    // the request unread: as today, and no fault
+    k.request_unreadable = true;
+    open_page(k, far);
+    CHECK(looking_away(k));
+    k.request_unreadable = false;
+
+    // the gamepad takes the skill at the view's centre
+    k.in.gamepad = true;
+    for (const uint32_t id : {pushed, far}) {
+        open_page(k, id);
+        k.frame();
+        const Frame f = k.frame();
+        CHECK(centred_on(k, id) && f.active == id && f.tip == id && marked(f) == std::vector<uint32_t>{id});
+    }
+    k.in.gamepad = false;
+    CHECK(k.faults.empty());
+
+    if (!g_vanilla_only) {
+        // what Init leaves for the page's search: the last slot, and only for a node it left out
+        const std::vector<uint32_t> first(o.begin(), o.begin() + 256);
+        for (const uint32_t id : {inside, o[255], none, 0u}) {
+            k.request = id;
+            k.d_init(k.page, k.records);
+            CHECK(listed(k.page) == first);
+        }
+        std::vector<uint32_t> with = first;
+        with[255] = far;
+        for (int i = 0; i < 2; ++i) {  // Init again while the request waits: the same block
+            k.request = far;
+            k.d_init(k.page, k.records);
+            CHECK(listed(k.page) == with);
+        }
+        // the HUD badge's Init while a request waits: the same badge, and the request stays for the page
+        k.request = 0;
+        const uint16_t badge = k.hud_badge();
+        k.request = far;
+        CHECK(k.hud_badge() == badge && k.request == far);
+        open_page(k, far);
+        CHECK(centred_on(k, far));
+        CHECK(k.faults.empty() && !k.pager->faulted());
+    }
+
+    // 256 nodes and fewer: the game's page alone, nothing of Kiln's in it
+    for (const uint32_t n : {150u, 256u}) {
+        const Tree small = make_tree(n, 3, 40, 900 + n);
+        World a(small, nullptr), b(small, &l);
+        const auto order = a.order();
+        for (const uint32_t id : {order[n / 2], order[n - 1], none}) {
+            const Frame fa = open_page(a, id), fb = open_page(b, id);
+            CHECK(fa.nodes == fb.nodes && fa.links == fb.links && listed(a.page) == listed(b.page));
+            CHECK(centred_on(b, order[n - 1]) == (id == order[n - 1]) && a.request == 0 && b.request == 0);
+        }
+        if (!g_vanilla_only) CHECK(b.pager->served() == 0 && b.faults.empty());
+    }
+    // 256 nodes that Kiln serves for their links: the block lists every node already
+    {
+        const Tree dense = make_tree(256, 4, 400, 77);
+        CHECK(dense.links.size() > 512);
+        World b(dense, &l);
+        const auto order = b.order();
+        if (!g_vanilla_only) {
+            b.request = order[255];
+            b.page_new = true;
+            b.d_init(b.page, b.records);
+            CHECK(b.pager->served() == 1 && listed(b.page) == order);
+        }
+        open_page(b, order[255]);
+        CHECK(centred_on(b, order[255]) && b.faults.empty());
+    }
+    // a failed write of the slot: a fault, and the game's own page
+    if (!g_vanilla_only) {
+        World b(t, &l);
+        b.mem.bad_write = World::entry(b.page, 255);
+        open_page(b, far);
+        CHECK(b.faults.size() == 1 && b.pager->faulted() && looking_away(b));
+        b.mem.bad_write = 0;
+        CHECK(b.frame().nodes.size() == 256);
+    }
+}
+
 // ---- 4. another DLL's tree in the page ----
 
 // A client addon's behaviour on the page (public source, mod/client/src/skilltree.rs frame_hook, 0.9.0):
@@ -2037,6 +2208,12 @@ void test_layout() {
     bad = l;
     bad.link_to = l.link_stride;
     CHECK(!bad.ok());
+    bad = l;
+    bad.request = -1;
+    CHECK(!bad.ok());
+    bad = l;
+    bad.app_data = -1;
+    CHECK(!bad.ok());
     CHECK(!PageLayout{}.ok());
     CHECK(kMaxPageNodes == KILN_SKILLS_CANVAS_MAX_NODES && kMaxPageNodes < 0xffff);
 }
@@ -2051,6 +2228,7 @@ int main(int argc, char** argv) {
     test_274();
     test_changes();
     test_bridge_policy();
+    test_requested();
     test_foreign_tree();
     if (g_failed) {
         std::printf("FAIL test_page_overflow%s: %d of %d checks failed\n", g_vanilla_only ? " --vanilla" : "", g_failed,

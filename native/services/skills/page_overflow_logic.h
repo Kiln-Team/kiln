@@ -14,7 +14,9 @@
 // respec mode (skills/TreePageRootWalk, an int3 at 256 visited nodes), draws `entries` (skills/TreePageDrawNodes: per
 // entry the hover check, then skills/TreePageDrawNode, which hovers, selects and draws), draws `links`
 // (skills/TreePageDrawLink) and hands r13 to the hover, learn and tooltip code. The HUD badge check runs Init, Update and
-// skills/TreePageBestNode on a second block of the same layout.
+// skills/TreePageBestNode on a second block of the same layout. On the opening frame, right after Init, the page also
+// reads the skill its item menus ask for (GameUiData), looks for it among `entries`, centres the view on it, marks it,
+// and clears the request.
 //
 // What Kiln does when a tree does not fit (any array would drop something): the game's Init runs as always, then Kiln
 // keeps the whole tree in a sidecar keyed by the block (Sidecar) and serves the hooked functions from it:
@@ -31,6 +33,8 @@
 //               the hover sound and the selection as for that node.
 //   DrawLink    draws every link through two scratch slots at the top of `entries`.
 //   BestNode    answers from all nodes (the HUD badge) through the last slot of `entries`.
+//   Init        also puts a requested skill the game's Init left out into the last slot, so the page's own search finds
+//               it and centres, marks and clears as for any other.
 // Another DLL may put its own tree into the page from a hook on skills/TreePageUpdate. Update calls the chain
 // every frame. On a served block it passes zero links (the game's Update then returns immediately). A block with
 // another DLL's records goes to the game's functions until Init restores the game tree.
@@ -96,11 +100,12 @@ struct PageLayout {
     int64_t rec_size = -1, rec_type = -1, rec_pos = -1, rec_cost = -1;
     int64_t rec_max_level = -1, rec_level = -1, rec_unlocked = -1;
     int64_t app_input = -1, gamepad_flag = -1;
+    int64_t app_data = -1, request = -1;  // UiApp's GameUiData, and the requested skill's id in it
 
     bool ok() const {
         auto in = [](int64_t v, int64_t lo, int64_t hi) { return v >= lo && v <= hi; };
         // kiln-game-value: not a game value: Kiln's sanity bounds on captured offsets and sizes
-        const int64_t kStateMax = 1 << 18, kField = 1 << 12;
+        const int64_t kStateMax = 1 << 18, kField = 1 << 12, kDataMax = 1 << 24;
         if (!in(state_size, 64, kStateMax)) return false;
         // the proxy slots need eight inline entries (five slots between frames, three scratch slots at the top), and the
         // scratch slots' indices fit DrawLink's 16-bit pairs
@@ -128,7 +133,9 @@ struct PageLayout {
                             in(link_from, 0, link_stride - 4) && in(link_to, 0, link_stride - 4);
         const bool canvas_ok = in(canvas_zoom, 0, kField) && in(canvas_centre, 0, kField - 8) &&
                                in(canvas_size, 0, kField - 8) && in(app_input, 0, kField) && in(gamepad_flag, 0, kField);
-        return state_hdr && entry_ok && rec_ok && map_ok && canvas_ok && entries + node_cap * entry_size <= state_size;
+        const bool request_ok = in(app_data, 0, kField) && in(request, 0, kDataMax);
+        return state_hdr && entry_ok && rec_ok && map_ok && canvas_ok && request_ok &&
+               entries + node_cap * entry_size <= state_size;
     }
 };
 
@@ -764,6 +771,23 @@ inline bool can_unlearn_sidecar(Mem& m, const Sidecar& sc, uintptr_t entry_ptr, 
     return true;
 }
 
+// Right after the game's Init, before the page looks for the skill it was asked to open at: a node of the tree that the
+// block does not list takes its last slot. The game then finds it, as it does the others; the first Update replaces the
+// block's entries anyway. Nothing for no request (0) or a skill the tree lacks. False: a read or a write failed.
+inline bool list_requested(Mem& m, uintptr_t state, const Sidecar& sc, const PageLayout& L, uint32_t id) {
+    const uint64_t idx = id ? sc.index_of(id) : kNoIdx;
+    if (idx == kNoIdx) return true;
+    uint16_t count = 0;
+    if (!m.rd(at(state, L.node_count), &count)) return false;
+    for (uint16_t i = 0; i < count; ++i) {
+        uint32_t listed = 0;
+        if (!m.rd(at(state, L.entries + i * L.entry_size), &listed)) return false;
+        if (listed == id) return true;
+    }
+    return count == 0 || m.write(at(state, L.entries + (count - 1) * L.entry_size), sc.entry_ptr(idx),
+                                 static_cast<size_t>(L.entry_size));
+}
+
 // One call of the game's DrawNodes on a served block.
 struct DrawNodesSession {
     uintptr_t state = 0;
@@ -963,6 +987,8 @@ struct GameOps {
     virtual uintptr_t best_node(uintptr_t state) = 0;
     // UiApp's gamepad flag (TreePageIsGamepad) and the page's hover radius (skills/TreePageHoverRadius). False: unreadable.
     virtual bool hover_input(bool* is_gamepad, float* radius) = 0;
+    // The node id the item menus asked the page to open at (GameUiData); 0: none, or unreadable.
+    virtual uint32_t requested_node() = 0;
 };
 
 // The hooks' logic, one per process. on_* run on the game's UI thread (every page function does); clear(), served() and
@@ -1054,7 +1080,7 @@ public:
             cached->slots.clear();
             cached->slot0_id = 0;
             cached->last_update = tick_;
-            return;
+            return show_requested(state, *cached);
         }
         auto sc = std::make_shared<Sidecar>();
         if (!inspect_and_build(scratch_, L_, nullptr, sc.get())) {
@@ -1062,7 +1088,8 @@ public:
             return drop(state);
         }
         sc->last_update = tick_;
-        if (!store(state, std::move(sc), generation)) empty_page(state);
+        if (!store(state, sc, generation)) return empty_page(state);
+        show_requested(state, *sc);
     }
 
     void on_update(uintptr_t state) {
@@ -1291,6 +1318,10 @@ private:
                 ++it;
             }
         }
+    }
+
+    void show_requested(uintptr_t state, const Sidecar& sc) {
+        if (!list_requested(m_, state, sc, L_, ops_.requested_node())) fail("listing the skill the page opens at");
     }
 
     void fail(const char* what) {
