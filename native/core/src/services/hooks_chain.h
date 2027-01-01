@@ -184,8 +184,9 @@ struct SpanWrite {
 SpanWrite write_spans_stopped(const CodeSpan* spans, size_t count, bool even_unchecked);
 // Clears [address, address + size) of the detours no link uses any more: the exe file's bytes go back (one stop of the
 // other threads for each), and the next hook there writes its detour again. Returns the detour that stays, as
-// "rva 0x... (<owners of its links>)"; "" when none does. Takes the chain mutex and code::registry()'s lock: call it with
-// neither held, and before the patch mutex.
+// "rva 0x... (<owners of its links>)" or "rva 0x... (... <why it cannot go>)"; "" when none does. Waits some milliseconds
+// for a thread that stands between a detour's nop and its jump. Takes the chain mutex and code::registry()'s lock: call it
+// with neither held, and before the patch mutex.
 std::string take_off_idle(uintptr_t address, size_t size);
 
 // True when `h` is a link handle (revoke() of a patch handle is the caller's business).

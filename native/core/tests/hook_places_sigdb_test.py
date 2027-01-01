@@ -9,6 +9,12 @@ function around it, the jumps and calls that land there and the switch tables th
   - only inside the 14-byte one: listed. "kiln.hooks refuses it": hooks_chain.cpp looks for the same when it would write the
     long jump. "safetyhook refuses it": an instruction there cannot be moved that far. Anything else fails the test.
 
+And does a hook hide the handlers above it from a fault? A place right behind a call is that call's return address. After a fault
+in the called function the unwinder reads the code there, and a jump tells it that the function is over: it finds no handler
+any more, the game's own crash handling included. kiln.hooks puts a nop in front of its jump there (hooks_chain.cpp make_patch),
+where the instructions it replaces leave room: 6 bytes or more. A place of exactly 5 has none. It fails the test, unless
+NO_ROOM or NOT_HOOKED names it: put a new hook one instruction further on.
+
 --measured DIR takes the newest server and client in DIR (server-*/enshrouded_server.exe, client-*/enshrouded.exe).
 
 Static input files only; never launches or modifies an executable.
@@ -46,6 +52,33 @@ NOT_HOOKED = {
     "stations/client.AvailableRowRet1": RETURNS,
     "stations/client.AvailableRowRet2": RETURNS,
 }
+# Exactly 5 bytes right behind a call. Nothing hooks the first ones. The others are hooked, and a fault in the function called
+# right before them still finds no handler.
+NO_ROOM = dict.fromkeys((
+    "chatui/ClientReceiveAddLine", "combat/CostPayLast", "dyes/TintCommitRet", "dyes/TintPayRet",
+    "quests/LocalQueryEvalNotFound", "rules/BuffConsumed", "rules/CostConsumed", "saves/RetPlayerLeave",
+    "speed/SeqClientRet", "stations/MaterialPageFetchRet", "stations/MaterialPreferredPageFetchRet",
+    "stations/client.CraftAltStockTakeRet", "stations/client.CraftAltTakeRet", "ui/AmmoEventWishReturn",
+    "ui/NativeTextLineSetupRet", "ui/PreGameCreditsRet",
+), RETURNS) | {"upscale/client.DlssCommandWrite": "no hook; only its place is known"} | dict.fromkeys((
+    "combat/DamageHit", "combat/ReleaseCount", "dinput/PadStateRead", "gather/LootSpawned", "locks/LockCountRet",
+    "locks/LockPaid", "respec/client.NodeCountRet", "speed/SeqClock", "ui/BackpackChestGridAfterDraw",
+), "hooked: a fault in the function called before it finds no handler")
+ADVICE = ("After a fault in the function called there, no handler above it is found, not the game's own crash handling either. "
+          "Put the hook one instruction further on. If nothing hooks this place, name it in NO_ROOM of this test and say why.")
+
+
+# kiln.repl looks at the first byte of Kiln's jump there (msgcore.h rx_jump_bytes): it must be the jump's own.
+READ_BACK = ("repl/ClientMachineDispatch", "repl/ClientPlayerDispatch", "repl/ServerMachineDispatch", "repl/ServerPlayerDispatch")
+
+
+def kiln_sees_call(code, decoder, at, behind_call, functions):
+    """hooks_chain.cpp stands_behind_call: what the bytes before the place read as, then the function from its start."""
+    for n in range(2, 9):
+        first = next(decoder.disasm_lite(bytes(code[at - n:at]), at - n), None)
+        if first and first[1] == n and first[2] == "call":
+            return functions.part(at)[0] == at or behind_call(at)
+    return False
 
 
 class Functions:
@@ -177,6 +210,22 @@ def check_exe(side, path):
         return decoded[begin].get(at + size) == to
 
     jumps, words = candidates(image, np.array(sorted(into), dtype=np.int64))
+    after_call = {}  # the begin of a part -> where its calls return to
+
+    def behind_call(at):
+        begin, end, _, _ = functions.part(at)
+        if begin not in after_call:
+            found, here = set(), begin
+            while here < end:
+                for rva, size, mnemonic, _ in plain.disasm_lite(image.img[here:end], here):
+                    here = rva + size
+                    if mnemonic == "call":
+                        found.add(here)
+                else:
+                    here += 1  # data between the instructions
+            after_call[begin] = found
+        return at in after_call[begin]
+
     hits = {}  # name -> [(offset, text, kiln.hooks sees it)]
     for kind, found in (("jump", jumps), ("table", words)):
         for at, to in found:
@@ -214,8 +263,25 @@ def check_exe(side, path):
             verdict = "FAIL: nothing refuses it, the jump is in another function"
             bad += 1
         lines.append(f"  long only: {where}, {size} bytes: {', '.join(h[1] for h in hits[name][:4])} ({verdict})")
+    behind = sorted(name for name, at in places.items() if name in replaced and behind_call(at))
+    tight = [name for name in behind if replaced[name][0] == SHORT]
+    for name in tight:
+        why = NO_ROOM.get(name) or NOT_HOOKED.get(name)
+        bad += not why
+        lines.append(f"  {'no room' if why else 'FAIL'}: {name} at {places[name]:#x}, right behind a call, {SHORT} bytes" +
+                     (f" ({why})" if why else f": no room for the nop. {ADVICE}"))
+    # kiln.hooks must see every one of them, and take nothing else for one where a service reads Kiln's jump back.
+    seen = {name for name in replaced if kiln_sees_call(image.img, plain, places[name], behind_call, functions)}
+    for name in sorted(set(behind) - seen):
+        bad += 1
+        lines.append(f"  FAIL: {name} at {places[name]:#x}, right behind a call kiln.hooks does not see")
+    for name in sorted(seen - set(behind)):
+        bad += name in READ_BACK
+        lines.append(f"  {'FAIL' if name in READ_BACK else 'a nop too many'}: {name} at {places[name]:#x}, no call before it, "
+                     "but the bytes read as one")
     left_out = sorted(name for name, s in symbols.items() if not s["ok"])
-    head = f"{'FAIL' if bad else 'ok'} {side} {Path(path).parent.name}: {len(replaced)} places, {bad} bad" + (
+    head = f"{'FAIL' if bad else 'ok'} {side} {Path(path).parent.name}: {len(replaced)} places, {len(behind)} right behind a " \
+           f"call, {bad} bad" + (
         f", not found here: {', '.join(left_out)}" if left_out else "")
     return bad, "\n".join([head, *lines])
 
@@ -227,11 +293,11 @@ def main() -> int:
     ap.add_argument("--measured", type=Path, metavar="DIR")
     args = ap.parse_args()
     known = set().union(*(sides.merged(ROOT / f"sigdb/symbols/{side}.json")["symbols"] for side in ("server", "client")))
-    gone = sorted((set(NOT_HOOKED) | set(BESIDE)) - known)
+    gone = sorted((set(NOT_HOOKED) | set(BESIDE) | set(NO_ROOM)) - known)
     if gone:
         print(f"FAIL: named in this test, not in sigdb: {', '.join(gone)}")
         return 1
-    print(f"ok: the {len(NOT_HOOKED) + len(BESIDE)} places this test names are in sigdb")
+    print(f"ok: the {len(set(NOT_HOOKED) | set(BESIDE) | set(NO_ROOM))} places this test names are in sigdb")
     if args.measured:
         args.server += sorted(args.measured.glob("server-*/enshrouded_server.exe"))[-1:]
         args.client += sorted(args.measured.glob("client-*/enshrouded.exe"))[-1:]

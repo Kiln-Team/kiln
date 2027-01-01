@@ -574,9 +574,10 @@ launcher finds such clashes by itself after a start ([below](#when-two-other-mod
 runtime ships the registry as `<game>/kiln/sigdb/foreign/*.json` (core component) for that.
 
 **For mod authors.** Kiln does not move or undo its hooks for a mod that scans later. If yours finds functions by their
-bytes: accept a jump at the start and follow it (`E9 rel32`, `FF 25`, `mov rax/r11, imm64; jmp`), as Building Tools
-does for most of its hooks; or scan the exe file's bytes rather than the live code; or, as a Kiln mod, use
-`Symbols.Find` / `OriginalCode` (they read the file, so another engine's jump does not hide a match, [../hooks.md](../hooks.md)).
+bytes: accept a jump at the start and follow it (`E9 rel32`, `FF 25`, `mov rax/r11, imm64; jmp`), as Building Tools does
+for most of its hooks (right behind a call of the game, one `90` can stand in front of Kiln's jump); or scan the exe
+file's bytes rather than the live code; or, as a Kiln mod, use `Symbols.Find` / `OriginalCode` (they read the file, so
+another engine's jump does not hide a match, [../hooks.md](../hooks.md)).
 `state/hooks.json` `codePatches` lists every patched range in the game's code at runtime, with who made it.
 
 ## When two other mods change the same game code

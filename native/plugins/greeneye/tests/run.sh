@@ -5,7 +5,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:-$here/../../../build}/greeneye-tests
 mkdir -p "$out"
-sed -n '/^void\* ReadDestination(/,/^}/p; /^void\* Place(/,/^}/p; /^const void\* LedTo(/,/^}/p' "$here/../src/hot.cpp" > "$out/jump_snapshot.inc"
+sed -n '/^size_t JumpAt(/,/^}/p; /^jumppatch::Kind JumpKind(/,/^}/p; /^void\* ReadDestination(/,/^}/p; /^void\* Place(/,/^}/p; /^const void\* LedTo(/,/^}/p' "$here/../src/hot.cpp" > "$out/jump_snapshot.inc"
 "${CXX:-c++}" -std=c++20 -O1 -Wall -Wextra -I"$here/host" -I"$here/../include" -I"$out" \
     "$here/jump_snapshot_test.cpp" -o "$out/jump_snapshot_test"
 "$out/jump_snapshot_test"
@@ -34,7 +34,7 @@ failed=0
 "$out/bridge_tsan_test" || failed=1
 "$out/menu_revoke_test" || failed=1
 "$out/map_layers_bridge_test" || failed=1
-for scenario in plain short-hook r11-hook rel32-hook indirect-hook indirect-slot unreadable-slot inside-image-slot inside-pattern mixed-patches duplicate unreadable mismatch truncated fallback-hook changed-file live-patch read-fault allocation-failure zero-tail raw-tail relocations read-plain read-hooked read-later read-first read-dense read-notes kiln-view kiln-view-none search-same; do
+for scenario in plain short-hook r11-hook rel32-hook indirect-hook indirect-slot unreadable-slot inside-image-slot inside-pattern mixed-patches duplicate unreadable mismatch truncated fallback-hook fallback-nop-hook changed-file live-patch read-fault allocation-failure zero-tail raw-tail relocations read-plain read-hooked read-later read-first read-dense read-notes kiln-view kiln-view-none search-same; do
     "$out/find_code_test" "$scenario" || failed=1
 done
 exit "$failed"

@@ -473,10 +473,11 @@ nothing back and never wait for a game or window thread.
 | `KILN_CODE_UNKNOWN` (3) | The live bytes could not be read or changed between the two reads, or Kiln's record of what it wrote does not lead back to the file's bytes. |
 
 An unreadable page is `KILN_OK` with `KILN_CODE_UNKNOWN`, never the file's bytes passed off as live ones. A detour owns
-exactly the instructions it overwrote, nop padding included: not the whole function, and not the 5 or 14 bytes the
-foreign check above reads. It keeps them after its last link is revoked, because the detour stays (an empty chain calls
-the real function); since 1.0 a detour with brought instructions is taken off then, and one that is in the way of a patch
-group. A patch owns its bytes until `unpatch`, `revoke` or `revoke_owner`; `write` owns nothing.
+exactly the instructions it overwrote, nop padding included: not the whole function, and not only the jump, which the
+foreign check above reads (5 or 14 bytes, one more with a nop in front). It keeps them after its last link is revoked,
+because the detour stays (an empty chain calls the real function); since 1.0 a detour with brought instructions is taken
+off then, and one that is in the way of a patch group. A patch owns its bytes until `unpatch`, `revoke` or
+`revoke_owner`; `write` owns nothing.
 Patches over patches are unwound newest first, so another module's byte inside a range Kiln owns still reads as
 foreign. The hook map's `foreignBefore` and `foreignOver` play no part in the answer. For a support report of every
 changed place, see the map's `codePatches` below.
@@ -671,9 +672,11 @@ and `group.Remove()`.
 - The places are the group's while it exists, on or off. A second group, a `patch`, or a new Kiln hook on one of them
   is refused and told who has it. A group over a place that is already patched or hooked is refused the same way.
   `write` is not stopped, as for any patch. One bad place refuses the whole group, and `last_refusal` says which.
-- A Kiln detour that no mod hooks any more is not in the way: it is taken off first. Kiln's own hook on a named game
-  function (`GameFunctions`) stays once a mod has used that name, so a group over the start of such a function is
-  refused with `kiln` as the holder until the game restarts.
+- A Kiln detour that no mod hooks any more is not in the way: it is taken off first. Right behind a call (one nop in
+  front of the jump, see below) a thread can stand between the two; Kiln then waits up to 31 ms for it (255 ms while no
+  world runs), and refuses the group if it still stands there. `last_refusal` names the hook and the reason; try again
+  later. Kiln's own hook on a named game function (`GameFunctions`) stays once a mod has used that name, so a group over
+  the start of such a function is refused with `kiln` as the holder until the game restarts.
 - `group_set(group, on)` stops the game's other threads once (no mod stops threads itself) and writes every place, or
   none. It never waits.
 - A thread standing in the middle of a place: nothing is written, and Kiln tries again by itself (after 1 ms, 2, 4 and so
@@ -1041,6 +1044,12 @@ A hook normally replaces 5 bytes (whole instructions, so up to 19). When no memo
 14, and Kiln then refuses it with `KILN_ERR_UNAVAILABLE` if the function around the target jumps into those bytes; kiln.log
 names the target and the jump, and a later try can succeed. When the game jumps into the bytes of a mod's `mid2` hook, Kiln
 logs one warning and places the hook.
+
+Right behind a call of the game, on the call's return address, one nop stands in front of Kiln's jump, as soon as the hook
+replaces 6 bytes or more. After a fault Windows looks for an exception handler by reading the code at each return address. A
+jump out of the function looks like the function's end to it, and it then finds no handler above it, not even the game's own
+crash handling. With exactly 5 bytes there is no room for the nop, so put such a hook one instruction further on. A hook on a
+call itself has the same gap and no nop helps there: the call runs from Kiln's copy, which Windows knows nothing about.
 
 A target whose first detour safetyhook refuses is remembered with its bytes: the same request is refused at once, with no
 new log line and no memory, until the bytes there change.
