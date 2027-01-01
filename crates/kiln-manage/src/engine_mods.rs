@@ -3431,6 +3431,26 @@ fn own_off_in_shroudforge(rep: &mut PlaceReport, tag: String, path: &Path, adopt
     rep.own.push(tag);
 }
 
+/// [`own_off_in_shroudforge`] for an EML mod's folder while ShroudForge's own loader reads no switch (`why`): it runs,
+/// and only moving the folder stops it.
+fn own_off_without_switches(rep: &mut PlaceReport, tag: String, path: &Path, why: crate::shroudforge::NoSwitches) {
+    let note = format!("{tag}: it is off in the profile, but your own folder {} is in ShroudForge's mods folder, and ShroudForge runs the \
+        packages there itself. {}. To stop the mod, move that folder out of the mods folder (Kiln never changes a folder it did not \
+        place).", path.display(), why.words());
+    rep.safety_notes.push(note.clone());
+    rep.own_notes.push(note);
+    rep.own.push(tag);
+}
+
+/// What [`switch_in_kept`] said of an EML copy, without its claim about ShroudForge where ShroudForge's own loader reads
+/// no switch (`none`): Kiln has set the switch all the same, for a ShroudForge that has its settings later.
+fn without_claim(said: String, none: Option<crate::shroudforge::NoSwitches>, on: bool) -> String {
+    match none {
+        Some(why) => format!("{}. {}.", if on { "It is on in the profile" } else { OFF_IN_PROFILE }, why.words()),
+        None => said,
+    }
+}
+
 /// [`own_folder`] for an EML entry the player's own folder serves. `sf`: the folder is the one ShroudForge reads while it
 /// runs the EML mods, and ShroudForge runs a package there only while its switch is on, for this side. Kiln never writes
 /// into the player's folder, so when ShroudForge does not run it the note says why, and where to switch it on when a
@@ -3920,6 +3940,10 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
         let sf_loader_root = root.as_ref().filter(|_| sf_root.is_some()
             && loader.is_some_and(|l| l.kind == ModKind::Eml && l.engine == crate::engines::Engine::ShroudForge));
         let server = game_dir.join(crate::game::SERVER_EXE).is_file();
+        // ShroudForge's own loader without its settings reads no switch: Kiln still writes them into its copies, and says
+        // nothing about what ShroudForge does with them
+        let no_switches = (kind == ModKind::Eml).then(|| crate::own_loaders::sf_own_no_switches(game_dir, loaders)).flatten();
+        let sf_says = |dst: &Path| no_switches.is_none() && sf_reads(dst);
         // Where each enabled mod goes: `<game>/mods/<folder>` for an EML mod a native DLL reads there (always, with or
         // without EML's own loader; when ShroudForge's loader runs the EML mods from a folder elsewhere, ShroudForge's
         // own copy there too), else the own loader's folder while that loader is installed.
@@ -4001,9 +4025,12 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                     crate::library::path_of(dirs, &crate::library::LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() })
                         .ok().and_then(|src| same_mod_elsewhere(root, kind, &src, &dst))
                 };
-                let Some(own) = theirs.filter(|p| sf_reads(p) && crate::shroudforge::switched_off(p, server).is_none()
+                let Some(own) = theirs.filter(|p| sf_reads(p) && (no_switches.is_some() || crate::shroudforge::switched_off(p, server).is_none())
                     && !receipts.iter().any(|r| same_folder(&r.path, p))) else { continue };
-                own_off_in_shroudforge(&mut rep, tag(&m.id), &own, false);
+                match no_switches {
+                    Some(why) => own_off_without_switches(&mut rep, tag(&m.id), &own, why),
+                    None => own_off_in_shroudforge(&mut rep, tag(&m.id), &own, false),
+                }
             }
         }
         for (m, src, dst, game_folder) in targets.iter().filter(|_| placing) {
@@ -4016,7 +4043,7 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                 // from there (the second target)
                 let own = |rep: &mut PlaceReport, path: &Path| match sf_loader_root.filter(|_| !sf_reads(path)) {
                     Some(sf_mods) => own_dll_folder(rep, tag(&m.id), path, &dst, sf_mods),
-                    None => own_eml_folder(rep, tag(&m.id), path, sf_reads(path), server),
+                    None => own_eml_folder(rep, tag(&m.id), path, sf_says(path), server),
                 };
                 let kept_at = kept_dir(game_dir, kind, &key);
                 let mut from_stash = false;
@@ -4052,7 +4079,8 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                         Err(e) => { retain_runs(&mut rep, tag(&m.id), &dst, e.message, still_runs(kind, true, marker_at(&receipts, &dst), Some(&want))); continue; }
                     },
                     Ok(Mine::No) => {
-                        if sf_reads(&dst) && let Some(switched) = switch_in_kept(game_dir, &receipts, &mut rep, &tag(&m.id), &dst, src, true) {
+                        if sf_reads(&dst) && let Some(switched) = switch_in_kept(game_dir, &receipts, &mut rep, &tag(&m.id), &dst, src, true)
+                            .map(|said| without_claim(said, no_switches, true)) {
                             retain_runs(&mut rep, tag(&m.id), &dst, format!("{MARKER} is gone or is not the one Kiln wrote, so this is not the copy Kiln placed; Kiln leaves the folder as it is"), switched);
                         } else {
                             own(&mut rep, &dst);
@@ -4060,7 +4088,8 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                         continue;
                     }
                     Ok(Mine::Changed(files)) => {
-                        let switched = sf_reads(&dst).then(|| switch_in_kept(game_dir, &receipts, &mut rep, &tag(&m.id), &dst, src, true)).flatten();
+                        let switched = sf_reads(&dst).then(|| switch_in_kept(game_dir, &receipts, &mut rep, &tag(&m.id), &dst, src, true)).flatten()
+                            .map(|said| without_claim(said, no_switches, true));
                         let runs = switched.unwrap_or_else(|| still_runs(kind, true, marker_at(&receipts, &dst), Some(&want)));
                         retain_runs(&mut rep, tag(&m.id), &dst, changed_reason(&files), runs);
                         continue;
@@ -4134,14 +4163,15 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                 else { owned(game_dir, &receipts, &dst, kind, &m.id) } {
                 Ok(h) => h,
                 Err(e) => {
-                    let switched = sf_reads(&dst).then(|| switch_in_kept(game_dir, &receipts, &mut rep, &tag(&m.id), &dst, src, true)).flatten();
+                    let switched = sf_reads(&dst).then(|| switch_in_kept(game_dir, &receipts, &mut rep, &tag(&m.id), &dst, src, true)).flatten()
+                        .map(|said| without_claim(said, no_switches, true));
                     let runs = switched.unwrap_or_else(|| still_runs(kind, true, marker_at(&receipts, &dst), Some(&want)));
                     retain_runs(&mut rep, tag(&m.id), &dst, e.message, runs);
                     continue;
                 }
             };
             if have.is_none() && dst.exists() {
-                own_eml_folder(&mut rep, tag(&m.id), &dst, sf_reads(&dst), server);
+                own_eml_folder(&mut rep, tag(&m.id), &dst, sf_says(&dst), server);
                 continue;
             }
             if have.as_ref().is_some_and(|h| h.receipt.marker == want) {
@@ -4151,7 +4181,7 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
             }
             let root = dst.parent().expect("own loader folder").to_path_buf();
             if let Some(theirs) = same_mod_elsewhere(&root, kind, src, &dst).filter(|_| have.is_none()) {
-                own_eml_folder(&mut rep, tag(&m.id), &theirs, sf_reads(&theirs), server);
+                own_eml_folder(&mut rep, tag(&m.id), &theirs, sf_says(&theirs), server);
                 continue;
             }
             refuse_symlink_path(roots.data, src)?;
@@ -4230,7 +4260,8 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                     Ok(_) => {
                         // a hand copy Kiln switched on while the profile had the mod on is switched off with it
                         let switched = list.iter().find(|m| &m.id == id && sf_reads(dst))
-                            .and_then(|m| switch_off_in_kept(dirs, game_dir, &receipts, &mut rep, &tag(id), dst, kind, m));
+                            .and_then(|m| switch_off_in_kept(dirs, game_dir, &receipts, &mut rep, &tag(id), dst, kind, m))
+                            .map(|said| without_claim(said, no_switches, false));
                         let runs = switched.unwrap_or_else(|| still_runs(kind, false, None, None));
                         retain_runs(&mut rep, tag(id), dst, "placement ownership could not be verified (its marker is not the receipt's)", runs);
                         continue;
@@ -4243,7 +4274,8 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                     Ok(None) => { retain_runs(&mut rep, tag(id), dst, "placement ownership could not be verified", still_runs(kind, false, None, None)); continue; }
                     Err(e) => {
                         let switched = list.iter().find(|m| &m.id == id && sf_reads(dst))
-                            .and_then(|m| switch_off_in_kept(dirs, game_dir, &receipts, &mut rep, &tag(id), dst, kind, m));
+                            .and_then(|m| switch_off_in_kept(dirs, game_dir, &receipts, &mut rep, &tag(id), dst, kind, m))
+                            .map(|said| without_claim(said, no_switches, false));
                         let runs = switched.unwrap_or_else(|| still_runs(kind, false, None, None));
                         retain_runs(&mut rep, tag(id), dst, e.message, runs);
                         continue;

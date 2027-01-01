@@ -1892,3 +1892,75 @@ fn an_eml_copy_the_player_replaced_by_hand_is_switched_as_the_profile_says() {
     assert!(!shroudforge::read_mod(&copy).unwrap().enabled, "{rep:?}");
     assert!(rep.retained.iter().any(|r| r.path == copy && r.off && r.reason.contains("Kiln switched it off")), "{rep:?}");
 }
+
+/// matenm on kiln#518 (2027-01-01): ShroudForge 1.9.0 unpacked from its ZIP, so no `shroudforge/config`, its loader
+/// chained beside Kiln, four EML packs in mods/. It ran all four; Kiln took the missing `extended.mod.json` for "switched
+/// off". A ShroudForge without its settings reads no switch, so nothing says one is off. With its settings there, its
+/// switches count as before.
+#[test]
+fn a_shroudforge_without_settings_is_not_said_to_keep_eml_mods_off() {
+    let t = tmp("unseen");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = t.0.join("game");
+    put(&g, "enshrouded.exe", b"MZ");
+    put(&g, "dinput8.dll", &build_test_dll(&["DirectInput8Create"], b"KilnProxy/2 0.2.0"));
+    put(&g, "shroudforge-loader.dll", &build_test_dll(&["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"], b"1.9.0"));
+    put(&g, "dinput8-chain.ini", b"[Kiln]\r\nshroudforge-loader.dll\r\n");
+    for id in ["a", "b", "c", "d"] {
+        put(&g, &format!("mods/{id}/mod.json"), format!(r#"{{"id":"{id}","name":"{id}","version":"1.0.0","capabilities":["patch"]}}"#).as_bytes());
+        put(&g, &format!("mods/{id}/src/mod.lua"), b"return {}");
+    }
+    // (a switch someone set: a ShroudForge without settings does not read it)
+    put(&g, "mods/d/extended.mod.json", br#"{"schemaVersion":1,"launcher":"EML","enabled":false}"#);
+    let inst = kiln_manage::game::GameInstall { id: "g-test".into(), kind: kiln_manage::game::GameKind::Client, path: g.clone(),
+        exe: "enshrouded.exe".into(), app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: kiln_manage::game::Platform::Windows,
+        prefix: None, build_id: None, exe_sha256: None, steam_flavor: None, path_mode: kiln_manage::game::PathMode::Copy,
+        source: "manual".into() };
+    let p = profile::create(&dirs, "plain", None).unwrap();
+    let packs = || {
+        let found = kiln_manage::found::scan(&dirs, &inst, &p);
+        let mods: Vec<_> = found.mods.into_iter().filter(|m| m.path.starts_with("mods/")).collect();
+        assert_eq!(mods.len(), 4, "{mods:?}");
+        mods
+    };
+    let view = own_loaders::ProfileView::of_profile(&p);
+    let loaders = own_loaders::find(&g, Some(&view));
+    let own = own_loaders::of_kind(&loaders, ModKind::Eml).expect("ShroudForge's own loader");
+    assert_eq!((own.file.as_str(), own.engine), ("shroudforge-loader.dll", kiln_manage::engines::Engine::ShroudForge), "{loaders:?}");
+
+    const WORDS: &str = "ShroudForge has written no shroudforge/config/modloader-config.json, so Kiln can't see which mods are switched off there";
+    for m in packs() {
+        assert_eq!(m.state, kiln_manage::found::FoundState::Loads, "{m:?}");
+        assert_eq!(m.reason, format!("ShroudForge runs it. {WORDS}."));
+        assert!(!m.is_shroudforge_switched_off(), "{m:?}");
+    }
+    // a profile that lists two of the packs: one on, one off
+    let mut listed = view.clone();
+    listed.mods.push((ModKind::Eml, "a".into(), true));
+    let note = own_loaders::notes(&g, &loaders, Some(&listed)).into_iter().find(|n| n.loader.kind == ModKind::Eml).unwrap();
+    assert!(note.off.is_empty() && note.own_off.is_empty() && note.unreadable.is_empty(), "{note:?}");
+    assert!(note.text.contains(WORDS) && !note.text.contains("switched off. Switch"), "{}", note.text);
+
+    // activation says no more than that either: one pack on and one off in the profile, both the player's own folders
+    let mut with = profile::create(&dirs, "listed", None).unwrap();
+    let on = import(&dirs, &legacy(&t.0, "a", "1.0.0"), ModKind::Eml, "a");
+    let off = import(&dirs, &legacy(&t.0, "b", "1.0.0"), ModKind::Eml, "b");
+    with.mods.eml = vec![pm(&on, true), pm(&off, false)];
+    let rep = engine_mods::place(&dirs, &with, &g).unwrap();
+    let said = rep.own_notes.iter().chain(&rep.safety_notes).cloned().collect::<Vec<_>>().join("\n");
+    assert!(!said.contains("has it switched off") && !said.contains("switch it off") && !said.contains("Switch it on"), "{said}");
+    assert!(rep.safety_notes.iter().any(|n| n.starts_with("eml:b: it is off in the profile") && n.contains("move that folder out")), "{said}");
+
+    // "modloader": "eml": a plain EML loader by its own settings
+    put(&g, "shroudforge/config/modloader-config.json", br#"{"modloader":"eml"}"#);
+    assert!(packs().iter().all(|m| m.state == kiln_manage::found::FoundState::Loads && m.reason.contains("plain EML loader")));
+
+    // with ShroudForge's settings there, its switches count: none of these packs is on
+    put(&g, "shroudforge/config/modloader-config.json", br#"{"modloader":"shroudforge"}"#);
+    for m in packs() {
+        assert_eq!(m.state, kiln_manage::found::FoundState::Off, "{m:?}");
+        assert!(m.is_shroudforge_switched_off(), "{m:?}");
+    }
+    let note = own_loaders::notes(&g, &loaders, Some(&listed)).into_iter().find(|n| n.loader.kind == ModKind::Eml).unwrap();
+    assert!(!note.text.contains("can't see") && note.own_off == ["a"], "{}", note.text);
+}

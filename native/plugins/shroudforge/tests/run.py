@@ -105,9 +105,12 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
             assert status['mode'] == 'self-hosted' and not log.exists(), (name, status)
             assert status.get('menu') != 'kiln', status
             loader = status['loaderFile']
-            line = ("shroudforge: its own loader (" + loader + ") runs it. Kiln's adapter steps aside. Managed package switches still apply.").encode()
+            # the switches count only where ShroudForge has written its settings (a ShroudForge unpacked from its ZIP has none)
+            said = ("Managed package switches still apply." if (game / 'shroudforge/config/modloader-config.json').exists()
+                    else "ShroudForge has written no shroudforge/config/modloader-config.json, so Kiln can't see which mods are switched off there.")
+            line = ("shroudforge: its own loader (" + loader + ") runs it. Kiln's adapter steps aside. " + said).encode()
             assert result.stdout.count(line) == 1, result.stdout
-            assert loader and loader in status['reason'], status
+            assert loader and loader in status['reason'] and status['reason'].endswith(said), status
             print('PASS', name)
             return
         if reservation:
@@ -439,6 +442,8 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
     case('menu-helper-exited', extra_env=dict(client, KILN_SF_HELPER_EXIT='1'), helper=True, verify=menu_is('kiln'))
     case('menu-disabled', extra_env=dict(client, KILN_SF_MENU_OFF='1'), menu_off=True, verify=menu_is('off'))
     case('menu-self-hosted', extra_env=dict(client, KILN_SF_SELF_HOSTED='1'), self_hosted=True)
+    # the same with ShroudForge's settings written (menu_key writes them): its switches count
+    case('menu-self-hosted-settings', extra_env=dict(client, KILN_SF_SELF_HOSTED='1'), menu_key='F9', self_hosted=True)
     # kiln#517: its own loader beside Kiln (shroudforge-loader.dll in the chain) starts after Kiln, so it is no module yet:
     # kiln-core's handoff (boot_with_chain.h kShroudforgeLoaderVar) keeps both of the adapter's steps out
     chained = 'C:\\Game\\shroudforge-loader.dll'

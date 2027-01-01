@@ -527,17 +527,71 @@ pub fn skipped_rows(entries: &[Entry]) -> (Vec<Utf8PathBuf>, Vec<String>) {
     entries.iter().filter(|e| is_skipped(e)).map(|e| (Utf8PathBuf::from(&e.path), e.id.clone().unwrap_or_default())).unzip()
 }
 
+/// Nothing ShroudForge wrote says what is switched off (a ShroudForge without its settings file, as unpacked from its
+/// ZIP): what kiln-eml says then.
+const UNSEEN: &str = "Kiln can't see which ones are switched off there";
+const NO_SF_SETTINGS: &str = "ShroudForge has written no shroudforge/config/modloader-config.json";
+
+/// [`aside_entries`] (without switches) for such a ShroudForge, whose mods folder is `root`: a row of a mod in that folder
+/// says that ShroudForge runs the packages there itself and that Kiln cannot see which are off, never that one is.
+pub fn unseen_rows(entries: &mut [Entry], root: &Utf8Path) {
+    for e in entries.iter_mut().filter(|e| e.state == "own-loader") {
+        let path = Utf8PathBuf::from(&e.path);
+        let what = if kiln_copy_of(&path).is_some() { "Kiln's copy" } else { "hand-installed mod" };
+        e.reason = Some(if runs_off(e) {
+            let stop = if what == "Kiln's copy" {
+                "Press Play in the Kiln launcher (or activate the profile again): Kiln then takes its copy out".to_string()
+            } else {
+                format!("To turn it off, move the folder out of {root}")
+            };
+            format!("runs under ShroudForge{RUNS_OFF}{what} {path} is in its mods folder, ShroudForge runs the packages there \
+                itself, and {UNSEEN} ({NO_SF_SETTINGS}). {stop}")
+        } else {
+            format!("runs under ShroudForge, which runs the packages of its folder itself: {UNSEEN} ({NO_SF_SETTINGS}) \
+                ({what} at {path})")
+        });
+    }
+}
+
+/// The info line of such a ShroudForge: the EML packages of its folder `root`, which it runs itself; nothing when the
+/// folder holds none.
+pub fn unseen_log(root: &Utf8Path) -> Option<String> {
+    let ids: Vec<String> = folder_candidates(root, "game-mods").iter().filter_map(|c| classify(&c.path).ok()).map(|m| m.id).collect();
+    if ids.is_empty() { return None; }
+    let (count, which) = if ids.len() == 1 {
+        ("the 1 EML package".to_string(), "Kiln can't see whether it is switched off there")
+    } else {
+        (format!("the {} EML packages", ids.len()), UNSEEN)
+    };
+    Some(format!("kiln-eml: ShroudForge runs {count} in {root} itself ({}). {which}: {NO_SF_SETTINGS}", named(&ids)))
+}
+
+/// [`aside_dropins`] for such a ShroudForge: nothing of its folder is said to be off. The EML mods of `<kiln>/eml/mods`,
+/// which no other loader reads, still do not load.
+pub fn unseen_dropins(root: &Utf8Path, kiln_dir: &Utf8Path, profile: &[(String, bool)], listed: &[Entry], who: &str) -> Vec<Entry> {
+    let own = kiln_dir.join("eml").join("mods");
+    let mut out = aside_dropins(root, kiln_dir, profile, listed, who, false);
+    out.retain(|e| e.source == "kiln-dropin");
+    for e in &mut out {
+        e.reason = Some(format!("{who} runs this start and reads only {root}; kiln-eml stands aside, so nothing runs the EML \
+            mods of its own drop-in folder {own}. Move this mod to {root}"));
+    }
+    out
+}
+
+/// At most 40 ids by name, then how many more.
+fn named(ids: &[String]) -> String {
+    const NAMED: usize = 40;
+    let mut s = ids.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
+    if ids.len() > NAMED { s.push_str(&format!(" and {} more", ids.len() - NAMED)); }
+    s
+}
+
 /// The info line of [`shroudforge_runs`]: "kiln-eml: 3 of 5 EML packages in <root> run under ShroudForge: a, b, c";
 /// nothing when the folder holds no EML package. At most 40 ids are named, then how many more.
 /// `skipped`: the ids of the packages Kiln had ShroudForge skip this start, named after the ones that run.
 pub fn shroudforge_runs_log(runs: &[String], total: usize, root: &Utf8Path, skipped: &[String]) -> Option<String> {
     if total == 0 { return None; }
-    const NAMED: usize = 40;
-    let named = |ids: &[String]| {
-        let mut s = ids.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
-        if ids.len() > NAMED { s.push_str(&format!(" and {} more", ids.len() - NAMED)); }
-        s
-    };
     let mut line = format!("kiln-eml: {} of {total} EML package{} in {root} run{} under ShroudForge", runs.len(),
         if total == 1 { "" } else { "s" }, if total == 1 { "s" } else { "" });
     if !runs.is_empty() {

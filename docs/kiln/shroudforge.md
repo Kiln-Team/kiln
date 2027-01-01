@@ -13,9 +13,17 @@ Kiln can also run ShroudForge mods itself, without a ShroudForge runtime: see
 
 From 1.8.6 on, ShroudForge is one file, `dinput8.dll`, that can start beside Kiln. Since 0.2.0-dev.33.45 the two should
 run side by side: ShroudForge runs the ShroudForge mods with its own window, Updater and settings, and Kiln runs
-everything else. This was tested with stand-in files, not yet in the game with the real ones.
+everything else. With Kiln's file as `dinput8.dll`, a tester saw the game start and four EML mods run with
+ShroudForge 1.9.0-dev.52829794736. The other way round is not seen working in the game (below).
 
-**What you do:** nothing special. Install Kiln and ShroudForge in either order.
+**What you do:** nothing special. Install Kiln and ShroudForge in either order. Kiln's file stays `dinput8.dll`.
+
+**ShroudForge needs its settings file.** ShroudForge's file works as ShroudForge only when
+`shroudforge/config/modloader-config.json` is there. Without it, it is a plain EML mod loader: it runs every mod of
+`mods/`, whatever the switches say, starts no ShroudForge window or Updater, and reads no `dinput8-chain.ini`. Neither of
+ShroudForge's ZIPs holds that file, and starting the game doesn't write it. ShroudForge Desktop writes it when it installs
+ShroudForge. While it is missing, Kiln says that it can't see which mods are switched off there (`kiln.log`, the Mods
+page and the launcher).
 
 - Kiln finds ShroudForge's `dinput8.dll`: Kiln's installer renames it to `shroudforge-loader.dll`, in the same folder,
   and names it in `dinput8-chain.ini`. `shroudforge/`, `mods/` and your settings stay as they are.
@@ -31,11 +39,13 @@ everything else. This was tested with stand-in files, not yet in the game with t
 its `dinput8.dll` lies over Kiln's, Repair moves it to `kiln/backups/` and Kiln runs the ShroudForge mods itself, as
 described below. If you want ShroudForge's own window and Updater, update ShroudForge.
 
-**Who runs the ShroudForge mods:** always exactly one. With `shroudforge-loader.dll` in the chain, ShroudForge does, and
+**Who runs the ShroudForge mods:** always exactly one. With `shroudforge-loader.dll` in the chain, ShroudForge does (with
+its settings file, above), and
 Kiln's own ShroudForge, its interpreter and its EML support leave those mods alone (`kiln/state/shroudforge.json` says
 `self-hosted`). Without it, Kiln does. To let Kiln run them again, uninstall ShroudForge, or put a `;` in front of
 `shroudforge-loader.dll` in `dinput8-chain.ini`. Kiln's start **Without mods** leaves ShroudForge out too. The mods'
-switches in a Kiln profile work as before, because ShroudForge reads the same `mods/` folder.
+switches in a Kiln profile work as before once ShroudForge has its settings file, because ShroudForge reads the same
+`mods/` folder.
 
 **When ShroudForge starts:** last, after Kiln's services and mods, just before the game itself. `kiln.log` has the line
 `late: loading ...shroudforge-loader.dll`. Before that, Kiln checks that Windows takes the file at all. If not (a security
@@ -43,10 +53,15 @@ program blocks it, or the file is damaged), Kiln should run the ShroudForge mods
 fails later, while it starts, no ShroudForge mod runs in that start. `kiln.log` says which of the two it was and what to do.
 
 **ShroudForge first:** ShroudForge also describes the other way round, with its file as `dinput8.dll` and Kiln's renamed
-to `kiln-loader.dll` and named under `[Chain]` in `dinput8-chain.ini`. That works too, and the launcher doesn't call it a
-fault. The next update of Kiln puts Kiln's file first again. While ShroudForge is first, Kiln can't hold it back: a start
-**Without mods** still runs the ShroudForge mods. On a dedicated server in this layout, Kiln's update at the server's start
-waits: update it in the launcher, or with `kilnctl`, while the server is stopped.
+to `kiln-loader.dll` and named under `[Chain]` in `dinput8-chain.ini`. **Unpacking ShroudForge's ZIP and renaming Kiln's
+file is not enough:** without its settings file (above), ShroudForge never reads `dinput8-chain.ini`. The game runs,
+Kiln is not loaded, and there is no `kiln.log`. Use Kiln first: press **Repair** on the launcher's Runtime page.
+
+With the settings file there, ShroudForge reads the chain file and should load `kiln-loader.dll`; this has not been seen
+in the game yet. The launcher doesn't check for the settings file, so it calls this layout no fault either way. The next
+update of Kiln puts Kiln's file first again. While ShroudForge is first, Kiln can't hold it back: a start **Without mods**
+still runs the ShroudForge mods. On a dedicated server in this layout, Kiln's update at the server's start waits: update
+it in the launcher, or with `kilnctl`, while the server is stopped.
 
 **For tool authors:** the shared file comes from [EMF's dinput8-chain specification](https://github.com/matenm/emf-enshrouded/blob/main/docs/modding/dinput8-chain.md);
 see also the [ShroudForge standard](https://wiki.shroudforge.net/index.php?title=DInput8_chain_loading_standard) and

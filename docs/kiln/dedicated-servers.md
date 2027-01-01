@@ -373,6 +373,13 @@ Restart the server. Since 0.2.0-dev.30.3, `kiln/logs/kiln.log` warns at the star
 `kiln/eml/mods` do not run either (ShroudForge reads only its own folder): move them to `mods/`. Without ShroudForge,
 Kiln runs the EML mods in `mods/` and `kiln/eml/mods` itself; the file does no harm there.
 
+**A ShroudForge you set up yourself** (`kiln/state/shroudforge.json` says `self-hosted`) has its switches only when it
+has its settings file, `shroudforge/config/modloader-config.json`. Its ZIP holds none
+([shroudforge.md](shroudforge.md#standalone-shroudforge-186-and-190)). Without it, ShroudForge runs every mod of its mods
+folder, whatever `extended.mod.json` says, and Kiln does not call any of them switched off: `kiln.log` says
+`kiln-eml: ShroudForge runs the 4 EML packages in … itself (…). Kiln can't see which ones are switched off there: …`.
+To keep a mod off, move its folder out of `mods/`.
+
 **Mods with their own models, animations or sounds (since 1.0).** Copy the mod folder or `.kiln` file into `kiln/mods/` and start
 the server. Kiln includes Python and prepares these mods before it opens the world: it makes their files fit
 the server's game version (mod authors call this cooking). This works offline, including under Wine. You can follow it in `kiln/logs/kiln.log`.

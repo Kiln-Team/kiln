@@ -328,6 +328,23 @@ std::string read_text(const std::filesystem::path& p) {
     return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
 
+// What Kiln says of the switches while ShroudForge's own loader runs. Its router reads ShroudForge's settings file first
+// (bonsaibauer/kfc-parser, mod-loader-bridge selected_backend): without it the loader is a plain EML loader that reads no
+// switch, so Kiln does not say that the switches apply (matenm, kiln#518: a ShroudForge unpacked from its ZIP). The same
+// rule as kiln-eml's (plugin.rs SfSwitches).
+const char* own_loader_switches() {
+    const auto file = g_game / L"shroudforge/config/modloader-config.json";
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file, ec))
+        return "ShroudForge has written no shroudforge/config/modloader-config.json, so Kiln can't see which mods are switched off there.";
+    try {
+        const auto mode = nlohmann::json::parse(read_text(file)).value("modloader", std::string{});
+        if (_stricmp(mode.c_str(), "eml") == 0)
+            return "ShroudForge's settings make it a plain EML loader (\"modloader\": \"eml\"), which has no mod switches.";
+    } catch (...) {}
+    return "Managed package switches still apply.";
+}
+
 // A file's text, std::nullopt only when it is not there ("" when it is there but could not be read: startup_pass.h
 // must not take an unreadable record for no record).
 std::optional<std::string> read_text_if_there(const std::filesystem::path& p) {
@@ -1471,16 +1488,17 @@ void KILN_CALL on_ready(void*) {
     const bool use_installed = preference.installed;
     set_status("useInstalled", use_installed);
     if (const std::string other = sf_in_process(); !other.empty()) {
+        const std::string switches = own_loader_switches();
         static std::atomic<bool> reported{false};
-        if (!reported.exchange(true)) logf(KILN_LOG_INFO, "shroudforge: its own loader (%s) runs it. Kiln's adapter steps aside. Managed package switches still apply.",
-             other.c_str());
+        if (!reported.exchange(true)) logf(KILN_LOG_INFO, "shroudforge: its own loader (%s) runs it. Kiln's adapter steps aside. %s",
+             other.c_str(), switches.c_str());
         set_status("loaderFile", other);
         set_status("source", "installed");
         // its own loader runs the profile's mods that are off in folders Kiln never writes into: said, once per process
         static std::atomic<bool> told_off{false};
         if (g_play_once) play_once_not_run("ShroudForge's own loader (" + other + ") runs in this process, outside Kiln");
         else if (!told_off.exchange(true)) skip_profile_off(nullptr);
-        return finish("self-hosted", "ShroudForge's own loader (" + other + ") runs it. Kiln's adapter steps aside. Managed package switches still apply.");
+        return finish("self-hosted", "ShroudForge's own loader (" + other + ") runs it. Kiln's adapter steps aside. " + switches);
     }
     if (!preference.aside.empty()) {
         // Before wanted(): KILN_SHROUDFORGE=1 never starts a runtime kiln.json or the core did not leave to this plugin.

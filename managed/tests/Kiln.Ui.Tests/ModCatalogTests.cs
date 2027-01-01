@@ -75,6 +75,8 @@ public sealed class ModCatalogTests : IDisposable
         return root ?? throw new DirectoryNotFoundException("runtime/locales");
     }
 
+    // ShroudForge's settings file: a ShroudForge of its own whose switches count has written it
+    private void SfSettings() => File.WriteAllText(Path.Combine(Dir("shroudforge", "config"), "modloader-config.json"), "{}");
     private void Write(string file, object o) => File.WriteAllText(Path.Combine(State, file), JsonSerializer.Serialize(o));
     private void WriteRaw(string file, string text) => File.WriteAllText(Path.Combine(State, file), text);
 
@@ -633,6 +635,7 @@ public sealed class ModCatalogTests : IDisposable
     public void A_removed_shroudforge_mods_switched_off_kiln_copy_is_no_row(string mode)
     {
         var mods = Dir("mods");
+        SfSettings();
         var kept = SfCopy("kept-off", on: false, kilns: true);        // in the profile, switched off there
         var removed = SfCopy("altar-cleanup", on: false, kilns: true); // Removed: Kiln's copy stays, off, holding its settings
         var spelled = SfCopy("building-tools", on: false, kilns: true);
@@ -678,6 +681,7 @@ public sealed class ModCatalogTests : IDisposable
     public void A_removed_eml_mods_switched_off_kiln_copy_is_no_row(string mode)
     {
         var mods = Dir("mods");
+        SfSettings();
         string Eml(string id, bool on, bool kilns)
         {
             var dir = Dir("mods", id);
@@ -1368,6 +1372,7 @@ public sealed class ModCatalogTests : IDisposable
             ["eml"] = [new { id = "mineral-production-boxes", version = "0.3.1", path = boxes }, new { id = "auto-loot", version = "0.3.1", path = real }],
             ["shroudforge"] = [new { id = "climb-anywhere", version = "0.3.1", path = both }],
         });
+        SfSettings();
         var who = mode == "self-hosted" ? "ShroudForge (its own loader)" : "ShroudForge (hosted by Kiln)";
         Write("eml.json", new
         {
@@ -1714,6 +1719,39 @@ public sealed class ModCatalogTests : IDisposable
         Assert.Equal("Auto-mining whitelist", whitelist.Label);
         Assert.Contains(whitelist.Options, o => o.Label == "Copper Ore");
         Assert.Equal("Mining whitelist", Assert.Single(p.Groups).Label);
+    }
+
+    /// <summary>matenm on kiln#518 (2027-01-01): ShroudForge unpacked from its ZIP runs next to Kiln (self-hosted) and has
+    /// no settings file; four EML packs in mods/. It ran all four, and the page showed them switched off. Such a
+    /// ShroudForge reads no switch, so no row says one is off. With its settings there, they are off as before.</summary>
+    [Fact]
+    public void A_shroudforge_without_settings_does_not_show_its_mods_as_switched_off()
+    {
+        var mods = Dir("mods");
+        string[] ids = ["a", "b", "c", "d"];
+        foreach (var id in ids)
+        {
+            File.WriteAllText(Path.Combine(Dir("mods", id), "mod.json"), $$"""{"id":"{{id}}","name":"Pack {{id}}","version":"1.0.0","capabilities":["patch"]}""");
+            File.WriteAllText(Path.Combine(Dir("mods", id, "src"), "mod.lua"), "return {}");
+        }
+        // (a switch someone set: a ShroudForge without settings does not read it)
+        File.WriteAllText(Path.Combine(mods, "d", "extended.mod.json"), """{"schemaVersion":1,"launcher":"EML","enabled":false}""");
+        Profile(new());
+        Write("shroudforge.json", new { pid = Pid, mode = "self-hosted", runtime = "running", modsDir = mods, startupPrepared = false });
+        var s = Read();
+        foreach (var id in ids)
+        {
+            var m = Mod(s, "shroudforge", id);
+            Assert.Equal((ModRunState.Waiting, "unconfirmed"), (m.State, m.Word));
+            Assert.Equal("ShroudForge runs this itself. Kiln can't see whether it is switched off there: ShroudForge has written no shroudforge/config/modloader-config.json.", m.Reason);
+            Assert.Equal("To turn the mod off, move its folder out of ShroudForge's mods folder.", m.Help);
+        }
+        Assert.Equal("ShroudForge: its own loader runs the mods; Kiln stepped aside. Kiln can't see which mods are switched off there.",
+            s.Engines.Single(e => e.Kind == "shroudforge").Note);
+
+        File.WriteAllText(Path.Combine(Dir("shroudforge", "config"), "modloader-config.json"), "{}");
+        var set = Read();
+        foreach (var id in ids) Assert.Equal(ModRunState.Disabled, Mod(set, "shroudforge", id).State);
     }
 
     /// <summary>HTR's ShroudForge config names its mods folder with the extended-length prefix

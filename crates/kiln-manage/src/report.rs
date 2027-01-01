@@ -4404,13 +4404,20 @@ pub fn build(input: &ReportInput) -> Report {
                 // what kiln-eml did: the packs it handed over (KR-YNQZ: "handed your 8 EML packs to Kiln's ShroudForge")
                 let n = handed_packs(st);
                 let packs = if n == 0 { "the EML packs".to_string() } else { format!("your {}", plural(n, "EML pack", "EML packs")) };
+                // ShroudForge's own loader without its switches (kiln-eml's "sfSwitches"): no "switched on" to speak of
+                let runs = match jstr(st.get("sfSwitches")).as_deref() {
+                    Some("unseen") => format!("it runs the EML packs of its mods folder itself. {}", crate::shroudforge::NoSwitches::Unseen.words()),
+                    Some("plain") => format!("it runs the EML packs of its mods folder itself. {}", crate::shroudforge::NoSwitches::Plain.words()),
+                    _ => "it runs the EML packs that are switched on in its mods folder. This is how the two work together".to_string(),
+                };
                 cx.find("eml-under-shroudforge", Level::Info, format!(
-                    "{} handed {packs} to {sf_name} at the last start: ShroudForge alone writes the game data then, and it runs \
-                     the EML packs that are switched on in its mods folder. This is how the two work together.", e.plugin));
+                    "{} handed {packs} to {sf_name} at the last start: ShroudForge alone writes the game data then, and {runs}.", e.plugin));
             } else {
+                // (without its switches only a mod that is not in its folder does not run)
+                let switched = if st.get("sfSwitches").is_some() { "" } else { "switched off in ShroudForge or " };
                 cx.find("eml-under-shroudforge", Level::Warning, format!(
-                    "{} did not run at the last start: {} ShroudForge, which runs the EML mods then, and {} switched off in \
-                     ShroudForge or missing from its mods folder: {}. The lines under {} in \"The last start\" say what to do for each.",
+                    "{} did not run at the last start: {} ShroudForge, which runs the EML mods then, and {} {switched}missing from \
+                     its mods folder: {}. The lines under {} in \"The last start\" say what to do for each.",
                     plural(off.len(), one, many), if kiln_hosted { "Kiln hosted" } else { "kiln-eml handed them to" },
                     if off.len() == 1 { "this one is" } else { "these are" }, off.join(", "), e.plugin));
             }

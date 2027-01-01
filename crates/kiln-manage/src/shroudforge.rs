@@ -725,6 +725,37 @@ pub fn switched_off(folder: &Path, server: bool) -> Option<SfOff> {
     (!runs).then(|| SfOff::Side(format!("its extended.mod.json targets the {} only", if server { "client" } else { "server" })))
 }
 
+/// Why no ShroudForge switch counts while ShroudForge's own loader (1.8.6 and 1.9.0) runs the EML mods. Its router reads
+/// [`CONFIG_FILE`] first (bonsaibauer/kfc-parser, mod-loader-bridge `selected_backend`): without that file the loader is
+/// a plain EML loader that reads no switch. Then Kiln says no mod is switched off there (matenm, kiln#518).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoSwitches {
+    /// ShroudForge has written no settings file (unpacked from its ZIP): Kiln cannot see which mods are off there.
+    Unseen,
+    /// Its settings say `"modloader": "eml"`.
+    Plain,
+}
+
+impl NoSwitches {
+    /// What Kiln says in place of a claim about a switch (a sentence without its period).
+    pub fn words(self) -> &'static str {
+        match self {
+            NoSwitches::Unseen => "ShroudForge has written no shroudforge/config/modloader-config.json, so Kiln can't see which mods \
+                are switched off there",
+            NoSwitches::Plain => "ShroudForge's settings make it a plain EML loader (\"modloader\": \"eml\"), which has no mod switches",
+        }
+    }
+}
+
+/// [`NoSwitches`] of `game_dir`'s ShroudForge settings; None: they are there and its switches count.
+pub fn no_switches(game_dir: &Path) -> Option<NoSwitches> {
+    let Ok(bytes) = std::fs::read(game_dir.join(CONFIG_FILE)) else { return Some(NoSwitches::Unseen) };
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+    serde_json::from_slice::<serde_json::Value>(bytes).ok()
+        .is_some_and(|v| v.get("modloader").and_then(|m| m.as_str()).is_some_and(|m| m.eq_ignore_ascii_case("eml")))
+        .then_some(NoSwitches::Plain)
+}
+
 /// What Kiln says about an EML mod the player put into ShroudForge's mods folder by hand while ShroudForge runs the
 /// EML mods there and has it switched off ([`SfOff::Switch`]; a legacy EML package has no `extended.mod.json`, so
 /// ShroudForge keeps it off). Promised to a player on Nexus (2026-11-14): what happened and the two ways out, nothing

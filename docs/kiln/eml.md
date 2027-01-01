@@ -313,7 +313,13 @@ It fails soft:
   no in-game menu lists them), and the EML mods of `kiln/eml/mods`, which SF never reads (`kiln-dropin`,
   `not-loaded`); kiln.log says both in one warning (dev.30.3: a server without a profile said nothing). On a server,
   SF needs an `extended.mod.json` with `"enabled": true` in each EML package
-  ([dedicated-servers.md](dedicated-servers.md#mods-on-the-server)). kiln-eml patches only in a start where SF does not run: its mods are off in the active profile,
+  ([dedicated-servers.md](dedicated-servers.md#mods-on-the-server)). All of this is about an SF whose switches count. A
+  ShroudForge of the player's own that hosts itself has none while it has no `shroudforge/config/modloader-config.json`
+  (unpacked from its ZIP), or while that file says `"modloader": "eml"`: both make it a plain EML loader that runs every
+  package of its folder ([shroudforge.md](shroudforge.md#standalone-shroudforge-186-and-190)). `eml.json` then says
+  `sfSwitches` (`unseen` without the file, `plain` with `"eml"`) and lists no mod of that folder as
+  `off-in-shroudforge`: with `unseen` the profile's rows are `own-loader` with that reason, and kiln.log has one info
+  line that names the packages. kiln-eml patches only in a start where SF does not run: its mods are off in the active profile,
   `KILN_SHROUDFORGE=0`, or SF could not start (its runtime is missing, or it failed before reserving the writer). If
   SF's state still says it prepared asset mods in an earlier start, that start's game data drops them: kiln-eml builds
   from the vanilla backup with the EML mods only, sets SF's state to `failed` and says which SF mods are missing (a

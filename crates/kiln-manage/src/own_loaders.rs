@@ -727,8 +727,10 @@ pub fn notes(game_dir: &Path, loaders: &[OwnLoader], profile: Option<&ProfileVie
         let hosted = loaders.iter().find(|o| o.kind == kind && matches!(o.via, Via::HostedShroudForge | Via::Interpreter));
         let unloaded = proxy_unloaded(l);
         let sf_reads = kind == ModKind::Eml && sf_eml_folder(game_dir, loaders).is_some();
+        // ShroudForge's own loader without its switches: none of these mods is said to be off
+        let no_switches = sf_reads.then(|| sf_own_no_switches(game_dir, loaders)).flatten();
         let (mut off, mut other_side, mut unreadable, mut refused) = (Vec::new(), Vec::new(), Vec::new(), None);
-        for id in copied.iter().filter(|_| sf_reads) {
+        for id in copied.iter().filter(|_| sf_reads && no_switches.is_none()) {
             match copy_of(&root, kind, id).and_then(|dir| crate::shroudforge::switched_off(&dir, server)) {
                 Some(crate::shroudforge::SfOff::Switch(_)) => off.push(id.clone()),
                 Some(crate::shroudforge::SfOff::Side(_)) => other_side.push(id.clone()),
@@ -743,7 +745,9 @@ pub fn notes(game_dir: &Path, loaders: &[OwnLoader], profile: Option<&ProfileVie
         // into it, so a switch only the player can turn on
         let (mut own, mut own_off, mut own_refused, mut own_why) = (Vec::new(), Vec::new(), Vec::new(), None);
         for (id, dir) in &theirs {
-            if sf_reads {
+            if no_switches.is_some() {
+                own.push(id.clone());
+            } else if sf_reads {
                 match crate::shroudforge::switched_off(dir, server) {
                     None => own.push(id.clone()),
                     Some(crate::shroudforge::SfOff::Switch(_)) => { own.push(id.clone()); own_off.push(id.clone()); }
@@ -831,6 +835,9 @@ pub fn notes(game_dir: &Path, loaders: &[OwnLoader], profile: Option<&ProfileVie
                 None => "without one Kiln runs these mods itself".to_string(),
             });
         }
+        if let Some(why) = no_switches {
+            text.push_str(&format!(". ShroudForge runs the packages of {folder} itself. {}", why.words()));
+        }
         if !off.is_empty() {
             text.push_str(&format!(
                 ". ShroudForge has {} of them switched off in ShroudForge's settings and does not run them ({}): activate the profile again to switch them on",
@@ -879,6 +886,17 @@ pub fn notes(game_dir: &Path, loaders: &[OwnLoader], profile: Option<&ProfileVie
 fn proxy_unloaded(l: &OwnLoader) -> bool {
     // (a file another DLL loads by its path, as shroudlink's addon loads its core, needs no override)
     cfg!(not(windows)) && l.via == Via::Proxy && !l.file.eq_ignore_ascii_case("dinput8.dll") && crate::engines::is_proxy_name(&l.file)
+}
+
+/// [`crate::shroudforge::no_switches`] where ShroudForge's own file is the EML loader. Never where Kiln hosts ShroudForge
+/// or interprets it (their switches count), nor beside such a host when the file may not load ([`proxy_unloaded`]).
+pub fn sf_own_no_switches(game_dir: &Path, loaders: &[OwnLoader]) -> Option<crate::shroudforge::NoSwitches> {
+    let l = of_kind(loaders, ModKind::Eml)?;
+    let hosts = |o: &OwnLoader| matches!(o.via, Via::HostedShroudForge | Via::Interpreter);
+    if l.engine != Engine::ShroudForge || hosts(l) || proxy_unloaded(l) && loaders.iter().any(|o| o.kind == ModKind::Eml && hosts(o)) {
+        return None;
+    }
+    crate::shroudforge::no_switches(game_dir)
 }
 
 /// ShroudForge's mods folder when ShroudForge may run the EML mods this start, from the folder they are in, each only
