@@ -10894,6 +10894,10 @@
         "unknown": "Mod inconnu ({programs})",
         "more": "Autres mods ({groups} au total) – {programs}"
       },
+      "windows-blocked": {
+        "title": "Windows a bloqué un fichier d'un mod ou de Kiln",
+        "text": "Au dernier démarrage, Windows n'a pas laissé le jeu charger ceci : {files}. Le contrôle des applications de Windows arrête les fichiers auxquels il ne fait pas confiance. Ce à quoi le fichier appartient n'a pas fonctionné."
+      },
       "effect-textures": {
         "title": "Effets invisibles : plus de place pour leurs textures",
         "text": "Il y avait à la fois plus d’effets à l’écran que votre mémoire graphique ne peut en contenir. Certains, du jeu ou d’un mod, sont restés invisibles à ce moment-là.",
@@ -10993,6 +10997,7 @@
       "creature-room": "Pour voir ce que chaque mod utilise, un administrateur tape /kiln.templates dans le chat.\nSi des créatures d’un mod manquent ou ne réagissent pas, mettez à jour Kiln et vos mods, puis relancez. Si cela continue, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "model-room": "Fermez le jeu et relancez-le : le bloc repart vide.\nAvoir autour de vous moins de montures, de créatures et de pièces de construction différentes à la fois peut aider.\nMettez vos mods à jour : une version plus récente utilise peut-être des modèles plus petits.\nSi des modèles manquent toujours, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "program-room": "Si kiln/config/content.json contient \"expandedRoom\": false, mettez true à la place.\nMettez à jour Kiln et vos mods, puis relancez le jeu.\nSi des sorts ou des bonus ne font toujours rien, envoyez un rapport d’assistance depuis Kiln pour que nous voyions pourquoi.",
+      "windows-blocked": "Regardez s'il existe une version plus récente du mod auquel appartient le fichier, et mettez-le à jour.\nSi Windows la bloque aussi, donnez le nom du fichier à l'auteur du mod. Si c'est un fichier de Kiln lui-même, envoyez-nous un rapport de support depuis Kiln.\nSi quelqu'un d'autre s'occupe de ce PC, demandez-lui.",
       "effect-textures": "Vous n’avez rien à faire : un effet laissé de côté peut s’afficher la prochaine fois qu’il est joué.\nMettez vos mods à jour : une version plus récente utilise peut-être des textures plus petites.\nSi des effets restent invisibles, relancez le jeu. Si cela ne suffit pas, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "effect-data": "Fermez le jeu et relancez-le.\nMettez à jour Kiln et vos mods.\nSi des effets restent invisibles, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "missing-content": {

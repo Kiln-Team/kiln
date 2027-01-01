@@ -10977,6 +10977,10 @@
         "unknown": "Unknown mod ({programs})",
         "more": "Other mods ({groups} total) — {programs}"
       },
+      "windows-blocked": {
+        "title": "Windows blocked a file of a mod or of Kiln",
+        "text": "At the last start Windows did not let the game load this: {files}. Windows' app control stops files it does not trust. What the file belongs to did not run."
+      },
       "effect-textures": {
         "title": "Effects turned invisible: no room for their textures",
         "text": "More effects were shown at once than your graphics memory has room for. Some, the game's own or a mod's, stayed invisible for that moment.",
@@ -11076,6 +11080,7 @@
       "creature-room": "To see what each mod uses, an admin types /kiln.templates in the chat.\nIf creatures from a mod are missing or do not react, update Kiln and your mods, then start again. If it stays, send a support report from Kiln so we can see what takes the room.",
       "model-room": "Close the game and start it again: the block starts empty.\nIt can help to have fewer different mounts, creatures and building pieces around you at once.\nUpdate your mods: a newer version may use smaller models.\nIf models stay missing, send a support report from Kiln so we can see what takes the room.",
       "program-room": "If kiln/config/content.json says \"expandedRoom\": false, change it to true.\nUpdate Kiln and your mods, then start the game again.\nIf spells or buffs still do nothing, send a support report from Kiln so we can see why.",
+      "windows-blocked": "See if there is a newer version of the mod the file belongs to, and update it.\nIf Windows blocks that one too, tell the mod's author the file's name. If it is one of Kiln's own files, send us a support report from Kiln.\nIf somebody else looks after this PC, ask them about it.",
       "effect-textures": "You don't have to do anything: an effect that was left out can show the next time it plays.\nUpdate your mods: a newer version may use smaller textures.\nIf effects stay invisible, start the game again. If that doesn't help, send a support report from Kiln so we can see what takes the room.",
       "effect-data": "Close the game and start it again.\nUpdate Kiln and your mods.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "missing-content": {

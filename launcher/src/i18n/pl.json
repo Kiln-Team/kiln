@@ -11606,6 +11606,10 @@
         "unknown": "Nieznany mod ({programs})",
         "more": "Pozostałe mody (łącznie {groups}) – {programs}"
       },
+      "windows-blocked": {
+        "title": "Windows zablokował plik moda albo Kiln",
+        "text": "Przy ostatnim uruchomieniu Windows nie pozwolił grze wczytać: {files}. Kontrola aplikacji w Windows zatrzymuje pliki, którym nie ufa. To, do czego należy plik, nie działało."
+      },
       "effect-textures": {
         "title": "Niewidzialne efekty: brak miejsca na ich tekstury",
         "text": "Naraz pokazało się więcej efektów, niż mieści pamięć graficzna. Część z nich, z gry lub z moda, pozostała w tym momencie niewidzialna.",
@@ -11705,6 +11709,7 @@
       "creature-room": "Aby zobaczyć, ile używa każdy mod, administrator wpisuje na czacie /kiln.templates.\nJeśli brakuje stworzeń z moda lub nie reagują, zaktualizuj Kiln i mody, a potem uruchom ponownie. Jeśli to nie pomoże, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "model-room": "Zamknij grę i uruchom ją ponownie: blok zaczyna pusty.\nMoże pomóc, gdy w pobliżu jest naraz mniej różnych wierzchowców, stworzeń i elementów budowli.\nZaktualizuj mody: nowsza wersja może mieć mniejsze modele.\nJeśli modeli nadal brakuje, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "program-room": "Jeśli w kiln/config/content.json jest \"expandedRoom\": false, zmień to na true.\nZaktualizuj Kiln i mody, a potem uruchom grę ponownie.\nJeśli zaklęcia lub wzmocnienia nadal nic nie robią, wyślij z Kiln raport pomocy, abyśmy zobaczyli dlaczego.",
+      "windows-blocked": "Sprawdź, czy jest nowsza wersja moda, do którego należy plik, i zaktualizuj go.\nJeśli Windows zablokuje także ją, podaj autorowi moda nazwę pliku. Jeśli to plik samego Kiln, wyślij nam z Kiln raport dla wsparcia.\nJeśli tym komputerem zajmuje się ktoś inny, zapytaj tę osobę.",
       "effect-textures": "Nie musisz nic robić: pominięty efekt może pojawić się przy następnym odtworzeniu.\nZaktualizuj mody: nowsza wersja może mieć mniejsze tekstury.\nJeśli efekty nadal są niewidzialne, uruchom grę ponownie. Jeśli to nie pomoże, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "effect-data": "Zamknij grę i uruchom ją ponownie.\nZaktualizuj Kiln i mody.\nJeśli efekty nadal są niewidzialne, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "missing-content": {

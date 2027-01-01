@@ -1260,6 +1260,7 @@ pub struct Finding {
     /// `effect-data-full` (0.2.0-dev.33.28: the game had no room for an effect's data, so effects are invisible),
     /// `model-room-full` (0.2.0-dev.33.35: the game had no room for a model, so it is missing),
     /// `program-room-full` (0.2.0-dev.33.40: the game's list of effect programs was full, so spells and buffs of mods do nothing),
+    /// `windows-blocked` (1.1.2: Windows' app control did not let the game load a file of a mod or of Kiln),
     /// `mod-failed`, `boot-content`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
     /// `sf-profile-missing`, `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
@@ -2517,7 +2518,7 @@ fn sf_line_issue(line: &str) -> bool {
 
 /// The time of a line of `shroudforge/logs/shroudforge-client.log` (`[L YYYY-MM-DD HH:MM:SS,mmm UTC] [source] …`,
 /// shroudforge_logging), in unix seconds; `None` for a line without one (an older format or a continued line).
-fn sf_line_time(line: &str) -> Option<i64> {
+pub(crate) fn sf_line_time(line: &str) -> Option<i64> {
     let b = line.trim_start().as_bytes();
     // [L YYYY-MM-DD HH:MM:SS
     // 0123456789012345678901
@@ -3014,7 +3015,7 @@ pub(crate) fn stood_aside(state: &serde_json::Value) -> bool {
 /// When the last start began (Unix ms): boot.json's `bootStarted`, else `started`, else `written` less `bootMs` (an older
 /// Kiln's, which wrote neither). None without any of them: `written` alone is not the start, as the engine plugins write
 /// their files before boot.json (`start_failures::Run`), and taking it would call those files an earlier start's.
-fn boot_start_ms(b: &crate::state::BootJson) -> Option<i64> {
+pub(crate) fn boot_start_ms(b: &crate::state::BootJson) -> Option<i64> {
     let secs = |t: &Option<String>| t.as_deref().and_then(crate::util::parse_rfc3339).map(|s| s.saturating_mul(1000));
     secs(&b.boot_started).or_else(|| secs(&b.started)).or_else(|| {
         let ms = b.boot_ms.filter(|m| m.is_finite() && *m >= 0.0)? as i64;
@@ -4621,6 +4622,9 @@ pub fn build(input: &ReportInput) -> Report {
         cx.find(&f.id, f.level, f.text);
     }
     if let Some(f) = kiln_text.as_deref().and_then(crate::doctor::program_room::report_finding) {
+        cx.find(&f.id, f.level, f.text);
+    }
+    if let Some(f) = crate::doctor::windows_blocked::report_finding(game) {
         cx.find(&f.id, f.level, f.text);
     }
     if let Some(line) = kiln_text.as_deref().and_then(crate::doctor::model_room::memory_in_use) {

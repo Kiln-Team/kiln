@@ -7,7 +7,7 @@ import { doctorSteps, doctorWords } from "../src/pages/doctor/words";
 import { fmtTime } from "../src/ui/format";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
-const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library", "voxel-store", "creature-room", "effect-textures", "effect-data", "model-room", "program-room", "embervale-toolkit", "emf-lua-host"];
+const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library", "voxel-store", "creature-room", "effect-textures", "effect-data", "model-room", "program-room", "windows-blocked", "embervale-toolkit", "emf-lua-host"];
 
 describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
@@ -749,6 +749,23 @@ describe("Kiln Doctor", () => {
       const both = doctorWords(t, { ...finding, args: { ...finding.args, templateLeft: "54", templateOf: "546", templateUsers: "War Horse 492" } });
       expect(both.text, name).toContain("War Horse 492");
       expect(both.text, name).toContain("546");
+    }
+  });
+
+  test("files Windows blocked: their names and three steps in every language", () => {
+    const dir = new URL("../src/i18n/", import.meta.url);
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+      const table = flatten(JSON.parse(readFileSync(new URL(name, dir), "utf8")));
+      const t = (key: string, ...values: unknown[]) => fill(table[key], values, name.slice(0, -5));
+      const finding = {
+        id: "windows-blocked", check: "windows-blocked" as const, level: "problem" as const, title: "Backend title", text: "Backend English",
+        args: { files: "mods/my-mod/bin/my.dll, second.dll" },
+        fix: { kind: "advice" as const, changes: [], lines: [], undo: false, gameClosed: false, steps: ["Backend English step"], token: "" },
+      };
+      const { title, text } = doctorWords(t, finding);
+      expect(title, name).toBe(table["doctor.finding.windows-blocked.title"]);
+      expect(text, name).toContain("mods/my-mod/bin/my.dll, second.dll");
+      expect(doctorSteps(t, finding).length, name).toBe(3);
     }
   });
 
