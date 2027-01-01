@@ -317,6 +317,10 @@ public static class CreativeTools
         try
         {
             if (CreativeNet.Hosting(out var self) && self == player) return true;  // a hosted world's host has every right
+            // Also before this game knows which character is its own: at a world load the server half can answer the
+            // host's own game first, and that "no" had the kept map reveal say it was not in use. The connection (the
+            // hosting game's own, machine slot 0) already says it is the host.
+            if (Network.PeerOf(player) is { } peer && NetEngine.IsHostsOwnGame(peer)) return true;
             return Permissions.Has(player, Creative.PermissionNode);
         }
         catch (Exception)
