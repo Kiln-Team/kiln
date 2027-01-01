@@ -198,9 +198,14 @@ pub fn read(game_dir: &Path, name: &str, offset: Option<u64>, max_bytes: Option<
 
 /// `read` on any path (servers' logs outside a game folder, tests).
 pub fn read_path(path: &Path, offset: Option<u64>, max_bytes: Option<u64>) -> Result<LogChunk> {
-    let max = max_bytes.unwrap_or(DEFAULT_MAX_BYTES).clamp(1, 64 << 20);
-    let mut f = std::fs::File::open(path).map_err(|e| Error::from(e).with_detail(path.display().to_string()))?;
+    let f = std::fs::File::open(path).map_err(|e| Error::from(e).with_detail(path.display().to_string()))?;
     let size = f.metadata()?.len();
+    read_open(&f, path, size, offset, max_bytes)
+}
+
+/// [`read_path`] through a file already open, `size` bytes long when that was asked: nothing past `size` is read.
+pub(crate) fn read_open(mut f: &std::fs::File, path: &Path, size: u64, offset: Option<u64>, max_bytes: Option<u64>) -> Result<LogChunk> {
+    let max = max_bytes.unwrap_or(DEFAULT_MAX_BYTES).clamp(1, 64 << 20);
     let (start, tail) = match offset {
         None => (size.saturating_sub(max), true),
         Some(o) if o > size => (0, false), // the file was truncated or replaced: start over
@@ -209,7 +214,7 @@ pub fn read_path(path: &Path, offset: Option<u64>, max_bytes: Option<u64>) -> Re
     let want = (size - start).min(max) as usize;
     f.seek(SeekFrom::Start(start))?;
     let mut buf = Vec::with_capacity(want);
-    (&f).take(want as u64).read_to_end(&mut buf)?;
+    f.take(want as u64).read_to_end(&mut buf)?;
     let mut from = 0usize;
     if tail && start > 0 {
         // begin at the first full line (unless the chunk has no line break at all)

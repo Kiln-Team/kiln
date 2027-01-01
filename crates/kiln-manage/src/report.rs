@@ -12,7 +12,8 @@
 //! - [`write_zip`] (feature `zip`) writes the zip.
 //!
 //! Layout of the zip: `summary.txt` (for a forum post), `report.json` (findings and failed sections), `game/<path>`
-//! (tails of kiln.log, kiln.prev.log (the session before), proxy.log, eml.log, tick-stats.jsonl, shroudlink_client.log, the game's own enshrouded.log or
+//! (kiln.log's last [`KILN_LOG_MAX`], with a longer log's first [`KILN_LOG_HEAD`] in front; tails of kiln.prev.log (the
+//! session before), proxy.log, eml.log, tick-stats.jsonl, shroudlink_client.log, the game's own enshrouded.log or
 //! logs/enshrouded_server.log ([`GAME_LOGS`], included whole up to [`GAME_LOG_MAX`], else head + tail) and the graphics
 //! lines at the start of the client's log ([`STARTUP_GRAPHICS_FILE`]), XHL-Core's XHL-Native-Plugin-Host.log,
 //! other mods' logs in the game folder (BuildingTools.log, shroudlink.log, auto-loot-plus.log: OTHER_MOD_LOGS; Advanced Terrain
@@ -37,8 +38,11 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// Tail of kiln.log in the zip.
+/// Tail of kiln.log in the zip, and all of it that the findings read.
 pub const KILN_LOG_MAX: u64 = 1 << 20;
+/// The first bytes of a kiln.log longer than [`KILN_LOG_MAX`], in the same entry before its end: the version, the mods,
+/// the hooks and what failed at boot are there.
+pub const KILN_LOG_HEAD: u64 = 128 * 1024;
 /// Tail of kiln.prev.log (the log of the session before: Kiln renames kiln.log at every start) in the zip.
 pub const KILN_PREV_LOG_MAX: u64 = 512 * 1024;
 /// How much of kiln.prev.log's start is read for its boot line when the tail does not reach it.
@@ -1903,14 +1907,55 @@ fn rel(game: &Path, r: &str) -> PathBuf {
 /// The last `max` bytes of a file (from a line start), CR removed. Err: why it is not readable. A link is never followed
 /// (the addon's log sits in the game root, where no Kiln component writes and an unpacked archive can leave one).
 fn tail(path: &Path, max: u64) -> std::result::Result<Option<(String, bool)>, String> {
-    match std::fs::symlink_metadata(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e.to_string()),
-        Ok(m) if crate::quick::import_is_link(&m) => return Err("a link, not followed".into()),
-        Ok(m) if !m.is_file() => return Err("not a file".into()),
-        Ok(_) => {}
+    if !is_log_file(path)? {
+        return Ok(None);
     }
     crate::logs::read_path(path, None, Some(max)).map(|c| Some((c.text, c.truncated))).map_err(|e| e.message)
+}
+
+/// Is there a log at `path` to read? Err: why what is there is not read.
+fn is_log_file(path: &Path) -> std::result::Result<bool, String> {
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.to_string()),
+        Ok(m) if crate::quick::import_is_link(&m) => Err("a link, not followed".into()),
+        Ok(m) if !m.is_file() => Err("not a file".into()),
+        Ok(_) => Ok(true),
+    }
+}
+
+/// The start of a kiln.log longer than [`KILN_LOG_MAX`].
+struct LogStart {
+    /// Whole lines from the first byte on, within [`KILN_LOG_HEAD`], none of them part of the end. CR removed.
+    text: String,
+    /// Lines lie between it and the end.
+    gap: bool,
+}
+
+/// kiln.log: its end as [`tail`] gives it and, when lines come before that, its `start`.
+fn read_kiln_log(path: &Path, start: &mut Option<LogStart>) -> std::result::Result<Option<(String, bool)>, String> {
+    if !is_log_file(path)? {
+        return Ok(None);
+    }
+    let f = std::fs::File::open(path).map_err(|e| crate::Error::from(e).message)?;
+    let size = f.metadata().map_err(|e| crate::Error::from(e).message)?.len();
+    log_ends(&f, path, size, start).map(Some)
+}
+
+/// Both parts through one handle and within the one length `size`, so that they share no line and hold nothing written
+/// later, however the log grows or is replaced meanwhile.
+fn log_ends(mut f: &std::fs::File, path: &Path, size: u64, start: &mut Option<LogStart>) -> std::result::Result<(String, bool), String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let end = crate::logs::read_open(f, path, size, None, Some(KILN_LOG_MAX)).map_err(|e| e.message)?;
+    if end.truncated {
+        let mut bytes = Vec::new();
+        f.seek(SeekFrom::Start(0))
+            .and_then(|_| f.take(end.offset.min(KILN_LOG_HEAD)).read_to_end(&mut bytes))
+            .map_err(|e| crate::Error::from(e).message)?;
+        let to = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        *start = Some(LogStart { text: String::from_utf8_lossy(&bytes[..to]).replace('\r', ""), gap: (to as u64) < end.offset });
+    }
+    Ok((end.text, end.truncated))
 }
 
 /// kiln.prev.log in a few words for summary.txt: which Kiln, from when to when (the log's own clock; the file's time has
@@ -2022,11 +2067,11 @@ fn game_log_text(bytes: &[u8], cut: bool) -> String {
     String::from_utf8_lossy(&bytes[from..to]).replace('\r', "")
 }
 
-/// The game log's file within `max` bytes once redacted, which can make it longer than the bytes read
-/// ([`Ctx::add_game_log`]: `max` is [`ENTRY_MAX`], or what is left of [`TOTAL_MAX`] when that is less): `head` whole when
-/// it fits and no `tail` was read apart, else its first lines within a quarter of `max` ([`GAME_LOG_CAP_HEAD`] of
-/// [`GAME_LOG_MAX`]), `marker`, and as many of the last lines of `tail` (without one: the rest of `head`) as fit. Both are
-/// whole redacted lines.
+/// The file of the game's log, and of a long kiln.log, within `max` bytes once redacted, which can make it longer than
+/// the bytes read ([`Ctx::add_start_and_end`]: `max` is [`ENTRY_MAX`], or what is left of [`TOTAL_MAX`] when that is
+/// less): `head` whole when it fits and no `tail` was read apart, else its first lines within a quarter of `max`
+/// ([`GAME_LOG_CAP_HEAD`] of [`GAME_LOG_MAX`]), `marker`, and as many of the last lines of `tail` (without one: the rest
+/// of `head`) as fit. Both are whole redacted lines.
 fn fit_game_log(head: &str, tail: Option<&str>, marker: &str, max: usize) -> String {
     let first = (max as u64 * GAME_LOG_CAP_HEAD / GAME_LOG_MAX) as usize;
     let (head, tail) = match tail {
@@ -3363,6 +3408,34 @@ impl Ctx<'_> {
         }
     }
 
+    /// kiln.log: its end as every log's tail and, of a longer one, its first lines in front of that. Returns the end,
+    /// which is all the findings read.
+    fn add_kiln_log(&mut self, read: &std::result::Result<Option<(String, bool)>, String>, start: Option<&LogStart>) -> Option<String> {
+        const NAME: &str = "game/kiln/logs/kiln.log";
+        let (Some(start), Ok(Some((end, _)))) = (start, read) else {
+            return self.add_tail_result(NAME, read, KILN_LOG_MAX);
+        };
+        if self.red.players_overflow {
+            // every text is withheld alike
+            self.add_log_text(NAME, end, None);
+            return Some(end.clone());
+        }
+        let (head, tail) = if start.gap {
+            (redact(&start.text, self.red), Some(redact(end, self.red)))
+        } else {
+            // nothing lies between the two: the whole log, redacted as one text
+            (redact(&format!("{}{end}", start.text), self.red), None)
+        };
+        let marker = format!(
+            "... (middle lines left out: log exceeded {}; first {} and last {} kept)\n",
+            crate::util::human_size(KILN_LOG_MAX),
+            crate::util::human_size(KILN_LOG_HEAD),
+            crate::util::human_size(KILN_LOG_MAX),
+        );
+        self.add_start_and_end(NAME, &head, tail.as_deref(), &marker);
+        Some(end.clone())
+    }
+
     /// A game file's tail (logs).
     fn add_tail(&mut self, r: &str, max: u64) -> Option<String> {
         let game = self.game?;
@@ -3401,19 +3474,25 @@ impl Ctx<'_> {
                 } else {
                     (redact(&t.text, self.red), None)
                 };
-                let mut body = fit_game_log(&head, tail.as_deref(), &marker, ENTRY_MAX);
-                // (owner 12-10) where the budget ends first, its middle goes as well, never its first lines
-                const BUDGET_MARKER: &str = "... (middle lines left out: the report's size limit; its first and last lines kept)\n";
-                let room = TOTAL_MAX.saturating_sub(self.total);
-                if body.len() > room && room > BUDGET_MARKER.len() {
-                    body = fit_game_log(&head, tail.as_deref(), BUDGET_MARKER, room);
-                    self.err(&path, "middle lines left out, the report reached its size limit");
-                }
-                self.add_redacted(&path, body, None, true);
+                self.add_start_and_end(&path, &head, tail.as_deref(), &marker);
             }
             Ok(None) => {}
             Err(e) => self.err(&format!("game/{}", log.name), format!("could not read: {e}")),
         }
+    }
+
+    /// A redacted log with its first lines and its end within [`ENTRY_MAX`] ([`fit_game_log`]: `head`, `tail` and
+    /// `marker` are its arguments), and within what is left of [`TOTAL_MAX`] when that is less.
+    fn add_start_and_end(&mut self, name: &str, head: &str, tail: Option<&str>, marker: &str) {
+        let mut body = fit_game_log(head, tail, marker, ENTRY_MAX);
+        // (owner 12-10) where the budget ends first, its middle goes as well, never its first lines
+        const BUDGET_MARKER: &str = "... (middle lines left out: the report's size limit; its first and last lines kept)\n";
+        let room = TOTAL_MAX.saturating_sub(self.total);
+        if body.len() > room && room > BUDGET_MARKER.len() {
+            body = fit_game_log(head, tail, BUDGET_MARKER, room);
+            self.err(name, "middle lines left out, the report reached its size limit");
+        }
+        self.add_redacted(name, body, None, true);
     }
 
     /// (support-report-gfx) The client's startup graphics lines ([`startup_graphics`]) as [`STARTUP_GRAPHICS_FILE`], with a
@@ -3488,7 +3567,8 @@ pub fn build(input: &ReportInput) -> Report {
     let game_dir: Option<PathBuf> = install.as_ref().map(|i| i.path.clone()).or_else(|| input.game_dir.clone());
     // Read once: names, attachments and findings must describe the same bytes even while the game appends or rotates.
     let game_logs = game_dir.as_deref().map(|g| GAME_LOGS.map(|name| GameLog { name, content: read_game_log(g, name) }));
-    let kiln_log_read = game_dir.as_deref().map(|g| tail(&rel(g, "kiln/logs/kiln.log"), KILN_LOG_MAX));
+    let mut kiln_log_start = None;
+    let kiln_log_read = game_dir.as_deref().map(|g| read_kiln_log(&rel(g, "kiln/logs/kiln.log"), &mut kiln_log_start));
     let kiln_prev_log_read = game_dir.as_deref().map(|g| tail(&rel(g, KILN_PREV_LOG), KILN_PREV_LOG_MAX));
     let shroudlink_log_read = game_dir.as_deref().map(|g| tail(&rel(g, "shroudlink.log"), SMALL_LOG_MAX));
     let sf_log_excluded = input.exclude.iter().any(|e| e == SF_CLIENT_LOG_FILE || e == EXCLUDE_OTHER_MODS);
@@ -3502,6 +3582,9 @@ pub fn build(input: &ReportInput) -> Report {
         })
         .map(read_sf_client_log);
     // other people's names: the players the logs in the report name (a co-op host's friends, a server's players)
+    if let Some(start) = &kiln_log_start {
+        red.add_players_from(&start.text);
+    }
     for read in [&kiln_log_read, &shroudlink_log_read].into_iter().flatten() {
         if let Ok(Some((t, _))) = read {
             red.add_players_from(t);
@@ -4528,32 +4611,46 @@ pub fn build(input: &ReportInput) -> Report {
         }
     }
     // kiln.log: the last boot as the log tells it (logs::boot_state)
-    let kiln_text = kiln_log_read
-        .as_ref()
-        .and_then(|r| cx.add_tail_result("game/kiln/logs/kiln.log", r, KILN_LOG_MAX));
+    let kiln_text = kiln_log_read.as_ref().and_then(|r| cx.add_kiln_log(r, kiln_log_start.as_ref()));
     if let Some(text) = &kiln_text {
         let st = crate::logs::boot_state(&text);
-        if st.started {
-            let mut line = format!("kiln.log:      last boot Kiln {}", st.kiln.as_deref().unwrap_or("?"));
-            if let Some(t) = &st.start_time {
+        // A long log's boot line lies before the end: the summary's line, and nothing else, takes it from the start.
+        let early = kiln_log_start.as_ref().filter(|_| !st.started)
+            .map(|s| crate::logs::boot_state(&s.text))
+            .filter(|s| s.started);
+        if let Some(boot) = early.as_ref().or(st.started.then_some(&st)) {
+            let mut line = format!("kiln.log:      last boot Kiln {}", boot.kiln.as_deref().unwrap_or("?"));
+            if let Some(t) = &boot.start_time {
                 let _ = write!(line, " at {t}");
             }
-            if let Some(p) = st.pid {
+            if let Some(p) = boot.pid {
                 let _ = write!(line, " (pid {p})");
             }
-            if let Some(x) = &st.side {
+            if let Some(x) = &boot.side {
                 let _ = write!(line, ", side {x}");
             }
-            if let Some(x) = &st.build {
+            if let Some(x) = &boot.build {
                 let _ = write!(line, ", build {x}");
             }
-            if let Some(x) = &st.safe_idle {
+            if let Some(x) = &boot.safe_idle {
                 let _ = write!(line, ", safe idle: {x}");
             }
-            let _ = writeln!(ls, "{line}, boot complete {}, {} warnings, {} errors", if st.boot_complete { "yes" } else { "no" }, st.warnings, st.errors.len());
+            // with the boot line from the start, only a "boot complete" that is there is told, and the counts are the end's
+            if early.is_none() {
+                let _ = write!(line, ", boot complete {}", if st.boot_complete { "yes" } else { "no" });
+            } else if boot.boot_complete || st.boot_complete {
+                line.push_str(", boot complete yes");
+            }
+            let _ = write!(line, ", {} warnings, {} errors", st.warnings, st.errors.len());
+            if early.is_some() {
+                let _ = write!(line, " in the last {}", crate::util::human_size(KILN_LOG_MAX));
+            }
+            let _ = writeln!(ls, "{line}");
             for e in st.errors.iter().take(15) {
                 let _ = writeln!(ls, "  {e}");
             }
+        }
+        if st.started {
             // The game drew, but Kiln never got its graphics device: nothing of Kiln's shows in the game.
             if st.ui_swapchain && !st.ui_device {
                 let who = st.ui_patched_by.as_deref().map(|w| format!(" ({w} has its hook on the same graphics functions)")).unwrap_or_default();
