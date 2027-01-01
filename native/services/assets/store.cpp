@@ -4495,8 +4495,10 @@ std::string store_model_mods(std::string_view name) {
 // Kiln doesn't serve any of it. It is asked only when the game had no room for a material.
 namespace {
 using Guid = std::array<uint8_t, 16>;
+constexpr uint32_t kMaterialType = 0xaee1894bu;  // keen::RenderMaterialResource
 struct ArchiveWrite {
-    Guid id;
+    Guid id;  // of a model or a material: one GUID can be both
+    uint32_t type;
     uint32_t mod;  // in g_archive_mods
     bool created;
 };
@@ -4532,8 +4534,9 @@ std::map<Guid, ArchiveHit> archive_hits(const std::vector<Guid>& materials) {
     const uintptr_t S = g_S.load();
     for (const auto& w : g_archive_writes) {
         const std::string& mod = g_archive_mods[w.mod];
-        if (const auto at = hits.find(w.id); at != hits.end()) (w.created ? at->second.made : at->second.changed).insert(mod);
-        if (!w.created) continue;  // a model it only changed may have had this material before
+        if (w.type == kMaterialType)
+            if (const auto at = hits.find(w.id); at != hits.end()) (w.created ? at->second.made : at->second.changed).insert(mod);
+        if (w.type != kRenderModelType || !w.created) continue;  // a model it only changed may have had this material before
         Key k{};
         std::memcpy(k.g, w.id.data(), sizeof k.g);
         k.type = kRenderModelType;
@@ -4550,11 +4553,11 @@ std::map<Guid, ArchiveHit> archive_hits(const std::vector<Guid>& materials) {
 }
 }  // namespace
 
-void KILN_CALL store_resource_source(KilnStr mod, const uint8_t* guid, uint32_t created) {
-    if (!guid || !mod.len || !mod.ptr) return;
+void KILN_CALL store_resource_source(KilnStr mod, const uint8_t* guid, uint32_t type, uint32_t created) {
+    if (!guid || !mod.len || !mod.ptr || (type != kRenderModelType && type != kMaterialType)) return;
     try {
         const std::string_view name(mod.ptr, mod.len);
-        ArchiveWrite w{{}, 0, created != 0};
+        ArchiveWrite w{{}, type, 0, created != 0};
         std::memcpy(w.id.data(), guid, w.id.size());
         const std::lock_guard lock(g_archive_mu);
         if (g_archive_mods.empty() || g_archive_mods.back() != name) g_archive_mods.emplace_back(name);  // package by package
@@ -4565,7 +4568,6 @@ void KILN_CALL store_resource_source(KilnStr mod, const uint8_t* guid, uint32_t 
 }
 
 std::set<std::string> store_material_mods(const std::vector<std::array<uint8_t, 16>>& materials, bool* others) {
-    constexpr uint32_t kMaterialType = 0xaee1894bu;  // keen::RenderMaterialResource
     struct Whose {
         KilnOwner owner;
         std::string mods;  // ", " between them; "": the owner's

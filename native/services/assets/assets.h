@@ -185,7 +185,7 @@ struct ShapeSources {
     std::map<uintptr_t, Span> resources;
 };
 void KILN_CALL store_texture_source(KilnStr mod, const KilnContentHash* hash);
-void KILN_CALL store_resource_source(KilnStr mod, const uint8_t* guid, uint32_t created);
+void KILN_CALL store_resource_source(KilnStr mod, const uint8_t* guid, uint32_t type, uint32_t created);
 ShapeSources store_shape_sources();
 // Every blob Kiln serves for a mod, replacements too: of several mods' the first by name, the same at every start. Asked only by
 // a start near or over the game's limit on streamed textures (stream_limit.h).

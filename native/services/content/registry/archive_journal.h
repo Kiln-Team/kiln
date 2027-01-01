@@ -72,6 +72,14 @@ struct ArchiveJournal {
         // format 2: the member paths written in each changed resource (GUID -> paths, sorted; "" the whole resource; a
         // GUID listed with several type hashes or parts: all their paths). A GUID without paths (format 1) is named whole.
         std::map<std::string, std::vector<std::string>> paths;
+        // The models and materials among them, whose GUIDs other types can have as well.
+        struct Drawn {
+            std::string guid;
+            uint32_t type = 0;  // kModel or kMaterial
+            bool created = false;
+        };
+        static constexpr uint32_t kModel = 0x177394c7u, kMaterial = 0xaee1894bu;  // FNV-1a("keen::RenderModel"), ("keen::RenderMaterialResource")
+        std::vector<Drawn> drawn;
         size_t contents = 0;  // the contents it created (assets: never a registry entry)
         bool truncated = false;
     };

@@ -151,6 +151,20 @@ int main(int argc, char** argv) {
               cr.sequence_creators.count(new_sequence) && cr.sequence_creators.at(new_sequence) == cr.packages[1].id &&
               !cr.template_creators.count(new_sequence) && !cr.sequence_creators.count(new_template),
           "new templates and sequences are told apart by their type: " + cr.state + " " + cr.text);
+    // 1.0.6: the models and materials, for the notice that one found no room. A GUID can be several resources, of other types or parts.
+    json drawn = json::parse(text);
+    auto part = created_row(new_template, "177394c7", 5);
+    part["part"] = 1;
+    auto edited = created_row(new_sequence, "aee1894b", 6);
+    edited["createdBy"] = nullptr, edited["paths"] = json::array({"data"});
+    for (const auto& row : {created_row(new_template, "177394c7", 3), created_row(new_template, "39768775", 4), part}) drawn["packages"][0]["created"].push_back(row);
+    drawn["packages"][0]["changed"].push_back(edited);
+    const ArchiveJournal dj = parse_archive_journal(drawn.dump(), kGen);
+    CHECK(dj.state == "read" && dj.packages[0].drawn.size() == cr.packages[0].drawn.size() + 2, "one model and one material of five rows: " + dj.state + " " + dj.text);
+    const auto has = [&](const std::string& guid, uint32_t type, bool created) {
+        return std::any_of(dj.packages[0].drawn.begin(), dj.packages[0].drawn.end(), [&](const auto& d) { return d.guid == guid && d.type == type && d.created == created; });
+    };
+    CHECK(has(new_template, ArchiveJournal::Package::kModel, true) && has(new_sequence, ArchiveJournal::Package::kMaterial, false), "the model it created and the material it changed");
     json big = json::parse(text);
     big["truncated"] = true;
     big["packages"][1]["truncated"] = true;

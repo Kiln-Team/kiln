@@ -3213,10 +3213,13 @@ int main(int argc, char** argv) {
                            torn = key("a1900000-0000-4000-8000-000000000015", model_type), bare = key("a1900000-0000-4000-8000-000000000016", material);
                 const auto before = g_game;
                 g_game[model] = {901, with({made, games})}, g_game[game_model] = {902, with({bare})}, g_game[torn] = {903, cut};
-                const auto wrote = [&](const char* mod, const Key& k, bool created) { store_resource_source({mod, std::strlen(mod)}, k.g, created); };
+                const auto wrote = [&](const char* mod, const Key& k, bool created) { store_resource_source({mod, std::strlen(mod)}, k.g, k.type, created); };
                 wrote("eml:doors", made, true), wrote("eml:doors", made2, true), wrote("eml:doors", torn, true);
                 wrote("shroudforge:walls", model, true), wrote("shroudforge:walls", game_model, false), wrote("shroudforge:walls", bare, false);
                 wrote("shroudforge:walls", loose, false), wrote("", made, true);
+                // One GUID, other types: a model with a material's, a material with the game model's, and something neither.
+                const auto as = [](Key k, uint32_t type) { return k.type = type, k; };
+                wrote("eml:twin", as(made2, model_type), true), wrote("eml:twin", as(game_model, material), true), wrote("eml:twin", as(game_model, 0x39768775), true);
                 check(store_material_mods({id(made)}, &others) == Mods{"shroudforge:walls"} && !others, "materials: the package whose model names it, as for Kiln's mods");
                 check(store_material_mods({id(made2)}, &others) == Mods{"eml:doors"} && !others, "materials: one no model names is its package's");
                 check(store_material_mods({id(games)}, &others) == Mods{"alpha.mod", "delta.mod", "epsilon.mod", "shroudforge:walls"} && others,

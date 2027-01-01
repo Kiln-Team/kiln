@@ -1696,11 +1696,10 @@ void name_archive_content() {
         if (journal.state != "read" || assets->header.size < offsetof(KilnAssetsInternalApi, resource_source) + sizeof(void*) || !assets->resource_source) return;
         for (const auto& package : journal.packages) {  // for the notice that a material found no room: whose it is
             const std::string who = registry::archive_writer_who(package.kind, package.id, keeper);
-            for (const bool created : {true, false})
-                for (const auto& text_of : created ? package.created : package.changed) {
-                    uint8_t guid[16];
-                    if (guid_parse(text_of, guid)) assets->resource_source({who.data(), who.size()}, guid, created);
-                }
+            for (const auto& drawn : package.drawn) {
+                uint8_t guid[16];
+                if (guid_parse(drawn.guid, guid)) assets->resource_source({who.data(), who.size()}, guid, drawn.type, drawn.created);
+            }
         }
     } catch (...) {  // the renderer still counts the unnamed content
     }
