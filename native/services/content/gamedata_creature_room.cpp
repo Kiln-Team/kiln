@@ -46,6 +46,7 @@ room::Voice g_voice;
 room::Settle g_settle;
 uintptr_t g_world = 0;  // the world g_settle looks at
 unsigned g_map_misses = 0;  // looks at that world that found no sequence map
+bool g_told_way_back = false;  // what an older Kiln would do to that world was said
 std::optional<room::Room> g_rooms[2];  // that world's last count
 KilnCapacityInfo g_budget[2]{};
 kiln::capacity::Revision g_revision;
@@ -333,7 +334,7 @@ void creature_room_tick(uint64_t step) {
     bool look_for_map = false;
     {
         std::lock_guard lock(g_room_mu);
-        if (g_world != w) g_world = w, g_map_misses = 0, g_settle.reset(), g_rooms[kTemplates].reset(), g_rooms[kSequences].reset();
+        if (g_world != w) g_world = w, g_map_misses = 0, g_told_way_back = false, g_settle.reset(), g_rooms[kTemplates].reset(), g_rooms[kSequences].reset();
         look_for_map = g_map_misses < 20;  // a search over the registry's fields: not for ever on a build where it fails
     }
     uint32_t sequences = UINT32_MAX;
@@ -366,6 +367,11 @@ void creature_room_tick(uint64_t step) {
     note_templates(*t);
     if (said.line) LOGI("%s", said.line->c_str());
     for (const std::string& warning : said.warnings) LOGW("%s", warning.c_str());
+    // Seen in a lab with 1.0.5: it makes at most 16,384 places, 13,000 in its first start, and the game leaves out the placed things
+    // whose template it does not have (docs/kiln/services/gamedata.md "Template room"). Said where the world is kept.
+    if (t->grown && active_kind() == KILN_WORLD_SERVER && !std::exchange(g_told_way_back, true))
+        LOGI("gamedata: before you go back to a Kiln older than 1.1.2, make a backup: it has room for fewer templates, and the game leaves "
+             "out what is placed of the others, with what is in it, at its next save");
 }
 
 void creature_room_reset() {

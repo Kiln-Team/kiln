@@ -94,6 +94,7 @@ struct Seen {                           // what reached `kiln limits`
 KilnLimitsInternalApi g_limits_api{};
 kc::gd::SequenceRoom g_sequence_room;   // what the sequence room says of that world
 std::vector<std::string> g_info, g_warnings;
+int g_way_back = 0;  // how often kiln.log said what an older Kiln would do to the world
 KilnApi g_fake{};
 KilnAssetsApi g_assets{};
 
@@ -133,6 +134,7 @@ void logf(int level, const char* fmt, ...) {
     va_start(ap, fmt);
     std::vsnprintf(b, sizeof b, fmt, ap);
     va_end(ap);
+    if (std::strstr(b, "before you go back to a Kiln older than 1.1.2, make a backup")) return void(++g_way_back);
     (level == KILN_LOG_WARN ? g_warnings : g_info).emplace_back(b);
 }
 const KilnAssetsApi* assets_api() { return &g_assets; }
@@ -264,6 +266,7 @@ void both_bigger_then_refused() {
          "5,000 of the 6,022 action sequences the larger table leaves free (bears 4,800, ants 200); 1,022 left",
          "a refused growth is told with no count changed");
     budget(KILN_GD_SEQUENCES, 8192, kGameSequences, 5000, true, "a refused growth: sequences");
+    check(g_way_back == 1, "what an older Kiln would do to this world is said once");
     g_now = nullptr;
     kc::gd::creature_room_reset();
     check(readiness(KILN_GD_TEMPLATES) == KILN_CAPACITY_NOT_READY && readiness(KILN_GD_SEQUENCES) == KILN_CAPACITY_NOT_READY,
@@ -280,6 +283,7 @@ void neither_bigger() {
          "(bears 100); Kiln makes the list bigger when they need more",
          "neither bigger");
     budget(KILN_GD_TEMPLATES, 13000, kGameTemplates, 312, false, "neither bigger: templates");
+    check(g_way_back == 1, "a world whose templates fit says nothing of an older Kiln");
     budget(KILN_GD_SEQUENCES, static_cast<uint32_t>(kGrowsTo), kGameSequences, 100, false, "neither bigger: sequences");
     g_now = nullptr;
     kc::gd::creature_room_reset();
@@ -332,6 +336,7 @@ void templates_only() {
          "only the template table bigger");
     budget(KILN_GD_TEMPLATES, 16384, kGameTemplates, 1000, true, "templates only: templates");
     budget(KILN_GD_SEQUENCES, 4096, kGameSequences, 100, false, "templates only: sequences");
+    check(g_way_back == 2, "once for each such world of a run");
     g_now = nullptr;
     kc::gd::creature_room_reset();
 }
