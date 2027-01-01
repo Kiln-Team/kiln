@@ -91,7 +91,9 @@ void io_post(const char* what, std::function<void()> job) {
     if (g_worker) g_worker->post(what ? what : "job", std::move(job));
     else if (job) job();
 }
+static std::atomic<int> g_io_delay_ms{0};  // a slow disk, for everything kiln-emf writes
 bool write_file_atomic(const fs::path& file, std::string_view text) {
+    if (const int d = g_io_delay_ms.load()) std::this_thread::sleep_for(std::chrono::milliseconds(d));
     return world_slots::default_write_atomic(file, text);
 }
 void players_world_loaded() {}
@@ -329,7 +331,7 @@ void test_unknown_guid_and_errors() {
     for (const bool fresh : {true, false}) {
         logs.clear();
         const auto r = mgr.on_load(0x0001, false, kGuidZero, fresh);
-        check(r.failed && !r.changed && logs.size() == 1 && logs[0].first && slurp(p.emf_config / "mod_a" / "0001.txt") == "worldA" &&
+        check(r.failed && !r.changed && logs.size() == 1 && logs[0].second.find("no world GUID") != std::string::npos && slurp(p.emf_config / "mod_a" / "0001.txt") == "worldA" &&
                   slurp(p.record).find("0001=" + gA + "\n") != std::string::npos,
               "an unknown world is never treated as a new one");
     }
@@ -663,13 +665,9 @@ void test_api_game_waiting_writes_and_sessions() {
     fs::create_directories(P.emf / "config" / "petmod");
     fs::create_directories(P.config / "emf" / "world_settings");
 
-    // Start real io::Worker thread with controllable delay.
-    std::atomic<int> io_delay_ms{0};
+    // The real io::Worker thread.
     io::Worker::Hooks wh;
-    wh.write = [&](const fs::path& p, const std::string& t) {
-        if (const int d = io_delay_ms.load()) std::this_thread::sleep_for(std::chrono::milliseconds(d));
-        return world_slots::default_write_atomic(p, t);
-    };
+    wh.write = [](const fs::path& p, const std::string& t) { return write_file_atomic(p, t); };
     g_worker = std::make_unique<io::Worker>(std::move(wh));
     check(g_worker->start(), "io worker thread started");
     g_io_flush = [](uint64_t ms) { return g_worker && g_worker->flush(ms); };
@@ -748,7 +746,7 @@ void test_api_game_waiting_writes_and_sessions() {
     check(fs::exists(rec_mods) && fs::exists(rec_ws), "a hosted world is recorded beside the mods' data and beside the kept settings");
 
     // Queue delayed Lua SaveWriter write for World A (0001.txt and 0001.players.txt).
-    sw_delay_ms = 120;
+    sw_delay_ms = 30;
     const fs::path mod_w = P.emf / "config" / "petmod" / "0001.txt";
     const fs::path mod_p = P.emf / "config" / "petmod" / "0001.players.txt";
     const std::string mw_s = mod_w.string(), mp_s = mod_p.string();
@@ -756,7 +754,7 @@ void test_api_game_waiting_writes_and_sessions() {
     check(sw.put("petmod", std::wstring(mp_s.begin(), mp_s.end()), "worldA-player=77"), "queue delayed Lua player write");
 
     // Persist loot = 2.0 on World A, and ALSO queue a second non-applied change that must not leak on stop.
-    io_delay_ms = 120;
+    g_io_delay_ms = 300;  // longer than both Lua writes together: only the flush of this queue can wait for it
     check(table.world_setting_set("loot", 2.0, EMF_WS_PERSIST), "queue loot=2.0 persist");
     step();  // applies loot=2.0 and queues delayed write to world_settings/0001.txt
     check(g_loot.value == 2.0, "World A loot set to 2.0");
@@ -794,7 +792,7 @@ void test_api_game_waiting_writes_and_sessions() {
           "delayed World A world_settings reached disk BEFORE rename");
     check(g_loot.value == 1.0, "World B did not inherit World A's persisted loot=2.0");
 
-    io_delay_ms = 0;
+    g_io_delay_ms = 0;
     check(slurp(rec_mods).find("0001=" + gB + "\n") != std::string::npos && slurp(rec_ws) == slurp(rec_mods), "both records name World B");
 
     // World B saves its own data.
@@ -831,7 +829,7 @@ void test_api_game_waiting_writes_and_sessions() {
     check(g_loot.value == 2.0, "World A persisted world_settings restored and applied");
 
     // 6. World A's settings are still being written when it stops and ANOTHER slot loads: they reach World A's own file.
-    io_delay_ms = 60;
+    g_io_delay_ms = 60;
     check(table.world_setting_set("loot", 1.5, EMF_WS_PERSIST), "keep loot=1.5 in World A");
     step();
     saves_world_stopping();
@@ -841,7 +839,7 @@ void test_api_game_waiting_writes_and_sessions() {
     saves_world_started(6);
     push_loaded(0x0002, true, kGuidC, 2);
     step();
-    io_delay_ms = 0;
+    g_io_delay_ms = 0;
     check(g_worker->flush(5000), "drain World A's late write");
     step();
     const fs::path ws1 = P.config / "emf" / "world_settings" / "0001.txt", ws2 = P.config / "emf" / "world_settings" / "0002.txt";
@@ -855,6 +853,21 @@ void test_api_game_waiting_writes_and_sessions() {
     check(g_worker->flush(5000), "drain World A");
     step();
     check(g_loot.value == 1.5, "World A has its kept value again");
+    // The disk is so slow that World A's settings are read only after World A has stopped and another world runs.
+    saves_world_stopping();
+    g_worker->post("a slow disk", [] { std::this_thread::sleep_for(std::chrono::milliseconds(80)); });
+    saves_world_started(7);
+    push_loaded(0x0001, true, kGuidA, 8);
+    step();
+    saves_world_stopping();
+    g_loot.value = 1.0;
+    ++g_ws_rev;
+    saves_world_started(7);
+    push_loaded(0x0002, true, kGuidC, 3);
+    step();
+    check(g_worker->flush(5000), "drain the late read");
+    step();
+    check(g_loot.value == 1.0, "a late read of World A's settings does not reach the next world");
 
     // 7. Another profile has kept settings of its own for slot 0001, while the mods' data in the game's folder is shared.
     saves_world_stopping();
