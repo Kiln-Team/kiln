@@ -1537,6 +1537,10 @@ when the game logged the line being delivered; kiln.saves times the shutdown fro
 `KILN_SAVE_EVENT_LOADING` (since 1.0) is queued from the game's load step once the save to be read is known, before the game
 makes its first placed thing: what must exist in the game for that save can still be added. `LOADED` follows when it is read.
 
+`LOADED` on a game client carries `KILN_SAVE_EVENT_ADVENTURE` (since 1.0.5) when the world is an adventure: the server
+instance keeps no save slot and the game holds no identity (GUID, revision and slot all zero). A world Kiln can't read, and
+every world of a dedicated server, goes without it.
+
 `KILN_SAVE_EVENT_STOPPED` (since 1.0) keeps the first stop time in `unix_ms` and the reason in `result`.
 It stays readable for the session even when newer events fill the ring. Since 1.0.5 `result` can also be 3: a save began and was
 not finished within three minutes (`unix_ms`: when it began). Only this stop can end: it is gone once a world file is written.
@@ -1593,6 +1597,9 @@ there and counts when server characters are off.
   `restore.refused-<time>.json`): never write into a client's Steam cloud or local save folders.
 - Each hosted game is a session: after the game's shutdown save and the world's close, the state returns to NONE and the
   next world's load is reported again (`LOADED`, with its own GUID, slot and revision).
+- **Adventures** are hosted worlds the game never saves, and they have no id: `Saves.WorldDataReady` stays false in one and
+  `WorldLoadedEvent` does not come. What a mod writes there with `WorldData`, `PlayerData`, `CharacterData` or `EntityData`
+  stays in memory and is dropped when the world closes.
 - **Mod data goes with the world.** A hosted world's data closes with it, and the next world's opens at the game's load (`WorldLoadedEvent`).
   The next world starts (`ServerStartedEvent`, server-side mods' `OnLoad`) about 10 s before that: in between `WorldData`, `PlayerData`,
   `CharacterData` and `EntityData` are empty, `Saves.WorldDataReady` is false, and what is written there is dropped at the load, except

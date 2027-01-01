@@ -220,7 +220,11 @@ internal static unsafe class MissingContent
     {
         try
         {
-            if (_ctx is null || !HasServerWorld || !Saves.WorldDataReady || Saves.WorldId != _world) return;
+            if (_ctx is null || !HasServerWorld || !Saves.WorldDataReady) return;
+            // a hosted world whose load was not seen has its name from this very save, and nothing is recorded for one without a
+            // name: this save is the first that can hold its record, and it can be the only one
+            if (Kiln.Client.IsClient && Saves.WorldId is { } id && id != _world) OnReady(false, late: true);
+            if (Saves.WorldId != _world) return;
             Update(AsKiln(() => WorldData.Get<Record>(Key)), NewContent.Definitions(), saving: true);
         }
         catch (Exception e) { Log(LogLevel.Warn, $"save record update failed: {e.Message}"); }
@@ -346,7 +350,7 @@ internal static unsafe class MissingContent
                 defs = NewContent.Definitions();
                 Refused(defs, late);
             }
-            Update(rec, defs);
+            if (!GameDataMissing.HostedWorldUnnamed) Update(rec, defs);
         }
         catch (Exception e)
         {

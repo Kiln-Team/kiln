@@ -238,7 +238,8 @@ internal static unsafe partial class GameDataMissing
     // is, and copies it only if Kiln's record of that save holds things from mods.
     private static void WatchUnidentified()
     {
-        if (!Kiln.Client.IsHosting || Saves.WorldDataReady || Saves.Status is not { State: "running" or "saving" })
+        // an adventure has nothing to copy and no first save to come (kiln.saves says once that it is one)
+        if (!Kiln.Client.IsHosting || Saves.WorldDataReady || SavesRuntime.Adventure || Saves.Status is not { State: "running" or "saving" })
         {
             _unidentified = 0;
             _unidentifiedAsked = false;
