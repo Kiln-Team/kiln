@@ -427,6 +427,10 @@ picture and the offset is in use, the footprint is the output pixel's: its size 
 render pixels, as BeforeAA last saw it, goes to the shader as the draw's first
 instance. Elsewhere it is the render pixel's. Pictures have one level, so one
 shrunk by more than about eight texels a pixel skips texels and can still alias.
+Depth and motion take a pixel when at least half of its samples are opaque, so a
+shrunk cut-out keeps its edge and a see-through picture writes neither. In each
+pass a pixel reads 4 texels of a picture at its own size or enlarged, and at most
+64 of a shrunk one. The cost has not been timed.
 
 Only a matched primary view, viewport and single-sample image qualify.
 Reverse-Z rejects fragments below the sampled value. Opaque writes use a
@@ -437,8 +441,8 @@ consecutive pose or a gap of at least 200 ms leaves motion untouched.
 
 A Vulkan test exercised the stock shaders, wall test, motion, depth writes,
 ground light and cooked programs on a private image. `mesh_filter_gpu_test.sh`
-draws the stock shaders on any Vulkan device and compares shrunk and offset
-pictures with full-size ones.
+draws the stock shaders on any Vulkan device, compares shrunk and offset pictures
+with full-size ones and checks which pixels of a cut-out write depth.
 The game, visible HUD ordering and upscaler combinations still need observation.
 
 ## Kept pictures (since 1.0)

@@ -84,18 +84,26 @@ void main() {
     ivec2 places = clamp(ivec2(ceil(vec2(length(across * vec2(size)), length(along * vec2(size))) - 1.0 / 32.0)),
                          ivec2(1), ivec2(4));
     vec4 texel;
-    if (places == ivec2(1)) texel = bilinear(st, size);
-    else {
+    int opaque; // of these places
+    if (places == ivec2(1)) {
+        texel = bilinear(st, size);
+        opaque = int(texel.a * colour.a >= 0.999);
+    } else {
         vec4 sum = vec4(0);
+        opaque = 0;
         for (int y = 0; y < places.y; ++y)
-            for (int x = 0; x < places.x; ++x)
-                sum += bilinear(st + across * ((float(x) + 0.5) / float(places.x) - 0.5) +
-                                     along * ((float(y) + 0.5) / float(places.y) - 0.5), size);
+            for (int x = 0; x < places.x; ++x) {
+                vec4 place = bilinear(st + across * ((float(x) + 0.5) / float(places.x) - 0.5) +
+                                           along * ((float(y) + 0.5) / float(places.y) - 0.5), size);
+                sum += place;
+                opaque += int(place.a * colour.a >= 0.999);
+            }
         texel = sum / float(places.x * places.y);
     }
 #if defined(WRITE_DEPTH) || defined(MOTION)
-    // Only opaque coverage may hide later scene geometry or change motion history.
-    if (texel.a * colour.a < 0.999) discard;
+    // Only opaque coverage may hide later scene geometry or change motion history: at least half of the pixel. The average
+    // can't say that. It would leave out every pixel on the edge of a cut-out, and a see-through picture must stay out.
+    if (opaque * 2 < places.x * places.y) discard;
 #endif
 #ifdef MOTION
     // The first three components carry the previous clip x, y and w, with the

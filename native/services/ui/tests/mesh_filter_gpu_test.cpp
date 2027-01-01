@@ -40,7 +40,7 @@ struct Picture {
     uint32_t width{}, height{};
     std::vector<uint8_t> rgba;
 };
-enum class Shaders { before, now, program };
+enum class Shaders { before, now, program, depth };  // depth: the pass that writes it, kWriteDepth
 struct Corner {
     float x, y, u, v;  // x, y: where on the drawn picture, as parts of it from the top left
 };
@@ -48,7 +48,7 @@ struct Corner {
 struct Frame {
     uint32_t side{};
     std::vector<std::array<float, 4>> pixels;
-    std::vector<uint16_t> bits;  // as the target holds them
+    std::vector<uint16_t> bits;  // as the target holds them (colour only)
     float at(uint32_t x, uint32_t y) const { return pixels[y * side + x][0]; }
 };
 
@@ -63,8 +63,9 @@ class Device {
     VkDescriptorSetLayout set_layout{};
     VkDescriptorPool pool{};
     VkPipelineLayout layout{};
-    VkRenderPass pass{};
-    std::array<VkPipeline, 3> pipelines{};
+    VkRenderPass pass{}, depth_pass{};
+    std::array<VkPipeline, 4> pipelines{};
+    bool software_{};
 
     uint32_t memory_type(uint32_t bits, VkMemoryPropertyFlags need) const {
         VkPhysicalDeviceMemoryProperties p{};
@@ -96,6 +97,7 @@ class Device {
         OK(vkBindImageMemory(d, p.image, p.ram, 0));
         VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, nullptr, 0, p.image, VK_IMAGE_VIEW_TYPE_2D, format,
                                  {}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+        if (format == VK_FORMAT_D32_SFLOAT) vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
         OK(vkCreateImageView(d, &vi, nullptr, &p.view));
         return p;
     }
@@ -110,7 +112,7 @@ class Device {
         OK(vkCreateShaderModule(d, &ci, nullptr, &m));
         return m;
     }
-    VkPipeline pipeline(std::span<const uint32_t> vert, std::span<const uint32_t> frag, bool program) const {
+    VkPipeline pipeline(std::span<const uint32_t> vert, std::span<const uint32_t> frag, bool program, bool depth = false) const {
         VkPipelineShaderStageCreateInfo stages[2]{};
         for (int i = 0; i < 2; ++i) {
             stages[i] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
@@ -138,11 +140,14 @@ class Device {
         const VkPipelineColorBlendAttachmentState over{VK_TRUE, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
             VK_BLEND_OP_ADD, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_OP_ADD, 15};
         VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, nullptr, 0, VK_FALSE,
-                                                  {}, 1, &over};
+                                                  {}, depth ? 0u : 1u, &over};
+        VkPipelineDepthStencilStateCreateInfo nearer{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO, nullptr, 0,
+                                                     VK_TRUE, VK_TRUE, VK_COMPARE_OP_GREATER_OR_EQUAL};
         const VkDynamicState moving[]{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
         VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, nullptr, 0, 2, moving};
         VkGraphicsPipelineCreateInfo ci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, nullptr, 0, 2, stages, &input,
-            &assembly, nullptr, &viewport, &raster, &samples, nullptr, &blend, &dynamic, layout, pass};
+            &assembly, nullptr, &viewport, &raster, &samples, depth ? &nearer : nullptr, &blend, &dynamic, layout,
+            depth ? depth_pass : pass};
         VkPipeline made{};
         OK(vkCreateGraphicsPipelines(d, VK_NULL_HANDLE, 1, &ci, nullptr, &made));
         for (auto& s : stages) vkDestroyShaderModule(d, s.module, nullptr);
@@ -192,11 +197,16 @@ public:
         }
         std::vector<VkPhysicalDevice> chips(n);
         OK(vkEnumeratePhysicalDevices(instance, &n, chips.data()));
-        chip = chips[0];
+        // A graphics card before a software device, wherever the loader lists them.
         VkPhysicalDeviceProperties props{};
-        vkGetPhysicalDeviceProperties(chip, &props);
-        std::printf("mesh_filter: %s%s, validation %s\n", props.deviceName,
-                    props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? " (software)" : "", validate ? "on" : "absent");
+        for (size_t i = chips.size(); i-- > 0;) {
+            VkPhysicalDeviceProperties p{};
+            vkGetPhysicalDeviceProperties(chips[i], &p);
+            if (!chip || software_ || p.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
+                chip = chips[i], props = p, software_ = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
+        }
+        std::printf("mesh_filter: %s%s, validation %s\n", props.deviceName, software_ ? " (software)" : "",
+                    validate ? "on" : "absent");
         vkGetPhysicalDeviceQueueFamilyProperties(chip, &n, nullptr);
         std::vector<VkQueueFamilyProperties> families(n);
         vkGetPhysicalDeviceQueueFamilyProperties(chip, &n, families.data());
@@ -231,16 +241,25 @@ public:
             VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT};
         VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, nullptr, 0, 1, &colour, 1, &sub, 1, &after};
         OK(vkCreateRenderPass(d, &rp, nullptr, &pass));
+        colour.format = VK_FORMAT_D32_SFLOAT;
+        ref.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        sub.colorAttachmentCount = 0, sub.pDepthStencilAttachment = &ref;
+        after.srcStageMask = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        after.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        OK(vkCreateRenderPass(d, &rp, nullptr, &depth_pass));
         pipelines[int(Shaders::before)] = pipeline(mesh_before::kVertex, mesh_before::kFragment, false);
         pipelines[int(Shaders::now)] = pipeline(kui::mesh::kVertex, kui::mesh::kFragment, false);
         pipelines[int(Shaders::program)] = pipeline(kui::mesh::kProgramVertex, kui::mesh::kProgramColour, true);
+        pipelines[int(Shaders::depth)] = pipeline(kui::mesh::kVertex, kui::mesh::kWriteDepth, false, true);
     }
+    bool software() const { return software_; }
 
     // `corners`: triangles over a square picture of `side` pixels, moved by `offset` render pixels as a frame is. `instance`:
     // what Recorder puts in the draw (Target::output_pixel). `used`: a picture of the world's used size, 0 for all of it.
+    // Shaders::depth gives the depth in the first channel: above 0 where the pass wrote it.
     Frame draw(Shaders shaders, const Picture& picture, std::span<const Corner> corners, uint32_t side, const Jitter& offset = {},
                uint32_t instance = 0, uint32_t used = 0) {
-        const bool program = shaders == Shaders::program;
+        const bool program = shaders == Shaders::program, depth = shaders == Shaders::depth;
         const size_t stride = program ? sizeof(MaterialVertex) : sizeof(Vertex);
         Projection camera;
         camera.projection = {};
@@ -274,9 +293,11 @@ public:
         std::memcpy(host + at_texels, picture.rgba.data(), texels);
         auto src = make_image(VK_FORMAT_R8G8B8A8_UNORM, picture.width, picture.height,
                               VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
-        auto dst = make_image(VK_FORMAT_R16G16B16A16_SFLOAT, side, side,
-                              VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
-        VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, nullptr, 0, pass, 1, &dst.view, side, side, 1};
+        auto dst = make_image(depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT, side, side,
+                              (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) |
+                                  VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+        const auto into = depth ? depth_pass : pass;
+        VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, nullptr, 0, into, 1, &dst.view, side, side, 1};
         VkFramebuffer framebuffer{};
         OK(vkCreateFramebuffer(d, &fi, nullptr, &framebuffer));
         OK(vkResetDescriptorPool(d, pool, 0));
@@ -300,7 +321,7 @@ public:
         vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
         const VkClearValue clear{};
         const VkRect2D rect{{}, {side, side}};
-        VkRenderPassBeginInfo pb{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, pass, framebuffer, rect, 1, &clear};
+        VkRenderPassBeginInfo pb{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, into, framebuffer, rect, 1, &clear};
         vkCmdBeginRenderPass(cb, &pb, VK_SUBPASS_CONTENTS_INLINE);
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines[int(shaders)]);
         const VkViewport viewport{0, 0, float(side), float(side), 0, 1};
@@ -312,6 +333,7 @@ public:
         vkCmdDraw(cb, uint32_t(corners.size()), 1, 0, instance);
         vkCmdEndRenderPass(cb);
         VkBufferImageCopy back{at_target, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {}, {side, side, 1}};
+        if (depth) back.imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
         vkCmdCopyImageToBuffer(cb, dst.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer, 1, &back);
         VkMemoryBarrier read{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT};
         vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &read, 0, nullptr, 0, nullptr);
@@ -321,9 +343,12 @@ public:
         OK(vkQueueWaitIdle(queue));
         Frame out;
         out.side = side;
-        out.bits.resize(size_t(side) * side * 4);
-        std::memcpy(out.bits.data(), host + at_target, target);
         out.pixels.resize(size_t(side) * side);
+        if (depth) for (size_t i = 0; i < out.pixels.size(); ++i) std::memcpy(&out.pixels[i][0], host + at_target + i * 4, 4);
+        else {
+            out.bits.resize(size_t(side) * side * 4);
+            std::memcpy(out.bits.data(), host + at_target, target);
+        }
         for (size_t i = 0; i < out.bits.size(); ++i) {
             const uint16_t h = out.bits[i];
             const int e = h >> 10 & 31;
@@ -339,6 +364,7 @@ public:
     ~Device() {
         for (auto p : pipelines) vkDestroyPipeline(d, p, nullptr);
         vkDestroyRenderPass(d, pass, nullptr);
+        vkDestroyRenderPass(d, depth_pass, nullptr);
         vkDestroyPipelineLayout(d, layout, nullptr);
         vkDestroyDescriptorPool(d, pool, nullptr);
         vkDestroyDescriptorSetLayout(d, set_layout, nullptr);
@@ -447,22 +473,30 @@ History upscale(const std::vector<Frame>& frames, const std::vector<Jitter>& at,
     return out;
 }
 
-// A picture drawn at its own size or larger looks exactly as it did, with and without an upscaler's offset and pixel.
+// A picture drawn at its own size or larger looks exactly as it did, with and without an upscaler's offset and pixel. The two
+// shaders do the same sums there, but a graphics card's compiler may order them differently in each: its last bit may differ.
 void unchanged(Device& device) {
     Picture noise{64, 64, std::vector<uint8_t>(64 * 64 * 4)};
     uint32_t state = 1;
     for (auto& v : noise.rgba) state = state * 1664525u + 1013904223u, v = uint8_t(state >> 24);
     const std::array<Corner, 6> exact{{{0, 0, 0, 0}, {1, 0, 1, 0}, {0, 1, 0, 1}, {0, 1, 0, 1}, {1, 0, 1, 0}, {1, 1, 1, 1}}};
     unsigned pictures = 0;
+    size_t values = 0, other = 0;
     for (uint32_t side : {64u, 65u, 160u, 512u})
         for (const Jitter offset : {Jitter{}, Jitter{.3f, -.2f}})
             for (const uint32_t instance : {0u, 21845u}) {
                 const auto was = device.draw(Shaders::before, noise, exact, side, offset);
                 const auto is = device.draw(Shaders::now, noise, exact, side, offset, instance);
-                REQUIRE(was.bits == is.bits);
+                for (size_t i = 0; i < was.bits.size(); ++i) {
+                    const int step = std::abs(int(was.bits[i]) - int(is.bits[i]));
+                    REQUIRE(step <= (device.software() ? 0 : 1));
+                    other += step != 0;
+                }
+                values += was.bits.size();
                 ++pictures;
             }
-    std::printf("mesh_filter: at its own size and enlarged, %u pictures bit for bit as before\n", pictures);
+    std::printf("mesh_filter: at its own size and enlarged, %u pictures as before, %zu of %zu values another last bit\n", pictures,
+                other, values);
 }
 
 // Without an upscaler: a picture at a third of its size against its true shrunk form.
@@ -600,6 +634,40 @@ void used_part(Device& device) {
     }
     std::puts("mesh_filter: shrunk, a picture of the world keeps to its used part, and an opaque one stays opaque");
 }
+// Which pixels write depth (motion asks the same): those that show at least half opaque texels. So a shrunk cut-out keeps its
+// edge, and a see-through picture writes none however small it is drawn.
+void opaque_part(Device& device) {
+    const std::array<Corner, 6> exact{{{0, 0, 0, 0}, {1, 0, 1, 0}, {0, 1, 0, 1}, {0, 1, 0, 1}, {1, 0, 1, 0}, {1, 1, 1, 1}}};
+    constexpr uint32_t target = 64;
+    unsigned edge = 0;
+    for (const uint32_t times : {1u, 3u}) {  // at its own size, and at a third of it with every texel under one place
+        const uint32_t side = target * times;
+        Picture disc{side, side, std::vector<uint8_t>(size_t(side) * side * 4, 255)}, glass = disc, solid = disc;
+        const auto inside = [&](uint32_t x, uint32_t y) {
+            return std::hypot(float(x) / float(side) - .497f, float(y) / float(side) - .503f) < .37f;
+        };
+        for (uint32_t y = 0; y < side; ++y)
+            for (uint32_t x = 0; x < side; ++x) {
+                disc.rgba[(size_t(y) * side + x) * 4 + 3] = inside(x, y) ? 255 : 0;
+                glass.rgba[(size_t(y) * side + x) * 4 + 3] = 153;
+            }
+        const auto cut = device.draw(Shaders::depth, disc, exact, target), clear = device.draw(Shaders::depth, glass, exact, target),
+                   full = device.draw(Shaders::depth, solid, exact, target);
+        for (uint32_t y = 0; y < target; ++y)
+            for (uint32_t x = 0; x < target; ++x) {
+                uint32_t shown = 0;
+                for (uint32_t t = 0; t < times * times; ++t) shown += inside(x * times + t % times, y * times + t / times);
+                const bool whole = shown == times * times;
+                if (shown * 10 >= times * times * 6) REQUIRE(cut.at(x, y) == .5f);
+                if (shown * 10 <= times * times * 4) REQUIRE(cut.at(x, y) == 0);
+                edge += !whole && cut.at(x, y) > 0;
+                REQUIRE(clear.at(x, y) == 0 && full.at(x, y) == .5f);
+            }
+    }
+    REQUIRE(edge > 40);
+    std::printf("mesh_filter: a cut-out at a third writes depth where half a pixel is opaque (%u pixels of its edge), and a "
+                "see-through picture none\n", edge);
+}
 }  // namespace
 
 int main() {
@@ -610,6 +678,7 @@ int main() {
         upscaled(device);
         thin(device);
         used_part(device);
+        opaque_part(device);
     }
     REQUIRE(!validation_errors);
     std::puts("mesh_filter: passed");
