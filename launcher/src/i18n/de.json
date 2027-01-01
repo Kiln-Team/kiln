@@ -12026,6 +12026,29 @@
     "askAgain": "Wieder fragen",
     "failed": "Die Mods konnten nicht eingeschaltet werden, daher wurde das Spiel nicht gestartet"
   },
+  "olderKiln": {
+    "title": {
+      "one": "Kiln {version} hat keinen Platz für diese Welt",
+      "other": "Kiln {version} hat keinen Platz für diese Welten"
+    },
+    "titleUnknown": {
+      "one": "Ein älteres Kiln hat vielleicht keinen Platz für diese Welt",
+      "other": "Ein älteres Kiln hat vielleicht keinen Platz für diese Welten"
+    },
+    "noName": "Welt {id}",
+    "onServer": "{world}, auf dem Server {server}",
+    "items": "Mit ihren Mods hatte sie {had:N0} Arten von Gegenständen, und Kiln {version} hat Platz für {room:N0}. Stapel der übrigen können aus Truhen und Rucksäcken verschwinden, und das nächste Speichern mit diesem Kiln macht das endgültig.",
+    "placed": "In ihr stehen {had:N0} verschiedene Dinge, und Kiln {version} kann keine Welt mit mehr als {room:N0} speichern. Was jetzt in ihr ist, bleibt, aber nichts, was dort mit diesem Kiln passiert, bleibt erhalten, und das Spiel oder der Server kann beim ersten Speichern stehen bleiben. Um dort weiterzuspielen, baue vor dem Zurückgehen Dinge ab, bis höchstens {room:N0} verschiedene übrig sind.",
+    "list": "Mit ihren Mods hatte sie {had:N0} verschiedene Dinge zum Bauen und Antreffen, und Kiln {version} hat Platz für {room:N0}. Was aus den übrigen entstanden ist, kann verschwinden, und das nächste Speichern mit diesem Kiln macht das endgültig.",
+    "needs": "Sie braucht Kiln {kiln} oder neuer.",
+    "switchGame": "Der ältere Launcher setzt beim nächsten Spielen Kiln {version} in dein Spiel ein.",
+    "switchServer": "Ein Server behält sein Kiln, bis du ein anderes auf ihm installierst, und der ältere Launcher fragt davor vielleicht nicht.",
+    "copyGame": "„{button}“ kopiert deine Welten und deine eigenen Charaktere. Was andere Spieler aus ihren Rucksäcken verlieren, lässt sich damit nicht zurückholen: Rucksäcke werden mit den Charakteren gespeichert.",
+    "copyServer": "„{button}“ kopiert die Welt des Servers. Was aus den Rucksäcken von Charakteren verschwindet, die bei den Spielern auf dem eigenen PC liegen, lässt sich damit nicht zurückholen.",
+    "stay": "Bei Kiln {version} bleiben",
+    "backup": "Sichern und zurückgehen",
+    "back": "Ohne Sicherung zurückgehen"
+  },
   "memoryNotice": {
     "statLabel": "Speicher",
     "statValue": "ca. {amount}",

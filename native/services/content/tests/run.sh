@@ -74,7 +74,7 @@ bash "$here/altar_ui_guard_test.sh"
 bash "$here/altar_ui_rows_test.sh"
 bash "$here/difficulty_steps_test.sh"
 bash "$here/gamedata_span_arena_test.sh"
-bash "$here/gamedata_template_room_test.sh"  # the template table of 16,384 places (gamedata_template_room.h): the switch, the guard, teardown
+bash "$here/gamedata_template_room_test.sh"  # the template table that grows (gamedata_template_room.h): both steps, every step that fails, teardown
 bash "$here/gamedata_buff_slots_test.sh"  # the 128-row player Buff slot room (gamedata_buff_slots.h): window policy, bank, cleanup, capture, refusal ring
 bash "$here/gamedata_buff_capture_test.sh"  # explicitly-saved buff clone capture (gamedata_buff_capture.h): explicit rule, filtered capture header, R8 swap, TSan
 bash "$here/ground_start_test.sh"
@@ -112,6 +112,9 @@ bash "$here/missing_input_test.sh"  # the attacks released while the held item i
 bash "$here/lateref_test.sh"
 bash "$here/first_world_items_test.sh"  # 33.41: a registry item whose like item has configs, in the first world of a process
 bash "$here/refused_items_test.sh"  # 33.41: an item a world refuses has a stand-in, and takes its id back once it is accepted
+bash "$here/id_counts_test.sh"  # how many items and recipes a world's lists hold, for `kiln limits` (id_counts.h)
+bash "$here/item_room_test.sh"  # those two lists grow when the mods need more than the game's own room (id_map_room.h, newcontent.cpp id_list_room)
+bash "$here/loot_candidates_test.sh"  # a random-loot roll with more than 1,024 items to choose from (loot_candidates.h)
 bash "$here/shown_self_test.sh"  # the game's shown-item swap: a copy of a building tool shows as itself (shown_self.h)
 bash "$here/droptable_test.sh"
 bash "$here/packreload_test.sh"

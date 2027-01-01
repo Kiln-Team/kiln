@@ -134,6 +134,9 @@ pub trait SelfUpdate: Sync {
     fn install(&self, app: &AppHandle) -> Result<String, Error>;
     /// The same for a switch to `channel` that the player started; an unknown channel is refused.
     fn switch(&self, app: &AppHandle, channel: &str, restore: bool) -> Result<String, Error>;
+    /// The Kiln that a switch to `channel` would bring now; None: that channel has no other build. Asks the update
+    /// sources and changes nothing.
+    fn switch_brings<'a>(&'a self, app: &'a AppHandle, channel: &'a str) -> Pin<Box<dyn Future<Output = Result<Option<String>, Error>> + Send + 'a>>;
     /// Restarts into the update that is ready. Returns only on failure.
     fn restart(&self, app: &AppHandle) -> Result<(), Error>;
     fn skip(&self, app: &AppHandle, version: Option<String>) -> Result<UpdateStatus, Error>;

@@ -352,7 +352,7 @@ pub async fn runtime_uninstall(app: AppHandle, game_id: String) -> Result<TaskId
 }
 
 #[tauri::command]
-pub async fn runtime_rollback(app: AppHandle, game_id: String, version: String) -> Result<TaskId, Error> {
+pub async fn runtime_rollback(app: AppHandle, game_id: String, version: String, older_anyway: Option<bool>) -> Result<TaskId, Error> {
     let g = blocking({ let id = game_id.clone(); move || crate::state::game(&id) }).await?;
     let a = app.clone();
     Ok(spawn_task(&app, "runtime_rollback", format!("Rolling back to {version}"), move |p| {
@@ -362,7 +362,7 @@ pub async fn runtime_rollback(app: AppHandle, game_id: String, version: String) 
         let p = &mut b.rest(p);
         // the player's parts carry over by install::resolve_components (an older bundle without some of them leaves
         // them out instead of failing; their opt-outs stay recorded)
-        let options = b.options(InstallOptions { installer: installer(&version), ..Default::default() });
+        let options = b.options(InstallOptions { installer: installer(&version), older_anyway: older_anyway == Some(true), ..Default::default() });
         let r = install::install_report(&d, &g, &b.bundle.file, &options, p);
         after_change(&a, &game_id);
         let (r, report) = r?;

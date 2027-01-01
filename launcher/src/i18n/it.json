@@ -12024,6 +12024,29 @@
     "askAgain": "Chiedi di nuovo",
     "failed": "Non è stato possibile accendere le mod, quindi il gioco non è partito"
   },
+  "olderKiln": {
+    "title": {
+      "one": "Kiln {version} non ha posto per questo mondo",
+      "other": "Kiln {version} non ha posto per questi mondi"
+    },
+    "titleUnknown": {
+      "one": "Un Kiln precedente potrebbe non avere posto per questo mondo",
+      "other": "Un Kiln precedente potrebbe non avere posto per questi mondi"
+    },
+    "noName": "Mondo {id}",
+    "onServer": "{world}, sul server {server}",
+    "items": "Con le sue mod aveva {had:N0} tipi di oggetti, e Kiln {version} ha posto per {room:N0}. Le pile degli altri tipi possono sparire da casse e zaini, e il prossimo salvataggio con quel Kiln rende la perdita definitiva.",
+    "placed": "Ci sono {had:N0} cose diverse, e Kiln {version} non può salvare un mondo che ne ha più di {room:N0}. Quello che c'è ora resta, ma niente di ciò che ci fai con quel Kiln viene conservato, e il gioco o il server può fermarsi al primo salvataggio. Per continuare a giocarci, togli delle cose prima di tornare indietro, finché ne restano al massimo {room:N0} diverse.",
+    "list": "Con le sue mod aveva {had:N0} cose diverse da costruire e incontrare, e Kiln {version} ha posto per {room:N0}. Ciò che è stato fatto con le altre può sparire, e il prossimo salvataggio con quel Kiln rende la perdita definitiva.",
+    "needs": "Serve Kiln {kiln} o più recente.",
+    "switchGame": "Il launcher precedente mette Kiln {version} nel tuo gioco al prossimo Gioca.",
+    "switchServer": "Un server tiene il suo Kiln finché non ne installi un altro, e il launcher precedente potrebbe non chiedere prima.",
+    "copyGame": "«{button}» copia i tuoi mondi e i tuoi personaggi. Quello che altri giocatori perdono dagli zaini non si può recuperare con questa copia: gli zaini sono salvati con i personaggi.",
+    "copyServer": "«{button}» copia il mondo del server. Con questa copia non si può recuperare ciò che sparisce dagli zaini dei personaggi che i giocatori tengono sul proprio PC.",
+    "stay": "Resta su Kiln {version}",
+    "backup": "Fai il backup e torna indietro",
+    "back": "Torna indietro senza backup"
+  },
   "memoryNotice": {
     "statLabel": "Memoria",
     "statValue": "circa {amount}",

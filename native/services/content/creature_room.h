@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.content: the room left for creatures (0.2.0-dev.33.28). Each world has two tables a mod's creature takes places in,
-// both with a fixed size in the game (since 0.2.0-dev.33.29 Kiln gives a world bigger ones when mods need them: `larger`,
-// `grows_to` and `grown` below): the template infos (docs/re/gamedata.md "Templates") and the ids of the action sequences (the
+// both with a fixed size in the game (Kiln makes them bigger when mods need it, the sequences since 0.2.0-dev.33.29, the
+// templates since 1.0.6: `grows_to` and `grown` below): the template infos (docs/re/gamedata.md "Templates") and the ids of the action sequences (the
 // ActionSequenceRegistry's map, "Other id maps Kiln inserts into": a creature with a body of its own takes several). The
 // game's own fill most of each and everything a mod adds takes a place of what is left. This file reads one world's two
 // tables, says who added what and words the result; pure (no Windows, no game pointers of its own: the reader and the
@@ -143,6 +143,7 @@ inline bool read_ids(const Reader& read, uintptr_t map, const MapLayout& l, Ids*
 struct Added {
     std::string who;
     bool loader = false;  // another loader's (EML, ShroudForge) rather than a mod Kiln runs
+    std::string id{};     // the mod's id where `who` is its name
 };
 // The one entry for what a loader added without a name.
 inline constexpr const char* kOtherLoaders = "other loaders";
@@ -151,6 +152,7 @@ struct Who {
     std::string name;
     uint64_t n = 0;
     bool loader = false;
+    std::string id{};  // as Added
 };
 
 enum class What : uint8_t { Templates, Sequences };
@@ -161,12 +163,11 @@ inline const char* things(What w, uint64_t n = 2) {
 
 struct Room {
     What what = What::Templates;
-    uint64_t grows_to = 0;  // action sequences: Kiln makes the list bigger as mods need, up to this (0: a fixed size)
+    uint64_t grows_to = 0;  // Kiln makes the list bigger as mods need, up to this (0: as big as it gets)
     bool grown = false;     // and has made it bigger in this world
     uint64_t cap = 0, used = 0;
     std::optional<uint64_t> game;  // the game's own; nullopt: not known
     std::vector<Who> by;           // most first, then by name
-    bool larger = false;           // Kiln's template table of 16,384 places (gamedata_template_room.h), not the game's
     uint64_t added() const {
         uint64_t n = 0;
         for (const Who& w : by) n += w.n;
@@ -195,7 +196,7 @@ Room tally(What what, uint64_t cap, const std::vector<Key>& keys, const std::map
             continue;
         }
         Who& w = by[a->second.who];
-        w.name = a->second.who, w.loader = a->second.loader, ++w.n;
+        w.name = a->second.who, w.loader = a->second.loader, w.id = a->second.id, ++w.n;
     }
     if (recorded) r.game = rest;
     for (auto& [name, w] : by) r.by.push_back(std::move(w));
@@ -216,10 +217,8 @@ inline std::string num(uint64_t n) {
     return s;
 }
 
-// The table is Kiln's bigger one: the template table of 16,384 places, or an action sequence list Kiln has made bigger.
-inline bool bigger(const Room& r) { return r.larger || r.grown; }
-// Whose room is left to mods, as the lines say it.
-inline const char* leaves(const Room& r) { return bigger(r) ? " the larger table leaves free" : " the game leaves free"; }
+// Whose room is left to mods, as the lines say it: of a list Kiln has made bigger and cannot any more, the larger one's.
+inline const char* leaves(const Room& r) { return r.grown ? " the larger table leaves free" : " the game leaves free"; }
 
 // The free room the game leaves. Unknown game's own: at least what is left plus what mods are known to use.
 inline uint64_t free_room(const Room& r) { return r.game ? r.cap - *r.game : r.left() + r.added(); }
@@ -290,10 +289,16 @@ inline std::string part(const Room& r) {
 // The one line per world. `s` null: the action sequences could not be measured (never guessed).
 inline std::string line(const Room& t, const Room* s = nullptr) {
     // a list that grows is no part of "X and Y left" and runs out first of nothing
-    if (s && s->grows_to) return kLineStart + part(t) + "; " + part(*s) + (t.game && s->game ? "" : kUnrecorded);
+    if (s && t.grows_to && s->grows_to && t.game && s->game) {
+        const std::string both = names(t, *s, kNamedInLine);
+        return kLineStart + std::string("mods use ") + num(t.added()) + " " + things(t.what, t.added()) + " and " + num(s->added()) + " " +
+               things(s->what, s->added()) + (both.empty() ? "" : " (templates / action sequences: " + both + ")") +
+               "; Kiln makes both lists bigger when they need more";
+    }
+    if (s && (t.grows_to || s->grows_to)) return kLineStart + part(t) + "; " + part(*s) + (t.game && s->game ? "" : kUnrecorded);
     if (!s) return kLineStart + part(t) + (t.game ? "" : kUnrecorded);
     if (!t.game || !s->game) return kLineStart + part(t) + "; " + part(*s) + (t.game && s->game ? "" : kUnrecorded);
-    if (bigger(t) || bigger(*s)) return kLineStart + part(t) + "; " + part(*s);  // each table says whose room it is
+    if (t.grown || s->grown) return kLineStart + part(t) + "; " + part(*s);  // each table says whose room it is
     std::string out = kLineStart + std::string("mods use ") + num(t.added()) + " of the " + num(free_room(t)) + " templates and " +
                       num(s->added()) + " of the " + num(free_room(*s)) + " action sequences the game leaves free";
     const std::string who = names(t, *s, kNamedInLine);

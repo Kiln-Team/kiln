@@ -47,8 +47,8 @@ pub struct NeededMod {
     pub name: String,
 }
 
-struct Save {
-    world: String,
+pub(super) struct Save {
+    pub(super) world: String,
     revision: u32,
     time: u32,
 }
@@ -60,7 +60,7 @@ fn guid_text(b: &[u8; 16]) -> String {
             u16::from_le_bytes([b[6], b[7]]), hex(&b[8..10]), hex(&b[10..]))
 }
 
-fn header(input: &mut impl Read) -> Option<Save> {
+pub(super) fn header(input: &mut impl Read) -> Option<Save> {
     let mut b = [0; 36];
     input.read_exact(&mut b).ok()?;
     let world = guid_text(b[12..28].try_into().ok()?);
@@ -153,7 +153,7 @@ pub fn switched_off(dirs: &DataDirs, install: &GameInstall, roots: &[SteamRoot],
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::voxel_envelope::tests::{build_s2bh, build_sv2c, build_world_metadata};
     use super::*;
     use crate::game::{GameKind, PathMode, Platform};
@@ -165,7 +165,7 @@ mod tests {
     const LAMP: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
     const SHA: &str = "ab00000000000000000000000000000000000000000000000000000000000000";
 
-    fn bytes(guid: &str) -> [u8; 16] {
+    pub(in crate::saves) fn bytes(guid: &str) -> [u8; 16] {
         let hex: Vec<u8> = guid.replace('-', "").as_bytes().chunks(2).map(|c| u8::from_str_radix(std::str::from_utf8(c).unwrap(), 16).unwrap()).collect();
         let mut b: [u8; 16] = hex.try_into().unwrap();
         b[..4].reverse();

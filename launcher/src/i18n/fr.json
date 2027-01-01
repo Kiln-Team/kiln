@@ -12027,6 +12027,29 @@
     "askAgain": "Demander de nouveau",
     "failed": "Les mods n'ont pas pu être activés, et le jeu n'a pas démarré"
   },
+  "olderKiln": {
+    "title": {
+      "one": "Kiln {version} n'a pas assez de place pour ce monde",
+      "other": "Kiln {version} n'a pas assez de place pour ces mondes"
+    },
+    "titleUnknown": {
+      "one": "Un Kiln plus ancien peut ne pas avoir assez de place pour ce monde",
+      "other": "Un Kiln plus ancien peut ne pas avoir assez de place pour ces mondes"
+    },
+    "noName": "Monde {id}",
+    "onServer": "{world}, sur le serveur {server}",
+    "items": "Avec ses mods, il avait {had:N0} sortes d'objets, et Kiln {version} a de la place pour {room:N0}. Les piles des autres sortes peuvent disparaître des coffres et des sacs à dos, et la prochaine sauvegarde avec ce Kiln rend cette perte définitive.",
+    "placed": "Il contient {had:N0} choses différentes, et Kiln {version} ne peut pas enregistrer un monde qui en a plus de {room:N0}. Ce qui y est maintenant reste, mais rien de ce qui s'y passe avec ce Kiln n'est conservé, et le jeu ou le serveur peut s'arrêter au premier enregistrement. Pour continuer à y jouer, retirez des choses avant de revenir en arrière, jusqu'à ce qu'il en reste {room:N0} différentes ou moins.",
+    "list": "Avec ses mods, il avait {had:N0} choses différentes à construire et à rencontrer, et Kiln {version} a de la place pour {room:N0}. Ce qui a été fait avec les autres peut disparaître, et la prochaine sauvegarde avec ce Kiln rend cette perte définitive.",
+    "needs": "Il lui faut Kiln {kiln} ou plus récent.",
+    "switchGame": "Le lanceur plus ancien installe Kiln {version} dans votre jeu au prochain Jouer.",
+    "switchServer": "Un serveur garde son Kiln jusqu'à ce que vous en installiez un autre, et le lanceur plus ancien peut ne pas poser la question avant.",
+    "copyGame": "« {button} » copie vos mondes et vos propres personnages. Ce que d'autres joueurs perdent de leurs sacs à dos ne peut pas être récupéré avec cette copie : les sacs à dos sont enregistrés avec les personnages.",
+    "copyServer": "« {button} » copie le monde du serveur. Cette copie ne permet pas de récupérer ce qui disparaît des sacs à dos des personnages que les joueurs gardent sur leur propre PC.",
+    "stay": "Rester sur Kiln {version}",
+    "backup": "Copier puis revenir",
+    "back": "Revenir sans copie"
+  },
   "memoryNotice": {
     "statLabel": "Mémoire",
     "statValue": "env. {amount}",

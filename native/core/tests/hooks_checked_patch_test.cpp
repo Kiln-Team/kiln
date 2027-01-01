@@ -49,6 +49,36 @@ int main() {
     r = run(1000, 1, checked_retry_waits(true, /*in_vain=*/true));
     check(!r.ok && r.calls == 1 && r.waited == 0, "after an installation that waited in vain: one attempt, no wait");
     check(checked_retry_waits(false, false) == 5 && checked_retry_waits(false, true) == 0, "...and five waits while a world runs");
+    // A detour nobody uses goes off, where a thread may stand between its nop and its jump (take_off)
+    struct Off { bool written = false; uint32_t inside = 0, unchecked = 0; };
+    struct Gone { Off w; uint32_t attempts = 0, waited = 0, past = 0; };
+    using kiln::hooks::chain::checked_take_off;
+    auto off = [](uint32_t inside_for, uint32_t unchecked_for, uint32_t waits, bool listed = true) {  // ...the first n attempts
+        Gone g;
+        uint32_t calls = 0;
+        g.w = checked_take_off(waits, [&](bool even_unchecked) {
+            Off w;
+            w.inside = calls < inside_for, w.unchecked = calls < unchecked_for;
+            ++calls, g.past += even_unchecked;
+            w.written = listed && !w.inside && (!w.unchecked || even_unchecked);
+            return w;
+        }, [&](uint32_t ms) { g.waited += ms; }, g.attempts);
+        return g;
+    };
+    Gone g = off(0, 0, 5);
+    check(g.w.written && g.attempts == 1 && !g.waited && !g.past, "take off: every thread checked, written at once");
+    g = off(2, 0, 5);
+    check(g.w.written && g.attempts == 3 && g.waited == 3 && !g.past, "take off: a thread in the bytes walks out, written at the third attempt");
+    g = off(1000, 0, 5);
+    check(!g.w.written && g.attempts == 6 && g.waited == 31 && !g.past, "take off: a thread seen in the bytes is never written over");
+    g = off(0, 1000, 5);
+    check(g.w.written && g.attempts == 7 && g.waited == 31 && g.past == 1, "take off: one that cannot be read is waited for, then written past");
+    g = off(0, 1000, checked_retry_waits(false, true));
+    check(g.w.written && g.attempts == 2 && !g.waited && g.past == 1, "take off: ...and not waited for again once that was in vain");
+    g = off(1000, 1000, 5);
+    check(!g.w.written && !g.past, "take off: a thread in the bytes and one that cannot be read: refused");
+    g = off(0, 1000, 0, /*listed=*/false);
+    check(!g.w.written && g.past == 1, "take off: no list of the threads: nothing is written");
     std::printf("checked_patch_test: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
 }

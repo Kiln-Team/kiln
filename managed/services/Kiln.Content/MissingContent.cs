@@ -131,7 +131,7 @@ internal static unsafe class MissingContent
         _duePlaced.Clear();
         _ahead.Clear();
         _beforeLoad.Clear();
-        _needed = null;
+        (_needed, _waits) = (null, null);
         ForgetRefused();
         (_runs, _refusedSaid) = (false, "");
     }
@@ -141,6 +141,12 @@ internal static unsafe class MissingContent
     internal static void BeforeLoad(Record rec)
     {
         if (!NewContent.Available || !Ensure()) return;
+        try { StandInsFor(rec); }
+        finally { PlaceTheRest(); }
+    }
+
+    private static void StandInsFor(Record rec)
+    {
         var have = new HashSet<Guid>();
         var refused = new Dictionary<Guid, ContentDefinition>();  // the mod is here, this world did not take its item
         foreach (var d in NewContent.Definitions())
@@ -149,6 +155,7 @@ internal static unsafe class MissingContent
             else have.Add(d.Guid);
         var placed = new List<string>();
         var places = new List<string>();
+        var last = LastOf(rec, guid => !have.Contains(guid) && !refused.ContainsKey(guid));
         foreach (var (g, seen) in rec.Items)
         {
             if (!Guid.TryParse(g, out var guid) || have.Contains(guid)) continue;
@@ -158,7 +165,7 @@ internal static unsafe class MissingContent
                 continue;
             }
             var before = placed.Count;
-            if (Place(guid, seen, placed) && placed.Count > before)
+            if (Place(guid, seen, placed, more: guid != last) && placed.Count > before)
             {
                 _beforeLoad.Add(guid);
                 if (Kiln.Client.IsClient) _ahead.Add(guid);
@@ -287,6 +294,7 @@ internal static unsafe class MissingContent
                 {
                     if (GameDataMissing.PlacedEntity(i.Definition) is not null) to.Add(GameDataMissing.Friendly(i.DisplayName, i.Mod, i.Name));
                 }
+                var last = LastOf(rec, guid => !refused.ContainsKey(guid) && !defined.Contains(guid) && !there.ContainsKey(guid));
                 foreach (var (g, seen) in rec.Items)
                 {
                     if (!Guid.TryParse(g, out var guid)) continue;
@@ -314,7 +322,7 @@ internal static unsafe class MissingContent
                         continue;
                     }
                     var before = placed.Count;
-                    var standIn = Place(guid, seen, placed);
+                    var standIn = Place(guid, seen, placed, more: guid != last);
                     Keep(guid, seen, lost: !standIn || late);
                     if (standIn)
                     {
@@ -322,6 +330,7 @@ internal static unsafe class MissingContent
                         Places(places, seen);
                     }
                 }
+                PlaceTheRest();
                 // Refused, and this world has no record of them: they can still lie in the bag of a player who brings them.
                 foreach (var (guid, item) in refused)
                 {
@@ -346,6 +355,7 @@ internal static unsafe class MissingContent
         catch (Exception e)
         {
             Log(LogLevel.Error, $"failed: {e}");
+            PlaceTheRest();
         }
     }
 
@@ -512,9 +522,10 @@ internal static unsafe class MissingContent
         while (due.TryDequeue(out var next))
         {
             var before = placed.Count;
-            if (Place(next.Guid, next.Item, placed) && placed.Count > before) _ahead.Add(next.Guid);
-            if (Stopwatch.GetElapsedTime(start) >= budget) return;
+            if (Place(next.Guid, next.Item, placed, more: due.Count > 0) && placed.Count > before) _ahead.Add(next.Guid);
+            if (Stopwatch.GetElapsedTime(start) >= budget) return;  // (in the menu: no world that could take them yet)
         }
+        PlaceTheRest();
     }
 
     private static void Say(List<string> placed)
@@ -686,10 +697,33 @@ internal static unsafe class MissingContent
         return $"{seen.Mod ?? "?"}:{seen.Name}";
     }
 
+    /// <summary>The last item of the record that gets a stand-in, if <paramref name="needed"/> says so.</summary>
+    private static Guid LastOf(Record rec, Func<Guid, bool> needed)
+    {
+        foreach (var g in rec.Items.Keys.Reverse())
+            if (Guid.TryParse(g, out var guid) && needed(guid)) return guid;
+        return default;
+    }
+
+    private static JsonObject? _waits;  // the newest stand-in that was made with others to come, and none has come since
+
+    /// <summary>After many stand-ins: should the last one have been refused, or an error have ended them early, those before it go
+    /// into the world's registry now.</summary>
+    private static void PlaceTheRest()
+    {
+        if (_waits is not { } ph) return;
+        _waits = null;
+        ph.Remove("more");
+        try { NewContent.Define(ContentKind.Items, ph, _owner); }
+        catch (Exception e) { Log(LogLevel.Warn, $"{(string?)ph["name"]}: {e.Message}"); }
+    }
+
     /// <summary>An inert placeholder: the recorded base and field values (so stacks, gear and max stack stay valid) and
     /// the recorded references (it looks the same), no loot / drops / knowledge, no recipes, a "[Missing: ...]" name.</summary>
+    /// <param name="more">Another one follows at once: kiln.content puts them into the world's registry together, since for each
+    /// time it does it looks at every definition there is (12,000 one by one: minutes).</param>
     /// <returns>False: it got none.</returns>
-    private static bool Place(Guid guid, SeenItem seen, List<string> placed)
+    private static bool Place(Guid guid, SeenItem seen, List<string> placed, bool more)
     {
         JsonObject body;
         try
@@ -701,13 +735,15 @@ internal static unsafe class MissingContent
             Log(LogLevel.Warn, $"{seen.Name} ({guid}): the recorded definition is unreadable ({e.Message}); its stacks are lost at load");
             return false;
         }
-        var ph = Placeholder(guid, seen, body);
         var label = Label(seen);
         try
         {
+            var ph = Placeholder(guid, seen, body);
+            if (more) ph["more"] = true;
             var d = NewContent.Define(ContentKind.Items, ph, _owner);
             if (d.State != "unchanged")  // else its mod has it by now
             {
+                _waits = more ? ph : null;
                 placed.Add($"{label} (0x{d.Id:x8})");
                 StandInItems.Add(d.Id);
             }

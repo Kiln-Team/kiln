@@ -16,7 +16,7 @@
 // `?dist=nexus` (the Nexus Mods build): like the backend without the self-update feature (commands/update.rs): the
 // status is "disabled", update_check changes nothing, update_install and update_restart reject with `unsupported`.
 import { parseBuild } from "./channel";
-import type { Distribution, KilnError, Task, UpdateChannel, UpdateFailure, UpdateStatus } from "./commands";
+import type { Distribution, KilnError, OlderKiln, OlderKilnPlace, Task, UpdateChannel, UpdateFailure, UpdateStatus } from "./commands";
 import { NEXUS_PAGE } from "./distribution";
 
 type Emit = (name: string, payload: unknown) => void;
@@ -26,9 +26,9 @@ type Args = Record<string, unknown>;
 export const MOCK_SHIPPED_RUNTIME = "0.2.0-dev+20261104.0f1ffa6";
 
 /** `channelSetting`: the mock settings' `updateChannel` (the backend reads settings.json for the channel each time).
- *  `gameBusy`: why the restart waits (a game starts), null when it does not. */
+ *  `gameBusy`: why the restart waits (a game starts), null when it does not. `tight`: the worlds a Kiln has no room for. */
 export function updateMockHandlers(emit: Emit, distribution: Distribution = "direct", channelSetting: () => string | null | undefined = () => null,
-  gameBusy: () => KilnError | null = () => null): Record<string, (a: Args) => unknown> {
+  gameBusy: () => KilnError | null = () => null, tight: (version: string) => OlderKilnPlace[] = () => []): Record<string, (a: Args) => unknown> {
   const now = () => new Date().toISOString();
   const nexus = distribution === "nexus";
   const noSelfUpdate = "This build comes from Nexus Mods and does not update itself: new versions are on the Kiln page there.";
@@ -143,6 +143,7 @@ export function updateMockHandlers(emit: Emit, distribution: Distribution = "dir
     update_skip: () => structuredClone(status),
     update_ack: () => structuredClone(status),
     update_switch: () => refuse(),
+    update_switch_worlds: () => refuse(),
   } : {
     update_status: () => withChannel(),
     update_check: () => check(),
@@ -154,6 +155,10 @@ export function updateMockHandlers(emit: Emit, distribution: Distribution = "dir
       restoreOnRestart = !!a.restore;
       status.restoreRequested = restoreOnRestart;
       return install(channel);
+    },
+    update_switch_worlds: (a) => {
+      const version = channelOffers[a.channel as UpdateChannel], places = version && tight("0.0.0").length ? tight(version) : [];
+      return { from: places.length ? status.current : null, version: places.length ? version! : null, places } satisfies OlderKiln;
     },
     update_restart: () => {
       if (status.phase !== "ready" || !status.ready) throw { code: "conflict", message: "No update is ready." } satisfies KilnError;

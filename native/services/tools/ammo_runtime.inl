@@ -243,7 +243,7 @@ bool copy_catalog(void* access,uint32_t session) {
     const uint8_t* registry=nullptr;
     if(!access||!read(registry,static_cast<const uint8_t*>(access)+fields.registry)||!registry)return false;
     const auto* map=registry+fields.map;uint64_t capacity=0;const uint64_t* occupied=nullptr;const uint32_t* keys=nullptr;const uint8_t* const* values=nullptr;uint32_t count=0;
-    if(!read(capacity,map+fields.capacity)||!capacity||capacity>262144||(capacity&(capacity-1))||!read(count,map+fields.count)||count>capacity||
+    if(!read(capacity,map+fields.capacity)||!capacity||capacity>(uint64_t(1)<<24)||(capacity&(capacity-1))||!read(count,map+fields.count)||count>capacity||
        !read(occupied,map+fields.bits)||!read(keys,map+fields.keys)||!read(values,map+fields.values)||!occupied||!keys||!values)return false;
     std::unordered_set<uint32_t> copied[2];uint32_t seen=0;
     for(uint64_t word=0;word<(capacity+63)/64;++word) {

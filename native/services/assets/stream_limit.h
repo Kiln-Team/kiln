@@ -56,7 +56,7 @@ inline Kind kind_of(uint8_t format) {
 
 // The renderer's own numbers. places: the table's size, slot zero included. ok: the map reads the way the game's code uses it.
 struct Table {
-    uint32_t places = shapes::kTextures;
+    uint32_t places;
     uint64_t buckets = 0;
     bool ok = false;
 };
@@ -66,8 +66,9 @@ T read(const uint8_t* p) {
     std::memcpy(&v, p, sizeof v);
     return v;
 }
-inline Table table_of(const uint8_t* renderer) {
-    Table t;
+// known: the number the renderer was made with (stream_places(), assets.h), for a map that can't be read.
+inline Table table_of(const uint8_t* renderer, uint32_t known = shapes::kTextures) {
+    Table t{known};
     if (!renderer) return t;
     const uint8_t* map = renderer + kMap;
     const auto places = read<uint32_t>(map + kMapThreshold);
@@ -381,9 +382,10 @@ void choose(Result& r, const Table& table, Boot& boot, const uint8_t* const* lis
 // does not ship it. colour(hash, format, descriptor, rgba): the texture's last 1 x 1 level; false: unread. Those two may read
 // files, and a start within the limit asks neither.
 template <class Source, class Added, class Colour>
-Result relieve(uint8_t* renderer, const uint8_t* const* list, size_t count, Source source, Added added, Colour colour) {
+Result relieve(uint8_t* renderer, const uint8_t* const* list, size_t count, Source source, Added added, Colour colour,
+               uint32_t known = shapes::kTextures) {
     Result r;
-    const Table table = table_of(renderer);
+    const Table table = table_of(renderer, known);
     r.usable = shapes::usable_textures(table.places);
     Boot boot;
     for (size_t i = 0; i < count; ++i) boot.note(list[i], source);

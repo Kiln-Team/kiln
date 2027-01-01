@@ -454,13 +454,13 @@ slots below still count different content hashes.
 | What | Room | Over it |
 |---|---|---|
 | Pbr materials | 4,096 alive at once, and the game has 3,471: 625 for all mods | A warning, and the mod loads. Once the table is full, models that need another material do not draw, whichever mod or game model it is |
-| Streamed textures | 16,384 slots (16,383 usable), and the game uses 14,169: 2,214 for all mods. A texture shared by materials counts once | The cook refuses a mod whose own materials would take them over, whole and by name. What the cook does not count can still take a start over the limit: [then the game starts and some mods' textures show a plain one](#a-start-with-more-streamed-textures-than-the-game-holds) |
+| Streamed textures | 20,479 since 1.0.6, and the game uses 14,169: about 6,310 for all mods. The game's own table holds 16,383; Kiln makes it larger at a start that needs it (not yet seen in a real game). Where it can't, 2,214 for all mods. A texture shared by materials counts once | The cook refuses a mod whose own materials would take them over, whole and by name. What the cook does not count can still take a start over the limit: [then the game starts and some mods' textures show a plain one](#a-start-with-more-streamed-textures-than-the-game-holds) |
 
-For example, `vfx: built 5 Kiln material(s): Pbr 3471+4 of 4096, Grid 1 (shared pool of 128), streamed textures 14169+12 of 16383` counts four new Pbr materials and one transparent material. The log names a refused mod with `vfx: <mod>: over the game's limits, ...`. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.
+For example, `vfx: built 5 Kiln material(s): Pbr 3471+4 of 4096, Grid 1 (shared pool of 128), streamed textures 14169+12 of 20479` counts four new Pbr materials and one transparent material. The log names a refused mod with `vfx: <mod>: over the game's limits, ...`. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.
 
 ### A start with more streamed textures than the game holds
 
-The game stops at start with "too many streamed textures" when the models, materials, decals and building surfaces it loads name more than 16,383 different textures. The cook counts the game's own and what it cooks itself. It does not count textures that come ready-made, in a content pack or a model.
+The game stops at start with "too many streamed textures" when the models, materials, decals and building surfaces it loads name more than 16,383 different textures. Since 1.0.6 Kiln has that table made for 20,479 when a start needs more (not yet seen in a real game), so this section is about a start with more than that, or one where the table can't be made larger (`kiln.log` then says why). The cook counts the game's own and what it cooks itself. It does not count textures that come ready-made, in a content pack or a model.
 
 Kiln counts the game's own list just before the game takes it, and when the list is over the limit it gives the surplus textures no place of their own: they are shown by a plain texture of the game's, so the game starts (kiln#536).
 
@@ -484,7 +484,7 @@ streamed textures: 16,583 of 16,383, 200 over; game or unknown 15,233, a.big 1,0
 
 A line names ten mods and counts the rest ("and 2 more mods"). Doctor shows the warning too. If Kiln cannot help (more textures over the limit than it can leave out, or a game build it has not checked), nothing is changed, the warning says why, and the game stops as it would without Kiln.
 
-A start within the limit is not changed in any way: Kiln only counts.
+When all textures fit the game's own table with a little to spare (up to 16,127), nothing is changed in the game: Kiln only counts.
 
 **If you make a mod**, a texture of yours costs one place whether it is on screen or not. Share textures between materials, leave a channel empty when it is flat, and use the game's own where they fit.
 

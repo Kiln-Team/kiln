@@ -282,6 +282,12 @@ int main(int argc, char** argv) {
         std::memset(live.data() + 0x181, 0x90, 12);
         file.clear();
     }
+    if (scenario == "fallback-nop-hook") { // Kiln's hook right behind a call: a nop in front of its jump
+        live[0x180] = 0x90;
+        live[0x181] = 0xE9;
+        std::memset(live.data() + 0x182, 0x90, 11);
+        file.clear();
+    }
     // An acquisition exception must fall back just like a failed open, including outside a mod's SafeStart.
     try { hot::Find("GG", nullptr); }
     catch (...) {
@@ -369,6 +375,12 @@ int main(int argc, char** argv) {
             check(same(mod_read(caller, 13), orig + caller), "the whole caller reads as find matched it");
             check(same(mod_read(global + 3, 4), orig + global + 3), "the global's displacement reads as the file has it");
             check(same(mod_read(global - 2, 20), orig + global - 2), "a read across the jump and its nops reads the file's");
+            const std::vector<uint8_t> hook(live.begin() + global, live.begin() + global + 7);
+            live[global] = live[global + 6] = 0x90; // Kiln's hook right behind a call: a nop in front of the jump
+            live[global + 1] = 0xE9;
+            put_rel32(live, global + 1, read_text + 0x20000);
+            check(same(mod_read(global - 2, 20), orig + global - 2), "so does one across a nop, the jump and its nops");
+            std::copy(hook.begin(), hook.end(), live.begin() + global);
             live[global + 11] = 0x85; // an in-place patch next to the hook (jz -> jnz): still the live byte
             const auto mixed = mod_read(global, 12);
             check(same(std::vector<uint8_t>(mixed.begin(), mixed.begin() + 11), orig + global) && mixed[11] == 0x85,

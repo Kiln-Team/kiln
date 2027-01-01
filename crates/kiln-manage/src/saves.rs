@@ -35,6 +35,7 @@ mod props;
 pub mod transfer;
 pub mod voxel_envelope;
 pub mod world_mods;
+pub mod older_kiln;
 
 pub const KEEP: usize = 10;
 pub const BACKUP_JSON: &str = "backup.json";

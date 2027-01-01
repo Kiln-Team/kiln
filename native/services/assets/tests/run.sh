@@ -353,6 +353,14 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 python3 -I "$here/material_places_sigdb_test.py"
 }
 par material_places t_material_places
+t_stream_room() {
+# kiln#536: the count, the decision and the larger cache, over a model of the game's.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  "$here/test_stream_room.cpp" -o "$out/test_stream_room"
+"$out/test_stream_room"
+python3 -I "$here/stream_room_sigdb_test.py"
+}
+par stream_room t_stream_room
 t_stream_limit() {
 # kiln#536: the game's 16,383 streamed textures, over a copy of its registration and lookup.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \

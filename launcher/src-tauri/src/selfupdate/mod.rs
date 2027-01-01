@@ -76,6 +76,18 @@ impl SelfUpdate for DirectUpdate {
         switch(app, target, restore)
     }
 
+    fn switch_brings<'a>(&'a self, app: &'a AppHandle, channel: &'a str) -> Pin<Box<dyn Future<Output = Result<Option<String>, Error>> + Send + 'a>> {
+        Box::pin(async move {
+            let target = Channel::parse(channel).ok_or_else(|| Error::invalid(format!("no update channel {channel:?} (stable, dev, beta)")))?;
+            let want = Want::switch(target, feed::this_build(&status().current));
+            let (found, failures) = check_sources_for(app, &feed::sources(), &want).await;
+            match found {
+                Some((_, update)) => Ok(update.map(|u| feed::kiln_fields(&u.raw_json).runtime.unwrap_or(u.version))),
+                None => Err(Error::new(ErrorCode::Network, failures.iter().map(|f| f.message.as_str()).collect::<Vec<_>>().join("; "))),
+            }
+        })
+    }
+
     fn restart(&self, app: &AppHandle) -> Result<(), Error> {
         restart(app)
     }

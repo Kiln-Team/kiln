@@ -30,14 +30,12 @@ bool g_open = false;
 // ---- the sidecar's own thread (0.2.0-dev.29.17) ----
 // The tracker changes on the server world's tick (a spawn, a destroy, a refresh, the world's first save), and each
 // change used to write the sidecar there: create a .tmp, write, MoveFileEx with write-through. On a busy hard disk
-// that took 2.3 s once (a player's world, the first save's rekey: the whole world stood still). The tick now only
-// renders the JSON; this thread puts it on disk. A file's newer text replaces one still waiting (the last one wins);
-// a removal (rekey: the old sidecar) runs after the writes queued before it.
+// that took 2.3 s once (a player's world, at its first save: the whole world stood still). The tick now only
+// renders the JSON; this thread puts it on disk. A file's newer text replaces one still waiting (the last one wins).
 struct DiskJob {
     std::filesystem::path file;
     std::string text;
-    bool remove = false;
-    bool now = false;  // not paced: a world's close, the world's first save (rekey), an explicit save
+    bool now = false;  // not paced: a world's close, a world that got its name (adopt), an explicit save
 };
 // Never destroyed: the thread may still wait on them when the process ends (destroying a condition variable a thread
 // waits on blocks, or worse).
@@ -46,8 +44,8 @@ struct DiskJob {
 // both are done by wineserver, one request at a time, and the world's tick waited for it at its next request of its own
 // (a GC's thread suspension): "kiln console took 1685 ms in Pre" while this thread wrote. A write now comes no sooner
 // than gap after the last one ended (at least min_gap, four times the last write's time on a slow disk, at most 30 s);
-// newer texts replace the waiting one meanwhile. A removal is never held, nor a write marked now (a world's close, the
-// world's first save, save_now); flush (a world's open, the process exit) ends the wait at once.
+// newer texts replace the waiting one meanwhile. A write marked now is never held (a world's close, a world that got its
+// name, save_now); flush (a world's open, the process exit) ends the wait at once.
 // What a crash (or a kill, which runs no on_unload) can lose: the records of the last gap, at most max(2 s, 4 x the last
 // write's time) capped at 30 s, plus the write in flight (before the pace: the write in flight and the one queued
 // behind it). A clean exit and a world's close always write the newest text.
@@ -82,14 +80,9 @@ bool write_atomic(const std::filesystem::path& file, const std::string& text) {
 
 double run_disk_job(const DiskJob& j) {
     const auto t0 = std::chrono::steady_clock::now();
-    if (j.remove) {
-        std::error_code ec;
-        std::filesystem::remove(j.file, ec);
-    } else {
-        write_atomic(j.file, j.text);
-    }
+    write_atomic(j.file, j.text);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    if (SlowDiskFn fn = g_slow_disk.load(); ms > 1000.0 && fn) fn(j.remove ? "removing the old sidecar" : "writing the sidecar", ms);
+    if (SlowDiskFn fn = g_slow_disk.load(); ms > 1000.0 && fn) fn("writing the sidecar", ms);
     return ms;
 }
 
@@ -107,8 +100,8 @@ void disk_loop() {
             std::unique_lock lock(disk().mu);
             for (;;) {
                 disk().cv.wait(lock, [] { return !disk().q.empty(); });
-                // a removal or an unpaced write anywhere in the queue takes what is before it along (the order stays)
-                const bool urgent = std::any_of(disk().q.begin(), disk().q.end(), [](const DiskJob& k) { return k.remove || k.now; });
+                // an unpaced write anywhere in the queue takes what is before it along (the order stays)
+                const bool urgent = std::any_of(disk().q.begin(), disk().q.end(), [](const DiskJob& k) { return k.now; });
                 if (urgent || disk().hurry > 0 || std::chrono::steady_clock::now() >= disk().next) break;
                 disk().cv.wait_until(lock, disk().next);  // newer texts replace the waiting one (queue_disk)
             }
@@ -122,7 +115,7 @@ void disk_loop() {
         } catch (...) {
         }
         std::lock_guard lock(disk().mu);
-        if (!j.remove) pace_after(ms);
+        pace_after(ms);
         disk().busy = false;
         if (disk().q.empty()) disk().idle.notify_all();
     }
@@ -131,15 +124,13 @@ void disk_loop() {
 void queue_disk(DiskJob j) {
     {
         std::lock_guard lock(disk().mu);
-        if (!j.remove)  // the newest waiting write of this file, unless its removal waits behind it
-            for (auto it = disk().q.rbegin(); it != disk().q.rend(); ++it) {
-                if (it->file != j.file) continue;
-                if (it->remove) break;
-                it->text = std::move(j.text);
-                it->now = it->now || j.now;
-                if (it->now) disk().cv.notify_one();  // a paced wait ends for it
-                return;
-            }
+        for (DiskJob& waiting : disk().q) {
+            if (waiting.file != j.file) continue;
+            waiting.text = std::move(j.text);
+            waiting.now = waiting.now || j.now;
+            if (waiting.now) disk().cv.notify_one();  // a paced wait ends for it
+            return;
+        }
         disk().q.push_back(std::move(j));
         if (!disk().thread) {
             try {
@@ -220,7 +211,7 @@ void write_locked(bool now = false) {
     json list = json::array();
     for (const Record& r : g_records) list.push_back(to_json(r));
     doc["entities"] = std::move(list);
-    queue_disk({g_file, doc.dump(1, '\t', false, json::error_handler_t::replace) + "\n", false, now});
+    queue_disk({g_file, doc.dump(1, '\t', false, json::error_handler_t::replace) + "\n", now});
 }
 
 }  // namespace
@@ -277,16 +268,6 @@ void adopt(const std::filesystem::path& file, const std::string& world_key, cons
         g_records.push_back(std::move(r));
     }
     if (!made.empty()) write_locked(true);
-}
-
-void rekey(const std::filesystem::path& file, const std::string& world_key, const std::string& save_file) {
-    std::lock_guard lock(g_mu);
-    const std::filesystem::path old = g_file;
-    g_file = file;
-    g_key = world_key;
-    g_save = save_file;
-    write_locked(true);  // not paced: the old sidecar's removal waits behind it
-    if (!old.empty() && old != file) queue_disk({old, {}, true});  // after the new sidecar is written
 }
 
 bool opened() {

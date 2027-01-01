@@ -1,0 +1,87 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The build menu's Last Used and Favorites orders (kiln#538): six BaseDynamicArray<ItemId, 64> without an allocator in the client world's block (27410447 +0x36b8, 0x128 apart: walls, roofs, terrain last used, then the same three favorites), written to and read from the character's save as itemLastUsageOrders and itemFavoritesOrders. Only these two functions add to them, both through ui/MaterialOrderInsert.",
+  "symbols": {
+    "ui/MaterialOrderUse": {
+      "comment": "void(orders, items, ItemId): a wall, roof or terrain material the player got or used. Takes the id out of its Last Used order if it is there and puts it in front (27410447 0x4124a0).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 44 89 44 24 18 56 48 83 EC 20 48 8B F1 41 8B D8 41 8B C8 E8 ?? ?? ?? ?? 48 85 C0 0F 84 ?? ?? ?? ?? 0F B6 88 ?? ?? ?? ?? E8 ?? ?? ?? ?? 0F B6 C0 83 C0 F2 83 F8 06 77 ?? 48 8D 15 ?? ?? ?? ?? 48 98 8B 8C 82 ?? ?? ?? ?? 48 03 CA FF E1 48 81 C6"
+        }
+      ]
+    },
+    "ui/MaterialFavoriteToggle": {
+      "comment": "void(orders, items, ItemId): the favorite mark of a wall, roof or terrain material. Takes the id out of its Favorites order, or puts it in front when it is not there (27410447 0x412ec0).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 44 89 44 24 18 57 48 83 EC 20 48 8B F9 41 8B D8 41 8B C8 E8 ?? ?? ?? ?? 48 85 C0 74 ?? 0F B6 88 ?? ?? ?? ?? E8 ?? ?? ?? ?? 0F B6 C0 83 C0 F2 83 F8 06 77 ?? 48 8D 15 ?? ?? ?? ?? 48 98 8B 8C 82 ?? ?? ?? ?? 48 03 CA FF E1 B8"
+        }
+      ]
+    },
+    "ui/MaterialUsedInsertReturn": {
+      "comment": "Where ui/MaterialOrderInsert returns to in ui/MaterialOrderUse. Captures the insert.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MaterialOrderUse",
+            "size": 178
+          },
+          "pattern": "4C 8D 44 24 40 33 D2 48 8B CE E8 {ui/MaterialOrderInsert:rel32} 48 8B 7C 24 30",
+          "offset": 15
+        }
+      ]
+    },
+    "ui/MaterialFavoriteInsertReturn": {
+      "comment": "Where ui/MaterialOrderInsert returns to in ui/MaterialFavoriteToggle. Nothing reads the result.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MaterialFavoriteToggle",
+            "size": 174
+          },
+          "pattern": "4C 8D 44 24 40 33 D2 E8 {ui/MaterialOrderInsert:rel32} 48 8B 5C 24 30 48 83 C4 20 5F C3",
+          "offset": 12
+        }
+      ]
+    },
+    "@ui/MaterialOrderInsert.head": {
+      "comment": "ItemId*(list, index, const ItemId*): list count +8, capacity +0x10.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MaterialOrderInsert",
+            "size": 64
+          },
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B 41 08 49 8B F0 48 8B FA 48 8B D9 48 3B D0 0F 87 ?? ?? ?? ?? 4C 8D 41 10 48 8B 49 10 48 8D 50 01"
+        }
+      ]
+    },
+    "@ui/MaterialOrderInsert.full": {
+      "comment": "count + 1 > capacity calls the list's grow step at +0x18 (no allocator here: the game stops there). Then it reads the count again, moves the ids one place down, writes the new one and counts it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MaterialOrderInsert",
+            "size": 240
+          },
+          "pattern": "48 3B D1 76 1C 48 8B 43 18 48 85 C0 0F 84 ?? ?? ?? ?? 48 F7 DA 45 33 C0 48 8B CB FF D0 84 C0 74 ?? 48 8B 03 4C 8B 43 08 4C 2B C7 48 8D 14 B8 48 8D 4A 04 E8 ?? ?? ?? ?? 8B 06 48 8B 0B 89 04 B9 48 8B 03 48 FF 43 08"
+        }
+      ]
+    }
+  },
+  "features": {
+    "ui.material_orders": {
+      "comment": "The two functions that add to the Last Used and Favorites orders, the insert they share and where it returns to in each.",
+      "symbols": [
+        "ui/MaterialOrderUse",
+        "ui/MaterialFavoriteToggle",
+        "ui/MaterialOrderInsert",
+        "ui/MaterialUsedInsertReturn",
+        "ui/MaterialFavoriteInsertReturn",
+        "@ui/MaterialOrderInsert.head",
+        "@ui/MaterialOrderInsert.full"
+      ]
+    }
+  }
+}

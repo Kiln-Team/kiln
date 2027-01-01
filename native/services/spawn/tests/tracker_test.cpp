@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // kiln.spawn's tracker sidecar (tracker.cpp) on a slow disk, host only (tests/host/windows.h: MoveFileExW is a rename
 // the test slows down). The tracker's calls run on the server world's tick: since 0.2.0-dev.29.17 none of them waits for
-// the disk (a player's world stood still 2.3 s at its first save, in the rekey). Checked: add, replace and rekey return
-// while the disk takes 400 ms a write; flush waits; the files end up as before (the newest text in the new sidecar, the
-// old one removed); a waiting write is replaced by a newer one; open reads what the last world wrote.
+// the disk (a player's world stood still 2.3 s at its first save). Checked: add, replace and adopt return while the disk
+// takes 400 ms a write; flush waits; the newest text ends up in the sidecar; a waiting write is replaced by a newer one;
+// open reads what the last world wrote.
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -72,27 +72,28 @@ int main(int argc, char** argv) {
     const std::filesystem::path dir = std::filesystem::path(argc > 1 ? argv[1] : "/tmp/kiln-spawn-tracker-test") / "spawn";
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
-    const auto unknown = dir / "unknown-world.json", keyed = dir / "abcd.json";
+    const auto keyed = dir / "abcd.json";
 
-    tr::open(unknown, "unknown-world", "");
+    tr::open({}, "unknown-world", "");
     check(tr::count() == 0, "a new world: no records");
 
     g_test_disk_ms = 400;  // a busy hard disk
+    tr::add(rec(tr::next_serial(), "zeroth"));
     auto t0 = std::chrono::steady_clock::now();
+    tr::adopt(keyed, "abcd", "world8.ksd");  // the world has its name
+    check(ms_since(t0) < 100, "adopt (the 2.3 s step of the report) returns at once");
+    check(tr::world_key() == "abcd" && tr::file() == keyed, "the key and the file change at once");
+    t0 = std::chrono::steady_clock::now();
     tr::add(rec(tr::next_serial(), "first"));
     tr::add(rec(tr::next_serial(), "second"));  // replaces the first add's text if it still waits
     tr::add(rec(tr::next_serial(), "third"));
     check(ms_since(t0) < 200, "three adds return while each write takes 400 ms");
-    t0 = std::chrono::steady_clock::now();
-    tr::rekey(keyed, "abcd", "world8.ksd");  // the world's first save
-    check(ms_since(t0) < 100, "the rekey (the 2.3 s step of the report) returns at once");
-    check(tr::world_key() == "abcd" && tr::file() == keyed, "the key and the file change at once");
     check(tr::flush(10000), "flush waits until the sidecar is on disk");
-    check(g_test_disk_calls.load() <= 3, "waiting writes of the same file were merged (at most 3 writes for 3 adds + rekey)");
-    check(!std::filesystem::exists(unknown), "the old sidecar is removed after the new one is written");
+    check(g_test_disk_calls.load() <= 3, "waiting writes of the same file were merged (at most 3 writes for 3 adds + adopt)");
     const std::string text = read(keyed);
     check(text.find("\"world\": \"abcd\"") != std::string::npos, "the new sidecar has the new key");
-    check(text.find("third") != std::string::npos && text.find("first") != std::string::npos, "and every record");
+    check(text.find("third") != std::string::npos && text.find("first") != std::string::npos && text.find("zeroth") != std::string::npos,
+          "and every record");
     check(!std::filesystem::exists(dir / "abcd.json.tmp"), "no .tmp left");
 
     t0 = std::chrono::steady_clock::now();

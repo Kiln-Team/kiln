@@ -25,6 +25,7 @@ mock.module("../src/api/mock", () => ({
     if (command === "runtime_install") { installs.push(args); return "t-install"; }
     if (command === "game_status") return { activeProfile: "p", runtime: { receipt: { side: "client", runtime: { version: "v1" } }, switchBack: { from: "v2", to: "v1" } } };
     if (command === "profile_resolve") return { runtimeParts: ["admin"] };
+    if (command === "saves_older_kiln") return { from: null, version: null, places: [] };
     return {};
   },
 }));

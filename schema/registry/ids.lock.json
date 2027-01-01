@@ -15087,7 +15087,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "1.0.4",
+      "version": "1.0.7",
       "since": "0.1.0",
       "history": [
         {
@@ -15312,6 +15312,15 @@
         },
         {
           "version": "1.0.4"
+        },
+        {
+          "version": "1.0.5"
+        },
+        {
+          "version": "1.0.6"
+        },
+        {
+          "version": "1.0.7"
         }
       ],
       "fields": {
@@ -47606,6 +47615,109 @@
           "stackArgs": 0,
           "tapMasks": [],
           "capability": "items.page_list_growth",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "content.lootCandidatesGrow": {
+          "id": 1363,
+          "since": "1.0.5",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "content/LootCandidatesGrow",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "list:opaquePtr@rcx",
+            "newCapacity:u64@rdx",
+            "canFail:u8@r8b"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "content.loot_candidates",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "content.lootShufflePick": {
+          "id": 1364,
+          "since": "1.0.5",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "content/LootShufflePick",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "out:opaquePtr@rcx",
+            "request:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "content.loot_candidates",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "gamedata.templateMapGrow": {
+          "id": 1365,
+          "since": "1.0.6",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "gamedata/TemplateMapGrow",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "map:opaquePtr@rcx",
+            "slots:u64@rdx"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "gamedata.template_map_grow",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.materialOrderInsert": {
+          "id": 1366,
+          "since": "1.0.7",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/MaterialOrderInsert",
+          "modes": [
+            "before",
+            "cancel"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "list:opaquePtr@rcx",
+            "index:u64@rdx",
+            "item:constOpaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "ui.material_orders",
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false

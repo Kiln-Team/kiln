@@ -1,0 +1,22 @@
+schema   = 1
+version  = "1.0.6-beta.1"
+api      = "1.0.5"
+channels = ["beta"]
+sdk_site = true
+headline = "Room for big mod lists: items, recipes, creatures, building pieces and textures. Back up your worlds before testing."
+summary  = "A beta update that makes the game's lists of items, recipes and templates as long as the mods need, makes more room for textures and lets very full worlds be saved. Mod API 1.0.5."
+hold     = ""
+unchecked = "The full check is green: 1,069 of its 1,070 steps, and the test of compiled poses, which needs a finished kiln, with this release's own. It ran one commit after the one that was built; only two lists of the checks themselves differ. In the launcher's browser tests 22 of 2,710 missed a time limit on busy machines and passed when they ran again. The long tests of the nightly run had no run of their own for this beta."
+
+[nexus]
+banner = ""
+files  = []
+
+[build]
+nexus = "off"
+after = "0.2.0-dev.33.47"
+
+[[sign_off]]
+name     = "the server labs and the one full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]

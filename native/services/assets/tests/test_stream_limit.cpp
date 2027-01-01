@@ -478,7 +478,28 @@ void a_bigger_table_moves_the_limit() {
 
     ka::shapes::Census census(places);
     for (const uint8_t* d : over.pointers) census.note(d, [](const Hash&, const uint8_t*) { return std::string{}; });
-    CHECK(census.saturated() && census.line(true).find("at least 20,480 texture hashes of 20,479 usable") != std::string::npos);
+    CHECK(census.saturated() && census.line({true, places}).find("at least 20,480 texture hashes of 20,479 usable") != std::string::npos);
+}
+
+// stream_room.h: the device gave no range for 20,480, so the map, made for 20,480, stops at 16,384. And a map that can't be read
+// in a start whose renderer was made for 20,480.
+void the_number_of_this_start_counts() {
+    List over;
+    over.game(kUsable - 300);
+    over.mod("a.big", 50000, 301);
+    Game short_range(20480);
+    put(short_range.map() + kMapThreshold, uint32_t{16384});
+    CHECK(table_of(short_range.renderer.data()).ok && short_range.buckets == 65536);
+    const Result r = run(short_range, over);
+    CHECK(r.usable == kUsable && r.over == 1 && r.written && replaced(boot(short_range, over)).size() == 1 && short_range.count() == 16384);
+
+    const auto& list = over.pointers;
+    const auto nobody = [](const Hash&, const uint8_t*) { return std::string(); };
+    const auto no = [](const Hash&) { return false; };
+    const auto unread = [](const Hash&, uint8_t, const uint8_t*, uint8_t*) { return false; };
+    const Result large = relieve(nullptr, list.data(), list.size(), nobody, no, unread, 20480);
+    CHECK(large.usable == 20479 && !large.over && large.warning.empty() && !large.written);
+    CHECK(relieve(nullptr, list.data(), list.size(), nobody, no, unread).over == 1);
 }
 
 void the_games_reference_count_is_not_overrun() {
@@ -734,6 +755,7 @@ int main() {
     an_hdr_texture_is_never_left_out();
     a_map_that_reads_differently_is_left_alone();
     a_bigger_table_moves_the_limit();
+    the_number_of_this_start_counts();
     the_games_reference_count_is_not_overrun();
     the_lines_below_the_limit();
     a_foliage_cards_maps_always_stay();

@@ -4,4 +4,5 @@ reads = [
     "docs/kiln/services/server-characters.md",
     "schema/character-profile.schema.json",
     "tests/fixtures/player-storage/*.json",
+    "tests/fixtures/world-needs/*.json",
 ]

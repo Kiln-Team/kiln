@@ -595,6 +595,51 @@ __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n"
         GAME_PLACE(game_near_hit, "73:\n", "", "  je 73f\n", "")
         GAME_PLACE(game_near_hit2, "74:\n", "", "  je 74f\n", "") ".text\n");
 
+// Functions that call on, with real unwind data and a frame of their own (test_unwind_through_hooks): f(callee, x) =
+// callee(x) + 1. NAME_back is the callee's return address: 7 bytes of two instructions, like the game's at
+// saves/FurnitureWriteResult, and exactly 5 in game_unwind_past and _tight. All call with E8 rel32 (always
+// game_unwind_below), game_unwind_ptr through a register. game_unwind_number goes on with a 5-byte mov whose last two
+// bytes read as `call rax`. What a wrong step of the unwinder would read as a return address
+// is zero.
+#define GAME_CALLS_ON(name, call, back)                                                                                \
+    ".balign 32, 0xCC\n.globl " #name "\n.def " #name "; .scl 2; .type 32; .endef\n.seh_proc " #name "\n" #name ":\n"  \
+    "  push rbx\n  .seh_pushreg rbx\n  push rdi\n  .seh_pushreg rdi\n  sub rsp, 0x48\n  .seh_stackalloc 0x48\n"         \
+    "  .seh_endprologue\n  mov rax, rcx\n  mov ecx, edx\n  xor ebx, ebx\n  mov rdi, rsp\n  mov [rsp], rbx\n"            \
+    "  mov [rsp + 8], rbx\n  mov [rsp + 0x10], rbx\n  mov [rsp + 0x18], rbx\n"                                         \
+    ".globl " #name "_call\n" #name "_call:\n" call ".globl " #name "_back\n" #name "_back:\n"                         \
+    back "  add rsp, 0x48\n  pop rdi\n  pop rbx\n  ret\n.seh_endproc\n"
+extern "C" {
+int game_unwind_below(int x);
+int game_unwind_near(int (*callee)(int), int x);
+extern char game_unwind_near_call[], game_unwind_near_back[];
+int game_unwind_ptr(int (*callee)(int), int x);
+extern char game_unwind_ptr_call[], game_unwind_ptr_back[];
+int game_unwind_past(int (*callee)(int), int x);
+extern char game_unwind_past_call[], game_unwind_past_back[];
+int game_unwind_tight(int (*callee)(int), int x);
+extern char game_unwind_tight_call[], game_unwind_tight_back[];
+int game_unwind_number(int (*callee)(int), int x);
+extern char game_unwind_number_call[], game_unwind_number_back[];
+int game_unwind_over(int (*callee)(int), int x);
+extern char game_unwind_over_call[], game_unwind_over_back[];
+int game_unwind_under(int (*callee)(int), int x);
+extern char game_unwind_under_call[], game_unwind_under_back[];
+int game_unwind_idle(int (*callee)(int), int x);
+extern char game_unwind_idle_call[], game_unwind_idle_back[];
+int game_unwind_far(int (*callee)(int), int x);
+extern char game_unwind_far_call[], game_unwind_far_back[];
+}
+__asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n" GAME_CALLS_ON(game_unwind_near, "  call game_unwind_below\n", "  lea rdx, [rax + 1]\n  mov rax, rdx\n")
+            GAME_CALLS_ON(game_unwind_ptr, "  call rax\n", "  lea rdx, [rax + 1]\n  mov rax, rdx\n")
+                GAME_CALLS_ON(game_unwind_past, "  call game_unwind_below\n", "  add eax, 1\n  mov edx, eax\n")
+                    GAME_CALLS_ON(game_unwind_tight, "  call game_unwind_below\n", "  add eax, 1\n  mov edx, eax\n")
+                        GAME_CALLS_ON(game_unwind_number, "  call game_unwind_below\n", "  mov ecx, 0xD0FF0000\n  lea rdx, [rax + 1]\n  mov rax, rdx\n")
+                            GAME_CALLS_ON(game_unwind_over, "  call game_unwind_below\n", "  lea rdx, [rax + 1]\n  mov rax, rdx\n")
+                                GAME_CALLS_ON(game_unwind_under, "  call game_unwind_below\n", "  lea rdx, [rax + 1]\n  mov rax, rdx\n")
+                                    GAME_CALLS_ON(game_unwind_idle, "  call game_unwind_below\n", "  lea rdx, [rax + 1]\n  mov rax, rdx\n")
+                                        // 16 bytes: 4, 3, 5 and 4, for the 14-byte jump (test_no_memory_near)
+                                        GAME_CALLS_ON(game_unwind_far, "  call game_unwind_below\n", "  lea rdx, [rax + 1]\n  mov rax, rdx\n  mov edx, 5\n  lea rdx, [rax + 1]\n") ".text\n");
+
 // Functions for threads that are paused inside the bytes a first detour replaces (test_parked_threads).
 //   game_asm_park:     push rbx (1 byte) | sub rsp,20h (4 bytes) ...      int f(int x) = x + 1
 //   game_asm_park_jcc: test ecx,ecx (2) | jne short (2; safetyhook relocates it to a 6-byte jcc) | mov eax,100 (5)
@@ -2019,6 +2064,261 @@ void test_callsite_neighbour() {
     check(clean, "the map records no foreignBefore at X");
     A->revoke(hc);
     A->revoke(hn);
+}
+
+// The stack under a function of the game, walked as RtlDispatchException and a debugger walk it.
+struct Walked {
+    DWORD64 rip[24] = {}, rsp[24] = {};
+    int n = 0;
+};
+Walked g_walked;
+std::atomic<bool> g_unwind_fault{false};
+
+void walk_from(CONTEXT* ctx) {
+    __try {
+        for (g_walked.n = 0; g_walked.n < 24 && ctx->Rip; ++g_walked.n) {
+            g_walked.rip[g_walked.n] = ctx->Rip;
+            g_walked.rsp[g_walked.n] = ctx->Rsp;
+            DWORD64 image = 0;
+            if (auto* fn = RtlLookupFunctionEntry(ctx->Rip, &image, nullptr)) {
+                void* data = nullptr;
+                DWORD64 frame = 0;
+                RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, ctx->Rip, fn, ctx, &data, &frame, nullptr);
+            } else {
+                ctx->Rip = *reinterpret_cast<DWORD64*>(ctx->Rsp);
+                ctx->Rsp += 8;
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+extern "C" __declspec(noinline) int game_unwind_below(int x) {
+    if (g_unwind_fault) *reinterpret_cast<volatile int*>(8) = x;
+    CONTEXT ctx;
+    RtlCaptureContext(&ctx);
+    walk_from(&ctx);
+    return x + 1;
+}
+
+__declspec(noinline) int unwind_caller(int (*fn)(int (*)(int), int), int x, DWORD* code) {
+    __try {
+        return fn(&game_unwind_below, x);
+    } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+// Where the walk stands right above the game's function: "" when it is in unwind_caller with the right rsp.
+std::string wrong_step(const void* back) {
+    DWORD64 image = 0;
+    const auto* want = RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(&unwind_caller), &image, nullptr);
+    for (int i = 0; i < g_walked.n; ++i) {
+        if (g_walked.rip[i] != reinterpret_cast<DWORD64>(back)) continue;
+        if (i + 1 == g_walked.n) return "the walk ends at the return address";
+        const auto* got = RtlLookupFunctionEntry(g_walked.rip[i + 1], &image, nullptr);
+        // 0x48 of its own, two registers, the return address
+        if (want && got == want && g_walked.rsp[i + 1] == g_walked.rsp[i] + 0x48 + 16 + 8) return {};
+        char text[96];
+        std::snprintf(text, sizeof text, "the next frame is 0x%llx, rsp %+lld", g_walked.rip[i + 1],
+                      static_cast<long long>(g_walked.rsp[i + 1] - g_walked.rsp[i]));
+        return text;
+    }
+    return "the walk never stands at the return address";
+}
+
+// A fault below a hooked function of the game must still find the game's and Kiln's handlers above it. The unwinder
+// reads the code at each return address: a jump out of the function there is the end of a function to it, whose frame
+// is gone already, and it takes the next word of the stack for a return address. A hook right behind a call stands on
+// one. Every other hook keeps the bytes it always had.
+void test_unwind_through_hooks() {
+    std::puts("-- a fault below a hook finds the handlers above it");
+    static std::atomic<int> hits{0};
+    static auto cb = +[](KilnRegisters*, void*) { ++hits; };
+    const auto jump_to_stub = [](const char* at) {
+        int32_t rel = 0;
+        std::memcpy(&rel, at + 1, 4);
+        const auto* to = reinterpret_cast<const uint8_t*>(at) + 5 + rel;
+        return static_cast<uint8_t>(at[0]) == 0xE9 && to[0] == 0xFF && to[1] == 0x25;  // safetyhook's jump to the entry stub
+    };
+    const struct {
+        const char* what;
+        int (*fn)(int (*)(int), int);
+        char *at, *back;
+        size_t replaced;
+        bool nop, walks;
+    } places[] = {
+        {"a hook right behind a near call", game_unwind_near, game_unwind_near_back, game_unwind_near_back, 7, true, true},
+        {"a hook right behind a call through a register", game_unwind_ptr, game_unwind_ptr_back, game_unwind_ptr_back, 7, true, true},
+        {"a hook one instruction past a call", game_unwind_past, game_unwind_past_back + 3, game_unwind_past_back, 6, false, true},
+        {"a hook on exactly five bytes right behind a call", game_unwind_tight, game_unwind_tight_back, game_unwind_tight_back, 5,
+         false, false},  // no room for the nop: as ever, and the walk depends on who unwinds
+        {"a hook behind a number that reads as a call", game_unwind_number, game_unwind_number_back + 5, game_unwind_number_back, 7,
+         false, true},
+    };
+    for (const auto& p : places) {
+        const std::string what = p.what;
+        DWORD code = 0;
+        int got = unwind_caller(p.fn, 40, &code);
+        std::string wrong = wrong_step(p.back);
+        check(got == 42 && wrong.empty(), (what + ": the walk is right before it").c_str(), wrong);
+        g_file[reinterpret_cast<uintptr_t>(p.at) - 16] = std::vector<uint8_t>(p.at - 16, p.at + 16);
+        const auto o = ord(0, "t/unwind");
+        KilnHandle h = 0;
+        check(A->mid2(6, reinterpret_cast<uintptr_t>(p.at), &o, cb, nullptr, &h) == KILN_OK, (what + ": installed").c_str());
+        const size_t lead = p.nop ? 1 : 0;
+        const std::vector<uint8_t> nops(p.replaced - 5 - lead, 0x90), after(p.at + lead + 5, p.at + p.replaced);
+        check((!lead || static_cast<uint8_t>(p.at[0]) == 0x90) && jump_to_stub(p.at + lead) && after == nops &&
+                  !std::memcmp(p.at + p.replaced, g_file[reinterpret_cast<uintptr_t>(p.at) - 16].data() + 16 + p.replaced, 16 - p.replaced),
+              (what + (lead ? ": a nop, the jump, and no byte more than the instructions it replaces"
+                            : ": the jump comes first, as ever")).c_str());
+        hits = 0;
+        got = unwind_caller(p.fn, 40, &code);
+        check(got == 42 && hits == 1, (what + ": it runs, and the game's function goes on").c_str(), std::to_string(got));
+        wrong = p.walks ? wrong_step(p.back) : "not asked";
+        if (p.walks) check(wrong.empty(), (what + ": the walk goes on in the function's caller").c_str(), wrong);
+        if (wrong.empty()) {  // else the fault would end or hang this test
+            g_unwind_fault = true;
+            code = 0;
+            const int r = unwind_caller(p.fn, 40, &code);
+            g_unwind_fault = false;
+            check(r == -1 && code == EXCEPTION_ACCESS_VIOLATION, (what + ": a fault below it reaches the handler above").c_str());
+        }
+        uint32_t state = 0;
+        uint64_t generation = 0;
+        uint8_t original[16] = {};
+        check(chain::check_foreign() == 0 && A->code_state(reinterpret_cast<uintptr_t>(p.at), 16, &state, &generation) == KILN_OK &&
+                  state == KILN_CODE_MANAGED && A->read_original(reinterpret_cast<uintptr_t>(p.at), original, sizeof original) == KILN_OK &&
+                  !std::memcmp(original, g_file[reinterpret_cast<uintptr_t>(p.at) - 16].data() + 16, sizeof original),
+              (what + ": Kiln knows its own bytes there, and the game's").c_str());
+        A->revoke(h);
+        got = unwind_caller(p.fn, 40, &code);
+        check(got == 42 && hits == 1, (what + ": revoked, the function still runs").c_str());
+    }
+}
+
+// Two paused threads, one after the other, between the nop and the jump of an idle hook (test_nop_and_others).
+HANDLE park_thread(const void* fn, size_t at, bool pushed_rbx, uint64_t rcx, bool zf);
+void test_idle_hook_with_a_thread_in_it(uintptr_t site, const uint8_t* game, const uint8_t* own) {
+    g_exit_thread = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitThread"));
+    const auto* at = reinterpret_cast<const uint8_t*>(site);
+    const auto park = [&]() -> HANDLE {
+        HANDLE h = park_thread(at, 1, false, 0, false);
+        CONTEXT c{};
+        c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+        if (!h || !GetThreadContext(h, &c)) return h ? TerminateThread(h, 1), CloseHandle(h), nullptr : nullptr;
+        c.Rsp -= 0x48 + 16;  // GAME_CALLS_ON's own stack: 0x48 and two registers, under the return address
+        std::memset(reinterpret_cast<void*>(c.Rsp), 0, 0x48 + 16);
+        c.Rax = 41;  // what the call before the place returned
+        return SetThreadContext(h, &c) ? h : (TerminateThread(h, 1), CloseHandle(h), nullptr);
+    };
+    const auto runs_on = [](HANDLE h) {
+        DWORD code = 0xDEAD;
+        const bool done = WaitForSingleObject(h, kMustEndMs) == WAIT_OBJECT_0 && GetExitCodeThread(h, &code);
+        if (!done) TerminateThread(h, 1);
+        CloseHandle(h);
+        return done && code == 42;
+    };
+    HANDLE stays = park();
+    check(stays != nullptr, "a thread is paused between the nop and the jump of the idle hook");
+    if (!stays) return;
+    std::string why = chain::take_off_idle(site, 4);
+    const bool whole = !std::memcmp(own, at, 16);
+    check(!why.empty() && whole, "...while it stays there the hook stays, whole", why);
+    check(why.find("a thread stands in them") != std::string::npos, "...and the reason is the thread, not another module", why);
+    ResumeThread(stays);
+    check(runs_on(stays), "...the thread runs on through Kiln's jump to the right result");
+
+    // One that goes on a millisecond after the request began. A busy machine may wake it later than the request waits: then
+    // it is asked again, with the next thread.
+    static HANDLE leaves;
+    static std::atomic<bool> begun;
+    bool ran = true;
+    int rounds = 0;
+    for (why = "-"; !why.empty() && ran && rounds < 5; ++rounds) {
+        begun = false;
+        leaves = park();
+        HANDLE waker = leaves ? CreateThread(nullptr, 0, +[](void*) -> DWORD {
+            while (!begun) Sleep(0);
+            Sleep(1);
+            return ResumeThread(leaves);
+        }, nullptr, 0, nullptr) : nullptr;
+        if (!waker) break;
+        begun = true;
+        why = chain::take_off_idle(site, 4);
+        WaitForSingleObject(waker, kMustEndMs);
+        CloseHandle(waker);
+        ran = runs_on(leaves);
+    }
+    check(why.empty() && !std::memcmp(game, at, 16), "...one that goes on within milliseconds: the same request takes the hook off",
+          why + ", rounds " + std::to_string(rounds));
+    check(ran, "...and that thread has the right result too");
+}
+
+// The same place with another hook library on it (safetyhook, as other loaders use it: it moves whole instructions), over
+// Kiln's nop and under Kiln's hook, and Kiln's own way back: an idle hook goes off for a patch group, and on again.
+void test_nop_and_others() {
+    std::puts("-- a hook right behind a call, and others on the same bytes");
+    static std::atomic<int> kiln{0}, other{0};
+    static auto cb = +[](KilnRegisters*, void*) { ++kiln; };
+    static auto theirs = +[](safetyhook::Context&) { ++other; };
+    const auto file_of = [](char* at) { g_file[reinterpret_cast<uintptr_t>(at) - 16] = std::vector<uint8_t>(at - 16, at + 16); };
+    const auto first = [](const char* at) { return static_cast<uint8_t>(at[0]); };
+    const auto runs = [](int (*fn)(int (*)(int), int), int k, int o) {
+        DWORD code = 0;
+        kiln = other = 0;
+        const int got = unwind_caller(fn, 40, &code);
+        return got == 42 && kiln == k && other == o;
+    };
+    const auto o = ord(0, "t/nop");
+    {
+        char* const at = game_unwind_over_back;
+        file_of(at);
+        KilnHandle h = 0;
+        check(A->mid2(6, reinterpret_cast<uintptr_t>(at), &o, cb, nullptr, &h) == KILN_OK && first(at) == 0x90 && runs(game_unwind_over, 1, 0),
+              "Kiln first: its hook runs");
+        uint8_t own[16];
+        std::memcpy(own, at, sizeof own);
+        {
+            auto hook = safetyhook::create_mid(reinterpret_cast<void*>(at), theirs);
+            check(hook && first(at) == 0xE9 && runs(game_unwind_over, 1, 1), "...another library hooks over the nop: both run, once each");
+            check(chain::check_foreign() == 1, "...Kiln sees that it is hooked over");
+        }
+        check(!std::memcmp(own, at, sizeof own) && chain::check_foreign() == 0 && runs(game_unwind_over, 1, 0),
+              "...it goes away: Kiln's bytes are back and its hook runs");
+        A->revoke(h);
+    }
+    {
+        char* const at = game_unwind_under_back;
+        file_of(at);
+        auto* hook = new safetyhook::MidHook(safetyhook::create_mid(reinterpret_cast<void*>(at), theirs));  // stays: Kiln's hook is over it
+        check(*hook && first(at) == 0xE9 && runs(game_unwind_under, 0, 1), "another library first: its hook runs");
+        KilnHandle h = 0;
+        check(A->mid2(6, reinterpret_cast<uintptr_t>(at), &o, cb, nullptr, &h) == KILN_OK && first(at) == 0xE9 && runs(game_unwind_under, 1, 1),
+              "...Kiln over its 5-byte jump, where no nop fits: both run, once each");
+        A->revoke(h);
+        check(runs(game_unwind_under, 0, 1), "...Kiln's hook goes: the other still runs");
+    }
+    {
+        char* const at = game_unwind_idle_back;
+        const auto site = reinterpret_cast<uintptr_t>(at);
+        file_of(at);
+        uint8_t game[16], own[16];
+        std::memcpy(game, at, sizeof game);
+        KilnHandle h = 0;
+        check(A->mid2(6, site, &o, cb, nullptr, &h) == KILN_OK && first(at) == 0x90, "a hook behind a call that goes idle");
+        std::memcpy(own, at, sizeof own);
+        check(!chain::take_off_idle(site, 4).empty() && !std::memcmp(own, at, sizeof own), "...in use it stays");
+        A->revoke(h);
+        test_idle_hook_with_a_thread_in_it(site, game, own);
+        check(A->mid2(6, site, &o, cb, nullptr, &h) == KILN_OK && !std::memcmp(own, at, sizeof own), "...and in once more");
+        A->revoke(h);
+        const std::string why = chain::take_off_idle(site, 4);
+        check(why.empty() && !std::memcmp(game, at, sizeof game) && runs(game_unwind_idle, 0, 0), "...idle it goes off, and the game's bytes are back", why);
+        check(A->mid2(6, site, &o, cb, nullptr, &h) == KILN_OK && !std::memcmp(own, at, sizeof own) && runs(game_unwind_idle, 1, 0),
+              "...the next hook there writes the same bytes again");
+        A->revoke(h);
+    }
 }
 
 void test_game_destination_map() {
@@ -3636,6 +3936,21 @@ void test_no_memory_near() {
           log_line("refused, nothing written: no memory is free"));
     check(on(1, game_far_clean_at, "t/far-clean") == KILN_OK && static_cast<uint8_t>(game_far_clean_at[0]) == 0xFF &&
               game_far_clean(1) == 20 && take_order() == "M", "a place nothing jumps into gets the 14-byte jump and works");
+    {
+        // right behind a call: the nop in front of the 14-byte jump too
+        char* const back = game_unwind_far_back;
+        g_file[at(back) - 16] = std::vector<uint8_t>(back - 16, back + 32);
+        DWORD code = 0;
+        const KilnResult r = on(1, back, "t/far-call");
+        check(r == KILN_OK && !std::memcmp(back, "\x90\xFF\x25\0\0\0\0", 7),
+              "a place right behind a call gets a nop and the 14-byte jump", std::to_string(r));
+        check(static_cast<uint8_t>(back[15]) == 0x90 && !std::memcmp(back + 16, g_file[at(back) - 16].data() + 32, 16),
+              "...a nop behind it, and no byte more than the instructions it replaces");
+        const int got = unwind_caller(game_unwind_far, 40, &code);
+        check(got == 42 && take_order() == "M", "...the hook runs, and the game's function goes on", std::to_string(got));
+        const std::string wrong = wrong_step(back);
+        check(wrong.empty(), "...and the walk goes on in the function's caller", wrong);
+    }
     used.clear();
     for (void* r : reserved) VirtualFree(r, 0, MEM_RELEASE);
     check(on(1, game_far_hit_at, "t/far-hit") == KILN_OK && static_cast<uint8_t>(game_far_hit_at[0]) == 0xE9 &&
@@ -5083,6 +5398,15 @@ int main(int argc, char** argv) {
         std::puts(g_fail ? "FAILED" : "all passed");
         return g_fail ? 1 : 0;
     }
+    if (argc > 1 && !std::strcmp(argv[1], "unwind")) {  // the stack through hooks alone (a quick run on real Windows)
+        g_service->init();
+        A = static_cast<const KilnHooksApi*>(g_service->table);
+        test_unwind_through_hooks();
+        test_nop_and_others();
+        std::printf("%d passed, %d failed\n", g_pass, g_fail);
+        std::puts(g_fail ? "FAILED" : "all passed");
+        return g_fail ? 1 : 0;
+    }
     if (argc > 1 && !std::strcmp(argv[1], "groups")) {  // the patch groups alone (many quick runs)
         g_service->init();
         A = static_cast<const KilnHooksApi*>(g_service->table);
@@ -5141,6 +5465,8 @@ int main(int argc, char** argv) {
     test_faults_and_exceptions();
     test_foreign();
     test_callsite_neighbour();
+    test_unwind_through_hooks();
+    test_nop_and_others();
     test_game_destination_map();
     test_analyze();
     test_map_file_and_extension();

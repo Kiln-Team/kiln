@@ -43,9 +43,11 @@ inline std::string game_code_text(uintptr_t rva) {
     return std::string("a jump into the game's own code at rva ") + b;
 }
 
-// The destination of the jump instruction in `b` (16 bytes found at `at`), or 0.
+// The destination of the jump instruction in `b` (16 bytes found at `at`), or 0. A nop may stand in front of it, as in
+// Kiln's own hooks right behind a call (hooks_chain.cpp make_patch).
 inline uintptr_t first_hop(const Probe& p, uintptr_t at, const uint8_t* b) {
     int32_t d = 0;
+    if (b[0] == 0x90) ++at, ++b;
     if (b[0] == 0xE9 || b[0] == 0xE8) return std::memcpy(&d, b + 1, 4), at + 5 + d;
     if (b[0] == 0xEB) return at + 2 + static_cast<int8_t>(b[1]);
     if (b[0] == 0xFF && (b[1] == 0x25 || b[1] == 0x15)) {

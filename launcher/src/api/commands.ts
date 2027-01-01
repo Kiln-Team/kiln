@@ -645,6 +645,9 @@ export interface InstallOptions {
    *  parts stay. Play sends the parts a switched-on mod needs (`ResolvePreview.runtimeParts`). */
   add?: string[];
   switchFromShroudforge?: boolean;
+  /** (since 1.0.6) The player was told which worlds this older Kiln has no room for and wants it. Without it such an
+   *  install is refused (`consent_required`, `detail.kind` `olderKiln`). */
+  olderAnyway?: boolean;
 }
 export interface InstallState {
   greeneye?: GreeneyeIssue;
@@ -2685,6 +2688,8 @@ export const updateAck = () => selfUpdateCall<UpdateStatus>("update_ack");
  *  back from a test build also an older one), then "Restart now" (updateRestart) runs it. `restore`: the restart puts
  *  the "before beta" copy back first (status.beforeBeta). Task result: UpdateStatus. */
 export const updateSwitch = (channel: UpdateChannel, restore = false) => selfUpdateCall<TaskId>("update_switch", { channel, restore });
+/** (since 1.0.6) The worlds on this PC that the Kiln of a switch to `channel` has no room for. Changes nothing. */
+export const updateSwitchWorlds = (channel: UpdateChannel) => selfUpdateCall<OlderKiln>("update_switch_worlds", { channel });
 
 // game.rs
 export const gameList = () => call<GameInstall[]>("game_list");
@@ -2716,8 +2721,9 @@ export interface UninstallResult {
 }
 /** Task result: UninstallResult, including retained fixed-folder mods and their recovery instructions. */
 export const runtimeUninstall = (gameId: GameId) => call<TaskId>("runtime_uninstall", { gameId });
-/** Task result: InstallReceipt. */
-export const runtimeRollback = (gameId: GameId, version: string) => call<TaskId>("runtime_rollback", { gameId, version });
+/** Task result: InstallReceipt. `olderAnyway`: InstallOptions.olderAnyway. */
+export const runtimeRollback = (gameId: GameId, version: string, olderAnyway = false) =>
+  call<TaskId>("runtime_rollback", { gameId, version, ...(olderAnyway ? { olderAnyway } : {}) });
 export const runtimeClassify = (path: string) => call<ProxyClass>("runtime_classify", { path });
 
 // profile.rs
@@ -3787,6 +3793,48 @@ export interface WorldNeeds {
 export const savesWorldNeeds = (gameId: GameId, profileId: ProfileId) =>
   call<WorldNeeds[]>("saves_world_needs", { gameId, profileId });
 
+/** (since 1.0.6) Why an older Kiln has no room for a world (kiln_manage::saves::older_kiln). */
+export interface TightReason {
+  /** `items`: kinds of items in its list; `templates-placed`: different things standing in it; `templates-list`:
+   *  different things it can have. A later Kiln may add more. */
+  kind: string;
+  count: number;
+  /** What an older Kiln has room for. */
+  room: number;
+  /** The oldest Kiln with room for them. */
+  kiln: string;
+}
+export interface TightWorld {
+  /** The world's own id. */
+  world: string;
+  name?: string;
+  /** Its files; empty: the save folders could not all be read. */
+  files: string[];
+  /** The oldest Kiln that holds it. */
+  kiln: string;
+  reasons: TightReason[];
+}
+export interface OlderKilnPlace {
+  /** A client: `savesBackup` copies its saves. */
+  gameId: GameId | null;
+  /** A server on this PC: `serverBackupCreate` copies its world. Neither: a server folder Servers does not know. */
+  serverId: ServerId | null;
+  /** The server's name. */
+  name: string | null;
+  worlds: TightWorld[];
+}
+export interface OlderKiln {
+  /** What there is now: the Kiln of the game or server, or this launcher's build for a switch. */
+  from: string | null;
+  /** The Kiln it would go back to; null: it could not be learned. */
+  version: string | null;
+  /** Empty: there is nothing to ask. */
+  places: OlderKilnPlace[];
+}
+/** The worlds of one game or one server on this PC that Kiln `version` has no room for, when it is a step back. */
+export const savesOlderKiln = (of: { gameId: GameId } | { serverId: ServerId }, version: string) =>
+  call<OlderKiln>("saves_older_kiln", { ...of, version });
+
 // editor.rs (the vendored Save Editor's commands)
 const bytes = (data: Uint8Array | number[]) => (data instanceof Uint8Array ? Array.from(data) : data);
 export const editorListSaves = () => call<EditorSaveFile[]>("editor_list_saves");
@@ -3870,8 +3918,9 @@ export const serverKeepRunning = (serverId: ServerId, pid: number) => call<Serve
 export const serverRestart = (serverId: ServerId) => call<TaskId>("server_restart", { serverId });
 /** Task result: string | null (the new build id). */
 export const serverUpdate = (serverId: ServerId) => call<TaskId>("server_update", { serverId });
-/** Task result: InstallReceipt. */
-export const serverDeploy = (serverId: ServerId, version: string) => call<TaskId>("server_deploy", { serverId, version });
+/** Task result: InstallReceipt. `olderAnyway`: InstallOptions.olderAnyway. */
+export const serverDeploy = (serverId: ServerId, version: string, olderAnyway = false) =>
+  call<TaskId>("server_deploy", { serverId, version, ...(olderAnyway ? { olderAnyway } : {}) });
 export const serverSettingsGet = (serverId: ServerId) => call<ServerSettings>("server_settings_get", { serverId });
 export const serverSettingsSet = (serverId: ServerId, values: Json) => call<ServerSettings>("server_settings_set", { serverId, values });
 export const serverMods = (serverId: ServerId) => call<ServerMod[]>("server_mods", { serverId });
@@ -4177,7 +4226,7 @@ export const COMMANDS = [
   "saves_list", "saves_backups", "saves_backup", "saves_restore", "saves_delete",
   "saves_slots", "saves_old_copies", "saves_backup_slots", "saves_archives", "saves_archive", "saves_archive_slots", "saves_archive_restore", "saves_archive_delete",
   "saves_profile_status", "saves_profile_set_isolation",
-  "saves_transfer_summary", "saves_export_transfer", "saves_inspect_transfer", "saves_import_transfer", "saves_voxel_envelope", "saves_world_needs",
+  "saves_transfer_summary", "saves_export_transfer", "saves_inspect_transfer", "saves_import_transfer", "saves_voxel_envelope", "saves_world_needs", "saves_older_kiln",
   "editor_list_saves", "editor_file_info", "editor_read_file", "editor_zstd_decompress", "editor_zstd_compress",
   "editor_game_running", "editor_backup_file", "editor_write_save", "editor_list_backups", "editor_restore_backup", "editor_open_backups",
   "editor_storage_read", "editor_return_storage", "editor_look_write",
@@ -4192,7 +4241,7 @@ export const COMMANDS = [
   "sfi_backend_read", "sfi_backend_preview", "sfi_backend_set",
   "app_assets_status", "app_assets_import",
   "server_console_open", "server_console_close",
-  "update_status", "update_check", "update_install", "update_switch", "update_restart", "update_skip", "update_ack",
+  "update_status", "update_check", "update_install", "update_switch", "update_switch_worlds", "update_restart", "update_skip", "update_ack",
   "library_add", "library_add_to_profile", "profile_revert", "profile_ensure_default",
   "deck_browse", "deck_gamepad", "deck_fullscreen", "deck_quit",
   "nexus_account", "nexus_sign_in", "nexus_sign_out", "nexus_search", "nexus_mod", "nexus_installed", "nexus_download", "nexus_links", "nexus_link_install", "nexus_link_dismiss", "nexus_handler_status", "nexus_handler_set",

@@ -1,4 +1,4 @@
-# Streamed texture shapes (kiln#524)
+# Streamed texture shapes and room for more textures (kiln#524, kiln#536)
 
 Static disassembly of the archived clients. RVAs in hex, relative to enshrouded.exe.
 The names below describe the instructions. They are not symbols from a PDB.
@@ -109,7 +109,8 @@ marks ambiguous same-hash references. No fixed stock list is assumed.
 `assets.stream_shapes` requires a measured executable, the layout probes, the
 builder, the allocation and every reader in `sigdb/symbols/client.d/stream-shapes.json`.
 The edits also compare the live and original instructions. The game allocates
-16,384 rows and four bytes for a per-renderer page base. The original builder
+a row for every texture slot (16,384, or 20,480 when Kiln makes the cache
+larger, below) and four bytes for a per-renderer page base. The original builder
 gets a temporary copy of M pointing at the active 128-row page. Once full,
 only the occupancy bits and count are reset for the next page. Already issued
 rows stay where they were. A shape requested again on another page may be
@@ -128,9 +129,96 @@ Journal I/O occurs in on_ready, outside renderer hooks. Missing provenance
 cannot prevent the repair. Missing qualification or a missing edit keeps
 stock behavior. If the list itself is unavailable only the limit can be logged.
 
+## Room for more textures
+
+The game makes its texture cache for 16,384 places, place zero kept free, and
+ends the start at one texture more ("too many streamed textures"). When a start
+needs more, Kiln has it made for **20,480**, so 20,479 can be used. Read in the
+code of all seven clients. The signatures are in
+`sigdb/symbols/client.d/stream-room.json`. RVAs below are of 27410447.
+
+### One number
+
+The renderer's constructor (103600) puts 4000 hex into the settings at +50
+(103f36) and calls the cache's constructor (b5ee0), which has no other caller.
+That constructor reads the number eight times and nothing else in the program
+reads it, so every table follows from it:
+
+| Read at b5ee0 + | Table | With 20,480 |
+|---|---|---|
+| 439 | content map (+f88): twice the next power of two in buckets, the number itself as the limit | 65,536 buckets |
+| 4ca, 53c | records of 48 hex bytes, and their bits | 20,480 |
+| 589 | a range of images in the shaders' one table | 20,480 |
+| 74c | the texture array, 108 hex bytes each | 20,480 |
+| 7a7 | the pool of graphics memory stretches (18e0e0) | **32,768**, below |
+| 7b7, 804 | two arrays of four bytes each | 20,480 |
+
+* **The pool** doubles its number (1870ed) and uses it as a mask (187174), so
+  it needs a power of two. Its handles hold an element in 16 bits and a
+  generation above (187e2c). 32,768 makes 65,536 elements, which fits exactly:
+  nothing is kept for "none", a handle is never zero because the generation is
+  odd. The pool is not indexed by texture, so it may be larger than the rest.
+* **A texture's handle** is its place with bit 16 set (b47a4). Places are read
+  as 16 bits. The streamer's lists link them by 16 bits counted from one.
+* **The images**: everybody takes places out of one range of 32,760 (8 to
+  32,767), in this order: a pair of 1,024, the streamed textures, three loaders
+  of 512 (one of them Kiln's second try), 8,192 for the UI and Kiln's own
+  overlay pictures, 128 at a time. 20,480 leaves about 2,000 free. That is why
+  the number is not larger.
+* **A range that isn't there**: fea160 logs it and answers {0, 0}. b6471 stores
+  that without a look, and every texture would then be written over somebody
+  else's image.
+* **Memory**: about 5.1 MiB more in the heap "Game_Render" (450 MiB). What it
+  can't give comes out of "Fallback" (512 MiB; 8c305e, neither the heap nor the
+  constructor asks to be refused), and the game ends only when that is full too.
+  So a full heap is no reason to stay small: Kiln only writes how full it was.
+* **Graphics memory**: the small levels of every texture stay loaded, in one
+  allocation. 4,096 more need 9 MiB for the usual BC7, BC5 and BC6H textures
+  and 19 MiB at most, measured with the game's image settings on an AMD card
+  under Windows (`tests/gpu/tail_memory.py` in `native/services/assets`). Not
+  measured on NVIDIA. The sharp levels share one pool with a target size, so
+  more textures get blurry sooner and don't take more.
+
+### When, and how many
+
+`native/services/assets/stream_room.h` and `stream_room.cpp`.
+
+1. At the entry of the renderer's constructor Kiln counts as the game will in
+   its boot list (bfae7): the eight resource types, every content hash once. It
+   asks the resource service with every mod and loader in the chain, so it
+   doesn't matter who brings a texture or in which form. This count runs in
+   every start. It only reads: 4,114 resources, 1 to 2 ms on a desktop processor
+   (`tests/archive/count_archive.py` in `native/services/assets`, over the
+   installed game's archive), and for the calls through Kiln's hooks about 1 ms
+   more, reckoned from what one costs.
+2. Up to 16,127 textures nothing more happens: no hook, no write, no line in
+   the log. 256 places stay free for what comes after the count.
+3. From 16,128 on, or when anything could not be read, the larger size. There
+   are only these two. Too large costs 5 MiB, too small ends the start.
+4. Then the rows of shapes get their new number and three hooks go in: the
+   pool's constructor, the take of a range, and last the cache's constructor.
+   When one fails, all go out again and the game's number stays.
+5. Before the constructor runs, Kiln looks at the device's list of free images
+   (+8d0, or +8c8 on the first two clients). One free stretch must hold the
+   textures and everybody above with 1,024 to spare. Otherwise the game's number
+   stays: the UI and the loaders store a refused range without a look too.
+6. The settings say 20,480 for the length of that one call. In it, and only in
+   it, the pool gets 32,768, and a range that is refused is asked for again with
+   16,384. Then the map's limit goes back to 16,384 as well, so the game takes
+   no texture past the end of its images.
+
+`stream_places()` is the number the cache of this start really has. The census,
+the rows and `kiln limits` (`render.stream.hashes`) use it. The cooks run before
+the count. They ask `kiln.internal.assets` `stream_textures()`, which says
+20,479 as soon as all of the above is possible on this client.
+
+Textures that a mod puts into a resource after the count are not in it; 256
+places are kept for them. Nobody has seen a start with more than 16,383
+textures in a real game yet.
+
 ## The texture table, and what Kiln does when a list is too long (kiln#536)
 
-Static disassembly, client 27410447 (image base 0x140000000). The table has 16,384 places; slot zero is the constructor's entry for the zero hash, so 16,383 are usable. The renderer pointer is at [rbp+0x130] in the boot loop's frame.
+Static disassembly, client 27410447 (image base 0x140000000). The table has 16,384 places, or 20,480 when Kiln had it made larger; slot zero is the constructor's entry for the zero hash, so 16,383 are usable. The renderer pointer is at [rbp+0x130] in the boot loop's frame.
 
 **What a material does with a hash that was never registered.** The lookup at b6c40 returns handle 0 for an empty hash (hash[0] == 0). For any other hash that is not in the map it calls the fatal at b6d5a: "corrupted streamed texture parameters" (string 0x141404488, error 0x2a). An inlined copy at about bda80 to bdba3 does the same (fatal at bdfe1). So the list must never simply be shortened. The lookup's callers are 60a6e (in 60a30) and d2bce (material load).
 
@@ -152,5 +240,5 @@ Static disassembly, client 27410447 (image base 0x140000000). The table has 16,3
 
 **Which plain textures exist.** Client 27410447 as shipped has 14,169 distinct streamed textures. Among them are a flat BC5 normal map (128, 128), BC1 and BC4 constant maps in several values, and BC7 and BC1 sRGB greys, black, white and a few colours, all 16x16 or smaller and named by many of the game's materials. None is a BC7 surface map, so a BC1 one stands in, whose alpha is 1 (reflectance, for the few materials that read it from there). One of the BC7 sRGB greys has alpha 0 and is never used: the game cuts a surface out where its colour map is see-through. The six small BC6H ones cannot be read without an HDR decoder, so nothing says which is dark, and HDR textures are never left out.
 
-**The limit follows the table.** The usable places come from the map's threshold (`usable_textures`, `stream_shapes.h`), so a bigger table moves the limit with it. The shape rows (`kTextures`, 16,384) and the cook's count (`Capacity::streamed_textures`) are separate numbers and must follow such a change too.
+**The limit follows the table.** The usable places come from the map's threshold (`usable_textures`, `stream_shapes.h`), so a bigger table moves the limit with it. When the map can't be read it is `stream_places()`, the number the cache was made with (above).
 

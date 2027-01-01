@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# kiln.content gamedata: the template room, a world's template table of 16,384 places (gamedata_template_room.h), over a
+# kiln.content gamedata: the template room, a world's template table that grows (gamedata_template_room.h), over a
 # made-up copy of the game's storage, map and teardown, and gamedata_template_room.cpp over it: ASan/UBSan + TSan.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

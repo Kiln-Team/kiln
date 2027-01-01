@@ -311,6 +311,104 @@
       ],
       "confidence": "checked"
     },
+    "saves.many_templates": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.saves",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "saves.many_templates_layout"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "saves/ContainerChoice",
+          "mode": "steer",
+          "at": "native/services/saves/save_templates.cpp#arm"
+        },
+        {
+          "symbol": "saves/GrowTemplateMap",
+          "mode": "steer",
+          "at": "native/services/saves/save_templates.cpp#arm"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the full map of a save's template numbers gets the allocator its keys came from, so that the game grows it as it grows its other maps",
+          "via": [
+            "saves/GrowTemplateMap"
+          ],
+          "constants": [
+            "saves/tables.map",
+            "saves/tables.guids",
+            "saves/tables.room",
+            "saves/number_map.limit",
+            "saves/number_map.count",
+            "saves/number_map.keys_allocator",
+            "saves/number_map.values_allocator"
+          ],
+          "at": "native/services/saves/save_templates.h#let_grow"
+        },
+        {
+          "what": "a group of things whose templates no longer fit the container in use goes to the game's next one",
+          "via": [
+            "saves/ContainerChoice"
+          ],
+          "constants": [
+            "saves/entity_container.bytes",
+            "saves/entity_containers.max",
+            "saves/entity_container.templates",
+            "saves/entity_container.count"
+          ],
+          "at": "native/services/saves/save_templates.cpp#on_choice"
+        },
+        {
+          "what": "a single group with more templates than one container can hold becomes two entries of the game's list of groups, with the same key",
+          "via": [
+            "saves/ContainerChoice"
+          ],
+          "constants": [
+            "saves/layout.groups",
+            "saves/layout.groups_count",
+            "saves/layout.groups_cap",
+            "saves/layout.groups_grow",
+            "saves/group.bytes",
+            "saves/group.records",
+            "saves/group.count",
+            "saves/family.first",
+            "saves/family.groups"
+          ],
+          "at": "native/services/saves/save_templates.h#cut"
+        }
+      ],
+      "evidence": [
+        "native/services/saves/save_templates.cpp#arm",
+        "native/services/saves/save_templates.cpp#on_choice",
+        "native/services/saves/save_templates.h#let_grow",
+        "native/services/saves/save_templates.h#choose"
+      ],
+      "confidence": "checked",
+      "note": "Both hooks or none: with the map alone the game would still end at that save, before the world file is opened, because a container's own table stays at 8,192 and the game reads address 0 for a template that is not in it. In a world with up to 8,192 different templates nothing is written. What goes into the file is the game's own format."
+    },
+    "saves.many_templates_layout": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.saves",
+      "class": 1,
+      "evidence": [
+        "native/services/saves/save_templates.cpp#layout",
+        "native/services/saves/save_templates.cpp#same_code"
+      ],
+      "confidence": "checked",
+      "note": "The places in the game's save code that a world with more than 8,192 different templates needs: the map of a save's numbers and how it grows, the choice of a container, and the loader's limit for one. By itself it writes and hooks nothing: saves.many_templates does that, and carries the class."
+    },
     "saves.player_storage": {
       "kind": "managed-row",
       "sides": [

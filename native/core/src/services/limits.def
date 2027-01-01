@@ -113,13 +113,13 @@ KILN_LIMIT(14, "assets.kfc.bytes", "KFC unpacked data area in bytes",
 KILN_LIMIT(15, "render.stream.shapes", "Streamed texture shapes",
     Client, Instance, Renderer, Shapes, 176, ClassA | ClassB | ClassD, AlreadyGood, ReplaceFixedLayout,
     "assets", "distinct_width_height_levels_format", Live, "stream_texture_sorted_list", "sigdb:assets/shape.page", "assets.stream_shapes",
-    128ULL, 0ULL, 128ULL, 16384ULL, 0, 0, DescNone,
+    128ULL, 0ULL, 128ULL, 20480ULL, 0, 0, DescNone,
     "", "render.stream.hashes", "texture", 121LL, "clean client 27410447 measured 121 / 128")
 
 KILN_LIMIT(16, "render.stream.hashes", "Streamed content hashes",
-    Client, Instance, Renderer, Hashes, 16, ClassA | ClassD, Extend3, SizeAtCreation,
-    "assets", "distinct_nonempty_16b_content_hash", Live, "stream_texture_sorted_list", "sigdb:assets/shape.slots", "render.stream_hashes",
-    16383ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescExcludesNullSlot,
+    Client, Instance, Renderer, Hashes, 16, ClassA | ClassD, AlreadyGood, SizeAtCreation,
+    "assets", "distinct_nonempty_16b_content_hash", Live, "stream_texture_sorted_list", "sigdb:assets/shape.slots", "assets.stream_room",
+    16383ULL, 0ULL, 1ULL, 20479ULL, 0, 0, DescExcludesNullSlot,
     "", "render.stream.shapes", "texture", 14169LL, "clean client 27410447 measured 14,169")
 
 KILN_LIMIT(17, "render.material.feedback_images", "Feedback images per material",
@@ -371,7 +371,7 @@ KILN_LIMIT(51, "content.template.spans", "Template component spans",
 KILN_LIMIT(52, "content.templates", "Template records and GUID map",
     Both, World, World, Records, 0, ClassC, AlreadyGood, ReplaceFixedLayout,
     "content", "entity_template_guid", Live, "gamedata_template_room", "policy:content.template_room", "",
-    13000ULL, 32ULL, 1ULL, 16384ULL, 0, 0, DescNone,
+    13000ULL, 32ULL, 1ULL, 65534ULL, 0, 0, DescNone,
     "", "content.template.spans", "template", 12454LL, "12,454 later census / 12,269 older")
 
 KILN_LIMIT(53, "ecs.component_masks", "ECS component mask pool",
@@ -1290,16 +1290,16 @@ KILN_LIMIT(191, "world.state_flags", "State flag bits",
     "", "", "flag", 63LL, "63 / 64 reflected")
 
 KILN_LIMIT(192, "content.items", "Item ID map",
-    Both, Process, Process, Items, 0, ClassB, Extend4, GrowOwnedStorage,
+    Both, World, World, Items, 0, ClassB, Extend4, GrowOwnedStorage,
     "content", "distinct_item_id", Live, "content_item_id_map", "sigdb:content/ItemIdMapCreate", "content.item_map",
-    8192ULL, 0ULL, 1ULL, 8388608ULL, 1, 2, DescPow2 | DescDoubleOnGrow,
-    "", "", "item", 4213LL, "4,213 / 8,192 stock")
+    8192ULL, 0ULL, 1ULL, 8388608ULL, 1, 2, DescActiveWriter | DescPow2 | DescDoubleOnGrow,
+    "", "", "item", 4335LL, "4,335 / 8,192 stock")
 
 KILN_LIMIT(193, "content.recipes", "Recipe ID map",
-    Both, Process, Process, Recipes, 0, ClassB, Extend4, GrowOwnedStorage,
+    Both, World, World, Recipes, 0, ClassB, Extend4, GrowOwnedStorage,
     "content", "distinct_recipe_id", Live, "content_recipe_id_map", "sigdb:content/RecipeIdMapCreate", "content.recipe_map",
-    4096ULL, 0ULL, 1ULL, 8388608ULL, 1, 2, DescPow2 | DescDoubleOnGrow,
-    "", "", "recipe", 2546LL, "2,546 / 4,096 stock")
+    4096ULL, 0ULL, 1ULL, 8388608ULL, 1, 2, DescActiveWriter | DescPow2 | DescDoubleOnGrow,
+    "", "", "recipe", 2570LL, "2,570 / 4,096 stock")
 
 KILN_LIMIT(194, "content.near_addressing.bytes", "Self-relative i32 address reach",
     Both, Process, Process, Bytes, 0, ClassD, CannotExtend, None,

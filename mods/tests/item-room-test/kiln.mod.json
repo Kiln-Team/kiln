@@ -1,0 +1,10 @@
+{
+  "id": "item-room-test",
+  "name": "Item room lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "ItemRoomTest.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab only: as many items and recipes as run.py asks for, to fill the game's item, recipe and random-loot lists and go past them"
+}

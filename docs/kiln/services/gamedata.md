@@ -24,12 +24,17 @@ per language). Evidence and layouts: `docs/re/gamedata.md`; research:
 Since 0.2.0-dev.33.28. The game has a fixed number of places for two things a new creature needs: a **template** (its
 definition) and, for a body of its own, several **action sequences** (what it does when it is hurt, stunned or dies).
 `kiln.content` counts both in the running game and says who added what. Nothing is a number written into Kiln: the
-sizes and the counts are read from the world's template table and the action sequence map. Since 0.2.0-dev.33.29 the
-template table itself is larger when mods need it ([Template room](#template-room)); the line and the warning then
-count its places and say "the larger table leaves free" instead of "the game leaves free".
+sizes and the counts are read from the world's template table and the action sequence map. Since 1.0.6 both lists grow when
+mods need more ([Template room](#template-room), "Action sequences grow" below).
 
-**The line.** Once a world's templates are in, `kiln.log` has one line; again only when the numbers change. With the game's
-own table and map, on a game build where Kiln cannot make the map bigger (where it can, see "Action sequences grow"):
+**The line.** Once a world's templates are in, `kiln.log` has one line; again only when the numbers change:
+
+```
+creature room: mods use 312 templates and 1,204 action sequences (templates / action sequences: a creature mod 190 / 1,020, More Spells 80 / 96, 4 others 42 / 88); Kiln makes both lists bigger when they need more
+```
+
+Where Kiln cannot make them bigger (a game build it has not verified, or the switch off), the line counts the places the
+game leaves free:
 
 ```
 creature room: mods use 312 of the 546 templates and 1,204 of the 1,926 action sequences the game leaves free (templates / action sequences: a creature mod 190 / 1,020, More Spells 80 / 96, 4 others 42 / 88); 234 templates and 722 action sequences left; action sequences run out first
@@ -45,7 +50,7 @@ addition: at a start without loaders' changes, or when their change journals are
 added something without a record, the line gives the table's size, the places left and what known mods use instead, blames
 nobody for the rest, and the budget is `UnknownExternal`.
 
-**The warning.** With less than a tenth of the free room left:
+**The warning.** Only for a list that cannot grow, with less than a tenth of the free room left:
 
 ```
 creature room: almost full: 126 action sequences left of the 1,926 the game leaves free; most used by a creature mod 1,800. An action sequence that does not fit is refused
@@ -64,9 +69,8 @@ own map, unchanged. A sequence defined at another moment (a mod's `OnLoad`, the 
 at the world's next step; player animations too. `kiln.log`: "the server world's action sequence list grew from 8192 to
 16384 slots: room for 8192 action sequences, 4096 now (2170 of the game's own) …".
 
-Where the map grows, sequences never run out: the line reads "…; mods use 2,400 action sequences (…); Kiln makes the list
-bigger when they need more", there is no warning for them, and the budget's capacity is what the map can grow to
-(8,388,608), with `Expanded` once it has grown. **Where it does not** (a game build whose map Kiln has not verified,
+Where the map grows, sequences never run out: there is no warning for them, and the budget's capacity is what the map can
+grow to (8,388,608), with `Expanded` once it has grown. **Where it does not** (a game build whose map Kiln has not verified,
 `{"expandedRoom": false}` in `kiln/config/content.json`, or a map something else has rewritten) the game's room stays:
 the line and the warning above count it, a sequence past it is refused with the reason, and the capability row
 `gamedata.sequence_room` says why. **Joining:** a player whose Kiln cannot grow the map (an older Kiln, a game build
@@ -87,40 +91,50 @@ only the action sequence map cannot be read, the line is about templates alone.
 
 ## Template room
 
-Since 0.2.0-dev.33.29. A world's template table has 13,000 places and the game uses 12,454 of them on Patch #2, which
-left 546 for every mod together. When mods need more, `kiln.content` gives the world a table with **16,384** places
-before its first template: about 3,930 for mods, for 2.6 MiB of memory a world (a hosted game has two worlds). **Tried
-on a dedicated server over five starts, not in a running game yet.**
+A world's template table has 13,000 places and the game uses 12,454 of them on Patch #2, which left 546 for every mod
+together (16,384 places since 0.2.0-dev.33.29). **Since 1.0.6 the table is as long as the installed mods need**; Kiln sets no
+number. The one that is left is the game's: a save numbers a world's templates with 16 bits, so a world can have **65,534**,
+about 53,000 of them from mods. **Tried on a dedicated server with 24,000 and with 65,534 templates, over several starts and
+with a lab player; should work the same in a player's game, which nobody has seen yet.**
 
-- **Only when needed.** A start whose templates fit in the game's table with 64 places to spare (32 before 1.0) keeps that
-  table: nothing is written and no line is logged.
-- **Counted before the first template.** The table can only be swapped while it is empty. Kiln counts the templates
-  `kiln.assets` serves (the game's and mods') and the definitions it has not built yet. A definition that arrives later
-  (from code while a world runs, or a server's on a joining client) is not in that count. When mods need more than the
-  game's table holds, Kiln keeps the number in `kiln/data/content/template-room.json` for the next start. With the same
-  mods it only rises; after a mod was added or removed it counts once more and is then replaced by what that start
-  needed. A missing or damaged file is no number. Where the count was short, that world keeps the game's table, the
-  templates past it are refused, and the next world gets the larger one: load it again, or start the server again.
-- **In `kiln.log`:**
-  `gamedata: the world's template table holds 16384 (13000 without Kiln): 12454 the game's, 3930 for mods (mods need 612)`,
-  with ", as at the last start" when the number comes from that record.
+- **Only when needed.** While all templates fit in the game's own table nothing is written and nothing is logged. The first
+  one that does not fit makes the table longer, at once: in a new world, in one that runs, for a mod that defines late and for
+  a player who joins a server with more mods. Nobody has to load a world again.
+- **In `kiln.log`,** once for each time a world's table grew, which is at most twice, to 16,384 and then to 65,534:
+  `gamedata: a world's template table grew for the mods' templates: it takes 65534 now (13000 without Kiln)`. A server's or a
+  host's world with more than 16,384 templates also says once what an older Kiln would do to it ("before you go back to a Kiln older
+  than 1.0.6, make a backup: ...").
+- **A definition can wait for one step.** Past 16,384 the game's own map of the table has to grow as well, and that is safe only
+  between two steps of the world: in a mod's `OnReady` or tick, for instance, or when the server's content reaches a player. A
+  template defined in the middle of a step (a game function hook, an ECS program) is then `waiting` and registers at the world's next
+  step, and so does what is made from it.
+- **What it costs.** About 15 MB for each world whose table grew, and about 35 KB for each template of a mod. Measured on a
+  dedicated server (a rented machine with 16 shared cores; a mod with plain props), from the start command until the world
+  runs: 28 s without templates of mods, 30 s with 16,000 in the table, 33 s with 20,000, 41 s with 24,000, 46 s with 30,000
+  and 122 s with 65,484, where the server took 3.5 GB of memory instead of 1.7 to 2.0 GB. `kiln.log` has a line for each
+  template of a mod: 3 MB with 24,000. **A mod that is removed** goes on costing at least as much in a world it was saved with:
+  Kiln makes a [stand-in](../client.md#what-stays-as-a-plain-thing-since-10) for each of its templates that can be placed, also
+  for those nothing was placed of.
+- **The end.** A template past the last place is refused before it is in the list: `GameDataDefinitions()` lists it as `error`
+  with the reason, `kiln.log` names the first ones and counts the rest by mod. Nothing that is in the list changes.
 - **Switch.** `kiln/config/content.json` with `{"expandedRoom": false}` keeps the game's table (a client and a server each
   have their own file). The templates that do not fit are then left out and counted by mod
-  (`gamedata: 66 mod templates are held back, ...`, with the reason); the game's own loop never gets more than the table
-  holds.
-- **Saves do not know the difference.** A save names a template by its GUID, never by its place, so entities of a clone
-  past place 13,000 are kept by the same rule as the game's own ([spawn.md](spawn.md#what-a-restart-keeps): most kinds
-  only inside a base), and still load when the table is the game's size again, as long as their template fits in it.
-- **When Kiln does not trust what it finds** (a game build whose table it has not verified, or a table something else has
-  changed), the game's table stays and the capability row `gamedata.template_room` says why. `kiln.log` says it only when
-  mods have more templates than fit.
-- **Saves** name a template by its GUID, never by its place in this table, so a world saved with the larger table loads
-  without Kiln; what has a template that is gone is left out, as with any removed mod. The same goes for a template that no
-  longer fits: turn the switch off, or go back to an older Kiln, with more templates than the game's table holds, and the
-  creatures and props of those past it are not in the world, and so not in its next save either. Make a copy of the save
-  first.
-- **Joining.** The network carries GUIDs, not places. A player whose own table is too small (an older Kiln, or the switch
-  off) does not get the templates that do not fit.
+  (`gamedata: 66 mod templates are held back, ...`, with the reason).
+- **When Kiln does not trust what it finds** (a game build whose table it has not verified, a table something else has
+  changed, no memory), the world keeps the room it has and the capability row `gamedata.template_room` says why. `kiln.log`
+  says it only when mods have more templates than fit. Where only the map's growth was not found (`gamedata.template_map_grow`),
+  the table stops at 16,384.
+- **Saves** name a template by its GUID, never by its place in this table. A world saved with a longer table loads without Kiln;
+  what has a template that is gone is left out, as with any removed mod. Entities of a clone are kept by the same rule as the
+  game's own ([spawn.md](spawn.md#what-a-restart-keeps): most kinds only inside a base).
+- **Back to an older Kiln, or the switch off.** Make a copy of the world first. A Kiln older than 1.0.6 has 16,384 places, about
+  3,900 of them for mods; the switch leaves 13,000, 546 for mods. What is placed of a template without a place isn't in the world
+  there, with what is in it, and the next save makes that final: this Kiln doesn't get it back. In a test on a dedicated
+  server with 24,000 templates, 4,278 of the 8,978 placed things were of templates past the 16,384th: Kiln 1.0.5 left out those,
+  kept the rest, and copied the world before that save (`kiln/backups/new-build/`). Items and recipes too: [client.md](../client.md#going-back-to-a-kiln-older-than-106).
+- **Joining.** The network carries GUIDs, not places. A player whose own table is too small (a Kiln older than 1.0.6, or the
+  switch off) does not get the templates that do not fit, and does not see what is made of them. Where the server's mods add
+  buffs, such a player can't join: the game has to take the server's content whole there, and the refusal says what did not fit.
 
 ## Player buff slots (since 0.2.0-dev.33.38)
 
@@ -453,9 +467,8 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
 - **Lifecycle**: registered at world load (before the save is read) or at once when defined later; it stays
   registered until the process ends (a template cannot be removed); a pack definition that goes away is listed as
   `orphaned`. Redefining a GUID updates its fields; its base and name cannot change. Room: the game's template table
-  holds 13,000 and the game data of Enshrouded Patch #2 has 12,454 templates; since 0.2.0-dev.33.29 a world gets 16,384
-  places when mods need them ([Template room](#template-room)). Kiln reads the room from the running game and refuses
-  clones beyond it. The table is only one limit. How many places are left, and who uses them:
+  holds 13,000 and the game data of Enshrouded Patch #2 has 12,454 templates; since 1.0.6 it grows when mods need more, up to
+  65,534 ([Template room](#template-room)). A clone past that is refused. The table is only one limit. Who adds how many:
   [room for creatures](#room-for-creatures).
 - **World load with creature packs (since 0.2.0-dev.33).** The game stores each template's component data in a shared 340,000-entry
   span arena. On client build 27234833, [issue #272](https://github.com/Kiln-Team/kiln/issues/272) reported 331,176
@@ -874,7 +887,8 @@ if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
   - **Families:** Container, Prop, Sign, Switch, Teleporter. Not Factory, Plant or Water, nothing with a component that goes
     on by itself (`FactoryStation`, `Growth`, `Upgrade`, `Fuel`, `FuelSetup`, `InteractionLootRefill`, a spawner, a trap or a
     water dispenser among them), no pets or villagers.
-  - **Room:** containers first; the last 64 places of the world's template table are left to mods that are loaded.
+  - **Room:** containers first. The table grows for stand-ins as for any template ([template room](#template-room)); where it
+    can't, its last 64 places are left to mods that are loaded.
   - **No stand-in** (and the copy and message of 0.2.0-dev.33.23) when the record does not say what it was built of, the game
     has no such base or component, the game takes no definition, or the load step does not reach Kiln in time.
   - A definition with state `error` counts as missing. A mod that defines the template while the game runs keeps the

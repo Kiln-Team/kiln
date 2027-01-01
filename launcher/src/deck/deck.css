@@ -198,8 +198,8 @@
 .deck-dialog-body { display: flex; flex-direction: column; gap: .75rem; min-height: 0; overflow-y: auto; padding: .75rem; margin: -.75rem; font-size: 1.375rem; }
 .deck-dialog-buttons { display: flex; justify-content: flex-end; gap: 1rem; flex: none; }
 /* Localized save warnings have three actions. Allow full button labels on Deck. */
-[data-deck-dialog$="-voxel-guard"] .deck-btn { white-space: normal; overflow-wrap: anywhere; padding: .5rem 1rem; }
-[data-deck-dialog$="-voxel-guard"] .deck-scroll > * { flex-shrink: 0; }
+[data-deck-dialog$="-voxel-guard"] .deck-btn, [data-deck-dialog="older-kiln"] .deck-btn { white-space: normal; overflow-wrap: anywhere; padding: .5rem 1rem; }
+[data-deck-dialog$="-voxel-guard"] .deck-scroll > *, [data-deck-dialog="older-kiln"] .deck-scroll > * { flex-shrink: 0; }
 /* Hidden clash warnings with the optional old .hot cleanup (kiln#346) have three actions too. */
 [data-deck-dialog="acknowledged-clashes"]:has([data-deck-id="foreign-clash-clean-hot"]) .deck-dialog-buttons .deck-btn { white-space: normal; overflow-wrap: anywhere; padding: .5rem 1rem; }
 /* A shared pack: Save as file, Delete the shared pack and Update link (or the sign-in) side by side. */

@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "1.0.4",
+  "version": "1.0.7",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -10774,6 +10774,39 @@
       "notes": "Hooked via RawHook with FourArgFn passthrough; triggers early_sync_guarded when the bound client world's ItemRegistry finishes loading."
     },
     {
+      "id": "content.lootCandidatesGrow",
+      "displayName": "Loot Candidates Grow",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "content/LootCandidatesGrow",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "content.loot_candidates",
+      "doc": "Changes the capacity of the list in which a random-loot roll collects its candidates (12 bytes each, room for 1,024 inline); a release is capacity 0. Kiln gives a list that has to grow and has no allocator its own just before this runs (native/services/content/loot_candidates.h), so the game grows the list itself.",
+      "params": [
+        {
+          "name": "list",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "newCapacity",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "canFail",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "u8",
+      "notes": "A before subscription only: Kiln reads the list's allocator word (+0x20) and capacity (+0x10) and, for a list that leaves its inline room with no allocator, writes its own allocator's address with bit 0 set (docs/re/content.md 8.4). The function is named from the grow callback of the two rolls' lists (sigdb content/LootCandidatesPolicy). 0x1715f0 on server 27410843, 0x3cfcb0 on client 27410447."
+    },
+    {
       "id": "content.lootItems",
       "displayName": "Loot Items",
       "side": "both",
@@ -10804,6 +10837,34 @@
       ],
       "returns": "opaquePtr",
       "notes": "sret in rcx ({uintptr_t data, uint64_t count}). Hooked via RawHook to append new items and apply registry visibility; also called directly on server world thread for status self-check."
+    },
+    {
+      "id": "content.lootShufflePick",
+      "displayName": "Loot Shuffle Pick",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "content/LootShufflePick",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "content.loot_candidates",
+      "doc": "Draws one of a random-loot roll's candidates by shuffle bag. Its scratch has four bit sets with one bit per candidate; the game gives the first three the world's allocator and the fourth none, so that one could not pass 1,024. Kiln gives it the same allocator just before this runs (native/services/content/loot_candidates.h).",
+      "params": [
+        {
+          "name": "out",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "request",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "A before subscription only. request is {scratch +0, candidates +8, count +0x10}; the fourth bit set is scratch +0x1f8, its allocator +0x10 in it, and the scratch keeps the allocator of the other three in its first field (docs/re/content.md 8.4). 0x94c1c0 on server 27410843, 0xeb46d0 on client 27410447."
     },
     {
       "id": "content.locaLookup",
@@ -11206,6 +11267,34 @@
       ],
       "returns": "void",
       "notes": "Kiln calls it on a header of its own (a copy of the live map's header taken before the swap, never the live map) at a later Pre of the same world, on the world's thread, when no program of the world runs: it zeroes the count, frees the bits through their allocator's vtbl+0x10 (header +0x18), the keys and the values through the engine's free with the allocators at +0x20 and +0x38 (each only when its pointer is set), then zeroes every pointer, size and allocator and the limit. The allocators are the registry's own, so the arrays go back to the allocator that made them. Server 0x93a630 / client 0xea2c10 on 27235125 / 27234833; the create calls it first; docs/re/gamedata.md \"Perk room\"."
+    },
+    {
+      "id": "gamedata.templateMapGrow",
+      "displayName": "Template Map Grow",
+      "side": "both",
+      "thread": "any",
+      "symbol": "gamedata/TemplateMapGrow",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "gamedata.template_map_grow",
+      "doc": "Makes a world's template map bigger: the grow the map's own insert calls at its limit (native/services/content/gamedata_template_room.h, template room).",
+      "params": [
+        {
+          "name": "map",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "slots",
+          "type": "u64",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "u8",
+      "notes": "HashMap<Guid, TemplateInfo*> at storage + gamedata/tmap.map. It does nothing and returns 0 while the header's first word (the allocator) is 0, as it is for this map: Kiln puts the allocator of the map's own arrays there for the time of the call. Only for a map with entries: new arrays for `slots` slots, every entry moved by the map's own insert, the headers swapped, the old arrays freed, 1; or 0 with the map as it was when the arrays cannot be made. (For an empty map it frees the old arrays before it makes new ones.) Kiln calls it on the world's own thread while a new world is filled or in its own Pre of that world, with four times the slots, as the insert does. Server 0x6b9820 / client 0xa1f840 on 27410843 / 27410447; docs/re/gamedata.md \"Template room\"."
     },
     {
       "id": "limits.giftRange",
@@ -36669,6 +36758,40 @@
         }
       ],
       "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.materialOrderInsert",
+      "displayName": "Ui: Material Order Insert",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/MaterialOrderInsert",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "cancel"
+      ],
+      "capability": "ui.material_orders",
+      "doc": "Puts an item id into one of the build menu's Last Used or Favorites orders (native/services/worldtables/material_orders.h).",
+      "params": [
+        {
+          "name": "list",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "index",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "item",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "BaseDynamicArray<ItemId, 64> without an allocator: a 65th id stops the game (kiln#538). Called only from ui/MaterialOrderUse and ui/MaterialFavoriteToggle; caller() tells which. Neither reads the result."
     },
     {
       "id": "items.collectAddPages",

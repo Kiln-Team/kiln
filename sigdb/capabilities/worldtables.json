@@ -364,6 +364,56 @@
       ],
       "confidence": "checked",
       "note": "Captures the running build's material-pool cache, selector-group and preview inline widths (64 on older builds, 105 on newer builds) without hard-coding build hashes or offsets, and arms client-only paging past native width only when a served pool exceeds it."
+    },
+    "worldtables.material_orders": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.worldtables",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "ui.material_orders"
+        ],
+        "capabilities": [
+          "kiln.hooks"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/MaterialOrderInsert",
+          "mode": "steer",
+          "at": "native/services/worldtables/material_orders.cpp#arm"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the count of a full Last Used order of the build menu, one less before the game's own insert: its oldest item id goes",
+          "literals": [
+            "native/services/worldtables/material_orders.h#List the head of a BaseDynamicArray: items +0, count +8, capacity +0x10, pinned by ui/MaterialOrderInsert's own bytes"
+          ],
+          "at": "native/services/worldtables/material_orders.cpp#on_insert"
+        }
+      ],
+      "evidence": [
+        "native/services/worldtables/material_orders.h#step",
+        "native/services/worldtables/material_orders.cpp#on_insert"
+      ],
+      "confidence": "checked",
+      "note": "The game keeps 64 item ids each of the last used and the favorite walls, roofs and terrain materials, without an allocator, and saves them with the character. Without this row the 65th id of one of them stops the game (kiln#538)."
+    },
+    "ui.material_orders": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/client.d/material-orders.json#features"
+      ],
+      "confidence": "checked"
     }
   }
 }
