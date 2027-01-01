@@ -25,6 +25,7 @@
 #include "loading_window.h"
 #include "saves_loading_internal.h"
 #include "furniture.h"
+#include "../shutdown_line.h"
 #include "../world/kiln_world_lifetime_internal.h"
 #include <intrin.h>
 #include <shlobj.h>
@@ -342,7 +343,6 @@ ksaves::WaitNotes g_notes;
 ksaves::IoStats g_io;
 using ksaves::kShutdownWait;
 using ksaves::kWorldWriteWait;
-constexpr std::string_view kShutdownLine = "Trigger gameflow shutdown";  // the game, ~100 ms before its shutdown save
 const KilnLogApi* g_log_time = nullptr;  // kiln.log (in the core): when a delivered game line was logged
 // The shutdown's signals and the server world's start (lines logged before it are an earlier world's), against g_stage.
 ksaves::ShutdownCap g_shutdown{g_stage};
@@ -359,7 +359,7 @@ void shutdown_begins(const char* why, SteadyClock::time_point at = SteadyClock::
 }
 
 void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {  // Kiln's log thread: delivered in batches, possibly late
-    if (std::string_view(text.ptr, text.len).find(kShutdownLine) == std::string_view::npos) return;
+    if (!text.ptr || !kiln::is_shutdown_line(std::string_view(text.ptr, text.len))) return;  // ~100 ms before its shutdown save
     const int64_t logged = g_log_time ? g_log_time->line_time() : 0;  // review 2: when the game said it, not when it arrived
     if (!logged) return shutdown_begins("the game's shutdown line");  // no capture time: from its delivery
     shutdown_begins("the game's shutdown line",
