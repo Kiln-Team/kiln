@@ -1,6 +1,7 @@
 // Kiln Doctor's page words and its Undo rule (pages/DoctorPage.tsx, api/commands.ts doctorCanUndo).
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
+import { registerLocale, resetLocalesForTests, setLanguage, t as shown } from "../src/i18n";
 import { fill, flatten, placeholders } from "../src/i18n/format";
 import en from "../src/i18n/en.json";
 import { doctorSteps, doctorWords } from "../src/pages/doctor/words";
@@ -794,6 +795,36 @@ describe("Kiln Doctor", () => {
         expect(steps.length, name).toBe(2);
         expect(steps.join(" "), name).not.toContain("Backend");
       }
+    }
+  });
+
+  test("mods' textures over the game's limit: numbers and the list's end as the shown language writes them", () => {
+    const dir = new URL("../src/i18n/", import.meta.url);
+    try {
+      for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+        const tag = name.slice(0, -5);
+        const file = JSON.parse(readFileSync(new URL(name, dir), "utf8"));
+        if (tag !== "en") registerLocale(tag, file);
+        setLanguage(tag);
+        const n = (value: number) => value.toLocaleString(tag === "en" ? undefined : tag);
+        const words = (reason: string, mods: string) => doctorWords(shown, {
+          id: "streamed-textures-over", check: "streamed-textures", level: "warning", title: "Backend title", text: "Backend English",
+          args: { reason, over: "12,617", mods },
+        }).text;
+        const andMore = (list: string, count: number) => fill(flatten(file)["ui.taskProgress.andMore"], [{ title: list, count }], tag);
+        const plain = words("plain", "a.big 1,200/21,000, b.2 3/300, and 2 more mods");
+        expect(plain, name).toContain(n(12617));
+        expect(plain, name).toContain(andMore(`a.big ${n(1200)}/${n(21000)}, b.2 3/300`, 2));
+        const stops = words("stops", "a.big 21,000, b.middle 300, and 1 more mod");
+        expect(stops, name).toContain(n(12617));
+        expect(stops, name).toContain(andMore(`a.big ${n(21000)}, b.middle 300`, 1));
+        if (tag !== "en") expect(plain + stops, name).not.toContain("more mod");
+        if (tag === "de") expect(stops).toContain("a.big 21.000, b.middle 300 und 1 weitere");
+        expect(words("plain", "a.big 200/1,000"), name).toContain(`a.big 200/${n(1000)}`);
+      }
+    } finally {
+      resetLocalesForTests();
+      setLanguage("en");
     }
   });
 

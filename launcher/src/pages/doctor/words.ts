@@ -1,7 +1,7 @@
 // A Kiln Doctor finding's words in the player's language: the Doctor page and the quick check before Play
 // (components/SfiWarningDialog.tsx) say the same thing.
 import type { DoctorFinding } from "../../api/commands";
-import { hasKey, type TFunction } from "../../i18n";
+import { formatLocale, hasKey, type TFunction } from "../../i18n";
 import { fmtTime } from "../../ui/format";
 
 /** The kiln-files finding's case: another DLL at dinput8.dll (ShroudForge's: one that can run beside Kiln, or an older
@@ -30,6 +30,20 @@ function toolkitNote(t: TFunction, f: DoctorFinding): string {
   return [key(a.toolkit === "probably" ? "hereProbably" : "here"), key(a.toolkitWriter === "likely" ? "writerLikely" : "writerAlso"), key("again")]
     .filter(Boolean)
     .join(" ");
+}
+
+/** A whole number of kiln.log's ("1,200") as the shown language writes it. */
+const localNumber = (n = ""): string => (/^\d[\d,]*$/.test(n) ? Number(n.replaceAll(",", "")).toLocaleString(formatLocale()) : n);
+
+/** kiln.assets' list of mods and their textures ("a.big 200/1,000, b.middle 3/300, and 2 more mods"), its numbers and its end in
+ *  the shown language. */
+function textureMods(t: TFunction, list = ""): string {
+  const more = /, and ([\d,]+) more mods?$/.exec(list);
+  const named = (more ? list.slice(0, more.index) : list)
+    .split(", ")
+    .map((mod) => mod.replace(/ [\d,]+(\/[\d,]+)?$/, (numbers) => numbers.replace(/[\d,]+/g, localNumber)))
+    .join(", ");
+  return more ? t("ui.taskProgress.andMore", { title: named, count: localNumber(more[1]) }) : named;
 }
 
 function findingWords(t: TFunction, f: DoctorFinding): { title: string; text: string } {
@@ -111,10 +125,11 @@ function findingWords(t: TFunction, f: DoctorFinding): { title: string; text: st
   if (f.check === "streamed-textures") {
     const stops = f.args.reason === "stops";
     const list = stops ? "biggest" : "replaced";
-    const mods = f.args.mods && hasKey(`${base}.${list}`) ? t(`${base}.${list}`, args) : "";
+    const shown = { ...args, over: localNumber(f.args.over), mods: textureMods(t, f.args.mods) };
+    const mods = f.args.mods && hasKey(`${base}.${list}`) ? t(`${base}.${list}`, shown) : "";
     return {
-      title: stops && hasKey(`${base}.stopsTitle`) ? t(`${base}.stopsTitle`, args) : title,
-      text: [stops && hasKey(`${base}.stops`) ? t(`${base}.stops`, args) : text, mods].filter(Boolean).join(" "),
+      title: stops && hasKey(`${base}.stopsTitle`) ? t(`${base}.stopsTitle`, shown) : title,
+      text: [t(stops && hasKey(`${base}.stops`) ? `${base}.stops` : `${base}.text`, shown), mods].filter(Boolean).join(" "),
     };
   }
   if (f.check === "program-room") {

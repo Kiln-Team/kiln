@@ -140,12 +140,15 @@ struct List {
             {5, BC4, {0, 0, 0, 255}},       {6, BC4, {255, 255, 255, 255}},   // mask off, mask on
             {7, BC7S, {128, 128, 128, 255}}, {8, BC7S, {0, 0, 0, 255}}, {9, BC7S, {255, 255, 255, 255}},
             {10, HDR, {255, 255, 255, 255}},
+            {11, BC1, {128, 128, 128, 255}}, {12, BC7S, {128, 128, 128, 0}},  // grey: a surface map, and a see-through colour
+            {13, BC7S, {26, 26, 26, 255}},   {14, BC1, {0, 128, 255, 255}},
         };
         for (const auto& t : kPlain) {
             use(t.id, t.format, {}, 16);
             colours[t.id] = t.c;
         }
         for (uint32_t i = static_cast<uint32_t>(std::size(kPlain)) + 1; i <= total; ++i) use(i, i % 3 == 0 ? BC5 : i % 3 == 1 ? BC1 : BC7S);
+        use(12, BC7S, {}, 16);  // the see-through grey is named more than the solid one
     }
     // `n` new textures of a mod, ids from `first`: a third normal maps, a third surface maps, a third colour.
     void mod(const std::string& name, uint32_t first, uint32_t n) {
@@ -174,6 +177,21 @@ Result run(Game& game, const List& list) {
             if (it != list.colours.end()) std::memcpy(rgba, it->second.data(), 4);
             return it != list.colours.end();
         });
+}
+
+// A start within the limit: nothing that could read a file is asked.
+Result run_within(Game& game, const List& list) {
+    return relieve(
+        game.renderer.data(), list.pointers.data(), list.pointers.size(),
+        [&](const Hash&, const uint8_t* p) { return list.mods.count(p) ? list.mods.at(p) : std::string{}; },
+        [](const Hash&) -> bool { CHECK(false && "the game's files are asked"); return false; },
+        [](const Hash&, uint8_t, const uint8_t*, uint8_t*) -> bool { CHECK(false && "a texture is read"); return false; });
+}
+
+std::vector<uint8_t> bytes_of(const List& list) {
+    std::vector<uint8_t> out;
+    for (const auto& d : list.all) out.insert(out.end(), d->bytes, d->bytes + sizeof d->bytes);
+    return out;
 }
 
 // The boot loop (c10f0) and then every material's lookups. Returns what each content id shows.
@@ -212,19 +230,22 @@ std::string written(size_t n) {
 }
 
 // ---- the cases ----------------------------------------------------------------------------------------------------
-void below_the_limit_nothing_changes() {
-    for (const uint32_t game_textures : {5000u, kUsable - 300}) {  // far below, and exactly at the limit
+void within_the_limit_nothing_changes() {
+    for (const uint32_t game_textures : {5000u, kUsable - 700, kUsable - 300}) {  // far below, near, and exactly at the limit
         List list;
         list.game(game_textures);
         list.mod("a.mod", 20000, 300);
         Game plain, hooked;
         const State before(hooked);
-        const Result r = run(hooked, list);
+        const auto descriptors = bytes_of(list);
+        const auto pointers = list.pointers;
+        const Result r = run_within(hooked, list);
         CHECK(r.aliases.empty() && !r.over && !r.written && r.warning.empty());
-        CHECK(before.renderer.size() == hooked.renderer.size() && hooked.count() == 1);
-        CHECK(std::equal(before.bits.begin(), before.bits.end(), hooked.bits.begin()));
+        CHECK(r.fill.empty() == (game_textures == 5000));
+        CHECK(before.untouched(hooked) && bytes_of(list) == descriptors && list.pointers == pointers);
         const auto without = boot(plain, list), with = boot(hooked, list);
         CHECK(with == without && plain.records == hooked.records && plain.count() == hooked.count());
+        CHECK(plain.keys == hooked.keys && plain.values == hooked.values && plain.bits == hooked.bits);
         CHECK(replaced(with).empty());
     }
 }
@@ -289,12 +310,12 @@ void several_mods_in_a_fixed_order_and_kind_order() {
     CHECK(r.over == 700 && r.aliases.size() == 700);
     const auto a = replaced(boot(first, *one)), b = replaced(boot(second, *two));
     CHECK(a == b && a.size() == 700);  // the same mods, the same choice
-    // All of the biggest, then of the two equal ones the first by name.
-    CHECK(std::count_if(a.begin(), a.end(), [](uint32_t id) { return id < 21000; }) == 600);
-    CHECK(std::count_if(a.begin(), a.end(), [](uint32_t id) { return id >= 25000 && id < 26000; }) == 100);
-    for (const uint32_t id : a) CHECK(id < 30000);
+    // The normal and surface maps of the biggest, then of the two equal ones those of the first by name. No colour yet.
+    CHECK(std::count_if(a.begin(), a.end(), [](uint32_t id) { return id < 21000; }) == 400);
+    CHECK(std::count_if(a.begin(), a.end(), [](uint32_t id) { return id >= 25000 && id < 26000; }) == 300);
+    for (const uint32_t id : a) CHECK(id < 30000 && (id - (id < 25000 ? 20000 : 25000)) % 3 != 2);
 
-    // Past the biggest mod's normal maps come its surface maps, then its colour, before a second mod is touched.
+    // Past the biggest mod's normal maps come its surface maps, before a second mod is touched.
     List list;
     list.game(kUsable - 500);
     list.mod("a.one", 20000, 600);
@@ -306,6 +327,19 @@ void several_mods_in_a_fixed_order_and_kind_order() {
     CHECK(std::count_if(lost.begin(), lost.end(), [](uint32_t id) { return (id - 20000) % 3 == 0; }) == 200);
     CHECK(std::count_if(lost.begin(), lost.end(), [](uint32_t id) { return (id - 20000) % 3 == 1; }) == 200);
     for (const uint32_t id : lost) CHECK(id < 20600);
+
+    // Colour maps only when no other map of any mod is left, and then the biggest mod's first.
+    List far;
+    far.game(kUsable - 200);
+    far.mod("a.one", 20000, 600);
+    far.mod("b.two", 25000, 300);
+    Game full;
+    CHECK(run(full, far).over == 700);
+    const auto most = replaced(boot(full, far));
+    const auto colours = [&](uint32_t from, uint32_t n) {
+        return std::count_if(most.begin(), most.end(), [&](uint32_t id) { return id >= from && id < from + n && (id - from) % 3 == 2; });
+    };
+    CHECK(most.size() == 700 && colours(20000, 600) == 100 && colours(25000, 300) == 0);
 }
 
 void only_the_games_textures_over_the_limit() {
@@ -327,6 +361,7 @@ void only_the_games_textures_over_the_limit() {
     const State untouched(other);
     const Result r2 = run(other, few);
     CHECK(r2.over == 30 && !r2.written && r2.aliases.empty() && r2.eligible == 10 && untouched.untouched(other));
+    CHECK(r2.warning.find("and Kiln can leave out only 10 of them (only textures that mods added), so the game stops at start") != std::string::npos);
 }
 
 void what_the_game_shares_stays() {
@@ -367,8 +402,8 @@ void each_kind_gets_a_plain_one_like_itself() {
         list.colours[id] = c;
     };
     add(20001, BC5, {129, 127, 0, 255});
-    add(20002, BC7, {128, 130, 250, 255});  // a normal map kept as BC7
-    add(20003, BC7, {0, 150, 240, 200});    // a surface map
+    add(20002, BC7, {115, 128, 250, 255});  // a normal map kept as BC7: no likeness, and the grey one at least does not lean
+    add(20003, BC7, {0, 190, 240, 200});    // a surface map
     add(20004, BC4, {40, 40, 40, 255});
     add(20005, BC7S, {4, 2, 0, 255});  // nearly black: a glow map, which must stay dark
     add(20006, BC7S, {180, 150, 120, 255});
@@ -378,7 +413,7 @@ void each_kind_gets_a_plain_one_like_itself() {
     const Result r = run(game, list);
     CHECK(r.over == 7 && r.aliases.size() == 7);
     const auto shows = boot(game, list);
-    CHECK(shows.at(20001) == 1 && shows.at(20002) == 1 && shows.at(20003) == 3);
+    CHECK(shows.at(20001) == 1 && shows.at(20002) == 11 && shows.at(20003) == 3);
     CHECK(shows.at(20004) == 5 && shows.at(20005) == 8 && shows.at(20006) == 7 && shows.at(20007) == 6);
 }
 
@@ -418,7 +453,7 @@ void a_map_that_reads_differently_is_left_alone() {
         [&](const Hash&, const uint8_t* p) { return list.mods.count(p) ? list.mods.at(p) : std::string{}; },
         [&](const Hash& h) { return list.added.count(h[2]) > 0; }, [](const Hash&, uint8_t, const uint8_t*, uint8_t*) { return false; });
     CHECK(!none.written && none.aliases.empty() && none.over == 1 && !none.fill.empty());
-    CHECK(none.warning.find("cannot make room on this game build") != std::string::npos);
+    CHECK(none.warning.find("and Kiln cannot leave any out on this game build, so the game stops") != std::string::npos);
 }
 
 // The limit comes from the renderer's own map: a bigger table (another repair) moves it, and the lines with it.
@@ -478,44 +513,217 @@ void the_lines_below_the_limit() {
     CHECK(run(other, roomy).fill.empty());
 }
 
-// A loader's journal also names a content a mod made whose bytes the game already has (its own flat normal map). What
-// the game ships is read from its archive as it was before the loader; such a content is the game's.
+// A foliage card's four maps (keen::CardClusterResource): right behind each other in one block.
+struct Cards {
+    alignas(8) uint8_t bytes[4 * 0x58]{};
+};
+void a_foliage_cards_maps_always_stay() {
+    List list;
+    list.game(kUsable - 2);
+    Cards cards;
+    static constexpr uint8_t kFormats[] = {BC4, BC1S, BC7, BC1};  // shape, colour, surface, and a normal map in BC1
+    for (uint32_t i = 0; i < 4; ++i) {
+        uint8_t* d = cards.bytes + i * 0x58;
+        put(d, uint16_t{1024});
+        put(d + 2, uint16_t{1024});
+        d[5] = kFormats[i];
+        put(d + 8, hash_of(20000 + i));
+        list.pointers.push_back(d);
+        list.mods[d] = "a.trees";
+        list.added.insert(20000 + i);
+        list.colours[20000 + i] = {100, 30, 40, 255};
+    }
+    list.mod("b.small", 25000, 2);  // a normal and a surface map
+    Game game;
+    const Result r = run(game, list);
+    CHECK(r.over == 4 && r.eligible == 2 && !r.written && r.warning.find("only 2 of them") != std::string::npos);
+
+    List one;  // and a card's shape that a model of the mod uses too
+    one.game(kUsable - 5);
+    for (uint32_t i = 0; i < 4; ++i) {
+        const uint8_t* d = cards.bytes + i * 0x58;
+        one.pointers.push_back(d);
+        one.mods[d] = "a.trees";
+        one.added.insert(20000 + i);
+    }
+    one.use(20000, BC4, "a.trees");
+    one.mod("b.small", 25000, 2);
+    Game other;
+    CHECK(run(other, one).over == 1);
+    CHECK(replaced(boot(other, one)) == std::set<uint32_t>{25000});
+}
+
+// What a stand-in may not do: hide a model, light it up, or turn a surface into something else. Textures without a good likeness
+// stay as long as any other can go.
+void a_poor_likeness_goes_last_and_hides_nothing() {
+    const auto make = [](uint32_t room) {
+        auto list = std::make_unique<List>();
+        list->game(kUsable - room);
+        const auto add = [&](uint32_t id, uint8_t format, std::array<uint8_t, 4> c, const char* mod = "a.mod") {
+            list->use(id, format, mod);
+            list->added.insert(id);
+            list->colours[id] = c;
+        };
+        add(20001, BC7S, {110, 90, 70, 127});   // leaves: cut out where alpha is low
+        add(20002, BC7S, {250, 128, 20, 255});  // orange: no plain one is near it
+        add(20003, BC7, {138, 112, 226, 255});  // half metal, which is no normal map
+        add(20004, BC7S, {30, 12, 2, 255});     // a dim glow map: the grey one would light the whole model
+        add(20005, BC7S, {120, 110, 100, 255}, "b.mod");
+        add(20006, BC4, {120, 120, 120, 255}, "b.mod");
+        list->use(20007, BC7S, "a.mod");        // one that cannot be read
+        list->added.insert(20007);
+        return list;
+    };
+    Game few;
+    const auto list = make(5);  // over by 2
+    CHECK(run(few, *list).over == 2);
+    auto shows = boot(few, *list);
+    CHECK(replaced(shows) == (std::set<uint32_t>{20004, 20005}));  // the mask is 120 from off and 135 from on: no likeness here
+    CHECK(shows.at(20004) == 8 && shows.at(20005) == 7);
+
+    Game all;
+    const auto whole = make(0);  // over by 7: every one
+    CHECK(run(all, *whole).written);
+    shows = boot(all, *whole);
+    CHECK(replaced(shows).size() == 7);
+    CHECK(shows.at(20001) == 7);   // the solid grey, never the see-through one
+    CHECK(shows.at(20003) == 11);  // stays half a metal, and its shade is not black
+    CHECK(shows.at(20004) == 8 && shows.at(20006) == 5 && shows.at(20007) == 8);
+    for (const auto& [id, got] : shows) CHECK(got != 12 || id == 12);
+}
+
+// A mod that brings a texture the game ships too, its own flat normal map say: the name goes by the bytes, but it is the game's.
+void the_games_bytes_from_a_mod_stay_the_games() {
+    List list;
+    list.game(kUsable - 99);
+    list.mods[list.pointers[0]] = "a.mod";   // the flat normal map, every descriptor of it
+    list.mods[list.pointers[99]] = "a.mod";  // and a picture
+    list.mod("a.mod", 20000, 100);
+    Game game;
+    const Result r = run(game, list);
+    CHECK(r.over == 1 && r.written && r.warning.find("a.mod 1 of 100") != std::string::npos);
+    CHECK(r.fill.find("game or unknown 16,284, a.mod 100") != std::string::npos);
+    const auto shows = boot(game, list);
+    CHECK(replaced(shows).size() == 1 && shows.at(*replaced(shows).begin()) == 1);
+}
+
+void the_lines_name_ten_mods_and_say_why() {
+    List list;
+    list.game(kUsable - 24);
+    for (uint32_t m = 0; m < 12; ++m) list.mod("mod" + std::to_string(10 + m), 20000 + m * 100, 3);
+    Game game;
+    const Result r = run(game, list);
+    CHECK(r.over == 12 && r.written);
+    CHECK(r.warning.find("mod10 2 of 3, mod11 2 of 3") != std::string::npos && r.warning.find("and 2 more mods") == std::string::npos);
+    List more;
+    more.game(kUsable - 12);
+    for (uint32_t m = 0; m < 12; ++m) more.mod("mod" + std::to_string(10 + m), 20000 + m * 100, 3);
+    Game full;
+    const Result all = run(full, more);
+    CHECK(all.over == 24 && all.written);
+    CHECK(all.warning.find(": mod10 2 of 3,") != std::string::npos && all.warning.find("mod19 2 of 3, and 2 more mods. To get them all back") != std::string::npos);
+
+    // More than the map has room for, and every normal map too much for the one flat one: two reasons, neither is the game's build.
+    List huge;
+    huge.game(8000);
+    huge.mod("a.big", 50000, 21000);
+    Game small;
+    const State before(small);
+    const Result no = run(small, huge);
+    CHECK(no.over == 12617 && !no.written && before.untouched(small));
+    CHECK(no.warning.find("and Kiln cannot leave out that many, so the game stops") != std::string::npos);
+}
+
+// Any mixture: the game starts, its own textures and the cards show themselves, a stand-in is the game's and of the same kind, and
+// the order of the list changes nothing.
+void any_mixture_starts_with_the_games_own_untouched() {
+    std::mt19937 random(536);
+    const auto upto = [&](uint32_t n) { return static_cast<uint32_t>(random() % n); };
+    static constexpr uint8_t kFormats[] = {BC1, BC1S, BC4, BC5, BC7, BC7S, HDR};
+    for (int round = 0; round < 12; ++round) {
+        List list;
+        list.game(kUsable - 600 + upto(200));
+        std::map<uint32_t, uint8_t> format;
+        for (const uint8_t* d : list.pointers) format[id_of(d)] = d[5];
+        const uint32_t mods = 1 + upto(14);
+        for (uint32_t i = 0; i < 1500; ++i) {
+            const uint32_t id = 20000 + i, mod = upto(mods);
+            format[id] = kFormats[upto(7)];
+            list.use(id, format[id], "mod" + std::to_string(mod));
+            if (!upto(9)) list.use(id, format[id], "mod" + std::to_string(upto(mods)));  // another mod's model uses it
+            if (!upto(40)) list.use(id, format[id]);                                     // and somebody unknown
+            list.added.insert(id);
+            if (upto(20)) list.colours[id] = {uint8_t(upto(256)), uint8_t(upto(256)), uint8_t(upto(256)), uint8_t(upto(4) ? 255 : upto(256))};
+        }
+        Game game, again;
+        const Result r = run(game, list);
+        CHECK(r.over >= 900 && r.written && r.aliases.size() == r.over);
+        const auto shows = boot(game, list);
+        CHECK(game.count() == kUsable + 1 && game.teardown() == kUsable);
+        for (const uint32_t id : replaced(shows)) {
+            CHECK(id >= 20000 && shows.at(id) <= 14 && shows.at(id) != 12 && shows.at(id) != 2);
+            CHECK(kind_of(format.at(id)) == kind_of(format.at(shows.at(id))) && format.at(id) != HDR);
+        }
+        std::shuffle(list.pointers.begin(), list.pointers.end(), random);
+        const Result other = run(again, list);
+        CHECK(other.warning == r.warning && other.fill == r.fill && boot(again, list) == shows);
+    }
+}
+
+// A mod's name goes by the bytes, also when the game has them already (its own flat normal map): a loader's journal lists them.
+// What the game ships is read from its archive as it was before the loader; such a content is the game's.
 void what_the_game_ships_is_never_a_mods() {
     const auto dir = std::filesystem::temp_directory_path() / ("kiln-originals-" + std::to_string(std::random_device{}()));
     std::filesystem::create_directory(dir);
     const Hash shipped = hash_of(1), also = hash_of(3), made = hash_of(20000);
-    const auto kfc = [&](const char* name, uint32_t count, const std::vector<Hash>& keys) {
-        std::vector<uint8_t> bytes(0x50 + keys.size() * sizeof(Hash), 0);
+    const auto kfc = [&](const char* name, const std::string& tag, uint32_t count, const std::vector<Hash>& keys) {
+        std::vector<uint8_t> bytes(0x50 + keys.size() * sizeof(Hash) + tag.size(), 0);
         std::memcpy(bytes.data(), "KFC4", 4);
+        put(bytes.data() + 0x10, static_cast<uint32_t>(0x50 - 0x10 + keys.size() * sizeof(Hash)));  // the tag follows the keys
+        put(bytes.data() + 0x14, static_cast<uint32_t>(tag.size()));
         put(bytes.data() + 0x48, uint32_t{8});  // the keys follow the offset and the count
         put(bytes.data() + 0x4c, count);
         std::memcpy(bytes.data() + 0x50, keys.data(), keys.size() * sizeof(Hash));
+        std::memcpy(bytes.data() + 0x50 + keys.size() * sizeof(Hash), tag.data(), tag.size());
         std::ofstream(dir / name, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         return dir / name;
     };
-    Originals game(kfc("game.kfc", 2, {also, shipped}));
-    CHECK(game.has(shipped) && game.has(also) && !game.has(made) && !game.failed());
+    const auto none = dir / "none.kfc";
+    const auto patched = kfc("game.kfc", "build-2", 3, {also, shipped, made}), copy = kfc("game.kfc.bak", "build-2", 2, {also, shipped});
+    Originals game(copy, patched);
+    CHECK(game.has(shipped) && game.has(also) && !game.has(made) && !game.failed() && game.from_copy());
 
-    const auto not_asked = [] { CHECK(false); return 0; };
-    CHECK(brought(made, false, not_asked, true, game));      // written into the game's files, and new
-    CHECK(!brought(shipped, false, not_asked, true, game));  // written again by a mod: the game's
-    CHECK(!brought(made, false, not_asked, false, game));    // named by no mod
-    CHECK(brought(made, true, [] { return 0; }, false, game));
-    CHECK(!brought(shipped, true, [] { return 1; }, true, game));
-    CHECK(!brought(made, true, [] { return -1; }, true, game));
+    const auto here = [] { return 1; };
+    const auto missing = [] { return 0; };
+    const auto unknown = [] { return -1; };
+    CHECK(added_content(made, true, here, game));      // written into the game's files, and new
+    CHECK(!added_content(shipped, true, here, game));  // brought again by a mod: the game's
+    CHECK(added_content(made, true, missing, game) && added_content(made, false, missing, game));  // served by Kiln
+    CHECK(added_content(made, true, unknown, game) && !added_content(shipped, true, unknown, game));
+    Originals unasked(none, none);
+    CHECK(!added_content(made, false, here, unasked) && !added_content(made, false, unknown, unasked));  // named by no mod
+    CHECK(added_content(made, true, missing, unasked) && !unasked.failed());                             // no file is read for these
+
+    // A copy from before a game update does not know what the new game ships: the installed file answers.
+    Originals updated(kfc("old.kfc.bak", "build-1", 1, {also}), patched);
+    CHECK(updated.has(shipped) && updated.has(made) && !updated.from_copy() && !updated.failed());
+    Originals unpatched(none, kfc("plain.kfc", "build-2", 2, {shipped, also}));
+    CHECK(unpatched.has(shipped) && !unpatched.has(made) && !unpatched.from_copy());
 
     // A file that cannot be read answers yes, so nothing it should have vouched for is left out.
     std::ofstream(dir / "junk.kfc") << "not an archive";
-    for (const auto& file : {dir / "junk.kfc", dir / "missing.kfc", kfc("short.kfc", 100, {shipped})}) {
-        Originals unread(file);
+    for (const auto& file : {dir / "junk.kfc", none, kfc("short.kfc", "build-2", 100, {shipped})}) {
+        Originals unread(none, file);
         CHECK(!unread.failed());  // not looked at before it is asked
-        CHECK(unread.has(made) && unread.failed() && !brought(made, false, not_asked, true, unread));
+        CHECK(unread.has(made) && unread.failed() && !added_content(made, true, here, unread));
     }
+    Originals bad_copy(dir / "junk.kfc", patched);
+    CHECK(bad_copy.has(made) && bad_copy.failed() && bad_copy.from_copy());
     std::filesystem::remove_all(dir);
 }
 
 int main() {
-    below_the_limit_nothing_changes();
+    within_the_limit_nothing_changes();
     over_by_one();
     over_by_200_from_the_biggest_mod();
     several_mods_in_a_fixed_order_and_kind_order();
@@ -528,6 +736,11 @@ int main() {
     a_bigger_table_moves_the_limit();
     the_games_reference_count_is_not_overrun();
     the_lines_below_the_limit();
+    a_foliage_cards_maps_always_stay();
+    a_poor_likeness_goes_last_and_hides_nothing();
+    the_games_bytes_from_a_mod_stay_the_games();
+    the_lines_name_ten_mods_and_say_why();
+    any_mixture_starts_with_the_games_own_untouched();
     what_the_game_ships_is_never_a_mods();
-    std::puts("PASS assets.stream_limit: below the limit unchanged, over by 1, 200 and several mods, shared and game-only textures, stand-ins");
+    std::puts("PASS assets.stream_limit: within the limit unchanged, over by 1, 200 and several mods, shared and game-only textures, stand-ins");
 }
