@@ -12606,9 +12606,8 @@
       "many": "Mody potrzebne twojemu światu są wyłączone",
       "other": "Mody potrzebne twojemu światu są wyłączone"
     },
-    "lead": "W twoich światach są rzeczy z wyłączonych modów:",
     "row": "{world}: {mods}",
-    "note": "Bez tych modów te rzeczy mogą zniknąć lub wyglądać inaczej. Część może przepaść, jeśli zagrasz w tym świecie.",
+    "note": "Rzeczy z wyłączonego moda mogą zniknąć lub wyglądać inaczej. Część może przepaść, jeśli zagrasz w świecie, w którym się znajdują.",
     "switchOn": "Włącz i graj",
     "quiet": {
       "one": "Nie pytaj więcej o ten świat",

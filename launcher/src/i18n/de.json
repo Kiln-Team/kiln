@@ -11992,9 +11992,8 @@
       "one": "Eine Mod, die deine Welt braucht, ist ausgeschaltet",
       "other": "Mods, die deine Welt braucht, sind ausgeschaltet"
     },
-    "lead": "In deinen Welten stehen Dinge aus Mods, die ausgeschaltet sind:",
     "row": "{world}: {mods}",
-    "note": "Ohne diese Mods können diese Dinge fehlen oder anders aussehen. Manche gehen vielleicht verloren, wenn du die Welt spielst.",
+    "note": "Dinge aus einer ausgeschalteten Mod können fehlen oder anders aussehen. Manche gehen vielleicht verloren, wenn du die Welt spielst, in der sie stehen.",
     "switchOn": "Einschalten und spielen",
     "quiet": {
       "one": "Für diese Welt nicht mehr fragen",

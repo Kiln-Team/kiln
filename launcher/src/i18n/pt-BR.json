@@ -11992,9 +11992,8 @@
       "one": "Um mod de que seu mundo precisa está desativado",
       "other": "Mods de que seu mundo precisa estão desativados"
     },
-    "lead": "Seus mundos têm coisas de mods que estão desativados:",
     "row": "{world}: {mods}",
-    "note": "Sem esses mods, essas coisas podem sumir ou ficar diferentes. Algumas podem se perder se você jogar nesse mundo.",
+    "note": "As coisas de um mod desativado podem sumir ou ficar diferentes. Algumas podem se perder se você jogar no mundo onde elas estão.",
     "switchOn": "Ativar e jogar",
     "quiet": {
       "one": "Não perguntar de novo para este mundo",

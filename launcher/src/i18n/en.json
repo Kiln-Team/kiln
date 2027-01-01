@@ -11905,9 +11905,8 @@
       "one": "A mod your world needs is switched off",
       "other": "Mods your world needs are switched off"
     },
-    "lead": "Your worlds have things in them from mods that are switched off:",
     "row": "{world}: {mods}",
-    "note": "Without these mods, those things can be missing or look different. Some may be lost if you play that world.",
+    "note": "Things from a mod that is switched off can be missing or look different. Some may be lost if you play that world.",
     "switchOn": "Switch on and play",
     "quiet": {
       "one": "Don't ask again for this world",

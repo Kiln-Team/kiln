@@ -433,7 +433,6 @@ function WorldModsDialog({ ask, deck }: { ask: Extract<StartAsk, { kind: "world-
   const cancel = () => ask.answer(false);
   const body = (
     <div className="k-stack" style={{ gap: 12 }} data-testid="world-mods">
-      <p style={{ margin: 0 }}>{t("worldMods.lead")}</p>
       <ul style={{ margin: 0, paddingInlineStart: 20, maxHeight: "30vh", overflowY: "auto", overflowWrap: "anywhere" }} tabIndex={ask.worlds.length > 6 ? 0 : undefined}>
         {ask.worlds.map((w) => (
           <li key={w.world}>{rich("worldMods.row", { world: <strong>{w.name ?? w.file}</strong>, mods: w.mods.map((m) => m.name).join(", ") })}</li>

@@ -11990,9 +11990,8 @@
       "one": "Una mod che serve al tuo mondo è spenta",
       "other": "Alcune mod che servono al tuo mondo sono spente"
     },
-    "lead": "Nei tuoi mondi ci sono cose di mod che sono spente:",
     "row": "{world}: {mods}",
-    "note": "Senza queste mod, quelle cose possono mancare o avere un altro aspetto. Alcune potrebbero andare perse se giochi in quel mondo.",
+    "note": "Le cose di una mod spenta possono mancare o avere un altro aspetto. Alcune potrebbero andare perse se giochi nel mondo in cui si trovano.",
     "switchOn": "Accendi e gioca",
     "quiet": {
       "one": "Non chiedere più per questo mondo",
