@@ -250,8 +250,8 @@ export type PackMarks = Record<string, { profile: ProfileId; name: string; versi
  *  null: not known; `project()` takes the id as well. `versionId`: the version that is there, where known. */
 export type ModPages = Record<string, { project: string; slug: string | null; versionId: string | null }>;
 
-/** The one button of a card. `add`: in the Library. `elsewhere`: Install, which asks. `unchecked`: "Couldn't check"; a
- *  press may still call `install`, which asks the site itself. */
+/** The one button of a card. `add`: in the Library. `elsewhere`: a card says Installed, and a press asks to replace
+ *  that copy. `unchecked`: "Couldn't check"; a press may still call `install`, which asks the site itself. */
 export type CardButton = "install" | "add" | "elsewhere" | "installed" | "waiting" | "update" | "update-kiln" | "older-kiln" | "unchecked";
 export function buttonOf(m: Mark | undefined): CardButton {
   if (!m) return "unchecked";

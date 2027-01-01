@@ -61,11 +61,12 @@ const FACE: Record<CardButton | "going", LucideIcon> = {
 /** An optional file's size, and that it is a download by hand where Kiln does not install it. */
 export const fileFacts = (st: ReturnType<typeof useSiteT>, f: FileLine) => [fmtBytes(f.size), ...(f.installs ? [] : [st("browse.need.byHand")])].join(" · ");
 
-/** What the one button of a mod says for `place`, and the longer word about it. */
+/** What the one button of a mod says for `place`, and the longer word about it. A copy from elsewhere is there, so a card says
+ *  "Installed" and a press still asks to replace it; `detail` (the mod's page, which names the copy beside it) says "Replace". */
 export function doWords(st: ReturnType<typeof useSiteT>, mark: Mark | undefined, place: Place, detail = false): { state: CardButton; words: string; hint: string } {
   const state = buttonOf(mark);
   const words = {
-    install: st("browse.do.install"), add: st("browse.do.install"), elsewhere: st(detail ? "install.replace" : "browse.do.install"), installed: st("browse.do.installed"), waiting: st("browse.do.waiting"),
+    install: st("browse.do.install"), add: st("browse.do.install"), elsewhere: st(detail ? "install.replace" : "browse.do.installed"), installed: st("browse.do.installed"), waiting: st("browse.do.waiting"),
     update: st("browse.do.update", { version: mark?.offer?.version ?? "" }), "update-kiln": st("browse.do.updateKiln"), "older-kiln": st("browse.do.olderKiln"), unchecked: st("browse.do.unchecked"),
   }[state];
   const here = mark?.version ?? "";
@@ -91,9 +92,10 @@ export function InstallButton({ mod, mark, known, place, gameId, large, detail }
   if (press) return <InstallProgress name={mod.title} press={press} large={large} />;
   if (!mark && !known) return <span className={`k-btn k-bw-do wait${size}`} data-testid="browse-do" data-state="asking" aria-hidden><Faces shown="install" large={large} icon={<Download aria-hidden />} text={st("browse.do.install")} /></span>;
   const { state, words, hint } = doWords(st, mark, place, large);
-  const Icon = FACE[state];
+  const copy = state === "elsewhere" && !large;
+  const Icon = copy ? Check : FACE[state];
   const cls = `k-btn k-bw-do${size} is-${state}${state === "update" || (large && ["install", "add", "elsewhere"].includes(state)) ? " k-btn-primary" : ""}`;
-  const face = <Faces shown={state === "installed" ? "installed" : state === "install" || state === "add" || state === "elsewhere" ? "install" : "own"} large={large} icon={<Icon aria-hidden />} text={words} />;
+  const face = <Faces shown={state === "installed" || copy ? "installed" : state === "install" || state === "add" || state === "elsewhere" ? "install" : "own"} large={large} icon={<Icon aria-hidden />} text={words} />;
   if (state === "installed" || state === "waiting") return <span className={cls} title={hint} data-testid="browse-do" data-state={state}>{face}{detail}<span className="k-bw-read">{hint}</span></span>;
   return (
     <button type="button" className={cls} title={hint} aria-label={st("browse.do.aria", { what: detail ? [words, place.name].join(" · ") : words, name: mod.title })} data-testid="browse-do" data-state={state} onClick={() => void install(place, gameId, mod, { mark })}>

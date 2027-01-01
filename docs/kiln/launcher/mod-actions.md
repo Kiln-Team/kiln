@@ -1,6 +1,6 @@
 # Installing mods from Browse
 
-On a kiln.nexus mod page, **Installed** shows the profile and version that have the mod. **Disabled** means the mod is already there and switched off. A copy from GitHub, Nexus Mods or a local file shows its source. **Replace** asks before switching that copy to kiln.nexus. A download in the Library alone still needs installing into the profile.
+On a kiln.nexus mod page, **Installed** shows the profile and version that have the mod. **Disabled** means the mod is already there and switched off. A copy from GitHub, Nexus Mods or a local file shows its source. **Replace** asks before switching that copy to kiln.nexus. A download in the Library alone still needs installing into the profile. In the list, such a copy says **Installed** as well (since 1.0.6); press it to replace it.
 
 The main button follows the destination at the top of Browse. If you pick a different profile or server, the page still shows any copy in your current game profile. **Update** installs a newer eligible version. Open **Other versions** to choose a specific release for the selected destination.
 

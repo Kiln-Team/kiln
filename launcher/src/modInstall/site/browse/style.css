@@ -172,6 +172,8 @@
 span.k-bw-do { cursor: default; }
 .k-btn.k-bw-do.is-installed, :root[data-look="new"] .k-btn.k-bw-do.is-installed { background: none; border-color: transparent; box-shadow: none; color: var(--k-ok); }
 .k-btn.k-bw-do.is-waiting, :root[data-look="new"] .k-btn.k-bw-do.is-waiting { background: none; border-color: transparent; box-shadow: none; color: var(--k-ember-300); }
+/* a copy from elsewhere: there, and still a button (it asks to replace the copy) */
+.k-btn-s.k-bw-do.is-elsewhere { color: var(--k-ok); }
 .k-btn.k-bw-do.is-older-kiln { color: var(--k-warn); }
 .k-btn.k-bw-do.going { position: relative; overflow: hidden; color: var(--k-text-0); }
 .k-bw-do.going .k-bw-faces { position: relative; }
