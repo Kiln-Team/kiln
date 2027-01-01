@@ -1136,7 +1136,7 @@ void test_tuning_eases() {
         }
 
     // It takes 0.15 s in pictures of any length: a bone that hangs aside is drawn in between on the way to its double.
-    for (double hz : {20.0, 30.0, 60.0, 144.0, 500.0}) {
+    for (double hz : {20.0, 30.0, 60.0, 144.0, 240.0, 500.0}) {
         Character side;
         Spring hangs = side.spring(side.add(17, {0.1, 1.7, 0}));
         wide(hangs);

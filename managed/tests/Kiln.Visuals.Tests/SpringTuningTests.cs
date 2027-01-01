@@ -265,6 +265,25 @@ public sealed class SpringTuningTests : IDisposable
     }
 
     [Fact]
+    public void Two_sets_follow_the_same_one()
+    {
+        Follower("add", "on", "m:tail", "a", "end");  // one before the other mod, one after it
+        Springy("m", "tail", "a", "b", "end");
+        Follower("x", "tail", "m:tail", "b", "a", "end");
+        BoneRuntime.TellFiles();
+        CharacterBones.SetSpringTuning("tail", Soft, "a");
+        string[] Said() => [.. _sink.Take().Order(StringComparer.Ordinal)];
+        Assert.Equal(["add:on 102:1/0.5/1/1/1/1/1", "m:tail 102:1/0.5/1/1/1/1/1", "x:tail 103:1/0.5/1/1/1/1/1"], Said());
+
+        BoneCatalog.Forget("add");  // one goes: nothing changes for the other
+        BoneRuntime.TellFiles();
+        Assert.Equal(["add:on as made"], Said());
+        CharacterBones.ClearSpringTuning("tail");
+        Assert.Equal(["m:tail as made", "x:tail as made"], Said());
+        Assert.Empty(_host.Logs);
+    }
+
+    [Fact]
     public void A_set_follows_only_one_that_follows_none()
     {
         Springy("m", "tail", "a", "end");
