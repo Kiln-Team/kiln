@@ -80,7 +80,8 @@ own models is in the package, KILN048 (warning) a glTF still holds `reference_bo
 [--section items] [--json]`.
 
 Kiln.Sdk generates constants from it: `using Kiln.GameIds;`, `GameItems.X`, `GameItems.Ids.X`, `GameItems.Guids.X`, `GameBuffs`, `GamePerks`,
-`GameSkills`, `GameWorkshops`; with `<KilnGameIds>` also `GameRecipes`, `GameTemplates`, `GameSequences`, `GameSounds`.
+`GameSkills`, `GameWorkshops`; with `<KilnGameIds>` also `GameRecipes`, `GameTemplates`, `GameSequences`, `GameSounds`. Since 1.1.1 a build
+writes only the names the source uses (the editor shows all); reflection over the classes needs `<KilnGameIdsKeepUnused>true</KilnGameIdsKeepUnused>`.
 
 ## VS Code
 The `.vsix`, installed by hand, adds schemas, lint on save, game-id hover and completion, Mods, Test Servers, Testing and Game Data views, a
