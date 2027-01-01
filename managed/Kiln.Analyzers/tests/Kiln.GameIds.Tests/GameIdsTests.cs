@@ -41,11 +41,12 @@ public sealed class GameIdsTests
 
     /// <summary>Runs the generator; returns the output compilation (with <paramref name="usage"/>) and its results.</summary>
     private static (Compilation Out, GeneratorDriverRunResult Run) Generate(string? catalogText, string? sections = null, bool sdk = true,
-                                                                             string usage = "class Use { }", string path = "/catalog/client.json")
+                                                                             string usage = "class Use { }", bool editor = false, string path = "/catalog/client.json")
     {
         var global = new Dictionary<string, string>();
         if (sections is not null) global["build_property.KilnGameIds"] = sections;
         if (sdk) global["build_property.UsingKilnSdk"] = "true";
+        if (editor) global[GameIdsGenerator.EditorKey] = "true";
         var texts = catalogText is null ? [] : new AdditionalText[] { new Text(path, catalogText), new Text("/other/notes.json", "{}") };
         var comp = CSharpCompilation.Create("t", [CSharpSyntaxTree.ParseText(usage)], Refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
@@ -76,7 +77,7 @@ public sealed class GameIdsTests
                 const string Forge = Kiln.GameIds.GameWorkshops.Test_Workshop_Forge;
                 const string Build = Kiln.GameIds.GameCatalog.SteamBuild;
             }
-            """);
+            """, editor: true);
         NoErrors(output);
         var src = string.Join("\n", run.Results[0].GeneratedSources.Select(s => s.SourceText.ToString()));
         Assert.Contains("public const string Test_Frost_Blade = \"Test_Frost_Blade\";", src);
@@ -92,7 +93,7 @@ public sealed class GameIdsTests
     [Fact]
     public void All_adds_templates_and_skips_generated_names()
     {
-        var (output, run) = Generate(File.ReadAllText(Fixture), "All");
+        var (output, run) = Generate(File.ReadAllText(Fixture), "All", editor: true);
         NoErrors(output);
         var names = run.Results[0].GeneratedSources.Select(s => s.HintName).ToList();
         Assert.Contains("Kiln.GameIds.GameTemplates.g.cs", names);
@@ -105,20 +106,20 @@ public sealed class GameIdsTests
     [Fact]
     public void Vfx_constants_are_guids_named_after_what_uses_them()
     {
-        var (output, run) = Generate(File.ReadAllText(Fixture), "Vfx");
+        var (output, run) = Generate(File.ReadAllText(Fixture), "Vfx", editor: true);
         NoErrors(output);
         var vfx = run.Results[0].GeneratedSources.Single(s => s.HintName == "Kiln.GameIds.GameVfx.g.cs").SourceText.ToString();
         Assert.Contains("public const string Explosion_Test_Frost = \"000003e9-7e57-4a11-9c00-0000000003e9\";", vfx);
         Assert.Contains("public const string Vfx_000003eb = \"000003eb-7e57-4a11-9c00-0000000003eb\";", vfx);
         Assert.Contains("parameters radius: float, color: color, targetPosition: float3", vfx);
         Assert.Contains("10 s", vfx);
-        Assert.DoesNotContain("GameVfx", string.Join(",", Generate(File.ReadAllText(Fixture)).Run.Results[0].GeneratedSources.Select(s => s.HintName)));
+        Assert.DoesNotContain("GameVfx", string.Join(",", Generate(File.ReadAllText(Fixture), editor: true).Run.Results[0].GeneratedSources.Select(s => s.HintName)));
     }
 
     [Fact]
     public void None_generates_nothing()
     {
-        var (_, run) = Generate(File.ReadAllText(Fixture), "None");
+        var (_, run) = Generate(File.ReadAllText(Fixture), "None", editor: true);
         Assert.Empty(run.Results[0].GeneratedSources);
         Assert.Empty(run.Diagnostics);
     }
@@ -174,14 +175,14 @@ public sealed class GameIdsTests
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
         var text = File.ReadAllText(path);
         var sw = Stopwatch.StartNew();
-        var (output, run) = Generate(text, "All");
+        var (output, run) = Generate(text, "All", editor: true);
         var gen = sw.Elapsed;
         NoErrors(output);
         var consts = run.Results[0].GeneratedSources.Sum(s => s.SourceText.Lines.Count(l => l.ToString().Contains("public const string")));
         TestContext.Current.TestOutputHelper?.WriteLine($"real catalog: {text.Length / 1024} KiB, All sections: {consts} constants, generate {gen.TotalMilliseconds:F0} ms, " +
                           $"generate + compile {sw.Elapsed.TotalMilliseconds:F0} ms");
         sw.Restart();
-        Generate(text);
+        Generate(text, editor: true);
         TestContext.Current.TestOutputHelper?.WriteLine($"default sections: {sw.Elapsed.TotalMilliseconds:F0} ms");
         Assert.True(consts > 4000);
     }

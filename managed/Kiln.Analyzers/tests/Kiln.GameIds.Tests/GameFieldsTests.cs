@@ -52,9 +52,10 @@ internal static class TypedHarness
              CSharpSyntaxTree.ParseText(source, path: file)],
             refs ?? Refs(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
-    public static (Compilation Out, GeneratorDriverRunResult Run) Generate(string catalog, string sections, string source, MetadataReference[]? refs = null)
+    public static (Compilation Out, GeneratorDriverRunResult Run) Generate(string catalog, string sections, string source, MetadataReference[]? refs = null, bool editor = false)
     {
         var global = new Dictionary<string, string> { ["build_property.KilnGameIdsList"] = sections, ["build_property.UsingKilnSdk"] = "true" };
+        if (editor) global[GameIdsGenerator.EditorKey] = "true";
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new GameIdsGenerator().AsSourceGenerator()], [new Text(CatalogPath, catalog)], optionsProvider: new Provider(global));
         driver = driver.RunGeneratorsAndUpdateCompilation(Compilation(source, refs), out var output, out _);
         return (output, driver.GetRunResult());
@@ -192,10 +193,10 @@ public sealed class GameFieldsTests
     public void Opt_in_and_needs_kiln_content()
     {
         // the default sections have no GameFields
-        Assert.DoesNotContain(TypedHarness.Generate(Fixture, GameIdsGenerator.DefaultSections, "class Use { }").Run.Results[0].GeneratedSources, s => s.HintName.Contains("GameFields"));
+        Assert.DoesNotContain(TypedHarness.Generate(Fixture, GameIdsGenerator.DefaultSections, "class Use { }", editor: true).Run.Results[0].GeneratedSources, s => s.HintName.Contains("GameFields"));
         // All has them when the project can compile them, and is silent when it cannot
-        Assert.Contains(TypedHarness.Generate(Fixture, "All", "class Use { }").Run.Results[0].GeneratedSources, s => s.HintName.Contains("GameFields"));
-        var (noKiln, run) = TypedHarness.Generate(Fixture, "All", "class Use { }", TypedHarness.Refs(kiln: false));
+        Assert.Contains(TypedHarness.Generate(Fixture, "All", "class Use { }", editor: true).Run.Results[0].GeneratedSources, s => s.HintName.Contains("GameFields"));
+        var (noKiln, run) = TypedHarness.Generate(Fixture, "All", "class Use { }", TypedHarness.Refs(kiln: false), editor: true);
         Assert.DoesNotContain(run.Results[0].GeneratedSources, s => s.HintName.Contains("GameFields"));
         Assert.Empty(run.Diagnostics);
         TypedHarness.NoErrors(noKiln);
@@ -214,7 +215,7 @@ public sealed class GameFieldsTests
                 Field<ushort> A = GameFields.Items.MaxStackSize;
                 Field<TimeSpan> B = GameFields.Buffs.DefaultLifeTime;
             }
-            """);
+            """, editor: true);
         TypedHarness.NoErrors(output);
         Assert.Equal("KILN192", Assert.Single(run.Diagnostics).Id);   // Spells
         var src = string.Concat(run.Results[0].GeneratedSources.Select(s => s.SourceText.ToString()));
@@ -309,7 +310,7 @@ public sealed class GameFieldsTests
                 Field<int> H = GameFields.Items.ImpactValues.ManaCost;
                 Field<string> I = GameFields.Buffs.ImpactValues.BuffType;
             }
-            """);
+            """, editor: true);
         var gen = sw.Elapsed;
         TypedHarness.NoErrors(output);
         var sources = run.Results[0].GeneratedSources.Where(s => s.HintName.Contains("GameField") || s.HintName.Contains("GameEnums")).ToList();
@@ -322,7 +323,7 @@ public sealed class GameFieldsTests
         foreach (var part in new[] { "Fields.Items", "Fields.Buffs,Fields.Perks", "Fields.Templates" })
         {
             sw.Restart();
-            var (one, _) = TypedHarness.Generate(text, part, "class Use { }");
+            var (one, _) = TypedHarness.Generate(text, part, "class Use { }", editor: true);
             using var dll = new MemoryStream();
             Assert.True(one.Emit(dll).Success);
             TestContext.Current.TestOutputHelper?.WriteLine($"{part}: {dll.Length / 1024} KiB of dll, generate + compile {sw.Elapsed.TotalMilliseconds:F0} ms");

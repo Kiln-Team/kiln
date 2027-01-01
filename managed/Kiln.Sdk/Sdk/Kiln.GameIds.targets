@@ -13,6 +13,10 @@
                          (default: env KILN_CATALOG, else <launcher data dir>/catalog)
       KilnCatalogSide    client | server: which file of a folder to use first (default: server for KilnSide server,
                          else client; the other one when the first is missing)
+      KilnGameIdsKeepUnused  true: the dll gets every name of those sections, for a mod that reads the classes by reflection or
+                         a second project that takes them from this mod's dll (default false)
+    A build writes only the names that stand somewhere in the project's C# source, so the dll holds what the mod uses, whatever
+    catalog the machine has. An editor's design-time build gets every name, for completion.
     No catalog: nothing is generated and the build shows info KILN190.
   -->
   <PropertyGroup>
@@ -36,10 +40,16 @@
     <KilnCatalogFile>$(_KilnCatalogFile)</KilnCatalogFile>
     <!-- the generator reads it through .editorconfig, where ';' starts a comment: pass a ','-list -->
     <KilnGameIdsList>$(KilnGameIds.Replace(';', ','))</KilnGameIdsList>
+    <KilnGameIdsKeepUnused Condition="'$(KilnGameIdsKeepUnused)' == ''">false</KilnGameIdsKeepUnused>
+    <!-- an editor asks for the compiler's inputs and compiles nothing: Visual Studio, VS Code and Roslyn's workspaces set
+         DesignTimeBuild, Rider also its own name for it -->
+    <_KilnGameIdsEditor Condition="'$(DesignTimeBuild)' == 'true' or '$(JetBrainsDesignTimeBuild)' == 'true' or '$(SkipCompilerExecution)' == 'true'">true</_KilnGameIdsEditor>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(KilnGameIds)' != 'None' and '$(KilnGameIds)' != 'none' and '$(KilnGameIds)' != 'false'">
     <CompilerVisibleProperty Include="KilnGameIdsList" />
+    <CompilerVisibleProperty Include="KilnGameIdsKeepUnused" />
+    <EditorConfigFiles Include="$(MSBuildThisFileDirectory)Kiln.GameIds.Editor.globalconfig" Visible="false" Condition="'$(_KilnGameIdsEditor)' == 'true'" />
     <CompilerVisibleProperty Include="UsingKilnSdk" />
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="KilnCatalog" />
     <AdditionalFiles Include="$(_KilnCatalogFile)" KilnCatalog="true" Visible="false" Condition="'$(_KilnCatalogFile)' != ''" />
