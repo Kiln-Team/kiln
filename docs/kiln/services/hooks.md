@@ -1042,6 +1042,12 @@ A hook normally replaces 5 bytes (whole instructions, so up to 19). When no memo
 names the target and the jump, and a later try can succeed. When the game jumps into the bytes of a mod's `mid2` hook, Kiln
 logs one warning and places the hook.
 
+Right behind a call of the game, on the call's return address, one nop stands in front of Kiln's jump, as soon as the hook
+replaces 6 bytes or more. After a fault Windows looks for an exception handler by reading the code at each return address. A
+jump out of the function looks like the function's end to it, and it then finds no handler above it, not even the game's own
+crash handling. With exactly 5 bytes there is no room for the nop, so put such a hook one instruction further on. A hook on a
+call itself has the same gap and no nop helps there: the call runs from Kiln's copy, which Windows knows nothing about.
+
 A target whose first detour safetyhook refuses is remembered with its bytes: the same request is refused at once, with no
 new log line and no memory, until the bytes there change.
 

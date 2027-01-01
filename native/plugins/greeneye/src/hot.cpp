@@ -228,12 +228,26 @@ bool Copy(void* out, const void* p, size_t n)
     }
 }
 
+// Where the jump of another hook begins in `saved`: 1 behind the nop that Kiln's own hooks have right behind a call
+// (kiln.hooks, hooks_chain.cpp make_patch), else 0.
+size_t JumpAt(const uint8_t* saved)
+{
+    return saved[0] == 0x90 && jumppatch::KindOf(saved + 1) != jumppatch::None;
+}
+
+jumppatch::Kind JumpKind(const uint8_t* saved)
+{
+    return jumppatch::KindOf(saved + JumpAt(saved));
+}
+
 // Decode one guarded snapshot. Relative jumps count from the live address. Their pointer cell can change
 // independently of the instruction, so read it under the guard too and check it again at staging.
 void* ReadDestination(uint8_t* target, const uint8_t* saved)
 {
     int32_t d = 0;
     void* p = nullptr;
+    const size_t at = JumpAt(saved);
+    target += at, saved += at;
     switch (jumppatch::KindOf(saved)) {
     case jumppatch::MovRax:
         memcpy(&p, saved + 2, 8);
@@ -513,7 +527,7 @@ void* Place(std::unique_ptr<Slot> s)
     s->staged = true;
     if (s->writeLength && !Copy(s->beforeWrite, s->writeAt, s->writeLength))
         return Refuse(s.get());
-    if (s->writeLength && !s->call && jumppatch::KindOf(s->saved) == jumppatch::RipIndirect &&
+    if (s->writeLength && !s->call && JumpKind(s->saved) == jumppatch::RipIndirect &&
         memcmp(s->beforeWrite, &s->base, sizeof(s->base)))
         return Refuse(s.get());  // the thunk would call a destination that the cell no longer holds
     void* base = s->base;
@@ -552,14 +566,15 @@ void* Hook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t 
         if (!s->thunk)
             return Refuse(s.get());
         Retarget(*first, s->thunk);
-    } else if (jumppatch::Kind kind = jumppatch::KindOf(s->saved); kind != jumppatch::None) {
+    } else if (jumppatch::Kind kind = JumpKind(s->saved); kind != jumppatch::None) {
         // Another mod's (or another of our slots') jump: point it at our thunk, call on through it.
         s->base = ReadDestination(target, s->saved);
         s->thunk = s->base ? NewThunk(s->base, nullptr) : nullptr;
         if (!s->thunk)
             return Refuse(s.get());
+        uint8_t* const jump = target + JumpAt(s->saved);
         if (kind == jumppatch::MovRax) {
-            s->writeAt = target + 2;
+            s->writeAt = jump + 2;
             s->writeLength = 8;
             s->leadsTo = s->write;
         } else if (kind == jumppatch::Rel32) {
@@ -569,15 +584,15 @@ void* Hook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t 
             s->stub[0] = 0xFF;
             s->stub[1] = 0x25;
             memset(s->stub + 2, 0, 4);
-            int32_t d = static_cast<int32_t>(s->stub - (target + 5));
-            s->writeAt = target + 1;
+            int32_t d = static_cast<int32_t>(s->stub - (jump + 5));
+            s->writeAt = jump + 1;
             memcpy(s->write, &d, 4);
             s->writeLength = 4;
             s->leadsTo = s->stub + 6;
         } else { // jmp [rip+x]: the pointer it jumps through
             int32_t d;
-            memcpy(&d, s->saved + 2, 4);
-            s->writeAt = target + 6 + d;
+            memcpy(&d, s->saved + (jump - target) + 2, 4);
+            s->writeAt = jump + 6 + d;
             s->writeLength = 8;
             s->leadsTo = s->write;
         }
@@ -1570,7 +1585,7 @@ void WriteHookList()
         if (!read) {
             note = "  (could not compare with the exe on disk)";
         } else if (memcmp(s.saved, own, s.length) != 0) {
-            const bool jump = s.call || jumppatch::KindOf(s.saved) != jumppatch::None;
+            const bool jump = s.call || JumpKind(s.saved) != jumppatch::None;
             const std::string who = jump ? ModuleBehind(LedTo(s)) : "";
             if (!jump)
                 note = "  << changed before us (the bytes differ from the exe on disk)";

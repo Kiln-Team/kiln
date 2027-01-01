@@ -631,6 +631,14 @@ std::string hook_list() {
     return list;
 }
 
+// What the stand-in for a hook of Kiln's leads to: the value of game function 20, and a count of its own (with the same
+// body the linker would make it one function with that one, which leads here).
+std::atomic<int> g_behind_call{0};
+uint64_t behind_call(uint64_t a, uint64_t b) {
+    ++g_behind_call;
+    return want(20, a, b);
+}
+
 // 10. greeneye\hooks.txt says which module had a place first
 void scenario_hook_list() {
     std::puts("== 10 hook-list");
@@ -641,12 +649,23 @@ void scenario_hook_list() {
     const auto rel = static_cast<int32_t>(reinterpret_cast<uint8_t*>(&pointer) - (g_game[16] + 6));
     std::memcpy(jump + 2, &rel, 4);
     check(jumppatch::Write(g_game[16], jump, sizeof jump) && !there.empty(), "another tool's jump is there first", there);
+    // a hook as Kiln's are right behind a call (hooks_chain.cpp make_patch): a nop, then the jump
+    uint8_t* relay = jumppatch::AllocNear(g_game[20], 16);
+    uint8_t to[14] = {0xFF, 0x25}, kiln[7] = {0x90, 0xE9, 0, 0, 0, 0, 0x90};
+    auto* const end = &behind_call;
+    std::memcpy(to + 6, &end, 8);
+    const auto near_rel = static_cast<int32_t>(relay - (g_game[20] + 6));
+    std::memcpy(kiln + 2, &near_rel, 4);
+    check(relay && jumppatch::Write(relay, to, sizeof to) && jumppatch::Write(g_game[20], kiln, sizeof kiln) && site20(2, 3) == want(20, 2, 3) + 1,
+          "a hook with a nop in front of its jump is there first");
     gh::g_owners["o"] = 27;
     gh::Mod mod("o");
     D<22>::tag = 'o';
     g_pad_targets = 495;  // no room in the chain: Greeneye's own jump
-    check(mod.start([](const GreeneyeHost* h) { return D<22>::hook(h, g_game[16]) && D<22>::hook(h, g_game[17]); }),
-          "a mod hooks that function and one nobody had");
+    check(mod.start([](const GreeneyeHost* h) { return D<22>::hook(h, g_game[16]) && D<22>::hook(h, g_game[17]) && D<28>::hook(h, g_game[20]); }),
+          "a mod hooks that function, one nobody had and the one with the nop");
+    check(g_game[20][0] == 0x90 && g_game[20][1] == 0xE9 && site20(2, 3) == want(20, 2, 3) + 1001 && D<28>::calls == 1 && g_behind_call == 2,
+          "the mod's jump chains behind the nop: its detour and the first hook run, once each");
     g_pad_targets = 0;
     check(order_labels(16).empty(), "it is Greeneye's own jump", order_labels(16));
 
@@ -660,6 +679,7 @@ void scenario_hook_list() {
     check(line(16).ends_with("hook 12 bytes  o  << patched before us (goes into " + there + ")"),
           "the line names the module that was there first, not the mod's own", line(16));
     check(line(17).ends_with("hook 12 bytes  o"), "a place that was the game's own has no note", line(17));
+    check(line(20).find("<< patched before us (") != std::string::npos, "a jump behind a nop is a jump to it too", line(20));
 }
 
 #include "named_calls.h"

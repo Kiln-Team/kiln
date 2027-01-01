@@ -194,6 +194,7 @@ struct Target {
     std::vector<uint8_t> brought_prologue, brought_original, brought_patch;
     std::string brought_by;  // the owner's name
     bool is_brought() const { return !brought_patch.empty(); }
+    bool behind_call = false;  // the target is the return address of a call of the game's: make_patch's nop
     bool written = false;     // the detour is over the function's first bytes; take_off() puts the game's own back
     uint64_t code_token = 0;  // code::registry()'s record of it, while written
 };
@@ -657,13 +658,17 @@ Place place_of(uintptr_t a) {
     return p;
 }
 
+// The x64 instruction at b. False: not decodable.
+bool decode(const uint8_t* b, size_t n, ZydisDecodedInstruction& in) {
+    ZydisDecoder dec{};
+    return ZYAN_SUCCESS(ZydisDecoderInit(&dec, ZYDIS_MACHINE_MODE_LONG_64, ZYDIS_STACK_WIDTH_64)) &&
+           ZYAN_SUCCESS(ZydisDecoderDecodeInstruction(&dec, nullptr, b, n, &in));
+}
+
 // The length of the x64 instruction at b (0: not decodable).
 size_t insn_len(const uint8_t* b, size_t n) {
-    ZydisDecoder dec{};
-    if (!ZYAN_SUCCESS(ZydisDecoderInit(&dec, ZYDIS_MACHINE_MODE_LONG_64, ZYDIS_STACK_WIDTH_64))) return 0;
     ZydisDecodedInstruction in{};
-    if (!ZYAN_SUCCESS(ZydisDecoderDecodeInstruction(&dec, nullptr, b, n, &in))) return 0;
-    return in.length;
+    return decode(b, n, in) ? in.length : 0;
 }
 
 // How the foreign-hook analysis (hooks_foreign.h) sees this process.
@@ -786,16 +791,26 @@ bool build_ip_map(const std::vector<uint8_t>& orig, const uint8_t* tramp, size_t
 
 // The bytes that go over the function's start: `jmp rel32` to the jump in the trampoline's epilogue that safetyhook
 // built for our entry stub, else (a far trampoline) an absolute jump straight to the entry stub; nops after it.
+//
+// Right behind a call (Target::behind_call) a nop comes first, where the replaced instructions have room for it. The
+// target's address is on the stack there while the called function runs, and after a fault Windows looks for a handler by
+// reading the code at each return address: a jump out of the function means to it that the function's frame is gone
+// already (a tail call at the end of an epilogue). It then takes the next word of the stack for the caller and finds none
+// of the handlers above: the game's own crash handling never ran. Compilers put a nop between a call and an epilogue for
+// the same reason. With exactly 5 replaced bytes there is no room, and the jump stands alone as ever.
 struct PatchBytes {
     uint8_t b[32] = {};
     size_t len = 0;
+    size_t used = 0;        // up to the end of the jump
+    bool absolute = false;  // the 14-byte jump
+    bool nop = false;       // one in front of the jump
 };
 
 bool make_patch(const Target& t, PatchBytes& out) {
     if (t.is_brought()) {
         if (t.brought_patch.size() > sizeof out.b) return false;
         std::memcpy(out.b, t.brought_patch.data(), t.brought_patch.size());
-        out.len = t.brought_patch.size();
+        out.len = out.used = t.brought_patch.size();
         return true;
     }
     const auto& orig = t.hook.original_bytes();
@@ -815,18 +830,23 @@ bool make_patch(const Target& t, PatchBytes& out) {
     }
     std::memset(out.b, 0x90, L);
     out.len = L;
+    out.absolute = !epi;
+    const size_t jump = epi ? 5 : 14;
+    if (L < jump) return false;
+    out.nop = t.behind_call && L > jump;
+    const size_t at = out.nop ? 1 : 0;
+    out.used = at + jump;
     if (epi) {
-        const int64_t rel = reinterpret_cast<intptr_t>(epi) - static_cast<intptr_t>(t.addr + 5);
+        const int64_t rel = reinterpret_cast<intptr_t>(epi) - static_cast<intptr_t>(t.addr + at + 5);
         if (rel < INT32_MIN || rel > INT32_MAX) return false;
-        out.b[0] = 0xE9;
+        out.b[at] = 0xE9;
         const int32_t r32 = static_cast<int32_t>(rel);
-        std::memcpy(out.b + 1, &r32, 4);
+        std::memcpy(out.b + at + 1, &r32, 4);
         return true;
     }
-    if (L < 14) return false;
-    out.b[0] = 0xFF, out.b[1] = 0x25;
-    std::memset(out.b + 2, 0, 4);
-    std::memcpy(out.b + 6, &dest, 8);
+    out.b[at] = 0xFF, out.b[at + 1] = 0x25;
+    std::memset(out.b + at + 2, 0, 4);
+    std::memcpy(out.b + at + 6, &dest, 8);
     return true;
 }
 
@@ -1201,14 +1221,13 @@ bool put_detour(Target& t, uint32_t* unchecked, bool no_world, Kind kind, KilnOw
     }
     const std::vector<uint8_t> expected = physical_known
         ? std::vector<uint8_t>(physical.b, physical.b + physical.len) : std::vector<uint8_t>(saved.size());
-    const auto code_token = code::registry().add_locked(addr, saved, expected, physical_known && t.trampoline);
     // An install that writes nothing (refused, or a checked install that could not check every thread) owns nothing:
     // the record goes again unless the detour was written.
     struct CodeAdmission {
         uint64_t token;
         bool committed = false;
         ~CodeAdmission() { if (!committed) code::registry().remove_locked(token); }
-    } admission{code_token};
+    } admission{code::registry().add_locked(addr, saved, expected, physical_known && t.trampoline)};
     FreezeReport rep;
     uint32_t attempts = 1;
     // A checked installation that a thread refused is tried again within a few milliseconds (hooks_patch_policy.h): each
@@ -1279,6 +1298,14 @@ bool put_detour(Target& t, uint32_t* unchecked, bool no_world, Kind kind, KilnOw
         }
         // No thread list, or a trampoline of a shape we don't know: safetyhook's own way (page trap, no thread stops).
         KLOG_W("hooks: %s: could not stop the other threads; using safetyhook's enable", where.text.c_str());
+        if (t.behind_call) {  // it writes the jump first, without make_patch's nop: the record must say the same
+            t.behind_call = false;
+            if (physical_known && make_patch(t, physical)) {
+                code::registry().remove_locked(admission.token);
+                admission.token = code::registry().add_locked(
+                    addr, saved, std::vector<uint8_t>(physical.b, physical.b + physical.len), t.trampoline != 0);
+            }
+        }
         if (!t.hook.enable()) {
             KLOG_E("hooks: safetyhook could not enable the detour on %s", where.text.c_str());
             *remember = true;
@@ -1286,9 +1313,9 @@ bool put_detour(Target& t, uint32_t* unchecked, bool no_world, Kind kind, KilnOw
         }
     }
     read_guarded(addr, t.own, sizeof t.own);
-    t.own_len = t.is_brought() ? std::min<size_t>(t.brought_patch.size(), kFootprint) : t.own[0] == 0xE9 ? 5 : 14;
+    t.own_len = physical_known ? std::min(physical.used, kFootprint) : t.own[0] == 0xE9 ? 5 : 14;
     t.written = true;
-    t.code_token = code_token;
+    t.code_token = admission.token;
     admission.committed = true;
     if (t.is_brought())
         KLOG_I("hooks: %s: detour with %s's own first instructions (%zu byte(s) for the %zu replaced)", where.text.c_str(),
@@ -1299,11 +1326,11 @@ bool put_detour(Target& t, uint32_t* unchecked, bool no_world, Kind kind, KilnOw
 // g_mutex and the code lock held. Takes the detour of a target nobody hooks any more off the function: the exe file's bytes
 // go back, and the next hook on it writes the detour again (target_for). Its stubs, its trampoline or brought instructions
 // and its links stay, for the calls still inside them. A thread is never strictly inside these bytes (they are one jump and
-// the nops after it), so one that cannot be read does not hold this up. False, and nothing written: a link is live, the
-// bytes at the target are not exactly Kiln's jump over the exe file's (another module's change is under or over it), the
-// target is in another module, or the threads could not be listed. Also false while a call wrapped at this address has a
-// wrapper (calls reach it through this detour); once it has none, a detour that was placed over the changed call puts
-// the game's own call back.
+// the nops after it), so one that cannot be read does not hold this up; with a nop in front of the jump (make_patch) it
+// does, it may stand between the two. False, and nothing written: a link is live, the bytes at the target are not exactly
+// Kiln's jump over the exe file's (another module's change is under or over it), the target is in another module, or the
+// threads could not be listed. Also false while a call wrapped at this address has a wrapper (calls reach it through this
+// detour); once it has none, a detour that was placed over the changed call puts the game's own call back.
 bool take_off(Target& t) {
     State& s = S();
     if (!t.written) return true;
@@ -1326,7 +1353,7 @@ bool take_off(Target& t) {
     const CodeSpan span{t.addr, game, original.size()};
     code::registry().remove_locked(t.code_token);  // before the bytes go back (hooks_code.h add_locked)
     if (over_call) code::registry().remove_locked(under->code_token);
-    const SpanWrite w = write_spans_stopped(&span, 1, true);
+    const SpanWrite w = write_spans_stopped(&span, 1, !pb.nop);
     if (!w.written) {
         t.code_token = code::registry().add_locked(t.addr, original, installed, true);
         if (over_call)
@@ -1376,24 +1403,34 @@ bool can_put_back(const Target& t, const Brought* brought) {
            std::memcmp(now, original.data(), original.size()) == 0;
 }
 
+// n bytes of code at `at`: the exe file's, in another module the live ones.
+bool read_code(uintptr_t at, uint8_t* out, size_t n) {
+    const State& s = S();
+    return (!outside_exe(at) && s.env.file_bytes && s.env.file_bytes(at, out, n)) || read_guarded(at, out, n);
+}
+
+// The exception table of the module `addr` is in.
+bool function_table(uintptr_t addr, uintptr_t* base, fp::Pdata* table) {
+    MEMORY_BASIC_INFORMATION m{};
+    if (!VirtualQuery(reinterpret_cast<void*>(addr), &m, sizeof m) || m.Type != MEM_IMAGE) return false;
+    *base = reinterpret_cast<uintptr_t>(m.AllocationBase);
+    uint8_t head[0x400];  // kiln-game-value: not a game value: room for the PE headers
+    if (!read_guarded(*base, head, sizeof head)) return false;
+    uint32_t nt = 0, image_size = 0;
+    std::memcpy(&nt, head + 0x3C, 4);  // kiln-game-value: not a game value: the PE format's e_lfanew
+    if (nt > sizeof head - 0x60) return false;  // kiln-game-value: not a game value: SizeOfImage below stays inside head
+    std::memcpy(&image_size, head + nt + 24 + 56, 4);  // SizeOfImage
+    return fp::pdata_init(table, reinterpret_cast<const uint8_t*>(*base), image_size);
+}
+
 // A jump of the function around `addr` into the `size` bytes a detour replaces there ("rva 0x2f421e jumps to +12"), "" for
 // none or when it cannot be told. Reads the exe file's code, in another module the live code.
 std::string jump_into(uintptr_t addr, size_t size, const Place& where) {
-    MEMORY_BASIC_INFORMATION m{};
-    if (!VirtualQuery(reinterpret_cast<void*>(addr), &m, sizeof m) || m.Type != MEM_IMAGE) return {};
-    auto base = reinterpret_cast<uintptr_t>(m.AllocationBase);
-    uint8_t head[0x400];  // kiln-game-value: not a game value: room for the PE headers
-    if (!read_guarded(base, head, sizeof head)) return {};
-    uint32_t nt = 0, image_size = 0;
-    std::memcpy(&nt, head + 0x3C, 4);  // kiln-game-value: not a game value: the PE format's e_lfanew
-    if (nt > sizeof head - 0x60) return {};  // kiln-game-value: not a game value: SizeOfImage below stays inside head
-    std::memcpy(&image_size, head + nt + 24 + 56, 4);  // SizeOfImage
+    uintptr_t base = 0;
     fp::Pdata table;
-    if (!fp::pdata_init(&table, reinterpret_cast<const uint8_t*>(base), image_size)) return {};
+    if (!function_table(addr, &base, &table)) return {};
     const fp::CodeReader read = [](void* ctx, uint64_t rva, uint8_t* out, size_t n) {
-        const uintptr_t at = *static_cast<uintptr_t*>(ctx) + static_cast<uintptr_t>(rva);
-        const State& s = S();
-        return (!outside_exe(at) && s.env.file_bytes && s.env.file_bytes(at, out, n)) || read_guarded(at, out, n);
+        return read_code(*static_cast<uintptr_t*>(ctx) + static_cast<uintptr_t>(rva), out, n);
     };
     uint64_t from = 0, to = 0;
     const fp::Inward found = fp::jumps_into(table, addr - base, size, read, &base, &from, &to);
@@ -1401,6 +1438,34 @@ std::string jump_into(uintptr_t addr, size_t size, const Place& where) {
     const uintptr_t at = base + static_cast<uintptr_t>(from);
     return (outside_exe(at) ? where.module + "+" + hex(static_cast<uintptr_t>(from)) : "rva " + hex(rva_of(at))) +
            (found == fp::Inward::Table ? ", a switch table, leads to +" : " jumps to +") + std::to_string(base + to - addr);
+}
+
+// Whether a call of the function around `addr` ends right before it, so that `addr` is that call's return address. First
+// the few bytes before it: nearly every place is done with that. What reads as a call there can also be the end of another
+// instruction, so the function is read from its start then. Where that does not come out at `addr` (data between the
+// instructions), or no function is known, the first look counts: a nop too many does no harm (make_patch).
+bool stands_behind_call(uintptr_t addr) {
+    constexpr size_t kLongest = 8;  // rex, FF /2, sib, disp32
+    uint8_t before[kLongest];
+    if (!read_code(addr - kLongest, before, sizeof before)) return false;
+    bool call = false;
+    ZydisDecodedInstruction in{};
+    for (size_t n = 2; n <= kLongest && !call; ++n)
+        call = decode(before + kLongest - n, n, in) && in.length == n && in.mnemonic == ZYDIS_MNEMONIC_CALL;
+    uintptr_t base = 0;
+    fp::Pdata table;
+    uint64_t begin = 0, end = 0;
+    if (!call || !function_table(addr, &base, &table) || !fp::pdata_part(table, addr - base, &begin, &end)) return call;
+    const size_t size = addr - base - static_cast<uintptr_t>(begin);
+    std::vector<uint8_t> code(size + 16);  // and one instruction more, to see one that goes past `addr`
+    if (!size || size > 1u << 20 || !read_code(addr - size, code.data(), code.size())) return call;
+    size_t at = 0;
+    while (at < size) {
+        const bool known = decode(code.data() + at, code.size() - at, in);
+        at += known ? in.length : 1;
+        call = known && in.mnemonic == ZYDIS_MNEMONIC_CALL;
+    }
+    return call || at != size;
 }
 
 std::atomic<OwnOwner> g_own_owner{nullptr};
@@ -1461,6 +1526,7 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
     auto t = std::make_unique<Target>();
     t->addr = addr;
     t->where = where;
+    t->behind_call = stands_behind_call(addr);
     t->slot = static_cast<uint32_t>(s.targets.size());
     if (s.spare_head) {
         t->head = s.spare_head;
@@ -1564,7 +1630,7 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
         // bytes its place was chosen for. Where the game jumps into those bytes it would run the middle of the jump.
         const size_t size = t->hook.original_bytes().size();
         PatchBytes patch;
-        if (size >= 14 && make_patch(*t, patch) && patch.b[0] == 0xFF) {
+        if (size >= 14 && make_patch(*t, patch) && patch.absolute) {
             if (const std::string jump = jump_into(addr, size, where); !jump.empty()) {
                 const std::string text = "no memory is free within 2 GB of it, so the detour would replace " +
                                          std::to_string(size) + " bytes, and the function around it jumps into them: " + jump;

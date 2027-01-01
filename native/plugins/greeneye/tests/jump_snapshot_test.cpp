@@ -41,6 +41,14 @@ int main() {
     assert(LedTo(*s) == nullptr);
     unreadable = nullptr;
     assert(LedTo(*s) == first);
+    uint8_t behind[32] = {0x90, 0xE9, 7};  // Kiln's hook right behind a call: a nop, then jmp rel32
+    Slot nop;
+    nop.target = behind;
+    memcpy(nop.saved, behind, 12);
+    nop.chained = true;
+    assert(JumpAt(nop.saved) == 1 && JumpKind(nop.saved) == jumppatch::Rel32 && LedTo(nop) == behind + 1 + 5 + 7);
+    nop.saved[1] = 0x48;
+    assert(JumpAt(nop.saved) == 0 && JumpKind(nop.saved) == jumppatch::None && !LedTo(nop));
     s->chained = false;
     s->base = first;
     memcpy(site + 16, &other, sizeof other);
