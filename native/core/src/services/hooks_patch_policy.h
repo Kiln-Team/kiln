@@ -33,4 +33,16 @@ bool checked_install(uint32_t waits, Attempt&& attempt, Threads&& threads, Wait&
         wait(1u << (attempts - 1));
     }
 }
+
+// Takes a detour nobody uses off the game's code where a thread may stand between its nop and its jump: tried and waited for
+// as above. A thread that still cannot be read after that is written past, as an ordinary hook is at every start; one that
+// is seen in the bytes never is. `write(even_unchecked)` stops the threads and writes, or does not (SpanWrite).
+template <class Write, class Wait>
+auto checked_take_off(uint32_t waits, Write&& write, Wait&& wait, uint32_t& attempts) {
+    decltype(write(false)) w{};
+    checked_install(waits, [&] { return (w = write(false)).written; }, [&] { return w.inside + w.unchecked; }, wait, attempts);
+    if (w.written || w.inside || !w.unchecked) return w;
+    ++attempts;
+    return write(true);
+}
 }

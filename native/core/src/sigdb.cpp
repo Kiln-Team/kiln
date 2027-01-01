@@ -201,10 +201,11 @@ std::string module_at(uintptr_t a) {
 }
 
 // The target of a jmp or call at `a` (E9/E8 rel32, EB rel8, FF 25/FF 15 [rip+disp32], mov rax,imm64 + jmp rax),
-// or 0.
+// or 0. A nop may stand in front of it, as in Kiln's own hooks right behind a call (hooks_chain.cpp make_patch).
 template<class ReadSlot>
 uintptr_t jump_target_from(uintptr_t a, const uint8_t* p, size_t size, ReadSlot read_slot) {
     int32_t d = 0;
+    if (size && p[0] == 0x90) ++a, ++p, --size;
     if (size >= 5 && (p[0] == 0xE9 || p[0] == 0xE8)) return std::memcpy(&d, p + 1, 4), a + 5 + d;
     if (size >= 2 && p[0] == 0xEB) return a + 2 + static_cast<int8_t>(p[1]);
     if (size >= 6 && p[0] == 0xFF && (p[1] == 0x25 || p[1] == 0x15)) {

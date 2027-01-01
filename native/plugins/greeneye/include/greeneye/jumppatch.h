@@ -219,10 +219,12 @@ inline void* RedirectCall(uint8_t* call, void* detour)
 // True if the function at p matches pattern (n entries, -1 = any byte) except that another
 // mod's hook jump, and the nop/int3 padding it left, replaced its first instructions. At least
 // 6 exact bytes must match behind the hook. p must be readable for max(n, 32) bytes.
+// Kiln change: one nop may stand in front of the jump (kiln.hooks puts it there right behind a call).
 inline bool MatchesBehindHook(const uint8_t* p, const int* pattern, size_t n)
 {
-    size_t i = Length(KindOf(p)), exact = 0;
-    if (!i || n <= i)
+    const size_t lead = p[0] == 0x90 ? 1 : 0;
+    size_t i = Length(KindOf(p + lead)), exact = 0;
+    if (!i || n <= (i += lead))
         return false;
     while (i < n && i < 32 && (p[i] == 0x90 || p[i] == 0xCC) && pattern[i] != p[i])
         ++i;
@@ -247,7 +249,7 @@ inline uint8_t* FindBehindHook(uint8_t* text, size_t size, const int* pattern, s
     uint8_t* found = nullptr;
     for (size_t offset = 0; offset <= size - span; ++offset) {
         uint8_t* p = text + offset;
-        if (p[0] != 0x48 && p[0] != 0xE9 && p[0] != 0xFF)
+        if (p[0] != 0x48 && p[0] != 0xE9 && p[0] != 0xFF && p[0] != 0x90)
             continue;
         if (!MatchesBehindHook(p, pattern, n))
             continue;

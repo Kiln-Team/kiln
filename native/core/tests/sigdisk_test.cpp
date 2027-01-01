@@ -442,6 +442,20 @@ static void padded_hooks() {
     CHECK(hooked(0) && hooked(6) && hooked(13), "a 12-byte jump with up to 13 NOPs is a hook");
     CHECK(hooked(20), "a 12-byte jump with 20 NOPs (Greeneye Loader's longest hook) is a hook");
     CHECK(!hooked(21), "21 NOPs behind a jump are more than any hook writes: the last one is an in-place patch");
+    // Kiln's own hook right behind a call: one NOP in front of the jump (services/hooks_chain.cpp make_patch)
+    auto behind_call = [&](size_t nops, bool absolute) {
+        std::vector<uint8_t> live = file;
+        uint8_t* p = live.data() + 8;
+        std::memset(p, 0x90, nops);
+        p += nops;
+        const int32_t rel = 0x20000000;
+        if (absolute) p[0] = 0xFF, p[1] = 0x25, std::memset(p + 2, 0, 4), std::memcpy(p + 6, &out, 8);
+        else p[0] = 0xE9, std::memcpy(p + 1, &rel, 4), p[5] = 0x90;
+        return pe::other_differences(file.data(), live.data(), file.size(), l_text, base, 0x10000).bytes;
+    };
+    CHECK(behind_call(0, false) == 0 && behind_call(1, false) == 0, "a NOP in front of a 5-byte jump is part of the hook");
+    CHECK(behind_call(0, true) == 0 && behind_call(1, true) == 0, "a NOP in front of a 14-byte jump is part of the hook");
+    CHECK(behind_call(2, false) == 1, "a second one is not: an in-place patch");
 }
 
 // The patch map (hooks.json "codePatches", inbox 39): every live/file difference as a row, a redirected call as its own

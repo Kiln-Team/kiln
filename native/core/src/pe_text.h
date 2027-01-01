@@ -257,11 +257,15 @@ inline bool redirected_call_at(const uint8_t* file, const uint8_t* live, size_t 
 
 // A complete entry jump to outside the game image. The caller establishes the function boundary.
 // Shared by the original-code shim and the scanners; no instruction bytes are changed here.
+// One nop may stand in front of the jump and counts as its first byte: Kiln's own hooks right behind a call have it
+// (services/hooks_chain.cpp make_patch).
 inline size_t entry_jump(const uint8_t* p, size_t left, uintptr_t entry, uintptr_t image_base,
                          size_t image_size, uintptr_t* destination,
                          bool (*read_pointer)(uintptr_t, uintptr_t*) = nullptr) {
     size_t width = 0;
     uintptr_t target = 0;
+    const size_t nop = left && p[0] == 0x90;
+    p += nop, left -= nop, entry += nop;
     if (left >= 5 && p[0] == 0xE9) {
         int32_t d;
         std::memcpy(&d, p + 1, 4);
@@ -283,7 +287,7 @@ inline size_t entry_jump(const uint8_t* p, size_t left, uintptr_t entry, uintptr
     }
     if (!width || !target || (target >= image_base && target - image_base < image_size)) return 0;
     if (destination) *destination = target;
-    return width;
+    return nop + width;
 }
 
 // Differences between the file's code and the live code that no hook form explains: bytes another mod changed in
