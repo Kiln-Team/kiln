@@ -28,6 +28,7 @@
 #include "cooktrust.h"
 #include "nlohmann/json.hpp"
 #include "registry.h"
+#include "stream_shapes.h"
 #include "../content/registry/stage_generation.h"  // a mod's generation from its manifest (DESIGN 3.3; header only)
 #include "kiln_assets_internal.h"
 #include "services/kiln_profile.h"
@@ -1319,6 +1320,7 @@ const KilnAssetsApi kTable = {
 // registry's generation moved since its last write
 uint64_t KILN_CALL t_registry_generation() { return store_registry_generation(); }
 uint64_t KILN_CALL t_resource_generation() { return store_resource_generation(); }
+uint32_t KILN_CALL t_stream_textures() { return shapes::usable_textures(stream_places_most()); }
 uint32_t KILN_CALL t_carry_now(const void* data, size_t offset, size_t length) {
     try {
         return carry_now(data, offset, length);
@@ -1521,7 +1523,7 @@ const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KI
                                               &t_game_resource_read, &t_reject_resource_layer, &t_set_resource_admit,
                                               &t_vfx_curve_layers, &t_vfx_sound_layers,
                                               &t_vfx_set_curve_limit, &t_vfx_set_sound_limit, &store_vfx_after_ready,
-                                              &t_resource_generation, &t_resource_owner};
+                                              &t_resource_generation, &t_resource_owner, &t_stream_textures};
 
 // The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
 void KILN_CALL on_unload(void*) { carry_end("the process is exiting"); }
