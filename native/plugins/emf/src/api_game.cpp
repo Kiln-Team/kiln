@@ -6,6 +6,7 @@
 #include <intrin.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -17,14 +18,17 @@
 #include "character_name.h"
 #include "emf_internal.h"
 #include "hud_service.h"
+#include "lua_libraries.h"
 #include "services/kiln_items_storage.h"
 #include "slow_parts.h"
 #include "v26_model.h"
+#include "world_slots.h"
 #include "ws_value.h"
 
 namespace kemf {
 
 void persisted_settings_after_load(uint16_t slot);
+void ws_close_session();
 
 namespace {
 
@@ -661,8 +665,95 @@ uint64_t g_save_boundary = 0;             // a request at or before this belongs
 std::deque<PendingSave> g_save_pending;   // accepted in this world, awaiting WRITTEN
 std::deque<PendingSave> g_stale_pending;  // accepted in an earlier world, skipped before LOADED / at STARTED
 uint16_t g_last_slot = 0;
+uint16_t g_pending_new_slot = 0;  // slot loaded with KILN_SAVE_EVENT_NEW_WORLD and no GUID yet
+std::atomic<uint32_t> g_worlds_write_pending{0};
 bool g_await_load = false;
 bool g_unfinished_save = false;
+
+bool world_slots_active() {
+    if (!g_api || !g_api->world || !g_api->world(KILN_WORLD_SERVER)) return false;
+    if (P.emf.empty() && P.config.empty()) return false;
+    if (!g_mods.empty()) return true;
+    if (!P.emf.empty() && world_slots::inspect_path(P.emf) != world_slots::PathKind::Missing) return true;
+    if (!P.config.empty() && world_slots::inspect_path(P.config / L"emf" / L"world_settings") != world_slots::PathKind::Missing)
+        return true;
+    return false;
+}
+
+world_slots::Paths world_slot_paths() {
+    world_slots::Paths p;
+    if (!P.emf.empty()) {
+        p.emf_config = P.emf / L"config";
+        p.record = p.emf_config / L"emf" / L"worlds.txt";
+        p.move_journal = p.emf_config / L"emf" / L"worlds.move";
+    } else if (!P.config.empty()) {
+        p.record = P.config / L"emf" / L"worlds.txt";
+        p.move_journal = P.config / L"emf" / L"worlds.move";
+    }
+    if (!P.config.empty()) p.world_settings = P.config / L"emf" / L"world_settings";
+    return p;
+}
+
+world_slots::Hooks world_slot_hooks() {
+    world_slots::Hooks h;
+    h.flush_writers = [](std::string& why) -> bool {
+        if (const auto* saves = lua_saves.load(std::memory_order_acquire)) {
+            const uint32_t left = saves->flush(saves->self, 5000);
+            if (left) {
+                why = std::to_string(left) + " Lua mod save file(s) still not on disk";
+                return false;
+            }
+        }
+        if (g_io_flush && !g_io_flush(5000)) {
+            why = "kiln-emf's disk queue did not finish within 5 s";
+            return false;
+        }
+        return true;
+    };
+    h.log = [](bool warn, const std::string& msg) {
+        logf(warn ? KILN_LOG_WARN : KILN_LOG_INFO, "%s", msg.c_str());
+    };
+    return h;
+}
+
+void world_slots_on_load(const KilnSaveEvent& e) {
+    g_pending_new_slot = 0;
+    if (!e.slot || !world_slots_active()) return;
+    if (g_worlds_write_pending.load(std::memory_order_acquire) != 0 && g_io_flush && !g_io_flush(5000)) {
+        logf(KILN_LOG_WARN,
+             "EMF world data for slot 0x%04x: prior world record write did not finish in time; leaving files as they are",
+             e.slot);
+        return;
+    }
+    world_slots::Manager mgr(world_slot_paths(), world_slot_hooks());
+    const bool has_guid = (e.flags & KILN_SAVE_EVENT_HAS_GUID) != 0;
+    const bool is_new = (e.flags & KILN_SAVE_EVENT_NEW_WORLD) != 0;
+    const auto res = mgr.on_load(e.slot, has_guid, e.world_guid, is_new);
+    if (res.awaiting_new_guid) g_pending_new_slot = e.slot;
+}
+
+void world_slots_on_written(uint16_t slot, const KilnSaveEvent& e) {
+    if (!g_pending_new_slot || slot != g_pending_new_slot) return;
+    if (!(e.flags & KILN_SAVE_EVENT_HAS_GUID) || world_slots::is_zero_guid(e.world_guid)) return;
+    g_pending_new_slot = 0;
+    auto paths = world_slot_paths();
+    std::array<uint8_t, 16> guid{};
+    std::memcpy(guid.data(), e.world_guid, 16);
+    g_worlds_write_pending.fetch_add(1, std::memory_order_release);
+    auto done = std::shared_ptr<void>(nullptr, [](void*) {
+        g_worlds_write_pending.fetch_sub(1, std::memory_order_release);
+    });
+    io_post("recording the new world's GUID for EMF data",
+            [paths = std::move(paths), slot, guid, done = std::move(done)] {
+                (void)done;
+                world_slots::Hooks h;
+                h.log = [](bool warn, const std::string& msg) {
+                    logf(warn ? KILN_LOG_WARN : KILN_LOG_INFO, "%s", msg.c_str());
+                };
+                world_slots::Manager mgr(paths, std::move(h));
+                mgr.on_written_new_world(slot, guid.data());
+            });
+}
 
 void note_saving(std::deque<PendingSave>& q, const KilnSaveEvent& e) {
     if (e.revision) {
@@ -781,6 +872,7 @@ void poll_saves(bool stopping) {
             g_last_slot = e.slot;
             if (stopping) continue;  // no player joins, settings replay or on_load during teardown
             logf(KILN_LOG_INFO, "world save loaded (slot 0x%04x, revision %u): on_load", e.slot, e.revision);
+            world_slots_on_load(e);
             persisted_settings_after_load(e.slot);
             fire_saves(true, e.slot);
             players_world_loaded();  // v28: everyone there joins 1 s after the next step
@@ -801,7 +893,9 @@ void poll_saves(bool stopping) {
             if (g_unfinished_save && !e.save_seq) continue;
             retire_written(g_save_pending, e);
             if (e.slot) g_last_slot = e.slot;
-            fire_saves(false, e.slot ? e.slot : g_last_slot);
+            const uint16_t slot = e.slot ? e.slot : g_last_slot;
+            world_slots_on_written(slot, e);
+            fire_saves(false, slot);
         }
     }
 }
@@ -1160,11 +1254,13 @@ bool api_ws_info(uint32_t index, EmfWorldSettingInfo* out) {
 // world load's read of the same file (same thread, in order), so a value kept before that read finished is not lost.
 void save_persist_locked() {
     if (!g_ws_persist_slot) return;
-    io_post("writing the kept EMF world settings", [] {
+    const uint64_t gen = g_ws_persist_gen;
+    io_post("writing the kept EMF world settings", [gen] {
         std::string text = "; EMF world settings kept for this world slot (kiln-emf); durations in minutes\n";
         uint16_t slot = 0;
         {
             std::lock_guard lock(g_ws_mutex);
+            if (gen != g_ws_persist_gen) return;  // world closed or another world loaded meanwhile
             slot = g_ws_persist_slot;
             for (const auto& [k, v] : g_ws_persist) {
                 const auto by = g_ws_persist_mod.find(k);
@@ -1310,16 +1406,34 @@ void persisted_settings_after_load(uint16_t slot) {
             logf(KILN_LOG_INFO, "world setting %s = %g kept for slot 0x%04x%s%s: applying it", k.c_str(), v, slot, by ? " by " : "",
                  by ? by->id.c_str() : "");
             std::lock_guard lock(g_ws_mutex);
+            if (gen != g_ws_persist_gen) break;
             if (const WsEntry* e = ws_find_locked(k)) g_ws_queue.push_back({e->index, false, v, false, by});
             else logf(KILN_LOG_WARN, "kept world setting %s: unknown setting, skipped", k.c_str());
         }
     });
 }
 
+void ws_close_session() {
+    bool need_flush = g_worlds_write_pending.load(std::memory_order_acquire) != 0;
+    {
+        std::lock_guard lock(g_ws_mutex);
+        need_flush = need_flush || g_ws_persist_slot != 0;
+    }
+    if (need_flush && g_io_flush) g_io_flush(5000);
+    std::lock_guard lock(g_ws_mutex);
+    g_ws_queue.clear();
+    g_ws_persist.clear();
+    g_ws_persist_mod.clear();
+    g_ws_persist_slot = 0;
+    ++g_ws_persist_gen;
+}
+
 void saves_world_started(uint32_t session) {
     if (!g_save_pending.empty()) g_unfinished_save = true;  // missed STOPPING
     g_save_pending.clear();
     g_last_slot = 0;
+    g_pending_new_slot = 0;
+    if (session > 1) ws_close_session();
     // STARTED is the first step. LOADED may already be queued, or the world may still be loading.
     // Without a load hook the start itself is the only boundary we can observe.
     g_await_load = session > 1;
@@ -1352,12 +1466,12 @@ void saves_world_stopping() {
     // read, so WRITTEN can still be queued shortly after STOPPING (with save_seq = 0 after drop_world).
     // Give outstanding requests a short grace period here only. A FAILED attempt can retry under the
     // same request number.
-    if (!g_save_pending.empty() && has_save_listener()) {
+    if (!g_save_pending.empty() && (has_save_listener() || g_pending_new_slot)) {
         KilnSavesStatus st{};
         st.size = sizeof st;
         if (S.saves && S.saves->status && S.saves->status(&st) == KILN_OK && (st.features & KILN_SAVES_CAN_WRITE)) {
             const auto until = steady_clock::now() + milliseconds(250);
-            while (!g_save_pending.empty() && has_save_listener() && steady_clock::now() < until) {
+            while (!g_save_pending.empty() && (has_save_listener() || g_pending_new_slot) && steady_clock::now() < until) {
                 std::this_thread::sleep_for(milliseconds(2));
                 poll_saves(true);
             }
@@ -1376,7 +1490,9 @@ void saves_world_stopping() {
     g_save_pending.clear();
     g_stale_pending.clear();
     g_last_slot = 0;
+    g_pending_new_slot = 0;
     g_await_load = true;
+    ws_close_session();
 }
 
 void game_server_pre(SlowParts* parts) {

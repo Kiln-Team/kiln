@@ -1,0 +1,879 @@
+// SPDX-License-Identifier: MIT
+// Host unit and integration tests for per-slot EMF world data isolation (src/world_slots.h + src/api_game.cpp +
+// lua/src/lua_host/save_writer.h + src/io_worker.h).
+#include <atomic>
+#include <chrono>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <unistd.h>
+
+#include "emf/emf.hpp"
+#include "emf_internal.h"
+#include "io_worker.h"
+#include "lua_libraries.h"
+#include "services/kiln_saves.h"
+#include "services/kiln_settings.h"
+#include "slow_parts.h"
+#include "world_slots.h"
+#include "../lua/src/lua_host/save_writer.h"
+
+namespace fs = std::filesystem;
+
+namespace kemf {
+const KilnApi* g_api = nullptr;
+KilnOwner g_owner = 7;
+uint32_t g_side = KILN_SIDE_SERVER;
+Services S;
+Paths P;
+thread_local Context t_ctx;
+std::vector<std::unique_ptr<Mod>> g_mods;
+std::mutex g_mods_mutex;
+static Mod g_mod;
+static std::mutex g_log_mu;
+static std::vector<std::string> g_log_lines;
+static std::unique_ptr<io::Worker> g_worker;
+
+Mod* caller_mod(const void*) { return &g_mod; }
+Mod* mod_of_address(const void*) { return &g_mod; }
+Mod* find_mod(std::string_view) { return nullptr; }
+const char* mod_name(const Mod*) { return "testmod"; }
+bool valid_mod_id(std::string_view) { return true; }
+void unsupported(const Mod*, const char* fn, const char* why) {
+    std::lock_guard lk(g_log_mu);
+    g_log_lines.push_back(std::string("unsupported: ") + fn + ": " + (why ? why : ""));
+}
+void refuse(const Mod*, const char* fn, const char* why, bool) {
+    std::lock_guard lk(g_log_mu);
+    g_log_lines.push_back(std::string("refuse: ") + fn + ": " + why);
+}
+void note_call(const char*) {}
+void logf(int level, const char* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    const std::string s = vformat(fmt, ap);
+    va_end(ap);
+    std::lock_guard lk(g_log_mu);
+    g_log_lines.push_back((level == KILN_LOG_WARN ? "W: " : "I: ") + s);
+}
+void mod_logf(const Mod*, int level, const char* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    const std::string s = vformat(fmt, ap);
+    va_end(ap);
+    std::lock_guard lk(g_log_mu);
+    g_log_lines.push_back((level == KILN_LOG_WARN ? "W: " : "I: ") + s);
+}
+uint64_t now_ms() { return 1000; }
+uint64_t qpc_ns() { return 0; }
+static uint32_t g_session = 1;
+uint32_t server_session() { return g_session; }
+bool windows_want_frame() { return false; }
+EmfWorld* world_of_kind(uint32_t kind) { return reinterpret_cast<EmfWorld*>(g_api ? g_api->world(kind) : 0); }
+bool on_thread_of(EmfWorld* w) { return g_api && g_api->on_tick_thread() && w == world_of_kind(KILN_WORLD_SERVER); }
+bool guarded(Mod*, const char*, ThunkFn fn, void* ctx) { return fn(ctx), true; }
+uint32_t type_size(uint32_t) { return 0; }
+std::wstring to_wide(std::string_view s) { return std::wstring(s.begin(), s.end()); }
+std::string path_utf8(const fs::path& p) { return p.string(); }
+void io_post(const char* what, std::function<void()> job) {
+    if (g_worker) g_worker->post(what ? what : "job", std::move(job));
+    else if (job) job();
+}
+bool write_file_atomic(const fs::path& file, std::string_view text) {
+    return world_slots::default_write_atomic(file, text);
+}
+void players_world_loaded() {}
+uint32_t spawn_pickup_for(Mod*, uint32_t, uint32_t, KilnVec3) { return 0; }
+std::string settings_summary(const Mod*) { return {}; }
+bool settings_set_text(const char*, const char*, const char*, std::string*) { return false; }
+void fill_spawn(EmfApi*) {}
+}  // namespace kemf
+
+using namespace kemf;
+
+namespace {
+
+int g_checks = 0, g_failures = 0;
+void check(bool ok, const char* what) {
+    ++g_checks;
+    if (!ok) {
+        ++g_failures;
+        std::printf("FAIL: %s\n", what);
+    }
+}
+
+void write_text(const fs::path& p, std::string_view s) {
+    fs::create_directories(p.parent_path());
+    std::ofstream f(p, std::ios::binary | std::ios::trunc);
+    f.write(s.data(), static_cast<std::streamsize>(s.size()));
+}
+
+std::string slurp(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    if (!f) return "";
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+
+struct TempDir {
+    fs::path root;
+    explicit TempDir(const char* tag) {
+        static int seq = 0;
+        root = fs::temp_directory_path() / ("kemf-world-slots-" + std::to_string(getpid()) + "-" + std::to_string(++seq) + "-" + tag);
+        std::error_code ec;
+        fs::remove_all(root, ec);
+        fs::create_directories(root);
+    }
+    ~TempDir() {
+        std::error_code ec;
+        fs::remove_all(root, ec);
+    }
+    world_slots::Paths paths() const {
+        world_slots::Paths p;
+        p.emf_config = root / "game" / "emf" / "config";
+        p.world_settings = root / "config" / "emf" / "world_settings";
+        p.record = p.emf_config / "emf" / "worlds.txt";
+        p.move_journal = p.emf_config / "emf" / "worlds.move";
+        return p;
+    }
+};
+
+constexpr uint8_t kGuidA[16] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x01};
+constexpr uint8_t kGuidB[16] = {0xaa, 0xbb, 0xcc, 0xdd, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0x00, 0x11, 0x02};
+constexpr uint8_t kGuidC[16] = {0xde, 0xad, 0xbe, 0xef, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0, 0x12, 0x34, 0x56, 0x03};
+constexpr uint8_t kGuidZero[16] = {};
+
+void test_basic_lifecycle_and_unknown_files() {
+    TempDir td("basic");
+    const auto p = td.paths();
+    const std::string gA = world_slots::format_guid(kGuidA);
+    const std::string gB = world_slots::format_guid(kGuidB);
+
+    // Existing pre-update files for slot 0001 + unknown files that must stay untouched.
+    write_text(p.emf_config / "mod_a" / "0001.txt", "worldA-modA");
+    write_text(p.emf_config / "mod_a" / "0001.players.txt", "playersA-modA");
+    write_text(p.emf_config / "mod_a" / "custom.dat", "keep-me");
+    write_text(p.emf_config / "mod_a" / "0001.bak", "keep-bak");
+    write_text(p.emf_config / "mod_a" / "sub" / "0001.txt", "keep-nested");
+    write_text(p.emf_config / "mod_a.ini", "enabled=1\n");
+    write_text(p.world_settings / "0001.txt", "resourceDropStackAmountFactor=2\n");
+    write_text(p.world_settings / "notes.txt", "keep-ws-note");
+
+    std::vector<std::pair<bool, std::string>> logs;
+    int flushes = 0, renames = 0, writes = 0;
+    world_slots::Hooks h;
+    h.flush_writers = [&](std::string&) { ++flushes; return true; };
+    h.rename_no_replace = [&](const fs::path& a, const fs::path& b) { ++renames; return world_slots::default_rename_no_replace(a, b); };
+    h.write_atomic = [&](const fs::path& f, std::string_view t) { ++writes; return world_slots::default_write_atomic(f, t); };
+    h.log = [&](bool w, const std::string& m) { logs.push_back({w, m}); };
+
+    world_slots::Manager mgr(p, h);
+
+    // Rule 3: no record yet, existing world loads -> adopt files, record GUID A.
+    auto r1 = mgr.on_load(0x0001, true, kGuidA, false);
+    check(r1.changed && !r1.failed && r1.stashed == 0 && r1.restored == 0, "first load adopts existing files");
+    check(flushes == 0 && renames == 0 && writes == 1, "first load writes worlds.txt only");
+    check(slurp(p.emf_config / "mod_a" / "0001.txt") == "worldA-modA", "first load keeps mod data in place");
+
+    // Rule 2: same GUID again -> fast path: zero flushes, zero renames, zero writes.
+    flushes = renames = writes = 0;
+    auto r2 = mgr.on_load(0x0001, true, kGuidA, false);
+    check(!r2.changed && !r2.failed && flushes == 0 && renames == 0 && writes == 0, "same GUID is a zero-cost no-op");
+
+    // Rule 4: different GUID (World B) takes slot 0001 -> put aside World A's exact files.
+    logs.clear();
+    auto r3 = mgr.on_load(0x0001, true, kGuidB, false);
+    check(r3.changed && !r3.failed && r3.stashed == 3 && r3.restored == 0 && r3.stash_tag == gA,
+          "world B puts aside World A's 3 exact files under GUID A");
+    check(flushes == 1, "switch flushes writers before renaming");
+    check(!fs::exists(p.emf_config / "mod_a" / "0001.txt"), "active world file moved aside");
+    check(!fs::exists(p.emf_config / "mod_a" / "0001.players.txt"), "active players file moved aside");
+    check(!fs::exists(p.world_settings / "0001.txt"), "active world_settings file moved aside");
+    check(slurp(p.emf_config / "mod_a" / ("0001." + gA + ".txt")) == "worldA-modA", "world A mod file stashed");
+    check(slurp(p.emf_config / "mod_a" / ("0001." + gA + ".players.txt")) == "playersA-modA", "world A players file stashed");
+    check(slurp(p.world_settings / ("0001." + gA + ".txt")) == "resourceDropStackAmountFactor=2\n", "world A ws stashed");
+    check(slurp(p.emf_config / "mod_a" / "custom.dat") == "keep-me", "unknown file untouched");
+    check(slurp(p.emf_config / "mod_a" / "0001.bak") == "keep-bak", "unknown slot prefix file untouched");
+    check(slurp(p.emf_config / "mod_a" / "sub" / "0001.txt") == "keep-nested", "nested file untouched");
+    check(slurp(p.emf_config / "mod_a.ini") == "enabled=1\n", "mod ini untouched");
+    check(slurp(p.world_settings / "notes.txt") == "keep-ws-note", "unknown ws file untouched");
+    check(logs.size() == 1 && !logs[0].first && logs[0].second.find("put aside 3 file(s) as 0001." + gA) != std::string::npos,
+          "one plain info line logs count and archive name");
+    check(!fs::exists(p.move_journal), "move journal removed on success");
+
+    // World B writes its own data under the usual 0001.* names (downgrade-compatible).
+    write_text(p.emf_config / "mod_a" / "0001.txt", "worldB-modA");
+    write_text(p.world_settings / "0001.txt", "resourceDropStackAmountFactor=1.25\n");
+
+    // World A returns to slot 0001 -> World B stashed, World A restored!
+    logs.clear();
+    auto r4 = mgr.on_load(0x0001, true, kGuidA, false);
+    check(r4.changed && !r4.failed && r4.stashed == 2 && r4.restored == 3, "World A return stashes B and restores A");
+    check(slurp(p.emf_config / "mod_a" / "0001.txt") == "worldA-modA", "World A mod file restored");
+    check(slurp(p.emf_config / "mod_a" / "0001.players.txt") == "playersA-modA", "World A players file restored");
+    check(slurp(p.world_settings / "0001.txt") == "resourceDropStackAmountFactor=2\n", "World A ws restored");
+    check(slurp(p.emf_config / "mod_a" / ("0001." + gB + ".txt")) == "worldB-modA", "World B mod file stashed");
+    check(slurp(p.world_settings / ("0001." + gB + ".txt")) == "resourceDropStackAmountFactor=1.25\n", "World B ws stashed");
+    check(!fs::exists(p.emf_config / "mod_a" / ("0001." + gA + ".txt")), "World A archive moved back to active");
+    check(logs.size() == 1 && !logs[0].first && logs[0].second.find("restored 3 file(s)") != std::string::npos,
+          "one plain info line logs stash and restore");
+}
+
+void test_new_world_without_guid_and_first_written() {
+    TempDir td("new_world");
+    const auto p = td.paths();
+    const std::string gA = world_slots::format_guid(kGuidA);
+    const std::string gB = world_slots::format_guid(kGuidB);
+
+    world_slots::Manager mgr(p);
+    // Start with World A recorded in slot 0001.
+    write_text(p.emf_config / "mod_a" / "0001.txt", "worldA");
+    check(mgr.on_load(0x0001, true, kGuidA, false).changed, "record World A");
+
+    // Brand-new World B in slot 0001 with KILN_SAVE_EVENT_NEW_WORLD and NO GUID yet.
+    auto r_new = mgr.on_load(0x0001, false, kGuidZero, true);
+    check(r_new.changed && !r_new.failed && r_new.stashed == 1 && r_new.awaiting_new_guid,
+          "NEW_WORLD without GUID puts aside World A and awaits first WRITTEN");
+    check(!fs::exists(p.emf_config / "mod_a" / "0001.txt"), "slot 0001 cleared for brand-new World B");
+    check(slurp(p.emf_config / "mod_a" / ("0001." + gA + ".txt")) == "worldA", "World A stashed under GUID A");
+    check(slurp(p.record).find("0001=new\n") != std::string::npos, "worlds.txt marks slot as new");
+
+    // World B writes mod data and then hits its first WRITTEN with GUID B.
+    write_text(p.emf_config / "mod_a" / "0001.txt", "worldB");
+    check(mgr.on_written_new_world(0x0001, kGuidB), "first WRITTEN records GUID B");
+    check(slurp(p.record).find("0001=" + gB + "\n") != std::string::npos, "worlds.txt updated to GUID B");
+    // Second WRITTEN is a no-op.
+    check(!mgr.on_written_new_world(0x0001, kGuidC), "subsequent WRITTEN does not overwrite recorded GUID");
+
+    // World A comes back -> World B stashed under GUID B, World A restored.
+    auto r_back = mgr.on_load(0x0001, true, kGuidA, false);
+    check(r_back.stashed == 1 && r_back.restored == 1 && slurp(p.emf_config / "mod_a" / "0001.txt") == "worldA" &&
+              slurp(p.emf_config / "mod_a" / ("0001." + gB + ".txt")) == "worldB",
+          "World B's remembered GUID from WRITTEN keeps World B safe when World A returns");
+
+    // Edge case: brand-new world exits WITHOUT ever writing a world file, leaving unsaved mod data; World A returns.
+    auto r_unsaved = mgr.on_load(0x0001, false, kGuidZero, true);
+    check(r_unsaved.stashed == 1 && r_unsaved.awaiting_new_guid, "second NEW_WORLD stashes World A again");
+    write_text(p.emf_config / "mod_a" / "0001.txt", "unsaved-temp");
+    auto r_ret = mgr.on_load(0x0001, true, kGuidA, false);
+    check(r_ret.stashed == 1 && r_ret.restored == 1 && r_ret.stash_tag == "unknown",
+          "unsaved new world files archived as unknown (never deleted) when World A returns");
+    check(slurp(p.emf_config / "mod_a" / "0001.txt") == "worldA", "World A restored over unsaved new world");
+    check(slurp(p.emf_config / "mod_a" / "0001.unknown.txt") == "unsaved-temp", "unsaved file preserved as unknown");
+
+    // Pre-update files + no worlds.txt + immediate NEW_WORLD -> archived as unknown, never inherited.
+    TempDir td2("preupdate_new");
+    const auto p2 = td2.paths();
+    write_text(p2.emf_config / "mod_a" / "0001.txt", "old-preupdate");
+    world_slots::Manager mgr2(p2);
+    auto r_pre = mgr2.on_load(0x0001, false, kGuidZero, true);
+    check(r_pre.changed && !r_pre.failed && r_pre.stashed == 1 && r_pre.stash_tag == "unknown" && r_pre.awaiting_new_guid,
+          "pre-update files with NEW_WORLD are archived as unknown");
+    check(!fs::exists(p2.emf_config / "mod_a" / "0001.txt") &&
+              slurp(p2.emf_config / "mod_a" / "0001.unknown.txt") == "old-preupdate",
+          "pre-update files preserved and not inherited by new world");
+}
+
+void test_both_storages_and_different_slots() {
+    TempDir td("storages");
+    const auto p = td.paths();
+    world_slots::Manager mgr(p);
+
+    // Local slot 0 (0x0001), Steam cloud slot 0 (0x0101), and Local slot 1 (0x0002).
+    write_text(p.emf_config / "mod_a" / "0001.txt", "local-0-A");
+    write_text(p.emf_config / "mod_a" / "0101.txt", "cloud-0-B");
+    write_text(p.emf_config / "mod_a" / "0002.txt", "local-1-C");
+    check(mgr.on_load(0x0001, true, kGuidA, false).changed, "adopt local 0001");
+    check(mgr.on_load(0x0101, true, kGuidB, false).changed, "adopt cloud 0101");
+    check(mgr.on_load(0x0002, true, kGuidC, false).changed, "adopt local 0002");
+
+    // Replace local 0x0001 with a new world -> cloud 0x0101 and local 0x0002 completely untouched.
+    auto r = mgr.on_load(0x0001, false, kGuidZero, true);
+    check(r.stashed == 1 && !fs::exists(p.emf_config / "mod_a" / "0001.txt"), "local 0001 isolated");
+    check(slurp(p.emf_config / "mod_a" / "0101.txt") == "cloud-0-B", "cloud 0101 untouched");
+    check(slurp(p.emf_config / "mod_a" / "0002.txt") == "local-1-C", "local 0002 untouched");
+
+    // Replace cloud 0x0101 with GUID C -> local 0x0001 and 0x0002 untouched.
+    write_text(p.emf_config / "mod_a" / "0001.txt", "local-0-new");
+    auto r2 = mgr.on_load(0x0101, true, kGuidC, false);
+    check(r2.stashed == 1 && !fs::exists(p.emf_config / "mod_a" / "0101.txt"), "cloud 0101 isolated");
+    check(slurp(p.emf_config / "mod_a" / ("0101." + world_slots::format_guid(kGuidB) + ".txt")) == "cloud-0-B",
+          "cloud 0101 stashed under GUID B");
+    check(slurp(p.emf_config / "mod_a" / "0001.txt") == "local-0-new", "local 0001 untouched by cloud 0101 switch");
+    check(slurp(p.emf_config / "mod_a" / "0002.txt") == "local-1-C", "local 0002 untouched by cloud 0101 switch");
+}
+
+void test_unknown_guid_and_errors() {
+    TempDir td("errors");
+    const auto p = td.paths();
+    const std::string gA = world_slots::format_guid(kGuidA);
+    write_text(p.emf_config / "mod_a" / "0001.txt", "worldA");
+    write_text(p.emf_config / "mod_b" / "0001.txt", "worldA-b");
+
+    std::vector<std::pair<bool, std::string>> logs;
+    world_slots::Hooks h;
+    h.log = [&](bool w, const std::string& m) { logs.push_back({w, m}); };
+    world_slots::Manager mgr(p, h);
+    check(mgr.on_load(0x0001, true, kGuidA, false).changed, "record A");
+
+    // No GUID and not NEW_WORLD -> warn once, change nothing.
+    logs.clear();
+    auto r_noguid = mgr.on_load(0x0001, false, kGuidZero, false);
+    check(r_noguid.failed && !r_noguid.changed && logs.size() == 1 && logs[0].first, "no GUID warns and changes nothing");
+    check(slurp(p.emf_config / "mod_a" / "0001.txt") == "worldA", "files kept on no GUID");
+
+    // All-zero GUID even with has_guid=true -> treated as no GUID.
+    logs.clear();
+    auto r_zero = mgr.on_load(0x0001, true, kGuidZero, false);
+    check(r_zero.failed && !r_zero.changed && logs.size() == 1 && logs[0].first, "all-zero GUID warns and changes nothing");
+
+    // Colliding stash destination -> refuse before renaming ANY file, never overwrite.
+    write_text(p.emf_config / "mod_b" / ("0001." + gA + ".txt"), "do-not-overwrite");
+    logs.clear();
+    auto r_col = mgr.on_load(0x0001, true, kGuidB, false);
+    check(r_col.failed && !r_col.changed && logs.size() == 1 && logs[0].first, "colliding destination refuses with warning");
+    check(slurp(p.emf_config / "mod_a" / "0001.txt") == "worldA", "mod_a untouched on mod_b collision");
+    check(slurp(p.emf_config / "mod_b" / "0001.txt") == "worldA-b", "mod_b untouched on collision");
+    check(slurp(p.emf_config / "mod_b" / ("0001." + gA + ".txt")) == "do-not-overwrite", "existing archive untouched");
+    fs::remove(p.emf_config / "mod_b" / ("0001." + gA + ".txt"));
+
+    // Failing rename on 2nd stash -> rolls back 1st stash completely.
+    int calls = 0;
+    world_slots::Hooks hf = h;
+    hf.rename_no_replace = [&](const fs::path& a, const fs::path& b) {
+        if (++calls == 2) return false;
+        return world_slots::default_rename_no_replace(a, b);
+    };
+    logs.clear();
+    world_slots::Manager mgr_fail(p, hf);
+    auto r_f1 = mgr_fail.on_load(0x0001, true, kGuidB, false);
+    check(r_f1.failed && !r_f1.changed && logs.size() == 1 && logs[0].first, "2nd stash rename failure warns and fails");
+    check(slurp(p.emf_config / "mod_a" / "0001.txt") == "worldA" && slurp(p.emf_config / "mod_b" / "0001.txt") == "worldA-b",
+          "1st stash rename rolled back cleanly");
+    check(!fs::exists(p.emf_config / "mod_a" / ("0001." + gA + ".txt")) && !fs::exists(p.move_journal),
+          "no leftover stashed file or journal after rollback");
+    check(slurp(p.record).find("0001=" + gA + "\n") != std::string::npos, "worlds.txt still records GUID A");
+
+    // Failing rename on 2nd restore -> rolls back 1st restore AND all stashes.
+    write_text(p.emf_config / "mod_a" / ("0001." + world_slots::format_guid(kGuidB) + ".txt"), "worldB-a");
+    write_text(p.emf_config / "mod_b" / ("0001." + world_slots::format_guid(kGuidB) + ".txt"), "worldB-b");
+    calls = 0;
+    hf.rename_no_replace = [&](const fs::path& a, const fs::path& b) {
+        if (++calls == 4) return false;  // 1,2 = stashes, 3 = 1st restore, 4 = 2nd restore fails
+        return world_slots::default_rename_no_replace(a, b);
+    };
+    logs.clear();
+    world_slots::Manager mgr_fail_r(p, hf);
+    auto r_f2 = mgr_fail_r.on_load(0x0001, true, kGuidB, false);
+    check(r_f2.failed && !r_f2.changed && logs.size() == 1 && logs[0].first, "2nd restore rename failure warns and fails");
+    check(slurp(p.emf_config / "mod_a" / "0001.txt") == "worldA" && slurp(p.emf_config / "mod_b" / "0001.txt") == "worldA-b",
+          "stashes rolled back after restore failure");
+    check(slurp(p.emf_config / "mod_a" / ("0001." + world_slots::format_guid(kGuidB) + ".txt")) == "worldB-a" &&
+              slurp(p.emf_config / "mod_b" / ("0001." + world_slots::format_guid(kGuidB) + ".txt")) == "worldB-b",
+          "1st restore rolled back after 2nd restore failure");
+    check(!fs::exists(p.move_journal), "journal removed after full rollback");
+
+    // Failing worlds.txt write after all renames -> rolls back all restores and stashes.
+    world_slots::Hooks hw = h;
+    hw.write_atomic = [&](const fs::path& f, std::string_view t) {
+        if (f == p.record) return false;
+        return world_slots::default_write_atomic(f, t);
+    };
+    logs.clear();
+    world_slots::Manager mgr_fail_w(p, hw);
+    auto r_fw = mgr_fail_w.on_load(0x0001, true, kGuidB, false);
+    check(r_fw.failed && !r_fw.changed && logs.size() == 1 && logs[0].first, "worlds.txt write failure warns and rolls back");
+    check(slurp(p.emf_config / "mod_a" / "0001.txt") == "worldA" &&
+              slurp(p.emf_config / "mod_a" / ("0001." + world_slots::format_guid(kGuidB) + ".txt")) == "worldB-a" &&
+              !fs::exists(p.move_journal),
+          "all renames rolled back when worlds.txt cannot be written");
+
+    // Corrupt worlds.txt -> warns and leaves everything untouched.
+    write_text(p.record, "not a valid record line\n");
+    logs.clear();
+    auto r_bad = mgr.on_load(0x0001, true, kGuidB, false);
+    check(r_bad.failed && !r_bad.changed && logs.size() == 1 && logs[0].first, "corrupt worlds.txt warns and changes nothing");
+    check(slurp(p.emf_config / "mod_a" / "0001.txt") == "worldA", "files untouched when worlds.txt is corrupt");
+
+    // Symlinked slot file -> refused safely.
+    TempDir td_sym("symlink");
+    const auto ps = td_sym.paths();
+    write_text(td_sym.root / "outside.txt", "secret");
+    fs::create_directories(ps.emf_config / "mod_a");
+    fs::create_symlink(td_sym.root / "outside.txt", ps.emf_config / "mod_a" / "0001.txt");
+    world_slots::Manager mgr_s(ps, h);
+    check(mgr_s.on_load(0x0001, true, kGuidA, false).changed, "record A before symlink check");
+    logs.clear();
+    auto r_sym = mgr_s.on_load(0x0001, true, kGuidB, false);
+    check(r_sym.failed && !r_sym.changed, "symlinked slot file refused");
+    check(slurp(td_sym.root / "outside.txt") == "secret", "symlink target untouched");
+}
+
+void test_crash_recovery_all_points() {
+    const std::string gA = world_slots::format_guid(kGuidA);
+    const std::string gB = world_slots::format_guid(kGuidB);
+
+    // Test crashing at every step of a 2-stash + 2-restore move:
+    //   crash_at = 0: after writing worlds.move, 0 renames done
+    //   crash_at = 1: between stash 1 and stash 2
+    //   crash_at = 2: after both stashes, 0 restores done
+    //   crash_at = 3: between restore 1 and restore 2
+    //   crash_at = 4: after all renames and worlds.txt commit, before removing worlds.move
+    for (int crash_at = 0; crash_at <= 4; ++crash_at) {
+        TempDir td("crash");
+        const auto p = td.paths();
+        write_text(p.emf_config / "mod_a" / "0001.txt", "A-a");
+        write_text(p.emf_config / "mod_b" / "0001.txt", "A-b");
+        write_text(p.emf_config / "mod_a" / ("0001." + gB + ".txt"), "B-a");
+        write_text(p.emf_config / "mod_b" / ("0001." + gB + ".txt"), "B-b");
+
+        world_slots::Manager init_mgr(p);
+        check(init_mgr.on_load(0x0001, true, kGuidA, false).changed, "crash setup records A");
+
+        // Construct the exact on-disk state left by a sudden process kill at `crash_at`.
+        world_slots::MoveJournal j;
+        j.slot = 0x0001;
+        j.from_id = gA;
+        j.stash_tag = gA;
+        j.to_id = gB;
+        j.stash = {
+            {p.emf_config / "mod_a" / "0001.txt", p.emf_config / "mod_a" / ("0001." + gA + ".txt")},
+            {p.emf_config / "mod_b" / "0001.txt", p.emf_config / "mod_b" / ("0001." + gA + ".txt")},
+        };
+        j.restore = {
+            {p.emf_config / "mod_a" / ("0001." + gB + ".txt"), p.emf_config / "mod_a" / "0001.txt"},
+            {p.emf_config / "mod_b" / ("0001." + gB + ".txt"), p.emf_config / "mod_b" / "0001.txt"},
+        };
+        std::string jtext;
+        check(world_slots::serialize_journal(j, jtext), "serialize crash journal");
+        check(world_slots::default_write_atomic(p.move_journal, jtext), "write crash journal");
+        if (crash_at >= 1) check(world_slots::default_rename_no_replace(j.stash[0].from, j.stash[0].to), "sim stash 0");
+        if (crash_at >= 2) check(world_slots::default_rename_no_replace(j.stash[1].from, j.stash[1].to), "sim stash 1");
+        if (crash_at >= 3) check(world_slots::default_rename_no_replace(j.restore[0].from, j.restore[0].to), "sim restore 0");
+        if (crash_at >= 4) {
+            check(world_slots::default_rename_no_replace(j.restore[1].from, j.restore[1].to), "sim restore 1");
+            check(world_slots::default_write_atomic(p.record, world_slots::serialize_record({{0x0001, gB}})), "sim commit");
+        }
+
+        // Next load (World B) recovers cleanly and leaves World B active and World A stashed.
+        world_slots::Manager rec_mgr(p);
+        auto res = rec_mgr.on_load(0x0001, true, kGuidB, false);
+        check(res.recovered_journal && !res.failed && !fs::exists(p.move_journal), "crash recovery completed and removed journal");
+        check(slurp(p.emf_config / "mod_a" / "0001.txt") == "B-a" && slurp(p.emf_config / "mod_b" / "0001.txt") == "B-b",
+              "crash recovery left World B active");
+        check(slurp(p.emf_config / "mod_a" / ("0001." + gA + ".txt")) == "A-a" &&
+                  slurp(p.emf_config / "mod_b" / ("0001." + gA + ".txt")) == "A-b",
+              "crash recovery left World A stashed");
+        check(slurp(p.record).find("0001=" + gB + "\n") != std::string::npos, "crash recovery committed GUID B");
+    }
+
+    // Also test: crash mid-move A->B, and on the NEXT load the player restored World A instead -> finishes A->B then moves B->A!
+    {
+        TempDir td("crash_then_revert");
+        const auto p = td.paths();
+        write_text(p.emf_config / "mod_a" / "0001.txt", "A-a");
+        write_text(p.emf_config / "mod_b" / "0001.txt", "A-b");
+        world_slots::Manager mgr(p);
+        check(mgr.on_load(0x0001, true, kGuidA, false).changed, "record A");
+        world_slots::MoveJournal j;
+        j.slot = 0x0001;
+        j.from_id = gA;
+        j.stash_tag = gA;
+        j.to_id = gB;
+        j.stash = {
+            {p.emf_config / "mod_a" / "0001.txt", p.emf_config / "mod_a" / ("0001." + gA + ".txt")},
+            {p.emf_config / "mod_b" / "0001.txt", p.emf_config / "mod_b" / ("0001." + gA + ".txt")},
+        };
+        std::string jtext;
+        check(world_slots::serialize_journal(j, jtext) && world_slots::default_write_atomic(p.move_journal, jtext), "write j");
+        check(world_slots::default_rename_no_replace(j.stash[0].from, j.stash[0].to), "partial stash 0");
+
+        auto res = mgr.on_load(0x0001, true, kGuidA, false);
+        check(res.recovered_journal && !res.failed && res.restored == 2, "recovery then restores World A cleanly");
+        check(slurp(p.emf_config / "mod_a" / "0001.txt") == "A-a" && slurp(p.emf_config / "mod_b" / "0001.txt") == "A-b",
+              "World A files intact after crash + revert");
+    }
+
+    // Corrupt journal -> refuses safely, leaves files untouched.
+    {
+        TempDir td("corrupt_journal");
+        const auto p = td.paths();
+        write_text(p.emf_config / "mod_a" / "0001.txt", "A-a");
+        write_text(p.move_journal, "kiln-emf-move 1\nslot 0001\ntruncated");
+        world_slots::Manager mgr(p);
+        auto res = mgr.on_load(0x0001, true, kGuidB, false);
+        check(res.failed && !res.changed && slurp(p.emf_config / "mod_a" / "0001.txt") == "A-a",
+              "corrupt move journal refuses and leaves files untouched");
+    }
+
+    // Journal with duplicate stash_from path -> rejected safely.
+    {
+        TempDir td("dup_journal");
+        const auto p = td.paths();
+        const fs::path src = p.emf_config / "mod_a" / "0001.txt";
+        write_text(src, "A-a");
+        write_text(p.move_journal,
+                   "kiln-emf-move 1\nslot 0001\nfrom " + gA + "\ntag " + gA + "\nto " + gB + "\n" +
+                       "stash_from " + world_slots::path_to_u8(src) + "\n" +
+                       "stash_to " + world_slots::path_to_u8(p.emf_config / "mod_a" / ("0001." + gA + ".txt")) + "\n" +
+                       "stash_from " + world_slots::path_to_u8(src) + "\n" +
+                       "stash_to " + world_slots::path_to_u8(p.emf_config / "mod_a" / ("0001." + gB + ".txt")) + "\n" +
+                       "end\n");
+        world_slots::Manager mgr(p);
+        auto res = mgr.on_load(0x0001, true, kGuidB, false);
+        check(res.failed && !res.changed && slurp(src) == "A-a", "duplicate journal paths refused safely");
+    }
+
+    // Crash after NEW_WORLD saved its mod files and world file, before worlds.txt updated from "new" to GUID B:
+    //  (a) reloading World B (no stashed B files) adopts World B's files and writes GUID B;
+    //  (b) restoring already-stashed World A instead stashes World B's files as unknown and restores World A.
+    {
+        TempDir td("new_world_crash_adopt");
+        const auto p = td.paths();
+        write_text(p.emf_config / "mod_a" / "0001.txt", "A-data");
+        world_slots::Manager mgr(p);
+        check(mgr.on_load(0x0001, true, kGuidA, false).changed, "adopt A");
+        auto r_new = mgr.on_load(0x0001, false, kGuidZero, true);
+        check(r_new.awaiting_new_guid && r_new.stashed == 1, "NEW_WORLD stashes A and records 0001=new");
+        write_text(p.emf_config / "mod_a" / "0001.txt", "B-unsaved-guid");
+
+        // Reload World B (existing world, no stashed B files) -> adopts B-unsaved-guid without hiding it under unknown.
+        auto r_b = mgr.on_load(0x0001, true, kGuidB, false);
+        check(!r_b.failed && r_b.changed && r_b.stashed == 0 && r_b.restored == 0, "reloading new world adopts its files");
+        check(slurp(p.emf_config / "mod_a" / "0001.txt") == "B-unsaved-guid", "World B files stayed in place");
+        check(slurp(p.record).find("0001=" + gB + "\n") != std::string::npos, "worlds.txt now records GUID B");
+    }
+    {
+        TempDir td("new_world_crash_restore_old");
+        const auto p = td.paths();
+        write_text(p.emf_config / "mod_a" / "0001.txt", "A-data");
+        world_slots::Manager mgr(p);
+        check(mgr.on_load(0x0001, true, kGuidA, false).changed, "adopt A");
+        auto r_new = mgr.on_load(0x0001, false, kGuidZero, true);
+        check(r_new.awaiting_new_guid && r_new.stashed == 1, "NEW_WORLD stashes A and records 0001=new");
+        write_text(p.emf_config / "mod_a" / "0001.txt", "B-unsaved-guid");
+
+        // Instead of reloading B, player puts World A's save back -> B stashed as unknown, World A restored!
+        auto r_a = mgr.on_load(0x0001, true, kGuidA, false);
+        check(!r_a.failed && r_a.changed && r_a.stashed == 1 && r_a.restored == 1 && r_a.stash_tag == "unknown",
+              "restoring stashed A while 0001=new stashes B as unknown and restores A");
+        check(slurp(p.emf_config / "mod_a" / "0001.txt") == "A-data", "World A restored");
+        check(slurp(p.emf_config / "mod_a" / "0001.unknown.txt") == "B-unsaved-guid", "World B preserved as unknown");
+    }
+}
+
+// ---------------------------------------------------------------------------------- api_game.cpp + threads -------
+struct FakeSetting {
+    std::string name;
+    double value = 1.0, initial = 1.0;
+};
+FakeSetting g_loot{"resourceDropStackAmountFactor", 1.0, 1.0};
+uint64_t g_ws_rev = 1;
+KilnResult KILN_CALL ws_status(KilnSettingsStatus* out) { out->ready = 1; out->count = 1; out->revision = g_ws_rev; return KILN_OK; }
+uint32_t KILN_CALL ws_count() { return 1; }
+KilnResult KILN_CALL ws_info(uint32_t i, KilnSettingInfo* out) {
+    if (i != 0) return KILN_ERR_NOT_FOUND;
+    const uint32_t sz = out->size;
+    *out = {};
+    out->size = sz;
+    out->index = 0;
+    out->name = KilnStr{g_loot.name.data(), g_loot.name.size()};
+    out->group = KilnStr{"Rates", 5};
+    out->kind = KILN_SETTING_FLOAT;
+    out->min = 0.25;
+    out->max = 2.0;
+    out->value.kind = KILN_SETTING_FLOAT;
+    out->value.number = g_loot.value;
+    out->initial.kind = KILN_SETTING_FLOAT;
+    out->initial.number = g_loot.initial;
+    return KILN_OK;
+}
+KilnResult KILN_CALL ws_set(KilnOwner, uint32_t i, const KilnSettingValue* v, uint32_t, KilnSettingValue*) {
+    if (i != 0) return KILN_ERR_NOT_FOUND;
+    g_loot.value = v->number;
+    ++g_ws_rev;
+    return KILN_OK;
+}
+KilnResult KILN_CALL ws_reset(KilnOwner, uint32_t, uint32_t) {
+    g_loot.value = g_loot.initial;
+    ++g_ws_rev;
+    return KILN_OK;
+}
+KilnResult KILN_CALL ws_last_error(char* b, size_t c, size_t* l) {
+    if (c) b[0] = 0;
+    if (l) *l = 0;
+    return KILN_OK;
+}
+
+std::vector<KilnSaveEvent> g_evs;
+uint64_t g_ev_seq = 0;
+KilnResult KILN_CALL sv_next(uint64_t after, KilnSaveEvent* out) {
+    for (const auto& e : g_evs)
+        if (e.seq > after) {
+            *out = e;
+            return KILN_OK;
+        }
+    return KILN_ERR_NOT_FOUND;
+}
+KilnResult KILN_CALL sv_status(KilnSavesStatus* out) {
+    out->features = KILN_SAVES_CAN_LOAD | KILN_SAVES_CAN_WRITE;
+    out->last_seq = g_ev_seq;
+    return KILN_OK;
+}
+void push_loaded(uint16_t slot, bool has_guid, const uint8_t guid[16], bool is_new) {
+    KilnSaveEvent e{};
+    e.size = sizeof e;
+    e.seq = ++g_ev_seq;
+    e.kind = KILN_SAVE_EVENT_LOADED;
+    e.slot = slot;
+    if (has_guid) {
+        e.flags |= KILN_SAVE_EVENT_HAS_GUID;
+        std::memcpy(e.world_guid, guid, 16);
+    }
+    if (is_new) e.flags |= KILN_SAVE_EVENT_NEW_WORLD;
+    g_evs.push_back(e);
+}
+void push_written(uint16_t slot, const uint8_t guid[16]) {
+    KilnSaveEvent e{};
+    e.size = sizeof e;
+    e.seq = ++g_ev_seq;
+    e.kind = KILN_SAVE_EVENT_WRITTEN;
+    e.slot = slot;
+    e.flags |= KILN_SAVE_EVENT_HAS_GUID;
+    std::memcpy(e.world_guid, guid, 16);
+    g_evs.push_back(e);
+}
+
+bool g_has_server_world = true;
+uintptr_t KILN_CALL fake_world(uint32_t kind) { return (kind == KILN_WORLD_SERVER && g_has_server_world) ? uintptr_t{0x1000} : 0; }
+bool KILN_CALL fake_on_tick() { return true; }
+
+void test_api_game_waiting_writes_and_sessions() {
+    TempDir td("integration");
+    P.emf = td.root / "game" / "emf";
+    P.config = td.root / "config";
+    fs::create_directories(P.emf / "config" / "petmod");
+    fs::create_directories(P.config / "emf" / "world_settings");
+
+    // Start real io::Worker thread with controllable delay.
+    std::atomic<int> io_delay_ms{0};
+    io::Worker::Hooks wh;
+    wh.write = [&](const fs::path& p, const std::string& t) {
+        if (const int d = io_delay_ms.load()) std::this_thread::sleep_for(std::chrono::milliseconds(d));
+        return world_slots::default_write_atomic(p, t);
+    };
+    g_worker = std::make_unique<io::Worker>(std::move(wh));
+    check(g_worker->start(), "io worker thread started");
+    g_io_flush = [](uint64_t ms) { return g_worker && g_worker->flush(ms); };
+
+    // Start real Lua SaveWriter thread with controllable delay and failure flag.
+    emf::lua::SaveWriter sw;
+    std::atomic<int> sw_delay_ms{0};
+    std::atomic<bool> sw_fail{false};
+    emf::lua::SaveHooks sh;
+    sh.write = [&](const std::wstring& file, const std::string& text) {
+        if (const int d = sw_delay_ms.load()) std::this_thread::sleep_for(std::chrono::milliseconds(d));
+        if (sw_fail.load()) return false;
+        const std::string u8(file.begin(), file.end());
+        return world_slots::default_write_atomic(fs::path(u8), text);
+    };
+    sh.retry_ms = sh.flush_retry_ms = 10;
+    sh.retry_max_ms = 20;
+    check(sw.start(sh), "SaveWriter thread started");
+
+    emf::lua::SavesApi saves_api{
+        sizeof(emf::lua::SavesApi), 1, &sw,
+        [](void*) -> int32_t { return 1; },
+        [](void* s, uint32_t ms) -> uint32_t { return static_cast<uint32_t>(static_cast<emf::lua::SaveWriter*>(s)->flush(ms, true)); },
+        [](void* s, uint32_t ms) -> uint32_t { return static_cast<uint32_t>(static_cast<emf::lua::SaveWriter*>(s)->stop(ms)); },
+    };
+    lua_saves.store(&saves_api, std::memory_order_release);
+
+    KilnApi kapi{};
+    kapi.size = sizeof kapi;
+    kapi.world = &fake_world;
+    kapi.on_tick_thread = &fake_on_tick;
+    g_api = &kapi;
+
+    KilnSettingsApi kset{};
+    kset.header = {sizeof kset, KILN_SETTINGS_VERSION};
+    kset.status = &ws_status;
+    kset.count = &ws_count;
+    kset.info = &ws_info;
+    kset.set = &ws_set;
+    kset.reset = &ws_reset;
+    kset.last_error = &ws_last_error;
+    S.settings = &kset;
+
+    KilnSavesApi ksav{};
+    ksav.header = {sizeof ksav, KILN_SAVES_VERSION};
+    ksav.status = &sv_status;
+    ksav.next_event = &sv_next;
+    S.saves = &ksav;
+
+    EmfApi table{};
+    table.size = sizeof table;
+    table.version = EMF_API_VERSION;
+    fill_game(&table);
+
+    auto step = [&] {
+        SlowParts parts;
+        game_server_pre(&parts);
+    };
+
+    // 1. Joined client (no server world) does nothing even if poll_saves runs.
+    g_has_server_world = false;
+    g_session = 1;
+    saves_world_started(1);
+    push_loaded(0x0001, true, kGuidA, false);
+    step();
+    check(!fs::exists(P.emf / "config" / "emf" / "worlds.txt"), "joined client does not write worlds.txt");
+
+    // 2. Hosted World A in slot 0001: saves Lua data slowly and persists world_settings loot=2.0.
+    g_has_server_world = true;
+    g_session = 2;
+    saves_world_started(2);
+    push_loaded(0x0001, true, kGuidA, false);
+    step();
+    check(g_worker->flush(5000), "drain initial load");
+    check(fs::exists(P.emf / "config" / "emf" / "worlds.txt"), "hosted world writes worlds.txt");
+
+    // Queue delayed Lua SaveWriter write for World A (0001.txt and 0001.players.txt).
+    sw_delay_ms = 120;
+    const fs::path mod_w = P.emf / "config" / "petmod" / "0001.txt";
+    const fs::path mod_p = P.emf / "config" / "petmod" / "0001.players.txt";
+    const std::string mw_s = mod_w.string(), mp_s = mod_p.string();
+    check(sw.put("petmod", std::wstring(mw_s.begin(), mw_s.end()), "worldA-pet=99"), "queue delayed Lua world write");
+    check(sw.put("petmod", std::wstring(mp_s.begin(), mp_s.end()), "worldA-player=77"), "queue delayed Lua player write");
+
+    // Persist loot = 2.0 on World A, and ALSO queue a second non-applied change that must not leak on stop.
+    io_delay_ms = 120;
+    check(table.world_setting_set("loot", 2.0, EMF_WS_PERSIST), "queue loot=2.0 persist");
+    step();  // applies loot=2.0 and queues delayed write to world_settings/0001.txt
+    check(g_loot.value == 2.0, "World A loot set to 2.0");
+
+    // Leave World A WITHOUT waiting manually: saves_world_stopping flushes io_worker, and World B's load flushes SaveWriter!
+    saves_world_stopping();
+    io_delay_ms = 0;
+
+    // 3. Brand-new World B in slot 0001 (NEW_WORLD, no GUID yet) in the SAME process!
+    g_loot.value = 1.0;
+    ++g_ws_rev;
+    g_session = 3;
+    saves_world_started(3);
+    push_loaded(0x0001, false, kGuidZero, true);
+    step();  // flushes delayed SaveWriter writes to disk FIRST, then renames World A's files aside!
+    check(g_worker->flush(5000), "drain World B settings read");
+    step();  // apply any queued settings (must be none!)
+
+    const std::string gA = world_slots::format_guid(kGuidA);
+    const std::string gB = world_slots::format_guid(kGuidB);
+    check(sw.closed(), "SaveWriter closed during switch so late World A writes are refused");
+    bool late_failed = false;
+    check(!sw.put("petmod", std::wstring(mw_s.begin(), mw_s.end()), "late-worldA", &late_failed) && late_failed,
+          "late write from World A after switch is refused");
+    check(!fs::exists(mod_w) && !fs::exists(mod_p), "World B sees empty mod files");
+    check(slurp(P.emf / "config" / "petmod" / ("0001." + gA + ".txt")) == "worldA-pet=99",
+          "delayed SaveWriter world data reached disk BEFORE rename");
+    check(slurp(P.emf / "config" / "petmod" / ("0001." + gA + ".players.txt")) == "worldA-player=77",
+          "delayed SaveWriter player data reached disk BEFORE rename");
+    check(!fs::exists(P.config / "emf" / "world_settings" / "0001.txt"), "World B sees no persisted world_settings");
+    check(slurp(P.config / "emf" / "world_settings" / ("0001." + gA + ".txt")).find("resourceDropStackAmountFactor=2") != std::string::npos,
+          "delayed World A world_settings reached disk BEFORE rename");
+    check(g_loot.value == 1.0, "World B did not inherit World A's persisted loot=2.0");
+
+    // World B saves its own data and gets its first WRITTEN with GUID B!
+    sw.server_step();
+    sw_delay_ms = 0;
+    check(sw.put("petmod", std::wstring(mw_s.begin(), mw_s.end()), "worldB-pet=5"), "World B saves mod data");
+    check(sw.flush(5000, false) == 0, "World B mod data flushed");
+    push_written(0x0001, kGuidB);
+    step();
+    check(g_worker->flush(5000), "drain worlds.txt GUID B update");
+    check(slurp(P.emf / "config" / "emf" / "worlds.txt").find("0001=" + gB + "\n") != std::string::npos,
+          "first WRITTEN recorded World B's GUID via io_post");
+
+    // 4. Switch to DIFFERENT slot 0002 (new world) in same process -> slot 0001 untouched, no leakage!
+    saves_world_stopping();
+    g_loot.value = 1.0;
+    ++g_ws_rev;
+    g_session = 4;
+    saves_world_started(4);
+    push_loaded(0x0002, false, kGuidZero, true);
+    step();
+    check(g_worker->flush(5000), "drain slot 0002 load");
+    step();
+    check(slurp(mod_w) == "worldB-pet=5", "loading slot 0002 left slot 0001 untouched");
+    check(g_loot.value == 1.0, "slot 0002 did not inherit slot 0001 world settings");
+
+    // 5. Return to World A in slot 0001 -> World B stashed, World A mod data & world_settings restored and re-applied!
+    saves_world_stopping();
+    g_loot.value = 1.0;
+    ++g_ws_rev;
+    g_session = 5;
+    saves_world_started(5);
+    push_loaded(0x0001, true, kGuidA, false);
+    step();
+    check(g_worker->flush(5000), "drain World A settings read");
+    step();  // applies restored loot=2.0
+    check(slurp(mod_w) == "worldA-pet=99" && slurp(mod_p) == "worldA-player=77", "World A mod & player data restored");
+    check(slurp(P.emf / "config" / "petmod" / ("0001." + gB + ".txt")) == "worldB-pet=5", "World B stashed under GUID B");
+    check(g_loot.value == 2.0, "World A persisted world_settings restored and applied");
+
+    // 6. Stuck/failing SaveWriter -> refuses to rename, leaves World A files untouched, logs warning.
+    sw.server_step();
+    sw_fail = true;
+    check(sw.put("petmod", std::wstring(mw_s.begin(), mw_s.end()), "unsaved-stuck"), "queue failing write");
+    {
+        std::lock_guard lk(g_log_mu);
+        g_log_lines.clear();
+    }
+    g_session = 6;
+    saves_world_started(6);
+    push_loaded(0x0001, true, kGuidB, false);
+    step();
+    bool saw_warn = false;
+    {
+        std::lock_guard lk(g_log_mu);
+        for (const auto& l : g_log_lines)
+            if (l.find("W: EMF world data for slot 0x0001: waiting writes did not finish") != std::string::npos) saw_warn = true;
+    }
+    check(saw_warn, "failing SaveWriter logs warning and refuses switch");
+    check(slurp(mod_w) == "worldA-pet=99", "failing SaveWriter leaves World A files untouched");
+    sw_fail = false;
+    check(sw.stop(5000) == 0, "stop SaveWriter cleanly");
+
+    lua_saves.store(nullptr, std::memory_order_release);
+    g_io_flush = nullptr;
+    g_worker->stop(5000);
+    g_worker.reset();
+    S.settings = nullptr;
+    S.saves = nullptr;
+    g_api = nullptr;
+    P = {};
+}
+
+}  // namespace
+
+int main() {
+    test_basic_lifecycle_and_unknown_files();
+    test_new_world_without_guid_and_first_written();
+    test_both_storages_and_different_slots();
+    test_unknown_guid_and_errors();
+    test_crash_recovery_all_points();
+    test_api_game_waiting_writes_and_sessions();
+    std::printf("world_slots_test: %d checks, %d failures\n", g_checks, g_failures);
+    return g_failures != 0;
+}

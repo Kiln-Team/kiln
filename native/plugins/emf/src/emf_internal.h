@@ -511,6 +511,8 @@ void io_write(const std::filesystem::path& p, std::string text);  // atomic; a n
 void io_post(const char* what, std::function<void()> job);       // in order with the writes, on the disk thread
 void io_post_latest(const char* what, std::string key, std::function<void()> job);  // replaces a waiting one of the same key
 void io_stop(uint64_t timeout_ms);
+// Set by io.cpp while the disk worker is active; null in host tests that stub io_post without linking io.cpp.
+inline bool (*g_io_flush)(uint64_t timeout_ms) = nullptr;
 void commands_poll_files();  // commands.cpp, on the disk thread: emf_core.ini and emf/commands.txt while the server steps
 
 // ---------------------------------------------------------------------------------------------- status ----------

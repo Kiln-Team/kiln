@@ -1217,7 +1217,9 @@ emf.save_world_data("kills=" .. kills)
   that stays busy or refuses writes until exit can lose changes since the last successful write. The game saves its
   world separately, so after a crash either file may be newer. Kiln replaces each mod file in one piece.
 - The data is text; choose your own format. It is kept in `emf\config\<your mod id>\<world slot>.txt`, as for C++
-  mods (`emf/storage.hpp`).
+  mods (`emf/storage.hpp`). Kiln remembers each save slot's world GUID in `emf\config\emf\worlds.txt` so a new or
+  replaced world in the same slot starts clean: the old world's `<slot>.txt`, `<slot>.players.txt` and kept world
+  settings are put aside as `<slot>.<old GUID>...txt` and restored if that world returns.
 
 **Per player in a world** (`lua` 1.20): a text for each player, by their account (`world:account(id)`, or `p.account`
 in `emf.on_player_joined`):
