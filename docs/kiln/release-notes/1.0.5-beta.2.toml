@@ -6,6 +6,7 @@ sdk_site = true
 headline = "Repairs around the data your mods keep: new worlds and servers with server characters. Back up your worlds before testing."
 summary  = "A small beta update with repairs for Kiln 1.0.5: mods' data in brand-new worlds, mods' data on items of server characters, per-world settings, and a start with more mod textures than the game can hold. Mod API 1.0.5."
 hold     = ""
+unchecked = "The full check ran on the commit that was built, and 1,063 of its 1,066 steps are green. Two tests with a tight time limit missed it on a busy machine and met it when they ran again. The third, the test of compiled poses, needs a finished kiln, and is green with this release's own. The launcher's browser tests and the long tests of the nightly run had no run of their own for this beta."
 
 [nexus]
 banner = ""
