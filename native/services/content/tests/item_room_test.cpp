@@ -419,6 +419,29 @@ void case_worlds() {
           "fewer mods: the game's own list, not a byte more");
 }
 
+// A world whose mods are gone, as its stand-ins are made (MissingContent.cs): all but the last say that more follow. A pass looks
+// at every definition there is, so one for each was minutes at a server's start.
+void case_stand_ins() {
+    the_game(), lists_grow();
+    start(server, 0x40000);
+    step(server);
+    constexpr uint32_t kGone = 12000;
+    const auto stand_in = [](uint32_t i, bool more) {
+        return put(KILN_CONTENT_ITEMS, R"({"guid":")" + guid(kItems, i) + R"(","name":"Gone_)" + std::to_string(i) + R"(","base":")" + fake::kBase +
+                                           R"(","placeholder":{"mod":"gone-mod")" + (more ? R"(,"more":true}})" : "}}"));
+    };
+    fake::quiet_world = kc::ready_world = server.at, fake::its_thread = true;  // kiln.content's own Pre: the registries are ready
+    const uint32_t was = count_of(server.item_map());
+    for (uint32_t i = 0; i + 1 < kGone; ++i) stand_in(i, true);
+    check(count_of(server.item_map()) == was, "none goes in while more follow");
+    check(stand_in(kGone - 1, false) && found(server.item_map(), kItems, kGone) == kGone, "all go in with the last one");
+    check(lines("grew from room") == 1 && lines("not registered") == 0, "and the list grows once for them");
+    check(std::none_of(kc::g_defs.begin(), kc::g_defs.end(), [](const auto& d) { return d->text.find("more") != std::string::npos; }),
+          "the mark is no part of a definition");
+    check(stand_in(0, false) && lines("redefined") == 0, "made once more, it is the same one");
+    fake::quiet_world = kc::ready_world = 0, fake::its_thread = false;
+}
+
 // A mod's file saved while the world runs: what is there is replaced in its place, also in a list with no room.
 void case_hot_reload() {
     the_game(), lists_grow();
@@ -541,6 +564,7 @@ int main() {
         {"pictures", &case_pictures},
         {"no checked destroy", &case_no_destroy},
         {"worlds come and go", &case_worlds},
+        {"the stand-ins of mods that are gone", &case_stand_ins},
         {"hot reload", &case_hot_reload},
         {"the limits service", &case_limits},
         {"signatures", &case_signatures},

@@ -179,7 +179,8 @@ bool perk_served = false;
 uint32_t KILN_CALL side() { return KILN_SIDE_CLIENT; }
 uintptr_t KILN_CALL world(uint32_t kind) { return kind == KILN_WORLD_SERVER ? server_world : kind == KILN_WORLD_CLIENT ? client_world : 0; }
 uintptr_t KILN_CALL server_world_fn() { return server_world; }
-bool KILN_CALL on_world_thread(uint32_t) { return false; }
+bool its_thread = false;  // a definition made now is made on the active world's thread
+bool KILN_CALL on_world_thread(uint32_t) { return its_thread; }
 KilnResult KILN_CALL session(KilnSessionInfo* s) {
     const uint32_t size = s->size;
     std::memset(s, 0, size);

@@ -68,6 +68,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static Guid _world;
     private static uint _revision, _unix, _features, _side, _session, _state;
     private static int _itemDefineRc;
+    private static Guid _noStandIn;  // kiln.content refuses this one
     private static byte _registriesReady;
     private static string? _standInRefusal;  // why kiln.gamedata takes no template stand-in
     private static string _standInState = "registered";  // what the game says of the stand-ins it has ("error": it did not take them)
@@ -137,6 +138,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         lock (Asked) Asked.Clear();
         _answer = """{"outcome":"made","folder":"C:\\game\\kiln\\backups\\new-build\\1-missing-mods","ms":3.5}""";
         _copyRc = _itemDefineRc = _templatesRc = ContentNative.Ok;
+        _noStandIn = default;
         _standInRefusal = null;
         (_standInState, _bad) = ("registered", null);
         (_itemReads, _definitionsRevision) = (0, 1);
@@ -522,6 +524,22 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Empty(Defined);
         Assert.Contains(AllLines(), l => l.Contains("2 new item(s) recorded, all defined", StringComparison.Ordinal));
         NoCopy();
+    }
+
+    /// <summary>A pass of kiln.content looks at every definition there is: thousands of stand-ins one by one took minutes, so all
+    /// but the last say that another follows. Without the last, the ones before it must not wait for it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_stand_ins_of_a_world_whose_mods_are_gone_go_in_together(bool lastRefused)
+    {
+        Item[] items = [.. Enumerable.Range(0, 4).Select(i => new Item(Guid.Parse($"6666666{i}-1111-4111-8111-111111111111"), $"thing_{i}"))];
+        WorldWithItems(WorldA, 4, items);
+        if (lastRefused) _noStandIn = items[3].Guid;
+        StartServer(WorldA, 5);
+        string[] made = [.. Defined.Select(d => $"{(string?)d.Json["name"]} {(d.Json["placeholder"]!["more"] is null ? "now" : "waits")}")];
+        Assert.Equal(lastRefused ? ["thing_0 waits", "thing_1 waits", "thing_2 waits", "thing_2 now"]
+                                 : ["thing_0 waits", "thing_1 waits", "thing_2 waits", "thing_3 now"], made);
     }
 
     // ---- an item whose mod is here and which the world refuses (a wrong value in its pack) ----
@@ -2750,6 +2768,11 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     {
         var def = (JsonObject)JsonNode.Parse(json.ToString())!;
         Defines.Add(def);
+        if (_noStandIn != default && Guid.Parse((string)def["guid"]!) == _noStandIn)
+        {
+            Text("{\"error\":\"no such base\"}", report, cap, len);
+            return ContentNative.InvalidArgument;
+        }
         if (_itemDefineRc == ContentNative.Ok)
         {
             Defined.Add((Guid.Parse((string)def["guid"]!), _state, def));

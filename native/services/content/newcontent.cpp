@@ -9630,6 +9630,13 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
     if (kind != KILN_CONTENT_ITEMS && kind != KILN_CONTENT_RECIPES) return fail("only items and recipes can be added");
     json j = json::parse(text, nullptr, false, true);
     if (j.is_discarded() || !j.is_object()) return fail("the definition is not a JSON object");
+    // A stand-in's "more": the next one follows at once (MissingContent.cs). A pass looks at every definition there is, so the
+    // thousands of a world whose mods are gone go in together, with the last one. No part of the definition.
+    bool more = false;
+    if (const auto p = j.find("placeholder"); p != j.end() && p->is_object()) {
+        more = p->contains("more") && (*p)["more"] == json(true);
+        p->erase("more");
+    }
     auto d = std::make_shared<Def>();
     d->kind = kind;
     if (const auto rc = definition_fields(kind, j, d.get(), pack, fail); rc != KILN_OK) return rc;
@@ -9794,7 +9801,7 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
     }
     // On the active world's thread with its registries loaded: in now, so the caller (a pack, OnReady) can use it.
     const uintptr_t aw = active_world();
-    if (aw && g_api->on_world_thread(active_kind())) sync_world(active_kind(), aw);
+    if (aw && !more && g_api->on_world_thread(active_kind())) sync_world(active_kind(), aw);
     out["ok"] = true;
     {
         std::lock_guard lock(store_mutex());

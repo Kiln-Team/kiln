@@ -1820,7 +1820,8 @@ world file on disk (also after `kill -9`, Kiln.Saves' generations).
   valid), display name **`[Missing: <mod>:<item>]`** and a description that names the mod. It is inert: no recipes,
   no loot, drops or knowledge. Saved stacks of it survive in bags and chests. A recorded value that this start does not
   know, such as a perk the missing mod itself made, is left out (an Info line names it), not the placeholder. The stack
-  guard goes on with the first placeholder: a saved stack above its max stack size is not cut.
+  guard goes on with the first placeholder: a saved stack above its max stack size is not cut. Since 1.1.2 a world's placeholders go
+  into the registry together: one by one, those of a world that had 12,000 items took a server's start minutes.
 - **A world hosted in the game client** (single-player and co-op host). Kiln.Saves opens such a world's data only after the
   game has read it, too late for what lies in its chests (until 0.2.0-dev.33.29 the placeholders came only then, and those
   stacks could be lost). So a client also reads the record of every local world from its files
