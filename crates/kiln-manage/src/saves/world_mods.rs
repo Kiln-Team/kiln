@@ -16,7 +16,6 @@ use crate::game::GameInstall;
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
 use crate::paths::DataDirs;
-use crate::profile::Profile;
 use crate::steam::SteamRoot;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,10 +37,6 @@ pub struct WorldNeeds {
     pub file: String,
     /// Switched off in the profile, in the Library, and with things of theirs in this world. Never empty.
     pub mods: Vec<NeededMod>,
-    /// The other switched-off mods these need to load, as `kiln/<id>` or `native/<id>`: switched on without them they would
-    /// stay out of the game, and their things with them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub also: Vec<String>,
 }
 
 /// A .NET mod: Kiln records no other kind by its id.
@@ -118,30 +113,6 @@ fn standing(input: &mut (impl Read + Seek), size: u64) -> Option<BTreeSet<String
     Some(out)
 }
 
-/// The switched-off mods of `profile` that the mods `ids` need to load, and what those need ([`WorldNeeds::also`]).
-fn needed_too(dirs: &DataDirs, profile: &Profile, ids: &BTreeSet<&String>) -> Vec<String> {
-    let all = || [ModKind::Kiln, ModKind::Native].into_iter().flat_map(|kind| profile.mods.list(kind).iter().map(move |m| (kind, m)));
-    let mut out: Vec<String> = Vec::new();
-    let mut open: Vec<_> = all().filter(|(kind, m)| *kind == ModKind::Kiln && ids.contains(&m.id)).collect();
-    while let Some((kind, m)) = open.pop() {
-        let r = LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
-        let Ok(folder) = crate::library::path_of(dirs, &r) else { continue };
-        for id in crate::profile::required_ids(kind, &folder) {
-            if ids.contains(&id) || all().any(|(_, m)| m.enabled && m.id == id) {
-                continue;
-            }
-            for (kind, m) in all().filter(|(_, m)| m.id == id) {
-                let key = format!("{}/{id}", kind.as_str());
-                if !out.contains(&key) {
-                    out.push(key);
-                    open.push((kind, m));
-                }
-            }
-        }
-    }
-    out
-}
-
 /// The worlds of this game that have things in them from a mod `profile_id` has switched off.
 pub fn switched_off(dirs: &DataDirs, install: &GameInstall, roots: &[SteamRoot], profile_id: &str) -> Result<Vec<WorldNeeds>> {
     let profile = crate::profile::get(dirs, profile_id)?;
@@ -174,7 +145,6 @@ pub fn switched_off(dirs: &DataDirs, install: &GameInstall, roots: &[SteamRoot],
                 world: save.world,
                 name: world_name(path),
                 file: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-                also: needed_too(dirs, &profile, &ids),
                 mods: ids.into_iter().map(|id| NeededMod { id: id.clone(), name: off[id].clone() }).collect(),
             });
         }
@@ -223,7 +193,7 @@ mod tests {
     }
 
     impl Fx {
-        /// A game and a profile with "More Chairs" (needs "Wood", which needs "Tools") and "Lamps" (would like "Glow"), all on.
+        /// A game and a profile with two mods, "More Chairs" and "Lamps", both on.
         fn new(tag: &str) -> Self {
             let root = std::env::temp_dir().join(format!("kiln-world-mods-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
@@ -235,11 +205,10 @@ mod tests {
             std::fs::create_dir_all(&install.path).unwrap();
             let dirs = DataDirs::at(root.join("data"));
             let mut profile = crate::profile::create(&dirs, "Mine", None).unwrap();
-            for (id, name, needs) in [("tester.chairs", "More Chairs", r#""tester.wood":"*""#), ("tester.lamps", "Lamps", r#""tester.glow":{"version":"*","optional":true}"#),
-                                      ("tester.wood", "Wood", r#""tester.tools":"*""#), ("tester.tools", "Tools", ""), ("tester.glow", "Glow", "")] {
+            for (id, name) in [("tester.chairs", "More Chairs"), ("tester.lamps", "Lamps")] {
                 let src = root.join("src").join(id);
                 put(src.join("kiln.mod.json"), format!(
-                    r#"{{"id":"{id}","name":"{name}","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","side":"both","dependencies":{{{needs}}}}}"#));
+                    r#"{{"id":"{id}","name":"{name}","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","side":"both"}}"#));
                 put(src.join("M.dll"), id);
                 let r = crate::library::import(&dirs, &[src], &mut crate::task::NoProgress).unwrap().imported.remove(0);
                 profile.mods.kiln.push(ProfileMod { id: r.id, version: r.version, hash: r.hash, enabled: true });
@@ -293,32 +262,13 @@ mod tests {
         f.switch("tester.chairs", false);
         let needs = f.ask();
         assert_eq!(needs, [WorldNeeds { world: WORLD.into(), name: Some("Embervale".into()), file: "world0.ksd".into(),
-            mods: vec![NeededMod { id: "tester.chairs".into(), name: "More Chairs".into() }], also: vec![] }]);
+            mods: vec![NeededMod { id: "tester.chairs".into(), name: "More Chairs".into() }] }]);
 
         // in the game at that save, but nothing of it was ever placed: not needed
         f.world(7, &[LAMP]);
         assert_eq!(f.ask(), []);
         f.switch("tester.lamps", false);
         assert_eq!(f.ask()[0].mods, [NeededMod { id: "tester.lamps".into(), name: "Lamps".into() }]);
-    }
-
-    #[test]
-    fn what_a_needed_mod_needs_itself_is_switched_on_with_it_and_nothing_else() {
-        let f = Fx::new("needs");
-        f.world(7, &[LAMP, CHAIR]);
-        f.record(7);
-        for id in ["tester.chairs", "tester.wood", "tester.tools", "tester.glow"] {
-            f.switch(id, false);
-        }
-        assert_eq!(f.ask()[0].mods.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["tester.chairs"]);
-        assert_eq!(f.ask()[0].also, ["kiln/tester.wood", "kiln/tester.tools"]);
-        // one that is on already is left alone, with what it needs
-        f.switch("tester.wood", true);
-        assert!(f.ask()[0].also.is_empty());
-        // one that only likes another to be there does not need it
-        f.switch("tester.chairs", true);
-        f.switch("tester.lamps", false);
-        assert_eq!((f.ask()[0].mods[0].id.as_str(), f.ask()[0].also.len()), ("tester.lamps", 0));
     }
 
     #[test]

@@ -10,7 +10,7 @@ import * as api from "../api/commands";
 import type { LibraryRef, ModKind, Profile, ProfileSummary, SettingsRemoval } from "../api/commands";
 import { useProfiles } from "../api/hooks";
 import { NOT_RUNNING_KINDS } from "../api/kinds";
-import { activeVersionForRow, hasCompanionOptOut, names, rowLabel, sameNameCounterparts, setCompanionOptOut, type CompanionPair, type ModRow } from "./mods";
+import { engineOf, hasCompanionOptOut, modIds, names, needsOf, rowLabel, sameNameCounterparts, setCompanionOptOut, type CompanionPair, type ModRow } from "./mods";
 import { forgetSelected } from "./selection";
 import { currentLocale, t } from "../i18n";
 
@@ -161,18 +161,6 @@ export function removalSameNameNote(
     : t("companions.removeSameNameMany", { count: others.length, others: otherLabels });
 }
 
-/** The ids a mod can't do without, as the manifest of the copy its row uses says: Kiln's `dependencies`, a plain DLL's
- *  `requires`, EMF's `depends`. An optional one is no need. Other engines' mods name none. */
-function needsOf(row: ModRow): Set<string> {
-  const manifest = activeVersionForRow(row)?.manifest as Record<string, unknown> | null | undefined;
-  const raw = row.kind === "kiln" ? manifest?.dependencies : row.kind === "native" ? manifest?.requires : row.kind === "emf" ? manifest?.depends ?? manifest?.dependencies : null;
-  if (!raw || typeof raw !== "object") return new Set();
-  const all: [unknown, unknown][] = Array.isArray(raw) ? raw.map((x) => (typeof x === "string" ? [x, null] : [(x as { id?: unknown } | null)?.id, x])) : Object.entries(raw);
-  return new Set(all.flatMap(([id, spec]) => (typeof id === "string" && (spec as { optional?: unknown } | null)?.optional !== true ? [id.toLowerCase()] : [])));
-}
-/** Mods name the ones they need by id, among their own kind: a Kiln mod's may be a plain DLL. */
-const engineOf = (r: ModRow) => (r.kind === "kiln" || r.kind === "native" ? "kiln" : r.kind === "emf" ? "emf" : null);
-
 /** The mods of the profile that need one of `removing` and stay behind without it, named before the removal; it forbids
  *  nothing. Declared companions have their own sentence (`coveredPairs`). `keepsCopy`: the mod itself stays usable. */
 export function removalNeededNote(
@@ -188,7 +176,7 @@ export function removalNeededNote(
   const needing = allRows.filter((row) => {
     if (!row.entry || quiet.has(row.key)) return false;
     const needs = needsOf(row);
-    const hits = removing.filter((r) => engineOf(r) === engineOf(row) && [r.id, activeVersionForRow(r)?.manifestId].some((id) => !!id && needs.has(id.toLowerCase())));
+    const hits = removing.filter((r) => engineOf(r) === engineOf(row) && modIds(r).some((id) => needs.has(id)));
     hits.forEach((r) => needed.add(r));
     return hits.length > 0;
   });

@@ -1137,15 +1137,6 @@ pub fn delete(dirs: &DataDirs, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// The ids of the mods the one in `folder` (a Kiln mod or a plain DLL) needs to load, as its manifest says.
-pub(crate) fn required_ids(kind: ModKind, folder: &Path) -> Vec<String> {
-    let manifest = match kind {
-        ModKind::Kiln => crate::manifest::read_kiln(folder).ok(),
-        _ => crate::manifest::read_native(folder).ok().map(|n| native_as_manifest(&n)),
-    };
-    manifest.into_iter().flat_map(|m| m.dependencies).filter(|d| !d.optional).map(|d| d.id).collect()
-}
-
 /// The names of the mods of profile `id` that need `r` to load, as the manifests of the copies it uses say: for a question
 /// about removing `r`. Kiln mods and plain DLLs name the ones they need by id, whichever of the two they are.
 pub fn needed_by(dirs: &DataDirs, id: &str, r: &LibraryRef) -> Result<Vec<String>> {
@@ -1156,7 +1147,11 @@ pub fn needed_by(dirs: &DataDirs, id: &str, r: &LibraryRef) -> Result<Vec<String
         for m in p.mods.list(kind).iter().filter(|m| m.id != r.id) {
             let entry = LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
             let Ok(folder) = crate::library::path_of(dirs, &entry) else { continue };
-            if required_ids(kind, &folder).contains(&r.id) {
+            let manifest = match kind {
+                ModKind::Kiln => crate::manifest::read_kiln(&folder).ok(),
+                _ => crate::manifest::read_native(&folder).ok().map(|n| native_as_manifest(&n)),
+            };
+            if manifest.is_some_and(|x| x.dependencies.iter().any(|d| !d.optional && d.id == r.id)) {
                 out.push(crate::library::record(dirs, &entry).ok().and_then(|x| x.name).unwrap_or(entry.id));
             }
         }

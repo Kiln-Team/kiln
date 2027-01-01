@@ -3003,6 +3003,7 @@
       "openFilesFailed": "Не удалось открыть файлы",
       "libraryRefused": "Библиотека не приняла {name}",
       "isOn": "{name} включён",
+      "alsoOn": "Также включено: {mods}",
       "writtenToGame": "Записано в игру.",
       "addFailed": "Не удалось добавить {name}",
       "loadDropins": "Загрузить моды {kind} из папки игры",

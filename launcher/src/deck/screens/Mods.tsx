@@ -29,7 +29,7 @@ import { modUpdatesQueryOptions, noticeable, openUpdatePage, statusOf } from "..
 import { useNewLook } from "../../shell/newLook";
 import { hiddenClashCount } from "../../shell/foreignClash";
 import {
-  bulkPlan, companionIssueNote, crossEngineNames, displayRows, duplicateDetails, duplicateRemovalNote, filterRows, rowLabel, sideCounts,
+  alsoOnLine, bulkPlan, companionIssueNote, crossEngineNames, displayRows, duplicateDetails, duplicateRemovalNote, filterRows, rowLabel, sideCounts,
   sideNow as sideAsShown, sidesOf, switchOffCompanionMessage, type ModRow, type RowSide,
 } from "../../shell/mods";
 import { extractModDetails, safeExternalUrl } from "../../pages/mods/details";
@@ -194,7 +194,7 @@ export default function Mods() {
     // It opens the notice dialog instead, straight from the R2 menu the player just used: OK first, primary and focused
     // (A or B closes it, as the menu would), the skipped mods' reason readable, and Undo last, quiet. Undo puts each mod
     // back as it was, which switching the selection the other way cannot.
-    toast.ok(on ? t("deck.mods.switchedOn", { count: n }) : t("deck.mods.switchedOff", { count: n }), skipped,
+    toast.ok(on ? t("deck.mods.switchedOn", { count: n }) : t("deck.mods.switchedOff", { count: n }), [alsoOnLine(plan), skipped].filter(Boolean).join(" · ") || undefined,
       { ms: 0, actions: [undoButton(undoAction)] });
   };
   const selOn = bulkPlan(picked, true, mods.profile);

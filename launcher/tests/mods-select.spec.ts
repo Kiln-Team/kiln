@@ -388,3 +388,82 @@ test("Escape and Ctrl+A in an open row menu, the filter or a dialog leave the se
   await page.keyboard.press("Escape");
   await expect.poll(() => checked(page)).toEqual([]);
 });
+
+// (1.1.2) More Hotbars needs New Items: switched on alone it would stay out of the game
+const hotbars = async (page: Page) => (await profileMods(page)).kiln.filter((m) => m.enabled && ["more-hotbars", "new-items"].includes(m.id)).map((m) => m.id).sort();
+const bothOff = async (page: Page) => page.evaluate(async () => {
+  const m = (await import("/src/api/commands.ts")) as unknown as { profileGet: (id: string) => Promise<{ mods: Mods }>; profileSave: (p: unknown) => Promise<unknown> };
+  const p = await m.profileGet("ember-run");
+  for (const x of p.mods.kiln) if (["more-hotbars", "new-items"].includes(x.id)) x.enabled = false;
+  await m.profileSave(p);
+});
+
+test("a mod that goes on takes the switched-off one it needs with it, and a line says which: its own switch, and a selection with Undo", async ({ page }) => {
+  await desktop(page);
+  const sw = (name: string) => row(page, name).getByRole("switch", { name });
+  for (const n of ["New Items", "More Hotbars"]) { await sw(n).click(); await expect(sw(n)).toHaveAttribute("aria-checked", "false"); }
+  await expect.poll(() => hotbars(page)).toEqual([]);
+  const told = page.locator(".k-toast").filter({ hasText: "Also switched on" });
+  await expect(told).toHaveCount(0);
+  await sw("More Hotbars").click();
+  await expect(told).toHaveText(/^Also switched on: New Items/);
+  await expect(told).toHaveCount(1);
+  await shot(page, "desktop-also-on");
+  await expect(sw("New Items")).toHaveAttribute("aria-checked", "true");
+  await expect.poll(() => hotbars(page)).toEqual(["more-hotbars", "new-items"]);
+  // the needed one is there: nothing more to say
+  await sw("More Hotbars").click();
+  await expect.poll(() => hotbars(page)).toEqual(["new-items"]);
+  await expect(told).toHaveCount(0, { timeout: 20_000 }); // (the line goes by itself)
+  await sw("More Hotbars").click();
+  await expect.poll(() => hotbars(page)).toEqual(["more-hotbars", "new-items"]);
+  await expect(told).toHaveCount(0);
+
+  for (const n of ["New Items", "More Hotbars"]) { await sw(n).click(); await expect(sw(n)).toHaveAttribute("aria-checked", "false"); }
+  await box(page, "More Hotbars").click();
+  await box(page, "Big Stacks").click();
+  await selbar(page).getByRole("button", { name: "Switch on" }).click();
+  const done = page.locator(".k-hero .k-mods-undo");
+  await expect(done).toContainText("Switched 2 mods on");
+  await expect(done).toContainText("Also switched on: New Items");
+  await shot(page, "desktop-also-on-selected");
+  await expect.poll(() => hotbars(page)).toEqual(["more-hotbars", "new-items"]);
+  await expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
+  await done.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => hotbars(page)).toEqual([]);
+});
+
+test("the Deck: a mod that goes on takes the switched-off one it needs with it, and a line says which", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const pad = async (button: string) => {
+    for (const pressed of [true, false]) await page.evaluate(([b, p]) => (window as unknown as Mock).__kilnMock.emit("kiln://gamepad", { kind: "button", button: b, pressed: p, repeat: false, device: "event9" }), [button, pressed] as const);
+  };
+  const open = async () => {
+    await page.goto("/?deck=steamdeck#/");
+    await page.locator(".k-splash").waitFor({ state: "detached" });
+    await bothOff(page);
+    await page.evaluate(() => { location.hash = "/deck/mods"; });
+    await expect(page.getByText(/10 mods on, 17 off/)).toBeVisible({ timeout: 10_000 });
+    const r = page.locator('[data-deck-id="mod-kiln-more-hotbars"]');
+    await r.focus();
+    return r;
+  };
+  const r = await open();
+  await r.click();
+  await expect(page.locator(".deck-toasts")).toContainText("Also switched on: New Items");
+  await shot(page, "deck-also-on");
+  await expect.poll(() => hotbars(page)).toEqual(["more-hotbars", "new-items"]);
+
+  await page.reload();
+  await (await open()).focus();
+  await pad("lt");
+  await pad("rt");
+  const menu = page.locator('[data-deck-dialog="selected"]');
+  await menu.locator('[data-deck-id="sel-on"]').focus();
+  await pad("a");
+  const notice = page.locator('[data-deck-dialog="notice"]');
+  await expect(notice).toContainText("Switched 1 mod on");
+  await expect(notice).toContainText("Also switched on: New Items");
+  await shot(page, "deck-also-on-selected");
+  await expect.poll(() => hotbars(page)).toEqual(["more-hotbars", "new-items"]);
+});

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { LibraryEntry, Profile, WorldNeeds } from "../src/api/commands";
 import type { PlayedStore } from "../src/shell/sfiWarnings";
-import { askAgain, neededMods, quietWorld, quietWorlds, switchedOn } from "../src/shell/worldMods";
+import { alsoNeeded, askAgain, neededMods, quietWorld, quietWorlds, switchedOn } from "../src/shell/worldMods";
 
 const store = (text: string | null = null): PlayedStore & { text: string | null } => ({
   text, getItem() { return this.text; }, setItem(_, v) { this.text = v; },
@@ -38,8 +38,13 @@ test("switching on takes the mod's settings part along, as the Mods page does, u
 
 test("the mods a needed one needs to load go on with it, and no other", () => {
   const m = (id: string) => ({ id, version: "1.0.0", hash: id, enabled: false });
-  const profile = { id: "p", mods: { kiln: [m("chairs"), m("wood"), m("other")], native: [m("tools"), m("wood")] } } as unknown as Profile;
-  const p = switchedOn(profile, [{ ...world("a", "chairs"), also: ["kiln/wood", "native/tools"] }], []);
-  expect(p.mods.kiln.map((x) => x.enabled)).toEqual([true, true, false]);
+  const entry = (kind: string, id: string, manifest: object | null = null) => ({ kind, id, name: id.toUpperCase(), versions: [{ version: "1.0.0", hash: id, manifest }] });
+  const library = [entry("kiln", "chairs", { dependencies: { wood: "*", tools: "*" } }), entry("kiln", "wood", { dependencies: { nails: "*" } }), entry("kiln", "nails"),
+    entry("kiln", "other"), entry("native", "tools"), entry("native", "more")] as unknown as LibraryEntry[];
+  const profile = { id: "p", mods: { kiln: [m("chairs"), m("wood"), m("other")], native: [m("tools"), m("more")] } } as unknown as Profile; // (nails: only in the Library)
+  expect(alsoNeeded(profile, [world("a", "chairs")], library).map((r) => r.name)).toEqual(["WOOD", "TOOLS", "NAILS"]);
+  const p = switchedOn(profile, [world("a", "chairs")], library);
+  expect(p.mods.kiln.map((x) => [x.id, x.enabled])).toEqual([["chairs", true], ["wood", true], ["other", false], ["nails", true]]);
   expect(p.mods.native!.map((x) => x.enabled)).toEqual([true, false]);
+  expect(profile.mods.kiln.map((x) => x.enabled)).toEqual([false, false, false]); // the profile it was given is left as it is
 });

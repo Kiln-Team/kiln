@@ -2873,6 +2873,7 @@
       "openFilesFailed": "Could not open files",
       "libraryRefused": "The Library did not take {name}",
       "isOn": "{name} is on",
+      "alsoOn": "Also switched on: {mods}",
       "writtenToGame": "Written to the game.",
       "addFailed": "Could not add {name}",
       "loadDropins": "Load the game-folder {kind} mods",

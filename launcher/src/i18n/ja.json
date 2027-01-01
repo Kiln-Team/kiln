@@ -2854,6 +2854,7 @@
       "openFilesFailed": "ファイルを開けませんでした",
       "libraryRefused": "ライブラリは {name} を受け付けませんでした",
       "isOn": "{name} はオンです",
+      "alsoOn": "一緒にオンにしたモッド: {mods}",
       "writtenToGame": "ゲームに書き込みました。",
       "addFailed": "{name} を追加できませんでした",
       "loadDropins": "ゲームフォルダーの {kind} モッドを読み込む",

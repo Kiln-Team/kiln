@@ -2854,6 +2854,7 @@
       "openFilesFailed": "파일을 열 수 없습니다",
       "libraryRefused": "{name}을(를) 라이브러리에 추가하지 못했습니다",
       "isOn": "{name} 켜짐",
+      "alsoOn": "함께 켠 모드: {mods}",
       "writtenToGame": "게임에 기록했습니다.",
       "addFailed": "{name}을(를) 추가할 수 없습니다",
       "loadDropins": "게임 폴더의 {kind} 모드 불러오기",

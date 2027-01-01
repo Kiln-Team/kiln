@@ -73,9 +73,9 @@ asks once before the game starts (`shell/worldMods.ts`, `saves_world_needs`): th
   world that was last saved without Kiln, or by a Kiln that noted nothing yet, is never spoken of. Neither is a mod that
   is no longer in the Library, or one that changes the world without placing things in it.
 - **Switch on and play** switches the mods on in the profile, each with its settings part, as the Mods page does, and
-  with the switched-off mods they need to load. Nothing else changes. What they need first (files to prepare) is done
-  before the game starts. When they can't be switched on, the launcher says why and the game doesn't start; the next Play
-  asks again.
+  with the switched-off mods they need to load. Nothing else changes. What they need first
+  (files to prepare) is done before the game starts. When they can't be switched on, the launcher says why and the game
+  doesn't start; the next Play asks again.
 - **Play anyway** starts the game as it is and changes nothing. With **Don't ask again for this world** ticked, that
   world is left out from then on, on this PC. The Saves page says how many worlds that is, and **Ask again** there takes
   it back for all of them.
@@ -256,9 +256,11 @@ text is about Kiln's own kind it says "Kiln mods".
   the row's name and the list at its full width again. The Deck's Mods screen has no such panel, and the server page's
   Library pane has its own selected-mod pane ([servers.md](servers.md)).
 - **On** means in the loaded profile and enabled. Switching on a mod the profile lacks adds the Library's newest
-  version, enabled; switching off keeps the entry, disabled, so its version, order and settings stay. Edits go through
-  the profile's save queue (`pages/profiles/useProfileEdit.ts`), and `profile_save` writes the game's profile.json again
-  where the profile is loaded (not while the game runs: then at the next Play).
+  version, enabled; switching off keeps the entry, disabled, so its version, order and settings stay. The mods it needs
+  that are in the Library and switched off go on with it, by the row's switch and for the selection, and one line names
+  them (since 1.1.2, `neededToo` in `shell/mods.ts`). Edits go through the profile's save queue
+  (`pages/profiles/useProfileEdit.ts`), and `profile_save` writes the game's profile.json again where the profile is
+  loaded (not while the game runs: then at the next Play).
 - **A game-folder mod** has no switch (nothing per mod could honour one): its state ("Loads from the game folder",
   "Does not load", "A copy is in your list", "Can't run", the reason on hover) and its fix: "Load them" (the profile's
   drop-in folder of that kind) or "Add it" (`found_add`: into the Library and the profile, on).

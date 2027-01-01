@@ -2779,6 +2779,7 @@
       "openFilesFailed": "Impossible d'ouvrir les fichiers",
       "libraryRefused": "La Bibliothèque n'a pas accepté {name}",
       "isOn": "{name} est activé",
+      "alsoOn": "Autres mods activés : {mods}",
       "writtenToGame": "Écrit dans le jeu.",
       "addFailed": "Impossible d'ajouter {name}",
       "loadDropins": "Charger les mods {kind} du dossier du jeu",

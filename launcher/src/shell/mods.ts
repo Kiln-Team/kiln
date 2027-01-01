@@ -987,6 +987,8 @@ export interface BulkPlan {
   left: { name: string; why: string }[];
   /** Companion opt-out updates (e.g. preserving an explicit opt-out when switching a paired mod off). */
   optOuts?: OptOutChange[];
+  /** The mods that go on only because one of these needs them, by name ([`withNeeded`]). */
+  also?: string[];
 }
 
 /** Updates `profile.companionOptOuts` for a single companion key without duplicates (normalized to lowercase). */
@@ -1094,6 +1096,55 @@ export function bulkPlan(rows: ModRow[], on: boolean, profile?: Pick<Profile, "c
   if (optOuts.length) plan.optOuts = optOuts;
   return plan;
 }
+
+/** The ids a mod can't do without, as the manifest of the copy its row uses says: Kiln's `dependencies`, a plain DLL's
+ *  `requires`, EMF's `depends`. An optional one is no need. Other engines' mods name none. */
+export function needsOf(row: ModRow): Set<string> {
+  const manifest = activeVersionForRow(row)?.manifest as Record<string, unknown> | null | undefined;
+  const raw = row.kind === "kiln" ? manifest?.dependencies : row.kind === "native" ? manifest?.requires : row.kind === "emf" ? manifest?.depends ?? manifest?.dependencies : null;
+  if (!raw || typeof raw !== "object") return new Set();
+  const all: [unknown, unknown][] = Array.isArray(raw) ? raw.map((x) => (typeof x === "string" ? [x, null] : [(x as { id?: unknown } | null)?.id, x])) : Object.entries(raw);
+  return new Set(all.flatMap(([id, spec]) => (typeof id === "string" && (spec as { optional?: unknown } | null)?.optional !== true ? [id.toLowerCase()] : [])));
+}
+/** Mods name the ones they need by id, among their own kind: a Kiln mod's may be a plain DLL. */
+export const engineOf = (r: ModRow) => (r.kind === "kiln" || r.kind === "native" ? "kiln" : r.kind === "emf" ? "emf" : null);
+/** What the manifest of another mod can call this one by. */
+export const modIds = (r: ModRow) => [r.id, activeVersionForRow(r)?.manifestId].flatMap((id) => (id ? [id.toLowerCase()] : []));
+
+/** The switched-off mods `picked` need to load, and what those need (since 1.1.2): switched on without them they would
+ *  stay out of the game. Only what is in the Library; a need that is on already, or that loads from the game folder, is
+ *  met. The Mods page's switches ([`withNeeded`]) and Play's question about a world (./worldMods.ts) both ask here. */
+export function neededToo(picked: readonly ModRow[], rows: readonly ModRow[]): ModRow[] {
+  const going = [...picked];
+  const keys = new Set(going.map((r) => r.key));
+  for (const row of going) { // (it grows while it is read)
+    for (const id of needsOf(row)) {
+      const hits = rows.filter((r) => engineOf(r) === engineOf(row) && modIds(r).includes(id));
+      if (hits.some((r) => r.on || r.found?.state === "loads" || keys.has(r.key))) continue;
+      for (const r of hits.filter((x) => !!x.lib)) { keys.add(r.key); going.push(r); }
+    }
+  }
+  return going.slice(picked.length);
+}
+
+/** `plan` switches mods on: with the mods those need ([`neededToo`]) in the same edit, named in `also`. */
+export function withNeeded(plan: BulkPlan, rows: readonly ModRow[], profile?: Pick<Profile, "companionOptOuts"> | null): BulkPlan {
+  const after = new Map(plan.change.map((c) => [changeKey(c), c.after]));
+  const needed = neededToo(rows.filter((r) => after.has(r.key)).map((r) => ({ ...r, entry: after.get(r.key)! })), rows);
+  const more = bulkPlan(needed, true, profile);
+  const change = more.change.filter((c) => !after.has(changeKey(c)));
+  if (!change.length) return plan;
+  const on = new Set(change.map(changeKey));
+  return {
+    ...plan,
+    change: [...plan.change, ...change.map((c) => ({ ...c, companion: true }))],
+    optOuts: [...(plan.optOuts ?? []), ...(more.optOuts ?? [])],
+    also: needed.filter((r) => on.has(r.key)).map((r) => r.name),
+  };
+}
+
+/** The line that names the mods `plan` switches on only because another needs them. */
+export const alsoOnLine = (plan: BulkPlan) => (plan.also ? t("mods.list.alsoOn", { mods: plan.also.join(", ") }) : undefined);
 
 /** Applies the plan to the profile (the queue's newest copy): an entry keeps its version and settings and only
  *  switches; a new one goes in. */

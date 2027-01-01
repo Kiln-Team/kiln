@@ -3005,6 +3005,7 @@
       "openFilesFailed": "Nie udało się otworzyć plików",
       "libraryRefused": "Biblioteka nie przyjęła {name}",
       "isOn": "{name} jest włączony",
+      "alsoOn": "Włączono też: {mods}",
       "writtenToGame": "Zapisano do gry.",
       "addFailed": "Nie udało się dodać {name}",
       "loadDropins": "Wczytaj mody {kind} z folderu gry",

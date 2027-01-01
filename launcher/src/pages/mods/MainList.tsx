@@ -36,7 +36,7 @@ import { useAddMods } from "../../shell/drop";
 import { changedFilesLabel, takeOver } from "../../shell/libraryChanged";
 import { MOD_FILE_FILTERS, modFileWords } from "../../shell/modFiles";
 import {
-  bulkPlan, changeKey, companionIssueNote, crossEngineNames, displayRows, duplicateRemovalNote, engineIdLabel, filterRows,
+  alsoOnLine, bulkPlan, changeKey, companionIssueNote, crossEngineNames, displayRows, duplicateRemovalNote, engineIdLabel, filterRows,
   isCrossEngineSameName, kindsOf, modSetsOf, restorePlan, rowBaseLabel, rowKind, rowLabel, rowSide as modRowSide, sideCounts,
   sideNow as sideAsShown, sidesOf, switchOffCompanionMessage, type BulkPlan, type ModRow, type RowSide,
 } from "../../shell/mods";
@@ -426,7 +426,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
         warn: true, persist: true, baseDetail: left, companionPairs: companionWatchPairs(leftBehind),
       });
     } else {
-      offerUndo(undo, on ? t("mods.list.switchedOn", { count: n }) : t("mods.list.switchedOff", { count: n }), left);
+      offerUndo(undo, on ? t("mods.list.switchedOn", { count: n }) : t("mods.list.switchedOff", { count: n }), [alsoOnLine(plan), left].filter(Boolean).join(" · ") || undefined);
     }
   };
   const setAll = (on: boolean) => switchRows(shown, on, filtered ? "shown" : "all");

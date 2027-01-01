@@ -2814,6 +2814,7 @@
       "openFilesFailed": "无法打开文件",
       "libraryRefused": "未能将 {name} 加入模组库",
       "isOn": "{name} 已启用",
+      "alsoOn": "同时启用：{mods}",
       "writtenToGame": "已写入游戏目录。",
       "addFailed": "未能添加 {name}",
       "loadDropins": "加载游戏目录中的 {kind} 模组",

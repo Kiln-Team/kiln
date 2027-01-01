@@ -9,7 +9,7 @@ import type { LaunchRequest, Profile, ProfileId, WorldNeeds } from "../api/comma
 import { qk } from "../api/hooks";
 import { t } from "../i18n";
 import { toast } from "../ui";
-import { hasCompanionOptOut } from "./mods";
+import { applyBulk, buildRows, bulkPlan, hasCompanionOptOut, neededToo, type ModRow } from "./mods";
 import { askWorldMods, canceledStart, pageStore, within, type PlayedStore } from "./sfiWarnings";
 
 /** How long a start waits at most for the answer (some small reads, and a world's file when a mod of it is off). */
@@ -41,17 +41,27 @@ export function askAgain(store: PlayedStore = pageStore): void {
 export const neededMods = (worlds: readonly WorldNeeds[]) =>
   [...new Map(worlds.flatMap((w) => w.mods).map((m) => [m.id, m])).values()];
 
+/** The switched-off mods these worlds' mods need to load: the Mods page's own answer (neededToo). */
+export function alsoNeeded(profile: Profile, worlds: readonly WorldNeeds[], library: readonly api.LibraryEntry[]): ModRow[] {
+  const rows = buildRows({ library: [...library], profile, preview: null, found: [], launch: null, retained: [], xhlHost: null });
+  const ids = new Set(neededMods(worlds).map((m) => `kiln/${m.id}`));
+  return neededToo(rows.filter((r) => r.entry && ids.has(r.key)), rows);
+}
+
 /** `profile` with these worlds' mods on, with the mods those need to load, and with each its settings part that went off
  *  with it, as the Mods page's switch does. */
 export function switchedOn(profile: Profile, worlds: readonly WorldNeeds[], library: readonly api.LibraryEntry[]): Profile {
-  const on = new Set(worlds.flatMap((w) => [...w.mods.map((m) => `kiln/${m.id}`), ...(w.also ?? [])]));
+  const on = new Set(neededMods(worlds).map((m) => `kiln/${m.id}`));
   for (const m of profile.mods.kiln.filter((x) => on.has(`kiln/${x.id}`))) {
     const part = library.find((e) => e.kind === "kiln" && e.id === m.id)?.versions.find((v) => v.version === m.version && v.hash === m.hash)?.companion;
     if (part && !hasCompanionOptOut(profile.companionOptOuts, `${part.kind}/${part.id}`)) on.add(`${part.kind}/${part.id}`);
   }
   const mods = Object.fromEntries(Object.entries(profile.mods).map(([kind, list]) =>
     [kind, list?.map((m) => (on.has(`${kind}/${m.id}`) ? { ...m, enabled: true } : m))])) as Profile["mods"];
-  return { ...profile, mods };
+  const out = { ...profile, mods };
+  const more = bulkPlan(alsoNeeded(profile, worlds, library), true, profile);
+  applyBulk(out, more.change, more.optOuts);
+  return out;
 }
 
 async function switchOn(profileId: ProfileId, worlds: readonly WorldNeeds[], qc?: QueryClient): Promise<void> {

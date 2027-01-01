@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import type { LibraryEntry, ModKind, Profile, ProfileMod } from "../src/api/commands";
 import { emptyMods } from "../src/api/kinds";
-import { applyBulk, buildRows, bulkPlan, filterRows, keepModSet, MOD_SETS_KEPT, modSetsOf, restorePlan, revertBulk, type ModInputs } from "../src/shell/mods";
+import { applyBulk, buildRows, bulkPlan, filterRows, keepModSet, MOD_SETS_KEPT, modSetsOf, restorePlan, revertBulk, withNeeded, type ModInputs } from "../src/shell/mods";
 
 const hash = (s: string) => `kdh1:${s.padEnd(64, "0").slice(0, 64)}`;
 const lib = (kind: ModKind, id: string, versions = ["1.0.0"]): LibraryEntry => ({
@@ -143,4 +143,33 @@ test("the profile keeps the newest few sets; a mod that was on and is no longer 
   // a set another launcher wrote without a readable time is not offered
   p.modSets = [{ at: "", action: "off" }, { at: "2026-12-01T16:47:00Z", action: "warp" }];
   expect(modSetsOf(p).map((s) => s.action)).toEqual(["warp"]);
+});
+
+// (1.1.2) a mod that goes on takes the switched-off ones it needs to load with it; the line names them
+test("the mods a switched-on mod needs go on with it, theirs too, and Undo takes them all back", () => {
+  const needing = (kind: ModKind, id: string, manifest: object) => { const l = lib(kind, id); l.versions[0].manifest = manifest as never; return l; };
+  const library = [
+    needing("kiln", "chairs", { dependencies: { wood: ">=1.0", tools: "*", glow: { version: "*", optional: true }, gone: "*", ready: "*" } }),
+    needing("kiln", "wood", { dependencies: { nails: "*", chairs: "*" } }), // (a circle ends)
+    needing("native", "tools", { requires: [{ id: "iron" }] }),
+    needing("kiln", "ready", { dependencies: { asleep: "*" } }), // on already: left alone, with what it needs
+    lib("kiln", "nails"), lib("native", "iron"), lib("kiln", "glow"), lib("kiln", "asleep"), lib("emf", "wood"),
+  ];
+  const off = (id: string) => pm(id, false);
+  // nails is in the Library only; "gone" nowhere
+  const p = profile({ kiln: [off("chairs"), off("wood"), off("glow"), pm("ready"), off("asleep")], native: [off("tools"), off("iron")], emf: [off("wood")] });
+  const rows = buildRows(inputs({ library, profile: p }));
+  const plan = withNeeded(bulkPlan(rows.filter((r) => r.key === "kiln/chairs"), true, p), rows, p);
+  expect(plan.also).toEqual(["wood", "tools", "nails", "iron"]);
+  expect(plan.change.filter((c) => !c.companion).map((c) => c.after.id)).toEqual(["chairs"]); // what the count says
+  const next = clone(p);
+  applyBulk(next, plan.change, plan.optOuts);
+  const on = (x: Profile) => Object.entries(x.mods).flatMap(([k, l]) => (l ?? []).filter((m) => m.enabled).map((m) => `${k}/${m.id}`)).sort();
+  expect(on(next)).toEqual(["kiln/chairs", "kiln/nails", "kiln/ready", "kiln/wood", "native/iron", "native/tools"]);
+  revertBulk(next, plan.change, new Set(), plan.optOuts);
+  expect(on(next)).toEqual(["kiln/ready"]);
+
+  // nothing needed, or all of it picked as well: the plan as it was
+  const wanted = (...keys: string[]) => bulkPlan(rows.filter((r) => keys.includes(r.key)), true, p);
+  for (const own of [wanted("kiln/glow"), wanted("kiln/chairs", "kiln/wood", "kiln/nails", "native/tools", "native/iron")]) expect(withNeeded(own, rows, p)).toBe(own);
 });
