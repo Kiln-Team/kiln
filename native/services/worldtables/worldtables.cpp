@@ -183,18 +183,24 @@ void report_pool_caps(uint32_t reason,const std::string& text) {
 }
 
 // worldtables.material_orders (client): the build menu's Last Used and Favorites lists stay inside the game's 64 places (kiln#538).
+void report_material_orders(uint32_t reason, const std::string& text) {
+    if (!g_client) return;
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    if (!caps || caps->header.size < sizeof(KilnCapsApi)) return;
+    constexpr char name[] = "worldtables.material_orders";
+    caps->report(g_self, KilnStr{name, sizeof name - 1}, reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE, reason,
+                 KilnStr{text.data(), text.size()});
+}
 // At every start, whatever mods are there: a character keeps the ids of materials whose mod is gone.
 void arm_material_orders() {
     if (!g_client) return;
     std::string why;
-    const bool on = material_orders::arm(g_api, g_self, &why);
-    if (!on) WT_W("worldtables: %s: a 65th kind of wall, roof or terrain material in them stops the game", why.c_str());
-    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
-    if (!caps || caps->header.size < sizeof(KilnCapsApi)) return;
-    if (on) why = "a full Last Used list drops its oldest material, a full Favorites list takes no more";
-    constexpr char name[] = "worldtables.material_orders";
-    caps->report(g_self, KilnStr{name, sizeof name - 1}, on ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
-                 on ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING, KilnStr{why.data(), why.size()});
+    if (material_orders::arm(g_api, g_self, &why)) {
+        report_material_orders(KILN_CAP_REASON_NONE, "a full Last Used list drops its oldest material, a full Favorites list takes no more");
+        return;
+    }
+    WT_W("worldtables: %s: a 65th kind of wall, roof or terrain material in them stops the game", why.c_str());
+    report_material_orders(KILN_CAP_REASON_SYMBOL_MISSING, why);
 }
 
 // ---- scaled game shapes and their previews (K11) ---------------------------------------------------------------------
@@ -2522,6 +2528,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         g_off_reason = "off by kiln/config/worldtables.json";
         report_pool_caps(KILN_CAP_REASON_POLICY,g_off_reason);
         shape_rows_off(KILN_CAP_REASON_POLICY,g_off_reason);
+        report_material_orders(KILN_CAP_REASON_POLICY,g_off_reason);
         WT_I("worldtables: off by kiln/config/worldtables.json: the game's tables are untouched");
         return KILN_OK;
     }
@@ -2529,6 +2536,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         g_off_reason = "hooks disabled (safe idle)";
         report_pool_caps(KILN_CAP_REASON_POLICY,g_off_reason);
         shape_rows_off(KILN_CAP_REASON_POLICY,g_off_reason);
+        report_material_orders(KILN_CAP_REASON_POLICY,g_off_reason);
         WT_I("worldtables: hooks disabled (safe idle): the game's tables are untouched");
         return KILN_OK;
     }
