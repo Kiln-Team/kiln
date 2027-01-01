@@ -20,7 +20,7 @@ Forge equivalents: `LevelEvent.Save` â†’ `WorldSavingEvent`, `LevelEvent.Load` â
 | `WorldSavingEvent` | the game accepted a world save (autosave every 30 s, a player left, `Saves.Request`, `Saves.Backup`); before the game snapshots the world. For the shutdown save: right after `ServerStoppingEvent`, before mods unload | tick thread; normally inside the game's save request after Kiln waited for the world's jobs (= Post rules), `BeforeSnapshot` true | no | `Reason`, `Revision` (the world file's revision once written), `WorldId`, `WorldFile`, `BeforeSnapshot`, `Step` |
 | `WorldSavedEvent` | the world file is complete (or the write failed / a Kiln request timed out); since 0.2.0-dev.29.3 Kiln.Saves' confirmation of that generation may still be being written off the tick thread | tick thread, Pre of the next step | no | `Reason`, `Success`, `Revision`, `Duration`, `Result`, `TimedOut`, `WorldId`, `WorldFile` |
 | `WorldLoadedEvent` | the server finished loading the world save | tick thread, Pre | no | `WorldId`, `Revision`, `NewWorld`, `Data` (`DataMatch`), `WorldFile` |
-| `WorldSavingStoppedEvent` | once when Kiln can no longer save this world safely for the rest of the session | server tick thread | no | `Since` (UTC), `Reason`, `DisplayName`, `DisplayNameSource` |
+| `WorldSavingStoppedEvent` | once for each stop: Kiln can no longer save this world safely for the rest of the session, or a save isn't finished after three minutes (that stop can end, [below](#when-world-saving-stops)) | server tick thread | no | `Since` (UTC), `Reason`, `DisplayName`, `DisplayNameSource` |
 | `InstanceDataChangedEvent` | `Set` or a successful `Remove` (in-place edits of a `Get` live object are not intercepted; use `Set` to announce them) | tick thread, server only | no | `Item`, `Mod`, `Key`, `Removed` (false: set; true: removed) |
 | `InstanceDataRestoredEvent` | a saved record found its item after a load or a join, or a mod or admin claimed it onto an item (one per key) | tick thread | no | `Item`, `Mod`, `Key`, `Match` (`Exact`, `Moved`, `Claimed` since dev.27), `Detail` |
 | `InstanceDataParkedEvent` | a record waits: its holder was not found this session, the player left with the item, or no item of the holder fits it (one per mod) | tick thread | no | `Holder`, `Character`, `FlatSlot`, `Item`, `Mod`, `Keys`, `Reason` (`HolderAway`, `PlayerLeft`, `NoCandidate`), `Detail` |
@@ -43,7 +43,7 @@ its classes (module initializer).
 
 Listen with `Events.On<WorldSavingStoppedEvent>(e => Log.Warn(e.ToString()));`. A mod that starts later can read the same
 warning with `if (Saves.SavingStopped is { } stop) Log.Warn(stop.Reason);`. The read is null until a stop and clears
-for the next world. A failed save that the game can retry still has its usual `WorldSavedEvent` with `Success` false.
+for the next world, or when a save that took too long is finished after all. No event says that, so read it again before you act on an old stop. A failed save that the game can retry still has its usual `WorldSavedEvent` with `Success` false.
 
 **Stop playing and have the server restarted, or the game if you host the world yourself.** The last successful world file remains on disk. Anything done since
 that save will be lost. Kiln tells players in its own notice or, without it, in chat. Players who join hear it too.

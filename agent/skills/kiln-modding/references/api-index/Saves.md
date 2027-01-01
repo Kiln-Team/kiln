@@ -509,7 +509,7 @@ enum: Unknown, Autosave, Shutdown, PlayerLeft, Request, Backup
 - `static Request() -> Task<SaveResult>` — Asks the game to save the world now (its own save, the one the 30 s timer makes).
 - `static RestoreOnNextStart(string name) -> BackupInfo` — Stages a restore of backup `name` (its folder name or its given name, newest match) for the next server start...
 - `static SaveDirectory { get; } -> string?` — The server's save directory (enshrouded_server.json `saveDirectory`).
-- `static SavingStopped { get; } -> WorldSavingStoppedEvent?` `1.0.0` — The first permanent stop of world saving in this session, or null while no stop is known.
+- `static SavingStopped { get; } -> WorldSavingStoppedEvent?` `1.0.0` — The stop of world saving that holds now, or null while no stop is known.
 - `static SnapshotStagingAvailable { get; } -> bool` — The runtime restages WorldData after the request's final simulation and before the game's pending snapshot.
 - `static Status { get; } -> SaveStatus?` — Last save, interval, counters; null when unavailable.
 - `static WorldDataReady { get; } -> bool` — True when `WorldData`, `PlayerData`, `CharacterData` and `EntityData` read this world's data.
