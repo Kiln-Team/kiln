@@ -207,6 +207,35 @@ the client has the same code, a hosted world runs it.
   the change; one killed after 300 ms with the world after it.
 - Not looked at: a server killed in the moment the file itself is written, and what the game does with a world file that was cut off while it was written (the `backup/` copy).
 
+## Different templates in one save (server 27410843 / client 27410447)
+Read for a world in which more than 8,192 different templates stand (`saves.many_templates`, `native/services/saves/save_templates.{h,cpp}`, since 1.1.2).
+Names are sigdb's (`sigdb/symbols/server.d/save-templates.json`), signatures checked on 11 builds (26430253 to 27410843, both programs; the two oldest
+have 14 families instead of 15 and the layout's fields 16 bytes lower). Server addresses, the client's in brackets.
+- **The map of the numbers [dis].** A save gives each template it meets a number: `saves/TemplateNumber` `0x6f77a0` [`0xded9c0`] `(tables, GUID*)`. The tables are
+  made for each save (`0x91eaf0` [`0x1296680`]): a list of GUIDs that can grow, and at `+0x28` a map from a GUID to its u16 number with 16,384 slots,
+  a limit of 8,192 (`+0x50`, the count behind it) and no allocator to grow with (its first word is 0). `saves/TemplateSlot` `0x714a20` [`0x2a3af0`] looks a GUID
+  up; for a new one in a full map it asks `saves/GrowTemplateMap` `0x73f040` [`0x2a4e10`], which says no without an allocator. The slot is then the slot count,
+  the value's address becomes 0, and `0x6f7864` reads it: the game ends on its save thread. The world file is not open yet (`0x7333c0`: the tables, the records
+  of all families `0x702c50`, then the file), so it stays what the last save made it.
+- **What counts.** Every thing the save holds goes through that map, all families and all bases, so the number is the different templates of the whole world that
+  are saved: not those in the world's list, and not how many things stand there.
+- **The file [dis].** It has up to 16 entity containers (`"S2BH"`, then zstd), each with its own table: a u16 count, then the GUIDs; a record names a template by its place
+  in that table. `saves/LayOutContainers` `0x715020` [`0xe16ed0`] sorts the records into groups (one family in one 128 m cube, 0x28 bytes each) and gives the groups
+  containers in order: a new one when the estimated sizes pass 1 MiB (`saves/ContainerChoice` `0x7164c4` [`0xe18374`]), and past 16 the save fails with
+  `[g38save2] Block overflow` before the file is opened. It never looks at how many templates a container holds; its own map (8,192, no growth) leaves the next one
+  out without a word. In the file a family is {u32, u16 count of groups}, a group {three bytes of its cube, u32 count, the records}.
+- **The loader [dis].** `0x7137a0` [`0xe148d0`] reads a container's table and refuses one longer than 8,192 (`saves/ContainerTableCheck` `0x713b11` [`0xe14c41`],
+  error 0x16): `[save2] Failed to open Entity Container`, and with it the world. There is no limit over all containers together, and no state per cube: a cube may come twice.
+- **Kiln.** Two mid-hooks, both or none. At `saves/GrowTemplateMap` the save's full map gets the allocator its keys came from as its first word, which is what
+  `saves/MakeTemplateMap` `0x91e6a0` [`0x2a1070`] does for a map that may grow: it then goes on with 65,536 slots and a limit of 32,768. At `saves/ContainerChoice` a group
+  whose templates no longer fit the container in use gets a new one, by the game's own way for a full one (the size in `eax`). A single group with more than 8,192
+  is cut: its first part keeps the entry, the rest becomes the next entry with the same key. At or under 8,192 the first hook never runs and the second writes nothing.
+  The file is the game's own format, and the game reads it without Kiln.
+- **The next limits.** A save's number is a u16, and so is a thing's place in the world's template list (`0x65f970`: place + 1): past 65,534 templates in one world
+  both would wrap. 16 containers of 1 MiB (estimated) are the game's limit for all things of a world, whatever their templates.
+- **Nowhere else [dis].** Of the maps with a fixed room of 4,096 or more in both programs, this is the only one with a GUID as its key; a container's own map is the
+  only other one of templates. A message to a player carries the GUID ([gamedata.md](gamedata.md)), so nothing there counts different templates.
+
 ## Safety notes
 - Never write into the save folder's root: the game's migration scan moves unknown short file names there
   (EMF `re_saves.md` §4). Kiln's sidecars live in `kiln/data/worlds/<id>/`, backups in `kiln/backups/`.

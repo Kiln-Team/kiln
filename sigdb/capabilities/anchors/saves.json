@@ -57,6 +57,27 @@
     "native/services/saves/furniture_record.h#write_piece": [
       "template <class Game"
     ],
+    "native/services/saves/save_templates.cpp#arm": [
+      "std::string arm() {"
+    ],
+    "native/services/saves/save_templates.cpp#layout": [
+      "std::string layout(uintptr_t"
+    ],
+    "native/services/saves/save_templates.cpp#on_choice": [
+      "void KILN_CALL on_choice"
+    ],
+    "native/services/saves/save_templates.cpp#same_code": [
+      "std::string same_code"
+    ],
+    "native/services/saves/save_templates.h#choose": [
+      "inline Placed choose"
+    ],
+    "native/services/saves/save_templates.h#cut": [
+      "inline bool cut(const"
+    ],
+    "native/services/saves/save_templates.h#let_grow": [
+      "inline bool let_grow"
+    ],
     "native/services/saves/saves.cpp#apply_staged_restore": [
       "void apply_staged_restore"
     ],

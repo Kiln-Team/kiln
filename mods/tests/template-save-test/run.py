@@ -3,8 +3,8 @@
 """More than 8,192 different templates standing in one world, on a lab server, player free. A driver of
 `tools/run lab --no-start` with the mod template-save-test:
 
-    run.py game     what the game does by itself, with a Kiln that leaves its save alone: it only reports
-    run.py kiln     what Kiln makes of it: exits non-zero on a FAIL
+    run.py game                       what the game does by itself, with a Kiln that leaves its save alone: it only reports
+    run.py kiln [8192] [8193] [cube]  what Kiln makes of it, in these worlds (all of them without a name): exits non-zero on a FAIL
 
 Each world: a new one, its templates placed and saved, then the server started again and the templates counted. The world
 file is read here, without Kiln: every entity container ("S2BH", zstd) begins with its own table of template GUIDs.
@@ -22,6 +22,7 @@ from pathlib import Path
 TAG = "template-save-test"
 LAB, OUT, CTL = Path(os.environ["KILN_LAB_DIR"]), Path(os.environ["KILN_LAB_OUT"]), os.environ["KILN_LAB_CTL"]
 KILN, SAVES = LAB / "kiln", LAB / "savegame"
+PROXY = LAB / "dinput8.dll"
 LOG, DATA, WORLD = KILN / "logs/kiln.log", KILN / "data" / TAG, SAVES / "world0.ksd"
 ROOM = 8192
 fails = 0
@@ -88,7 +89,35 @@ def start(name, **config):
     there = re.search(rf"{TAG}: there (\d+) of (\d+) placed, (\d+) more", text)
     return {"gone": gone, "ready": f"{TAG}: READY" in text, "revision": revision, "tables": [len(t) for t in found], "different": different,
             "saved": dict(re.findall(rf"{TAG}: saved (\w+) (\w+)", text)), "there": tuple(map(int, there.groups())) if there else None,
-            "text": text}
+            "text": text, "guids": {g for t in found for g in t}}
+
+
+def without_kiln(name):
+    """The game alone on the same world, until it has written the world by itself. The templates in the file then."""
+    before = tables()[0]
+    print(f"== {name}: the game without Kiln", flush=True)
+    LOG.unlink(missing_ok=True)
+    aside = LAB / "dinput8.aside"
+    PROXY.rename(aside)
+    try:
+        ctl("start")
+        end = time.monotonic() + 420
+        while time.monotonic() < end and tables_safe()[0] in (None, before):
+            time.sleep(2)
+        ctl("stop")
+    finally:
+        aside.rename(PROXY)
+    revision, found = tables()
+    print(f"   world file: revision {before} before, {revision} after, tables {[len(t) for t in found]}", flush=True)
+    check(not LOG.is_file() and revision != before, f"{name}: the game alone read the world and wrote it again")
+    return {g for t in found for g in t}
+
+
+def tables_safe():
+    try:
+        return tables()
+    except (struct.error, OSError):  # the game is writing the file
+        return None, []
 
 
 def new_world():
@@ -122,6 +151,52 @@ def game():
               f"{again['there']}, ended by itself {again['gone']}", flush=True)
 
 
-{"game": game}[sys.argv[1]]()
+def own(guids):
+    """Without the clones of the test, which the game alone does not know."""
+    return {g for g in guids if g[:4] != bytes.fromhex("1eab577e")}
+
+
+SAYS = f"saves: more than {ROOM} different things"
+
+
+def kept(name, run, different):
+    """One start of Kiln: every save went well, and the file holds that many templates, none of its tables longer than the game loads."""
+    check(run["ready"] and not run["gone"], f"{name}: the server ran until it was stopped")
+    check(run["saved"] and set(run["saved"].values()) == {"True"}, f"{name}: every save went well ({run['saved']})")
+    check(run["different"] == different, f"{name}: {run['different']} different templates in the file, {different} wanted")
+    check(run["tables"] and max(run["tables"]) <= ROOM, f"{name}: no table is longer than the game loads ({run['tables']})")
+    check(run["text"].count(SAYS) == (different > ROOM), f"{name}: Kiln says it {'once' if different > ROOM else 'not at all'}")
+
+
+def all_there(name, run):
+    there = run["there"]
+    check(there and there[0] == there[1] > 0 and not there[2], f"{name}: every thing is there once after the restart ({there})")
+
+
+def kiln(*names):
+    names = names or ("8192", "8193", "cube")
+    base = empty()
+    if "8192" in names:
+        placed, again = world("8192", base, ROOM)
+        kept("8,192", placed, ROOM)
+        kept("8,192, started again", again, ROOM)
+        all_there("8,192", again)
+    if "8193" in names:
+        placed, again = world("8193", base, ROOM + 1, More=1)
+        kept("8,193", placed, ROOM + 1)
+        kept("8,193, started again", again, ROOM + 1)
+        all_there("8,193", again)
+        left = without_kiln("8,193")
+        missing = own(again["guids"]) - left
+        check(len(own(again["guids"])) > 1000 and not missing, f"8,193: the game alone kept each of the {len(own(again['guids']))} different things it knows ({len(missing)} missing)")
+    if "cube" in names:
+        many = ROOM + 300
+        placed, again = world("cube", base, many, OneCube=True)
+        kept("one cube", placed, many)
+        kept("one cube, started again", again, many)
+        all_there("one cube", again)
+
+
+{"game": game, "kiln": kiln}[sys.argv[1]](*sys.argv[2:])
 print(f"{'FAILED ' + str(fails) if fails else 'ok'}", flush=True)
 sys.exit(1 if fails else 0)

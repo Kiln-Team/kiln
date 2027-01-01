@@ -31,7 +31,7 @@ void store(uint8_t* p, size_t at, T v) {
 inline constexpr size_t kGroupSize = 0x28;
 // kiln-game-value: kept: the game shifts a family by 4, part of the pattern of @saves/LayOutContainers.family
 inline constexpr size_t kFamilySize = 0x10;
-// Not a game value: every number a u16 can be.
+// kiln-game-value: not a game value: as many numbers as a u16 has
 inline constexpr size_t kNumbers = 0x10000;
 
 // Where things are on the running build (sigdb saves.many_templates_layout). The map's first word is the allocator it may grow with.
