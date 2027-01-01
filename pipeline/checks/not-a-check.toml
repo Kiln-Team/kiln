@@ -6,6 +6,7 @@ schema = 1
 # A lab: a server with the game's files.
 "mods/tests/*/*.sh" = "a lab run, or a part of one: needs the game's server"
 "mods/tests/*/*.py" = "a lab run, or a part of one: needs the game's server"
+"mods/tests/lab_checks.py" = "a lab driver: tools/run lab runs it with a test mod, it needs the game's server"
 "mods/tests/*/fixtures/*" = "a lab run, or a part of one: needs the game's server"
 "mods/tests/*/native/build.sh" = "builds the native half of a mod for a lab run"
 "native/plugins/*/tests/lab.sh" = "a lab run: needs the game's server"
