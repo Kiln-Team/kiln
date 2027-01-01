@@ -42,8 +42,9 @@ struct Walk {
     std::array<uint16_t, 4> places;
 };
 constexpr uint32_t kEntry = 0x60;       // kiln-game-value: sigdb assets/stream_list.entry
-constexpr uint32_t kDescriptor = 0x58;  // kiln-game-value: the step between the four of a card cluster
+constexpr uint32_t kDescriptor = 0x58;  // kiln-game-value: sigdb assets/stream_list.cards_b less assets/stream_list.cards_a
 constexpr size_t kHash = 8;             // kiln-game-value: sigdb assets/StreamRegister reads the content at descriptor+8
+// kiln-game-value: sigdb assets/StreamList.type_* and assets/stream_list.*
 constexpr std::array<Walk, 8> kWalks{{
     {"blending", 0xbea8708a, false, 0, 1, {0x20}},
     {"cards", 0x0f2c8a96, true, 0, 4, {0x10, 0x68, 0xc0, 0x118}},
