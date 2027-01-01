@@ -342,7 +342,8 @@ so a cook that ends after the overlay was made rebuilds it. A cooked file whose 
 model asks for (cooked under another mod id) is not used, and `problems` in `looks.json` names both GUIDs. A mod that
 cannot be read, and an enabled profile entry whose files are gone, are named in `problems` (index and `source.json`).
 
-`looks.json` also has the mods' own `MaterialBlock`s a look or an override uses (`materials`): their pictures are made
+`looks.json` also has the mods' own `MaterialBlock`s a look or an override uses (`materials`), and since 1.1.2 those of
+enabled mods that replace a material of the character figure (the game's own models draw with them): their pictures are made
 at most 1024 px wide and high, a few at a time, and written as lossless WebP into `looks/<mod>/_mat/`. Of the enabled
 mods that replace one game material (`replaces`) the first in the load order draws, as in the game. A material with no
 colour the preview can draw (its picture cannot be read, or it is `transparent` and gives neither `albedo` nor `tint`)

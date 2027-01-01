@@ -55,18 +55,33 @@ pub(super) fn inside(rel: &str) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
+/// Why a file of a mod was not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Unread {
+    /// In words for the player.
+    pub(super) why: String,
+    /// It is over a size Kiln reads (`tooLarge` in `looks.json`).
+    pub(super) too_large: bool,
+}
+
+impl From<String> for Unread {
+    fn from(why: String) -> Self {
+        Unread { why, too_large: false }
+    }
+}
+
 /// A file's bytes when it is a file of at most `max` bytes (read through `take`, so a file that grows meanwhile is
 /// still cut off); `Err` says why not.
-pub(super) fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, String> {
+pub(super) fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, Unread> {
     use std::io::Read;
     let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
     if !f.metadata().map_err(|e| e.to_string())?.is_file() {
-        return Err("not a file".into());
+        return Err("not a file".to_string().into());
     }
     let mut b = Vec::new();
     f.take(max + 1).read_to_end(&mut b).map_err(|e| e.to_string())?;
     if b.len() as u64 > max {
-        return Err(format!("larger than {} MB", (max >> 20).max(1)));
+        return Err(Unread { why: format!("larger than {} MB", (max >> 20).max(1)), too_large: true });
     }
     Ok(b)
 }
@@ -168,19 +183,21 @@ impl ModTree {
     }
 
     /// The bytes of `rel` ([`ModTree::has`]) when it is at most `max` bytes.
-    pub(super) fn read(&self, rel: &Path, max: u64) -> Result<Vec<u8>, String> {
+    pub(super) fn read(&self, rel: &Path, max: u64) -> Result<Vec<u8>, Unread> {
         match self {
             ModTree::Folder { dir, reads, .. } => reads.read(&dir.join(rel), max),
             ModTree::Package { reader, .. } => {
-                let name = inside(&rel.to_string_lossy()).ok_or("not a file of the package")?;
-                reader.borrow_mut().read(&name, max).map_err(|e| e.message)
+                let name = inside(&rel.to_string_lossy()).ok_or_else(|| "not a file of the package".to_string())?;
+                let mut reader = reader.borrow_mut();
+                let too_large = reader.too_large(&name, max);
+                reader.read(&name, max).map_err(|e| Unread { why: e.message, too_large })
             }
         }
     }
 
     /// [`ModTree::read`] of a path a mod's file names (already [`inside`]), only when it really is in the mod: a symlink or
     /// a junction anywhere on its way that leads out of a mod's folder refuses it. `Err(None)`: not a file of the mod.
-    pub(super) fn read_inside(&self, rel: &str, max: u64) -> Result<Vec<u8>, Option<String>> {
+    pub(super) fn read_inside(&self, rel: &str, max: u64) -> Result<Vec<u8>, Option<Unread>> {
         match self {
             ModTree::Folder { dir, root, reads } => {
                 let at = dir.join(rel);

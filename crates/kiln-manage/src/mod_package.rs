@@ -748,6 +748,11 @@ impl Reader {
         }
     }
 
+    /// Whether `name` is over `max` bytes, or over what may still be read of the package: [`Reader::read`] refuses it.
+    pub(crate) fn too_large(&self, name: &str, max: u64) -> bool {
+        self.find(name).and_then(|n| self.files.get(n)).is_some_and(|size| *size > max || self.spent.saturating_add(*size) > self.budget)
+    }
+
     /// The bytes of the file entry `name` ([`Reader::find`]) when it is at most `max` bytes.
     pub(crate) fn read(&mut self, name: &str, max: u64) -> Result<Vec<u8>> {
         let name = self.find(name).ok_or_else(|| Error::not_found("not a file of the package"))?.to_string();
@@ -1784,6 +1789,7 @@ mod reader_tests {
         assert_eq!(r.read("content/items.JSON", 16).unwrap(), b"one", "upper and lower case count alike");
         assert!(r.handle.borrow().file.is_none(), "closed after a read");
         assert!(r.read("big.bin", 16).unwrap_err().message.contains("larger than"));
+        assert!(r.too_large("BIG.bin", 16) && !r.too_large("big.bin", 4096) && !r.too_large("none", 16));
         assert!(r.read("none", 16).is_err());
         assert!(r.handle.borrow().file.is_none(), "closed after a failed read");
         assert_eq!(content_files(&at, &["json"], 8, 16).unwrap(), [("content/Items.json".to_string(), b"one".to_vec())]);
@@ -1801,6 +1807,7 @@ mod reader_tests {
         let mut r = Reader::open(&at, &|| false).unwrap();
         r.spent = Reader::MAX_READ - 1500;
         assert_eq!(r.read("a.bin", 4096).unwrap().len(), 1000);
+        assert!(r.too_large("a.bin", 4096));
         assert!(r.read("a.bin", 4096).unwrap_err().message.contains("at most 1024 MB"));
         // the Editor's art goes on, to an end of its own
         let mut r = r.reading(16 << 30);

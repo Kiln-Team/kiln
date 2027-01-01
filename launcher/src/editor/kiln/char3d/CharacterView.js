@@ -313,18 +313,21 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       const item = part.tint === 'item';
       const tints = item ? part.tints ?? null : null;
       const who = item ? (tints ? `item:${tints.flat().join(',')}` : 'item') : 'body';
+      const at = s.draw?.editor ?? editorBase;
       for (let i = 0; i < geos.length; i++) {
         const sm = model.submeshes[i], geo = geos[i];
+        const mod = at ? replacedBy(sm.material, sm.flags) : null;
+        const own = mod?.desc ?? materialOf(sm);
         // the starter clothes take the item's own colours in the game, never the character's: its `tints` when the
         // look carries them, else none (the item sets none, or they are not passed): no tint layers, the texture as is
-        const desc = item && !tints ? untinted(materialOf(sm)) : materialOf(sm);
+        const desc = item && !tints ? untinted(own) : own;
         const hasColor = !!geo.getAttribute('color');
-        const id = typeof sm.material === 'string' ? sm.material : desc.guid ?? desc.name ?? `${part.model}#${i}`;
+        const id = mod ? `mod:${at}:${mod.sig}` : typeof sm.material === 'string' ? sm.material : desc.guid ?? desc.name ?? `${part.model}#${i}`;
         const flags = [...(sm.flags ?? [])].sort().join(',');
         for (const pass of passesOf(desc)) {
           const mk = `${s.artGen}:${id}|${flags}|${pass}|${gslot}|${hasColor ? 'c' : ''}|${who}`;
           held.push(['mat', mk]);
-          const mat = await matPool.get(mk, () => makeMaterial(desc, pass, gslot, hasColor, tints));
+          const mat = await matPool.get(mk, () => makeMaterial(desc, pass, gslot, hasColor, tints, mod ? at : null));
           const skinned = !!geo.getAttribute('skinIndex') && !!skeleton && ownSkeleton && !s.art.posed && !s.draw?.posed;
           const mesh = skinned ? new THREE.SkinnedMesh(geo, mat) : new THREE.Mesh(geo, mat);
           if (skinned) mesh.bind(skeleton, new THREE.Matrix4());
@@ -355,6 +358,13 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       if (typeof mat.guid === 'string' && mat.guid.replace(/^\{|\}$/g, '').toLowerCase() === norm) return { id, mat };
     }
     return null;
+  }
+  /** The mod MaterialBlock drawn in place of the art's material `id` (an enabled mod's `replaces`), with the flags of the
+   *  model that has it (they are the model's, not the block's): {desc, sig}; null for none. */
+  function replacedBy(id, flags) {
+    const guid = typeof id === 'string' ? s.art?.materials?.[id]?.guid : null;
+    const found = guid ? findModMaterial(null, guid) : null;
+    return found ? { desc: materialDesc({ ...found.mat, renderFlags: [] }, flags ?? null), sig: `${found.id}|${JSON.stringify(found.mat)}` } : null;
   }
   /** Finds a game material in the character art by index key, GUID (with or without braces, any case) or name. */
   function findArtMaterial(ref) {
@@ -426,7 +436,8 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
         const found = modFound ?? artFound;
         if (found) {
           const smFlags = baseId ? baseFlags : artFound ? submeshFlagsFor(artFound.id) : null;
-          const baseDesc = materialDesc(found.mat, smFlags);
+          const instead = baseId ? replacedBy(baseId, smFlags) : null;
+          const baseDesc = instead?.desc ?? materialDesc(found.mat, smFlags);
           const desc = item && !tints ? untinted(baseDesc) : baseDesc;
           // the material is lit by vertex normals and (for normal maps / anisotropic specular) vertex tangents: a file
           // without them gets its own worked out, as the cook does (tools/modelcook cook/rendermodel.py)
@@ -451,13 +462,13 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
           }
           const hasColor = !!pc.geometry.getAttribute('color');
           const flags = [...(desc.renderFlags ?? [])].sort().join(',');
-          const modSig = modFound ? JSON.stringify(found.mat) : '';
+          const modSig = instead?.sig ?? (modFound ? `${found.id}|${JSON.stringify(found.mat)}` : null);
           for (const pass of passesOf(desc)) {
-            const mk = modFound
-              ? `mod:${s.artGen}:${at}:${found.id}|${modSig}|${pass}|${gslot}|${hasColor ? 'c' : ''}|${who}`
+            const mk = modSig
+              ? `mod:${s.artGen}:${at}:${modSig}|${flags}|${pass}|${gslot}|${hasColor ? 'c' : ''}|${who}`
               : `${s.artGen}:${found.id}|${flags}|${pass}|${gslot}|${hasColor ? 'c' : ''}|${who}`;
             held.push(['mat', mk]);
-            const mat = await matPool.get(mk, () => makeMaterial(desc, pass, gslot, hasColor, tints, modFound ? at : null));
+            const mat = await matPool.get(mk, () => makeMaterial(desc, pass, gslot, hasColor, tints, modSig ? at : null));
             const mesh = new THREE.SkinnedMesh(pc.geometry, mat);
             mesh.bind(skeleton, new THREE.Matrix4());
             mesh.frustumCulled = false;
@@ -633,7 +644,9 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       const sig = mm ? `@${mm.id}:${JSON.stringify(mm.mat)}` : '';
       return `${k}=${ref}${sig}`;
     }).join(';') : '';
-    return `${s.artGen}|${p.model}|${p.mod ?? ''}|${p.attach ?? ''}|${p.bones ? p.rig ?? 'own' : ''}|${mats}|${p.base ?? ''}|${p.gradient}|${p.tint}:${p.tints ? p.tints.flat().join(',') : ''}`;
+    const game = p.kind === 'gltf' ? (p.base ? baseMaterials(p.base).map(([id]) => id) : []) : (s.art.models[p.model]?.submeshes ?? []).map((sm) => sm.material);
+    const instead = game.map((id) => replacedBy(id)?.sig ?? '').join(';');
+    return `${s.artGen}|${p.model}|${p.mod ?? ''}|${p.attach ?? ''}|${p.bones ? p.rig ?? 'own' : ''}|${mats}|${p.base ?? ''}|${p.gradient}|${p.tint}:${p.tints ? p.tints.flat().join(',') : ''}|${instead}`;
   };
   const label = (p) => (p.kind === 'gltf' ? `mod model ${p.url}` : `model ${p.model}`);
 

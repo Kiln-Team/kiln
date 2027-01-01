@@ -796,6 +796,52 @@ test("mod body part with materials mapping draws with the game's skin shader and
   expect(leftover).toEqual({ geometries: 0, textures: 0 });
 });
 
+test("a mod's block in place of a game material draws on the game's own models, and on a mod's model made over one", async ({ page }) => {
+  const cm = makeCubeman();
+  cm.files.set("modded/looks/skins/_mat/albedo.png", cm.files.get("tex/skin-albedo.png")!);
+  cm.files.set("modded/looks/skins/_mat/tint0.png", cm.files.get("tex/body-tint0.png")!);
+  const armGuid = "00000000-0000-4000-8000-0000000000a1";
+  (cm.index.models.arm as { guid?: string }).guid = armGuid;
+  cm.files.set("index.json", new TextEncoder().encode(JSON.stringify(cm.index)));
+  await serve(page, cm);
+  await bare(page);
+  // the block is a dithered one on a model that is not: cutout and double-sided are the model's in the game
+  const block = (maps: Record<string, string>, tintBits = 0) => ({ "skins:white": { name: "white", mod: "skins", guid: "00000000-0000-0000-0000-00000000b0d1",
+    pbrFlags: [], renderFlags: ["HashedAlpha", "AlphaTested"], tintBits, texCoordScaling: [1, 1], constantReflectance: 0.5, albedoVertexColorSwizzle: 255, anisotropyStrength: 0, maps } });
+  const albedo = "modded/looks/skins/_mat/albedo.png", tint0 = "modded/looks/skins/_mat/tint0.png";
+  const look = (modMaterials: unknown) => ({ ...cm.draw(), ...(modMaterials ? { modMaterials } : {}) });
+  const meshes = async (slot: string) => (await stats(page)).parts.find((p: { slot: string }) => p.slot === slot).meshes;
+  const set = async (d: unknown) => { await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), d); await drawn(page); };
+  const skinAlbedo = srgbRow([242, 232, 224]), chest = [0, 1.0, 0.15];
+  const tinted = lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], [COLOURS.skin, COLOURS.eyebrows, COLOURS.eyes].map((c) => M.tintBytes(c)), 1));
+
+  const st = await mount(page, look(null));
+  await page.evaluate(() => (window as unknown as Win).__cv.view.debug.setDebug("albedo"));
+  near((await pixelAt(page, chest))!, tinted);
+  expect(await meshes("chest")).toEqual(["chest:cube_body_tint:opaque"]);
+  // switched on: the picture as it is (a block without a tint mask takes no skin colour), only on what has that material
+  await set(look(block({ albedo })));
+  expect(await meshes("chest")).toEqual(["chest:white:opaque"]);
+  expect(await meshes("upperArms")).toEqual(["upperArms:white:opaque"]);
+  expect(await meshes("head")).toEqual(st.parts.find((p: { slot: string }) => p.slot === "head").meshes);
+  near((await pixelAt(page, chest))!, lin255(skinAlbedo));
+  expect((await stats(page)).reports).toEqual([]);
+  // with a tint mask: the character's skin colour
+  await set(look(block({ albedo, tint0 }, 1)));
+  near((await pixelAt(page, chest))!, tinted);
+  // a mod's arm made over the game's takes the block with that arm's materials
+  const over = { ...cm.draw({ modArm: true }), modMaterials: block({ albedo }) } as any;
+  over.parts.find((p: { slot: string }) => p.slot === "upperArms").model.base = armGuid;
+  await set(over);
+  expect(await meshes("upperArms")).toEqual(["upperArms:mod:sleeve:white:opaque"]);
+  // and off again: the game's own
+  await set(look(null));
+  expect(await meshes("chest")).toEqual(["chest:cube_body_tint:opaque"]);
+  near((await pixelAt(page, chest))!, tinted);
+  const leftover = await page.evaluate(() => { const v = (window as unknown as Win).__cv.view; v.dispose(); return v.debug.leftover; });
+  expect(leftover).toEqual({ geometries: 0, textures: 0 });
+});
+
 test("mod body part mapped to a mod MaterialBlock draws its preview textures, tints live, supports dithered passes, and frees cleanly", async ({ page }) => {
   const cm = makeCubeman();
   cm.files.set("modded/looks/sleeves/_mat/albedo.png", cm.files.get("tex/skin-albedo.png")!);

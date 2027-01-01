@@ -38,7 +38,8 @@ use std::rc::Rc;
 /// 6: `looks.json` carries mod material blocks (shrunk preview textures) and enabled mods' character model overrides,
 /// and raises limits for large mods.
 /// 7: `source.json` keeps every file outside packages the build read, with its content's hash ([`ModdedInfo::read`]).
-pub const MODDED_RECIPE: u32 = 7;
+/// 8: `looks.json` has the blocks that replace a game material the character figure draws, whether a look names them or not.
+pub const MODDED_RECIPE: u32 = 8;
 pub const DIR: &str = "modded";
 /// guid -> icon file stem (`<debugName>`) of every extracted item icon, written by the editor extraction.
 pub const ICON_INDEX: &str = ".icon-index.json";
@@ -1182,6 +1183,7 @@ fn read_packs(m: &ModSource, tree: &ModTree, problems: &mut Vec<String>) -> Vec<
     for f in tree.list("content", "json") {
         let read = tree
             .read(Path::new(&f), MAX_DATA)
+            .map_err(|e| e.why)
             .and_then(|b| String::from_utf8(b).map_err(|_| "not UTF-8 text".to_string()))
             .and_then(|t| parse_jsonc(&t).map_err(|e| e.message));
         let v = match read {
@@ -1210,6 +1212,7 @@ fn read_assets(tree: &ModTree, problems: &mut Vec<String>) -> Vec<(String, Strin
     }
     let read = tree
         .read(Path::new(LIST), MAX_DATA)
+        .map_err(|e| e.why)
         .and_then(|b| String::from_utf8(b).map_err(|_| "not UTF-8 text".to_string()))
         .and_then(|t| parse_jsonc(&t).map_err(|e| e.message));
     let v = match read {
@@ -1257,11 +1260,11 @@ fn decode_png_bytes(bytes: &[u8]) -> Result<Rgba> {
 
 /// Decodes a PNG made to fit `side` x `side`, row by row ([`image::Shrink`]): however large the picture is, only the small
 /// one is in memory. An interlaced PNG has no rows until all of it is read: one of those at a time, at most
-/// [`MAX_PIXELS`] bytes.
+/// [`MAX_PIXELS`] bytes. `Refused`: the picture is over one of the two sizes.
 pub(super) fn decode_png_fit(bytes: &[u8], side: u32, alpha: image::Alpha) -> Result<Rgba> {
     static WHOLE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let bad = |e: png::DecodingError| Error::new(ErrorCode::Parse, e.to_string());
-    let too_large = || Error::new(ErrorCode::Parse, "png: too large");
+    let too_large = || Error::new(ErrorCode::Refused, "png: too large");
     let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
     d.set_transformations(png::Transformations::normalize_to_color8());
     let mut r = d.read_info().map_err(bad)?;
@@ -1397,7 +1400,7 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
         let in_mod = |tree: &ModTree, rel: &Path| -> Result<Rgba> {
             let shown = tree.shown(&rel.to_string_lossy());
             tree.read(rel, MAX_DATA)
-                .map_err(|e| Error::new(ErrorCode::Parse, e))
+                .map_err(|e| Error::new(ErrorCode::Parse, e.why))
                 .and_then(|b| decode_png_bytes(&b))
                 .map_err(|e| Error::new(e.code, format!("{shown}: {}", e.message)))
         };
@@ -1405,7 +1408,7 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
         let on_disk = |f: &Path| -> Result<Rgba> {
             reads
                 .read(f, MAX_DATA)
-                .map_err(|e| Error::new(ErrorCode::Parse, e))
+                .map_err(|e| Error::new(ErrorCode::Parse, e.why))
                 .and_then(|b| decode_png_bytes(&b))
                 .map_err(|e| Error::new(e.code, format!("{}: {}", f.display(), e.message)))
         };
@@ -1477,13 +1480,13 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
         p.report(None, "Reading mod character looks");
         let game = inp.game.as_ref().map(|g| g.path.as_path());
         let char_path = inp.character_index.clone().or_else(|| editor_dest.parent().map(|d| d.join("character-assets").join(super::character::INDEX)));
-        let char_models = char_path.as_deref().and_then(super::modded_looks::character_model_guids);
+        let char_guids = char_path.as_deref().and_then(super::modded_looks::character_guids);
         let looks = super::modded_looks::write(
             &look_sources(inp),
             inp.active_mods.as_deref(),
             game,
             inp.data.as_deref(),
-            char_models.as_ref(),
+            char_guids.as_ref(),
             &tmp,
             &mut trees,
             &inp.problems,
@@ -1598,7 +1601,7 @@ mod tests {
             assert_eq!((img.w, img.h, &img.px[..4]), (64, 43, &want[..]), "{kind:?}");
         }
         // longer than any picture of a mod, and cut short: refused
-        assert!(fit(&encode(MAX_SIDE + 1, 1, png::ColorType::Grayscale, &vec![0; MAX_SIDE as usize + 1])).unwrap_err().message.contains("too large"));
+        assert!(fit(&encode(MAX_SIDE + 1, 1, png::ColorType::Grayscale, &vec![0; MAX_SIDE as usize + 1])).unwrap_err().code == ErrorCode::Refused);
         let whole = encode(64, 64, png::ColorType::Rgba, &(0..64 * 64 * 4).map(|i| (i * 7 % 251) as u8).collect::<Vec<u8>>());
         assert!(fit(&whole[..whole.len() / 2]).is_err());
         // an interlaced one (a single pixel is the same bytes either way: only the header says it)

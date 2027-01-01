@@ -7,7 +7,7 @@
 //! export (`content-definitions.json`) counts without its top-level `"written"` stamp. What cannot be read is never
 //! remembered: the next look tries again.
 
-use super::mod_tree::read_capped;
+use super::mod_tree::{read_capped, Unread};
 use crate::filecache::{self, FileKey};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -165,12 +165,12 @@ pub(super) struct Reads(Rc<RefCell<BTreeMap<String, String>>>);
 
 impl Reads {
     /// [`read_capped`], noted.
-    pub(super) fn read(&self, path: &Path, max: u64) -> Result<Vec<u8>, String> {
+    pub(super) fn read(&self, path: &Path, max: u64) -> Result<Vec<u8>, Unread> {
         self.read_at(path, path, max)
     }
 
     /// [`Reads::read`] of `path`, which is really at `at` (its links resolved).
-    pub(super) fn read_at(&self, path: &Path, at: &Path, max: u64) -> Result<Vec<u8>, String> {
+    pub(super) fn read_at(&self, path: &Path, at: &Path, max: u64) -> Result<Vec<u8>, Unread> {
         let key = FileKey::of(path);
         let got = read_capped(at, max);
         self.note(path, || match &got {
@@ -270,7 +270,7 @@ mod tests {
         assert!(reads.read_at(&locked, &gone, 8).is_err());
         assert_eq!(changed(&reads.all()).lines().count(), 1);
 
-        put("model.glb", b"other");
+        put("model.glb", b"another"); // not of the same size: two writes in one tick of the clock have one time
         put("large.png", b"small");
         put("gone.bin", b"here");
         assert_eq!(changed(&all).lines().count(), 3, "{}", changed(&all));

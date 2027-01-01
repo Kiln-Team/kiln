@@ -159,7 +159,8 @@ const clamp01 = (x) => Math.min(1, Math.max(0, Number(x) || 0));
  *   items    {itemId: {guid, name, slot, visualModel, visualModels: [{mask: [flag], model}], hideMask: [name],
  *             blendShapeMask: [flag], tints: [[r, g, b] x 3] | null}}  (or a list with `id`, or each item's fields under
  *             `equipment`)
- *   models   {modelId: {guid, name, file, blendShapes: [flag name], ...}}: the renderer reads the rest itself
+ *   models   {modelId: {guid, name, file, blendShapes: [flag name], submeshes: [{material}], ...}}: the renderer reads the rest itself
+ *   materials {materialId: {guid, ...}}: only which of the game's materials a model draws with (a mod may replace one)
  *   colors   {colorId: {kinds: [list], tint: [r,g,b] bytes, color: [r,g,b] floats | {red, green, blue, intensity}, ui:
  *             [r,g,b] (0..1, sRGB) | swatch: '#rrggbb', gradient: {file} | file | colorGradient (a GUID, the study's) | null}}
  *   lists    {skin, hair, eyes, eyebrows, hairstyles, beards: [id]}: the creator's lists in its order
@@ -180,7 +181,8 @@ export function readIndex(raw) {
   for (const m of list(raw.models)) {
     const key = modelKey(m);
     if (!key) continue;
-    models.set(key, { key, guid: normGuid(m.guid), name: m.name ?? m.debugName ?? null, blendShapes: names(m.blendShapes) });
+    models.set(key, { key, guid: normGuid(m.guid), name: m.name ?? m.debugName ?? null, blendShapes: names(m.blendShapes),
+      materials: [...new Set(list(m.submeshes).map((sm) => normGuid(raw.materials?.[sm?.material]?.guid)).filter(Boolean))] });
   }
   for (const r of list(raw.items)) {
     const id = idOf(r.id ?? r.key ?? r.guid);
@@ -754,7 +756,7 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
       ...(tints ? { tints } : {}), ...(fallback ? { fallback } : {}), model, morphs: BLEND_FLAGS.filter((f) => blend.has(f) && has.has(f)).slice(0, MAX_MORPHS) });
   }
 
-  // ---- mod MaterialBlocks referenced by any resolved glTF part ----
+  // ---- mod MaterialBlocks the drawn parts use: a glTF part's by name, and those in place of a game material ----
   const modMaterials = {};
   if (mods.materials?.size || mods.materialsByGuid?.size) {
     const findModMat = (owner, ref) => {
@@ -768,6 +770,13 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
       return mods.materialsByGuid.get(t.replace(/^\{|\}$/g, '').toLowerCase()) ?? null;
     };
     for (const p of parts) {
+      // the game model it draws, or takes its materials from
+      const game = p.model?.kind === 'game' ? index.models.get(p.model.key)
+        : p.model?.base ? [...index.models.values()].find((m) => m.guid === p.model.base) : null;
+      for (const guid of game?.materials ?? []) {
+        const mat = mods.materialsByGuid.get(guid);
+        if (mat) modMaterials[mat.key] = mat;
+      }
       if (p.model?.kind !== 'gltf' || !p.model.materials) continue;
       for (const ref of Object.values(p.model.materials)) {
         const mat = findModMat(p.mod, ref);

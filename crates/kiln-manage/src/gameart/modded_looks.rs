@@ -26,7 +26,7 @@
 //! `visualModels`) whose model is not found has `model: null`; the preview then draws the game's own look there
 //! (look-parts.js falls back, never blank, and says so).
 use super::image::{self, Alpha, Rgba};
-use super::mod_tree::{inside, is_package, read_capped, ModTree, Trees};
+use super::mod_tree::{inside, is_package, read_capped, ModTree, Trees, Unread};
 use super::modded::{decode_png_fit, item_id, ModSource};
 use super::work::write_file;
 use crate::{Error, ErrorCode, Result};
@@ -80,23 +80,15 @@ fn norm_guid(s: &str) -> Option<String> {
     Some(t.to_ascii_lowercase())
 }
 
-/// Whether an error or problem string indicates a mod hit a size or file-count limit.
-fn is_size_limit(msg: &str) -> bool {
-    msg.contains("larger than")
-        || msg.contains("at most")
-        || msg.contains("too large")
-        || msg.contains("are over ")
-        || msg.contains("names more than")
-}
-
-/// Model GUIDs (lower case) in `<data>/character-assets/index.json` (`models[*].guid`): the game models the 3D
-/// character figure draws. None when the character art has not been extracted yet or cannot be read.
-pub fn character_model_guids(index_path: &Path) -> Option<HashSet<String>> {
+/// The GUIDs (lower case) of the game's models and materials the 3D character figure draws, from
+/// `<data>/character-assets/index.json` (`models[*].guid`, `materials[*].guid`). None when the character art has not been
+/// extracted yet or cannot be read.
+pub fn character_guids(index_path: &Path) -> Option<HashSet<String>> {
     let bytes = read_capped(index_path, MAX_REPORT).ok()?;
     let doc: Value = serde_json::from_slice(&bytes).ok()?;
     let mut out = HashSet::new();
-    if let Some(models) = doc.get("models").and_then(Value::as_object) {
-        for m in models.values() {
+    for of in ["models", "materials"] {
+        for m in doc.get(of).and_then(Value::as_object).into_iter().flat_map(Map::values) {
             if let Some(g) = m.get("guid").and_then(Value::as_str).and_then(norm_guid) {
                 out.insert(g);
             }
@@ -624,10 +616,8 @@ impl Models {
         match self.tree.read_inside(rel, max) {
             Ok(b) => Some(b),
             Err(e) => {
-                let why = e.unwrap_or_else(|| "not a file in the mod's folder".into());
-                if is_size_limit(&why) {
-                    self.too_large = true;
-                }
+                let Unread { why, too_large } = e.unwrap_or_else(|| "not a file in the mod's folder".to_string().into());
+                self.too_large |= too_large;
                 problems.push(format!("{}: {rel}: {why}", self.mod_id));
                 None
             }
@@ -775,9 +765,9 @@ fn game_styles() -> &'static HashMap<String, u32> {
 
 /// A JSON file of the mod as Kiln reads it (comments and trailing commas allowed), at most `max` bytes; `Err` says why
 /// not.
-fn jsonc(tree: &ModTree, rel: &str, max: u64) -> std::result::Result<Value, String> {
+fn jsonc(tree: &ModTree, rel: &str, max: u64) -> std::result::Result<Value, Unread> {
     let b = tree.read(Path::new(rel), max)?;
-    super::modded::parse_jsonc(String::from_utf8_lossy(&b).trim_start_matches('\u{feff}')).map_err(|e| e.message)
+    super::modded::parse_jsonc(String::from_utf8_lossy(&b).trim_start_matches('\u{feff}')).map_err(|e| e.message.into())
 }
 
 fn read_jsonc(tree: &ModTree, rel: &str, max: u64) -> Option<Value> {
@@ -808,7 +798,7 @@ impl ModFiles {
             let doc = match jsonc(tree, &f, MAX_BLOCKS) {
                 Ok(doc) => doc,
                 Err(e) => {
-                    problems.push(format!("{mod_id}: {f}: {e}"));
+                    problems.push(format!("{mod_id}: {f}: {}", e.why));
                     continue;
                 }
             };
@@ -862,10 +852,8 @@ impl Models {
                 problems.push(format!("{}: {rel}: not a PNG picture in the mod's folder", self.mod_id));
                 None
             }
-            Err(Some(why)) => {
-                if is_size_limit(&why) {
-                    self.too_large = true;
-                }
+            Err(Some(Unread { why, too_large })) => {
+                self.too_large |= too_large;
                 problems.push(format!("{}: {rel}: {why}", self.mod_id));
                 None
             }
@@ -1190,10 +1178,10 @@ fn multiply_srgb_rgb(img: &mut Rgba, tint: [f32; 3]) {
     }
 }
 
-fn bake_job(kind: &BakeKind, raw0: Option<&[u8]>, raw1: Option<&[u8]>) -> std::result::Result<BakeOutput, String> {
+fn bake_job(kind: &BakeKind, raw0: Option<&[u8]>, raw1: Option<&[u8]>) -> Result<BakeOutput> {
     // what alpha is in these maps: how much of the surface is there where it is cut and in a tint mask, reflectance in a
     // `params` map that has it, nothing in the rest (a skin picture may well have an empty alpha: the game draws its colours)
-    let decode = |bytes: &[u8], alpha: Alpha| decode_png_fit(bytes, TEX_CAP, alpha).map_err(|e| e.message);
+    let decode = |bytes: &[u8], alpha: Alpha| decode_png_fit(bytes, TEX_CAP, alpha);
     let decode_fit = |bytes: &[u8]| decode(bytes, Alpha::Ignored);
     match kind {
         BakeKind::Albedo { tint, cutoff, cut: is_cut, .. } => {
@@ -1212,11 +1200,11 @@ fn bake_job(kind: &BakeKind, raw0: Option<&[u8]>, raw1: Option<&[u8]>) -> std::r
                     }
                 }
             }
-            image::encode_webp(&img).map(BakeOutput::One).map_err(|e| e.message)
+            image::encode_webp(&img).map(BakeOutput::One)
         }
         BakeKind::Normal { strength, y_down, .. } => {
             let st = f32::from_bits(*strength);
-            let mut img = decode_fit(raw0.ok_or("missing normal")?)?;
+            let mut img = decode_fit(raw0.ok_or_else(|| Error::invalid("missing normal"))?)?;
             for p in img.px.chunks_exact_mut(4) {
                 let x = (p[0] as f32 / 255.0 - 0.5) * st + 0.5;
                 let mut y = (p[1] as f32 / 255.0 - 0.5) * st + 0.5;
@@ -1228,11 +1216,11 @@ fn bake_job(kind: &BakeKind, raw0: Option<&[u8]>, raw1: Option<&[u8]>) -> std::r
                 p[2] = 0;
                 p[3] = 255;
             }
-            image::encode_webp(&img).map(BakeOutput::One).map_err(|e| e.message)
+            image::encode_webp(&img).map(BakeOutput::One)
         }
         BakeKind::ParamsDirect { metal, rough, reflectance, .. } => {
             let (ms, rs) = (f32::from_bits(*metal), f32::from_bits(*rough));
-            let mut img = decode(raw0.ok_or("missing params")?, if *reflectance { Alpha::Value } else { Alpha::Ignored })?;
+            let mut img = decode(raw0.ok_or_else(|| Error::invalid("missing params"))?, if *reflectance { Alpha::Value } else { Alpha::Ignored })?;
             for p in img.px.chunks_exact_mut(4) {
                 p[3] = p[3].max(1); // a WebP keeps no colour under an alpha of 0
             }
@@ -1242,13 +1230,13 @@ fn bake_job(kind: &BakeKind, raw0: Option<&[u8]>, raw1: Option<&[u8]>) -> std::r
                     p[1] = unit_byte((p[1] as f32 / 255.0) * rs);
                 }
             }
-            image::encode_webp(&img).map(BakeOutput::One).map_err(|e| e.message)
+            image::encode_webp(&img).map(BakeOutput::One)
         }
         BakeKind::ParamsPacked { mr, ao, metal, rough } => {
             let (ms, rs) = (f32::from_bits(*metal), f32::from_bits(*rough));
             let same = mr.is_some() && mr == ao;
             if same {
-                let mut img = decode_fit(raw0.ok_or("missing metallicRoughness")?)?;
+                let mut img = decode_fit(raw0.ok_or_else(|| Error::invalid("missing metallicRoughness"))?)?;
                 for p in img.px.chunks_exact_mut(4) {
                     let occ = p[0];
                     let rgh = unit_byte((p[1] as f32 / 255.0) * rs);
@@ -1258,7 +1246,7 @@ fn bake_job(kind: &BakeKind, raw0: Option<&[u8]>, raw1: Option<&[u8]>) -> std::r
                     p[2] = occ;
                     p[3] = 255;
                 }
-                return image::encode_webp(&img).map(BakeOutput::One).map_err(|e| e.message);
+                return image::encode_webp(&img).map(BakeOutput::One);
             }
             let mut mr_img = match raw0 { Some(b) => Some(decode_fit(b)?), None => None };
             let mut ao_img = match raw1 { Some(b) => Some(decode_fit(b)?), None => None };
@@ -1266,7 +1254,7 @@ fn bake_job(kind: &BakeKind, raw0: Option<&[u8]>, raw1: Option<&[u8]>) -> std::r
                 (Some(a), Some(b)) => (a.w.max(b.w), a.h.max(b.h)),
                 (Some(a), None) => (a.w, a.h),
                 (None, Some(b)) => (b.w, b.h),
-                (None, None) => return Err("missing params inputs".into()),
+                (None, None) => return Err(Error::invalid("missing params inputs")),
             };
             if let Some(a) = &mut mr_img && (a.w != w || a.h != h) { *a = image::resize(a, w, h); }
             if let Some(b) = &mut ao_img && (b.w != w || b.h != h) { *b = image::resize(b, w, h); }
@@ -1282,13 +1270,13 @@ fn bake_job(kind: &BakeKind, raw0: Option<&[u8]>, raw1: Option<&[u8]>) -> std::r
                 out.px[k + 2] = occ;
                 out.px[k + 3] = 255;
             }
-            image::encode_webp(&out).map(BakeOutput::One).map_err(|e| e.message)
+            image::encode_webp(&out).map(BakeOutput::One)
         }
         BakeKind::ParamsSolid { metal, rough } => {
-            image::encode_webp(&solid_rgba(*metal, *rough, 255, 255)).map(BakeOutput::One).map_err(|e| e.message)
+            image::encode_webp(&solid_rgba(*metal, *rough, 255, 255)).map(BakeOutput::One)
         }
         BakeKind::TintMask { .. } => {
-            let img = decode(raw0.ok_or("missing tintMask")?, Alpha::Coverage)?;
+            let img = decode(raw0.ok_or_else(|| Error::invalid("missing tintMask"))?, Alpha::Coverage)?;
             let grey = img.px.chunks_exact(4).all(|p| p[3] == 0 || (p[0] == p[1] && p[0] == p[2]));
             let mut out: [Option<Vec<u8>>; 3] = [None, None, None];
             for (c, slot) in out.iter_mut().enumerate() {
@@ -1306,7 +1294,7 @@ fn bake_job(kind: &BakeKind, raw0: Option<&[u8]>, raw1: Option<&[u8]>) -> std::r
                     dst[3] = 255;
                 }
                 if any {
-                    *slot = Some(image::encode_webp(&ch).map_err(|e| e.message)?);
+                    *slot = Some(image::encode_webp(&ch)?);
                 }
             }
             Ok(BakeOutput::Tints(out))
@@ -1324,7 +1312,7 @@ fn bake_job(kind: &BakeKind, raw0: Option<&[u8]>, raw1: Option<&[u8]>) -> std::r
             for p in img.px.chunks_exact_mut(4) {
                 p[3] = 255;
             }
-            image::encode_webp(&img).map(BakeOutput::One).map_err(|e| e.message)
+            image::encode_webp(&img).map(BakeOutput::One)
         }
     }
 }
@@ -1346,10 +1334,10 @@ fn collect_block_materials(
         let doc = match jsonc(tree, &f, MAX_BLOCKS) {
             Ok(d) => d,
             Err(e) => {
-                if is_size_limit(&e) {
+                if e.too_large {
                     too_large.insert(mod_id.to_ascii_lowercase());
                 }
-                let said = format!("{mod_id}: {f}: {e}");
+                let said = format!("{mod_id}: {f}: {}", e.why);
                 if !problems.contains(&said) {
                     problems.push(said); // ModFiles::read may have
                 }
@@ -1424,11 +1412,11 @@ fn resolve_material_ref(raw: &str, inputs: &HashMap<String, String>) -> Option<S
 }
 
 /// Scans enabled mods in Kiln's load order for `mode: "override"` model steps replacing a model GUID that the 3D character
-/// figure actually uses (`char_models`). As the game serves them (docs/kiln/services/assets.md): a mod built for the Gate
+/// figure actually uses (`char_guids`). As the game serves them (docs/kiln/services/assets.md): a mod built for the Gate
 /// before every older one, then the later mod, then the later step.
 fn collect_overrides(
     active: &[ModSource],
-    char_models: &HashSet<String>,
+    char_guids: &HashSet<String>,
     trees: &mut Trees,
     problems: &mut Vec<String>,
     too_large: &mut HashSet<String>,
@@ -1446,10 +1434,10 @@ fn collect_overrides(
         let recipe = match jsonc(&tree, "assets/cook.json", MAX_RECIPE) {
             Ok(v) => v,
             Err(e) => {
-                if is_size_limit(&e) {
+                if e.too_large {
                     too_large.insert(mid.to_ascii_lowercase());
                 }
-                problems.push(format!("{mid}: assets/cook.json: {e}"));
+                problems.push(format!("{mid}: assets/cook.json: {}", e.why));
                 continue;
             }
         };
@@ -1478,7 +1466,7 @@ fn collect_overrides(
                 .get("mode")
                 .and_then(Value::as_str)
                 .unwrap_or(if base_guid.as_deref() == Some(out_guid.as_str()) { "override" } else { "new" });
-            if mode != "override" || !char_models.contains(&out_guid) {
+            if mode != "override" || !char_guids.contains(&out_guid) {
                 continue;
             }
             let gltf_str = step.get("gltf").and_then(|g| g.as_str().or_else(|| g.as_array().and_then(|a| a.first()).and_then(Value::as_str)));
@@ -1525,17 +1513,17 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
     build_with(mods, None, game, None, None, out, &mut Trees::default(), &[], &|| false)
 }
 
-/// [`build`] with explicit enabled-mod load order (`active`) and the game's character model GUIDs (`char_models`,
-/// [`character_model_guids`]) for collecting model overrides.
+/// [`build`] with explicit enabled-mod load order (`active`) and what the character figure draws of the game's
+/// (`char_guids`, [`character_guids`]): the models mods override and the materials they replace.
 pub fn build_with_character(
     mods: &[ModSource],
     active: Option<&[ModSource]>,
     game: Option<&Path>,
     data: Option<&Path>,
-    char_models: Option<&HashSet<String>>,
+    char_guids: Option<&HashSet<String>>,
     out: &Path,
 ) -> Value {
-    build_with(mods, active, game, data, char_models, out, &mut Trees::default(), &[], &|| false)
+    build_with(mods, active, game, data, char_guids, out, &mut Trees::default(), &[], &|| false)
 }
 
 /// [`build`] with the folder the game's mods keep their data in, the mods the overlay has opened already, and the
@@ -1547,7 +1535,7 @@ fn build_with(
     active: Option<&[ModSource]>,
     game: Option<&Path>,
     data: Option<&Path>,
-    char_models: Option<&HashSet<String>>,
+    char_guids: Option<&HashSet<String>>,
     out: &Path,
     trees: &mut Trees,
     found: &[String],
@@ -1583,9 +1571,6 @@ fn build_with(
         let tree = match trees.get(&m.dir, &|| false) {
             Ok(tree) => tree,
             Err(e) => {
-                if is_size_limit(&e) {
-                    too_large.insert(mid.to_ascii_lowercase());
-                }
                 problems.push(e);
                 continue;
             }
@@ -1612,10 +1597,10 @@ fn build_with(
                 }
             },
             Err(e) if report.exists() => {
-                if is_size_limit(&e) {
+                if e.too_large {
                     too_large.insert(mid.to_ascii_lowercase());
                 }
-                problems.push(format!("{}: {e}", report.display()));
+                problems.push(format!("{}: {}", report.display(), e.why));
                 None
             }
             Err(_) => None,
@@ -1763,7 +1748,7 @@ fn build_with(
 
     // ---- enabled mods' character model overrides (`mode: "override"` steps in `assets/cook.json`) ----
     let mut overrides_out = Map::new();
-    if let Some(char_guids) = char_models.filter(|s| !s.is_empty()) {
+    if let Some(char_guids) = char_guids.filter(|s| !s.is_empty()) {
         let winners = collect_overrides(active_list, char_guids, trees, &mut problems, &mut too_large);
         for (target_guid, ov) in winners {
             if stop() {
@@ -1809,7 +1794,7 @@ fn build_with(
         }
     }
 
-    // ---- bake only the mod MaterialBlocks referenced by looks or overrides (shrunk <= 1024 px, in bounded batches) ----
+    // ---- bake only the mod MaterialBlocks looks or overrides name, or the figure draws (shrunk <= 1024 px, in bounded batches) ----
     let mut mat_by_key: HashMap<(String, String), usize> = HashMap::new();
     let mut mat_by_guid: HashMap<String, usize> = HashMap::new();
     let place: HashMap<String, usize> = active_list.iter().enumerate().rev().map(|(i, m)| (m.id.trim().to_ascii_lowercase(), i)).collect();
@@ -1865,6 +1850,14 @@ fn build_with(
     for ov in overrides_out.values() {
         let owner = ov.get("mod").and_then(Value::as_str).unwrap_or("");
         scan_model_mats(owner, ov);
+    }
+    // an enabled mod's block in place of a material of the figure: the game's own models draw with it, named or not
+    for (i, md) in mat_defs.iter().enumerate() {
+        if md.replaces && md.enabled && mat_by_guid.get(&md.guid) == Some(&i)
+            && char_guids.is_some_and(|c| c.contains(&md.guid)) && used_set.insert(i)
+        {
+            used_mats.push(i);
+        }
     }
 
     let mut materials_out = Map::new();
@@ -2001,7 +1994,7 @@ fn build_with(
                 inputs.push(loaded);
             }
             let chunk_end = chunk_start + inputs.len();
-            let baked: Vec<Option<std::result::Result<BakeOutput, String>>> = std::thread::scope(|s| {
+            let baked: Vec<Option<Result<BakeOutput>>> = std::thread::scope(|s| {
                 let handles: Vec<_> = (chunk_start..chunk_end)
                     .zip(inputs.iter())
                     .map(|(gi, inp)| {
@@ -2009,7 +2002,7 @@ fn build_with(
                         s.spawn(move || inp.as_ref().map(|(r0, r1)| bake_job(kind, r0.as_deref(), r1.as_deref())))
                     })
                     .collect();
-                handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Some(Err("texture decode panic".into())))).collect()
+                handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Some(Err(Error::new(ErrorCode::Internal, "texture decode panic"))))).collect()
             });
             drop(inputs);
             for (offset, res) in baked.into_iter().enumerate() {
@@ -2036,10 +2029,8 @@ fn build_with(
                         results[gi] = BakedUrls::Tints(urls);
                     }
                     Some(Err(e)) => {
-                        if is_size_limit(&e) {
-                            ms.too_large = true;
-                        }
-                        problems.push(format!("{}: material texture: {e}", ms.mod_id));
+                        ms.too_large |= e.code == ErrorCode::Refused; // decode_png_fit
+                        problems.push(format!("{}: material texture: {}", ms.mod_id, e.message));
                     }
                     None => {}
                 }
@@ -2168,13 +2159,13 @@ pub(super) fn write(
     active: Option<&[ModSource]>,
     game: Option<&Path>,
     data: Option<&Path>,
-    char_models: Option<&HashSet<String>>,
+    char_guids: Option<&HashSet<String>>,
     out: &Path,
     trees: &mut Trees,
     found: &[String],
     stop: &dyn Fn() -> bool,
 ) -> Result<Value> {
-    let v = build_with(mods, active, game, data, char_models, out, trees, found, stop);
+    let v = build_with(mods, active, game, data, char_guids, out, trees, found, stop);
     if stop() {
         return Err(Error::new(ErrorCode::Canceled, "Canceled."));
     }
@@ -2470,8 +2461,8 @@ mod tests {
         // a capped read stops at the cap, a folder is not a file
         put(&root.join("big.bin"), &[7u8; 10]);
         assert_eq!(read_capped(&root.join("big.bin"), 10).unwrap().len(), 10);
-        assert!(read_capped(&root.join("big.bin"), 9).unwrap_err().contains("larger than"));
-        assert!(read_capped(&root, 9).is_err());
+        assert_eq!(read_capped(&root.join("big.bin"), 9).unwrap_err(), Unread { why: "larger than 1 MB".into(), too_large: true });
+        assert!(!read_capped(&root, 9).unwrap_err().too_large);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -3180,6 +3171,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// What is wrong with a file says whether it is too large, not the words in its name or in the message.
+    #[test]
+    fn only_a_size_makes_a_mod_too_large() {
+        let root = tmp("too-large-words");
+        put(&root.join("mods/wide/t/skin.png"), &png_bytes((1 << 14) + 1, 1, &vec![9; ((1 << 14) + 1) * 4]));
+        put(&root.join("mods/broken/t/larger than at most.png"), b"\x89PNG\r\n\x1a\nnot really");
+        let skin = |png: &str| json!({ "skin": { "albedo": png } });
+        let v = materials_of(&root, &[("wide", skin("t/skin.png"), &[("a", "skin")]), ("broken", skin("t/larger than at most.png"), &[("b", "skin")]),
+            ("lost", skin("t/too large.png"), &[("c", "skin")])], &[]);
+        let too_large: Vec<(&str, bool)> = v["mods"].as_array().unwrap().iter().map(|m| (m["id"].as_str().unwrap(), m["tooLarge"] == true)).collect();
+        assert_eq!(too_large, [("lost", false), ("broken", false), ("wide", true)], "{v}");
+        assert_eq!(v["problems"].as_array().unwrap().len(), 3, "each is named: {v}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn a_colour_that_is_no_colour_is_none() {
         assert_eq!(parse_hex_color("#ffffff"), Some([1.0; 3]));
@@ -3189,6 +3195,9 @@ mod tests {
             assert_eq!(parse_hex_color(bad), None, "{bad:?}");
         }
     }
+
+    /// The game material of the character figure in [`materials_of`].
+    const FIGURES: &str = "00000000-0000-0000-0000-00000000b0d2";
 
     /// A mod of one body part per material, each on its own model; what `looks.json` says.
     fn materials_of(root: &Path, active: &[(&str, Value, &[(&str, &str)])], off: &[(&str, Value, &[(&str, &str)])]) -> Value {
@@ -3211,7 +3220,10 @@ mod tests {
         // what the overlay hands over is in another order than the game loads the mods in
         let on = mods[..active.len()].to_vec();
         mods.reverse();
-        build_with_character(&mods, Some(&on), Some(&game), None, None, &root.join("out/modded"))
+        put(&root.join("character/index.json"), &serde_json::to_vec(&json!({ "models": { "a": { "guid": "00000000-0000-0000-0000-0000000000a1" } },
+            "materials": { "b": { "guid": FIGURES } } })).unwrap());
+        let figure = character_guids(&root.join("character/index.json"));
+        build_with_character(&mods, Some(&on), Some(&game), None, figure.as_ref(), &root.join("out/modded"))
     }
 
     #[test]
@@ -3230,6 +3242,19 @@ mod tests {
         assert_eq!((&v["materials"]["first:skin"]["guid"], &v["materials"]["second:skin"]["guid"]), (&json!(skin), &json!(skin)));
         // a switched-off mod has it on its own looks and nowhere else
         assert_eq!((red("off:skin"), &v["materials"]["off:skin"]["guid"]), (vec![0, 0, 255, 255], &Value::Null));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The game's own models draw with it, so no look has to name it (look-parts.js finds it by its GUID).
+    #[test]
+    fn a_block_in_place_of_a_material_of_the_figure_is_there_without_a_look() {
+        let root = tmp("replaces-figure");
+        let block = |of: &str, tint: &str| json!({ "skin": { "replaces": of, "tint": tint }, "own": { "tint": tint } });
+        let elsewhere = "00000000-0000-0000-0000-00000000b0d3"; // a workbench's
+        let v = materials_of(&root, &[("bench", block(elsewhere, "#ffffff"), &[]), ("first", block(&FIGURES.to_uppercase(), "#ff0000"), &[]),
+            ("second", block(FIGURES, "#00ff00"), &[])], &[("off", block(FIGURES, "#0000ff"), &[])]);
+        assert_eq!(v["materials"].as_object().unwrap().keys().collect::<Vec<_>>(), ["first:skin"], "{v}");
+        assert_eq!(v["materials"]["first:skin"]["guid"], FIGURES);
         let _ = std::fs::remove_dir_all(&root);
     }
 

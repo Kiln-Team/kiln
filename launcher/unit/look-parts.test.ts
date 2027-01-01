@@ -739,6 +739,26 @@ test("a glTF mod part `like` a game item inherits its hides and fits when left o
   expect(explicit.mask).not.toContain("Jaw05");
 });
 
+test("a mod's block in place of a game material goes with the game's models that have it", () => {
+  const raw = syntheticIndex();
+  const skin = "dddddddd-1111-4222-8333-000000000006", cloth = "dddddddd-1111-4222-8333-000000000007";
+  (raw as any).materials = { m1: { guid: skin.toUpperCase() }, m2: { guid: cloth } };
+  (raw.models["m:neck:male"] as any).submeshes = [{ material: "m1" }, { material: "m2" }, { material: "gone" }];
+  const at = (guid: string | null, name: string) => ({ guid, name, mod: "skins", pbrFlags: [], renderFlags: [], tintBits: 0, maps: { albedo: `modded/looks/skins/_mat/${name}.webp` } });
+  const ml = syntheticModLooks() as any;
+  ml.materials = { "skins:skin": at(skin, "skin"), "skins:bench": at("dddddddd-1111-4222-8333-000000000008", "bench"), "off:cloth": at(null, "cloth") };
+  const look = { ...lookOf(1), hair: (catalog.listOf("hair") as { id: number }[])[0].id };
+  const m = P.resolveModel({ look }, P.readIndex(raw), P.readModLooks(ml));
+  expect(part(m, "neck").model).toEqual({ kind: "game", key: "m:neck:male" });
+  expect(Object.keys(m.modMaterials)).toEqual(["skins:skin"]);
+  // another mod's model over that one, which takes its materials: the block too
+  raw.models["m:neck:male"].guid = "aaaaaaaa-1111-4222-8333-000000000001";
+  ml.overrides = { [raw.models["m:neck:male"].guid!]: { mod: "bodies", gltf: "modded/looks/bodies/neck.glb", morphs: [], base: raw.models["m:neck:male"].guid } };
+  const over = P.resolveModel({ look }, P.readIndex(raw), P.readModLooks(ml));
+  expect(part(over, "neck").model.kind).toBe("gltf");
+  expect(Object.keys(over.modMaterials)).toEqual(["skins:skin"]);
+});
+
 test("mod MaterialBlocks and game model overrides by GUID resolve into the draw", () => {
   const raw = syntheticIndex();
   // give the male chest model and one hair model real UUIDs so overrides can target them by GUID
