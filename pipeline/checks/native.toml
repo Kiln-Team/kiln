@@ -78,7 +78,7 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/world/tests/test-gate-frame.sh"]
 name     = "path"
 run      = "pipeline/run/native-suite.sh {path}"
-src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/sigport/*", "tools/pipe/cc.py", "pipeline/run/host-compilers.sh"]
+src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/sigport/*", "tools/pipe/cc.py", "pipeline/run/host-compilers.sh", "docs/kiln/services/saves.md"]
 needs    = ["g++-16", "clang++", "cmake", "ninja", "python3"]
 env      = ["KILN_PLAIN_COMPILERS"]
 cache    = ["cc-tests"]

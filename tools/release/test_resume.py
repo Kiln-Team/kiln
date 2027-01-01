@@ -408,7 +408,7 @@ class InputMap(unittest.TestCase):
         lit = re.compile(r'include_(?:str|bytes)!\s*\(\s*(concat!\s*\(\s*env!\s*\(\s*"([A-Z_]+)"\s*\)\s*,\s*)?"([^"]+)"', re.S)
         rerun = re.compile(r'cargo:rerun-if-changed=([^"{}]+)"')
         # a test module inside a source file is in no program either. It ends at the first brace in column 0: a text in it that has one ends it too early, and what follows is looked at
-        tests = re.compile(r'^#\[cfg\(test\)\]\n(?:#\[[^\n]*\]\n)*mod \w+ \{\n.*?^\}', re.S | re.M)
+        tests = re.compile(r'^#\[cfg\(test\)\]\n(?:#\[[^\n]*\]\n)*(?:pub(?:\([^()\n]*\))? )?mod \w+ \{\n.*?^\}', re.S | re.M)
         checked, bad = 0, []
         for top in ("crates", "runner", "launcher/src-tauri", "gpl"):
             for f in sorted((REPO / top).rglob("*.rs")):
