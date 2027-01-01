@@ -4,7 +4,7 @@ api      = "1.0.5"
 channels = ["beta"]
 sdk_site = true
 headline = "More room for the materials of mods, so their models should no longer stay invisible. Back up your worlds before testing."
-summary  = "A small beta update: twice as much room for the materials of models when your mods need it, and Browse shows Installed for mods from anywhere. Mod API 1.0.5."
+summary  = "A small beta update: twice as much room for the materials of models when your mods need it, building shapes of mods in the hammer's menu, and Browse shows Installed for mods from anywhere. Mod API 1.0.5."
 hold     = ""
 
 [nexus]
