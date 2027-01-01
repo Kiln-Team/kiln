@@ -46,6 +46,20 @@ KilnResult KILN_CALL fake_set(KilnOwner, uint32_t capacity) {
     ++g_set, g_capacity = capacity;
     return KILN_OK;
 }
+// What kiln.assets says a start can have of streamed textures (kiln#536); an older one has no such answer.
+KilnAssetsInternalApi g_assets_inside{};
+const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
+    return std::string_view(name.ptr, name.len) == KILN_ASSETS_INTERNAL_SERVICE ? &g_assets_inside : nullptr;
+}
+const KilnApi* fake_api() {
+    static KilnApi api{};
+    api.service = &fake_service;
+    g_assets_inside.header.size = sizeof g_assets_inside;
+    g_assets_inside.stream_textures = []() -> uint32_t { return 20479; };
+    return &api;
+}
+const KilnApi* const g_api = fake_api();
+
 // One mod with `blocks` effects, split over a data file and a stored one.
 std::vector<kvb::ModInput> mods_with(uint32_t blocks) {
     kvb::ModInput m;
@@ -127,6 +141,22 @@ int main() {
         return 1;
     }
     std::puts("PASS VFX boot admission: 473 refused, 472 fit with one external VFX resource");
+
+    // Streamed textures: the cook fills what the start can have, 20,479 less the game's 14,169, and never one more.
+    {
+        kvb::Budget textures(opt.game, opt.capacity);
+        kvb::BudgetNeed many;
+        for (int i = 0; i < 6311; ++i) many.streamed_textures.insert(std::to_string(i));
+        std::string why;
+        const bool over = textures.try_add(many, &why);
+        many.streamed_textures.erase("0");
+        if (over || why != "streamed textures: needs 6311, 6310 left" || !textures.try_add(many, nullptr) || textures.room_streamed_textures() != 0)
+            return std::fprintf(stderr, "FAIL: streamed textures, refusal was %s\n", why.c_str()), 1;
+        g_assets_inside.header.size = offsetof(KilnAssetsInternalApi, stream_textures);
+        if (kiln_assets_stream_textures(g_api, 16383) != 16383 || kiln_assets_stream_textures(nullptr, 16383) != 16383)
+            return std::fprintf(stderr, "FAIL: without the answer the game's own number stays\n"), 1;
+    }
+    std::puts("PASS VFX boot admission: 6,310 streamed textures of mods fit, 6,311 don't, and the game's own number without kiln.assets' answer");
 
     {
         kvb::CookOptions opt{};
