@@ -23,7 +23,7 @@ public sealed class SavesWorldProofTests
         using var h=new KilnHarness();
         var proof=typeof(Saves).Assembly.GetType("Kiln.SavesRuntime")!.GetProperty("NewWorldSession",BindingFlags.NonPublic|BindingFlags.Static)!;
         h.Run(()=> {
-            Saves.LabWorldLoaded(null,0,0,true);
+            Saves.LabWorldLoaded("6f1c2a3b-0000-4000-8000-00000000000b",0,0,true);  // a new world has its id when it loads
             Assert.True((bool)proof.GetValue(null)!);
             Saves.LabCloseWorld();
             Assert.False((bool)proof.GetValue(null)!);

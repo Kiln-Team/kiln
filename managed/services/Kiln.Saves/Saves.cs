@@ -179,9 +179,10 @@ public sealed class WorldLoadedEvent : KilnEvent
     /// <summary>The world file's revision at load.</summary>
     public uint Revision { get; }
 
-    /// <summary>A brand-new world: the game found no world file and gave it its id; the file appears with the first save,
-    /// so the next start reports the same world as new only if it was never saved. False when Kiln cannot tell (a hosted
-    /// client with two Steam accounts, for one).</summary>
+    /// <summary>A brand-new world: the game found no file for it and has just made it. It has its id already, its revision is 0,
+    /// and its file appears with the first save. False for every world that was saved before, a restored or copied one too, and
+    /// when Kiln cannot tell (a hosted Steam world while several Steam accounts have save folders, for one). Kiln 1.0.4 and
+    /// earlier never set it.</summary>
     public bool NewWorld { get; }
 
     /// <summary>The world file's path; null when it is not known.</summary>
@@ -298,7 +299,7 @@ public static class Saves
     /// <summary>True when <see cref="WorldData"/>, <see cref="PlayerData"/>, <see cref="CharacterData"/> and <see cref="EntityData"/> read
     /// this world's data. Always on a dedicated server. A game client's hosted world starts (<see cref="ServerStartedEvent"/>,
     /// server-side mods' <c>OnLoad</c>) about 10 s before the game loads it: until <see cref="WorldLoadedEvent"/> they are empty, and what is
-    /// written to them goes, unless it is a new world. Decide nothing from "this key is not there" before this is true.</summary>
+    /// written to them goes, in a new world too. Decide nothing from "this key is not there" before this is true.</summary>
     public static bool WorldDataReady => SavesRuntime.WorldDataReady;
 
     /// <summary>Lab, tick thread: plays what closing a hosted world does to the mod data, on a dedicated server, where a world never

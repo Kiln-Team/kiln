@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Kiln's sign for a brand-new world on a lab server, player free. Prints "new-world-test: ..." lines to kiln.log:
 //   load     what WorldLoadedEvent said at this load
+//   what OnLoad wrote is there / gone (the docs: gone in a new world, whose data opens with this load)
 //   saved    every world save with its reason
 //   terrain  what Terrain.Apply answered for a kept plan half of whose cells are air over air. A world Kiln cannot prove
 //            new answers NeedsAdoption; a new one installs. "first" is applied at every load, "later" from the world's
@@ -26,6 +27,7 @@ public sealed class NewWorldTestMod : Mod
             BaseOn = "Material_T1_Metal_Scraps",
         });
         Log.Info($"{Tag}: OnLoad world {Saves.WorldId ?? "none"}, item {item}");
+        WorldData.Set("early", new Boots { Count = 1 });
         Events.On<WorldSavedEvent>(e => Log.Info($"{Tag}: saved reason {e.Reason} revision {e.Revision} ok {e.Success}"));
         Events.On<WorldLoadedEvent>(e => _ = Loaded(e));
     }
@@ -38,6 +40,7 @@ public sealed class NewWorldTestMod : Mod
             boots.Count++;
             Log.Info($"{Tag}: load world {e.WorldId ?? "none"} revision {e.Revision} new {e.NewWorld} data {e.Data} " +
                      $"boot {boots.Count} server-characters {ServerCharacters.Enabled}");
+            Log.Info($"{Tag}: what OnLoad wrote is {(WorldData.Contains("early") ? "there" : "gone")}");
             for (var i = 0; i < 24 * 300 && !(Spawn.Available && Spawn.WorldRunning && Build.Available && Build.Grid is not null); i++)
                 await Context.Scheduler.NextTick();
             for (var i = 0; i < 24 * 5; i++) await Context.Scheduler.NextTick();

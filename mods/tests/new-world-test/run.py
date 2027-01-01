@@ -71,7 +71,8 @@ def read(text):
         "load": load, "core": core,
         "core_new": sum(line.rstrip().endswith(", a new world") for line in core),
         "terrain": dict(re.findall(rf"{TAG}: terrain (\w+) (\w+)", text)),
-        "requested": len(re.findall(rf"{TAG}: saved reason Requested", text)),
+        "requested": len(re.findall(rf"{TAG}: saved reason Request ", text)),
+        "early": "".join(re.findall(rf"{TAG}: what OnLoad wrote is (\w+)", text)),
         "no_record": "has no record of its saves" in text,
         "ready": f"{TAG}: READY save True" in text,
     }
@@ -114,20 +115,22 @@ def repaired():
     check(r["requested"] == 1, "new world: no save was asked for but the mod's own")
     check(r["terrain"] == {"first": "Completed"}, f"new world: the plan installs without being asked ({r['terrain']})")
     check(not r["no_record"], "new world: no 'no record of its saves' line")
+    check(r["early"] == "gone", f"new world: data written in OnLoad does not stay, as the docs say ({r['early']})")
 
     r = read(start("same-world-again"))
     load = r["load"][0] if r["load"] else ("", "", "", "", "", "")
     check(r["ready"] and len(r["load"]) == 1, "restart: loaded once and the plans ran")
     check(r["core_new"] == 0 and load[2] == "False", "restart: not new")
     check(load[0] == guid and int(load[1] or 0) >= 1 and load[4] == "2", "restart: the same world and its data")
-    check(r["terrain"] == {"first": "Completed", "later": "Completed"},
+    check(r["early"] == "there", f"restart: data written in OnLoad stays in a world that was saved before ({r['early']})")
+    check(r["terrain"] == {"first": "AlreadyApplied", "later": "Completed"},
           f"restart: the record is kept, and a plan added later installs in a world made under the ledger ({r['terrain']})")
 
     new_world = LAB / "new-world"
     shutil.move(SAVES, new_world)
     SAVES.mkdir()
     for name in world["files"]:
-        shutil.copy2(aside / name, SAVES / name)
+        (shutil.copytree if (aside / name).is_dir() else shutil.copy2)(aside / name, SAVES / name)
     shutil.copytree(aside / "kilndata", KILN / "data", dirs_exist_ok=True)
     r = read(start("earlier-kiln-world"))
     load = r["load"][0] if r["load"] else ("", "", "", "", "", "")

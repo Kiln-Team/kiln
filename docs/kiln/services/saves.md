@@ -27,6 +27,12 @@ Forge equivalents: `LevelEvent.Save` â†’ `WorldSavingEvent`, `LevelEvent.Load` â
 | `InstanceDataLostEvent` | a record no longer goes with an item: destroyed, over the cap, discarded, or set aside because it was not certain (one per mod). A record whose holder or item is not found is not lost: it waits, never dropped for missed sessions (since 0.2.0-dev.33.16; before, `Unmatched` after 3 sessions) | tick thread | no | `Item`, `LastRef`, `Mod`, `Keys`, `Reason` (`Destroyed`, `Unmatched`, `Ambiguous`, `Capped`, `Discarded` since dev.27), `Detail` |
 | `InstanceDataSyncedEvent` (dev.27) | **client:** a copy this game holds of an item's value changed: the server sent it, removed it, moved the item, or the item left this game's view (one per key) | tick thread: the main thread in a joined game; the server thread, a step later, for the host of a world | no | `Item` (`SyncedItem`), `Mod`, `Key`, `Change` (`Set`, `Removed`, `Moved`, `Gone`) |
 
+`WorldLoadedEvent.NewWorld` is true once in a world's life: the game found no file for it and has just made it. The world
+has its id by then and revision 0; its file comes with the first save. (A new world that is never saved is gone: the next
+start makes another one, with another id.) It is false for every world that was saved before, a restored or copied one too,
+and when Kiln can't tell, as for a hosted Steam world while several Steam accounts have save folders on the PC. So false
+doesn't prove that a world is old. Kiln 1.0.4 and earlier never set it.
+
 All fields are read-only. The `InstanceData*` events name mods' values only: never Kiln's own owners, whose names have a
 `:` that no mod id has (the Gate's `kiln:gate` marks; since 0.2.0-dev.32.35 also Kiln.Visuals' item colours,
 `kiln:visuals`). Data written to `WorldData`/`PlayerData`/`EntityData` in a `WorldSavingEvent` handler is part
@@ -1491,8 +1497,8 @@ resolves no `kiln.internal.*` name; no other name, and no ABI promise behind the
 
 ## Limits
 - One world per server (the dedicated server's `saveDirectory/world0.ksd`). A brand-new world gets its id while it
-  loads (`WorldLoadedEvent.NewWorld` says that it is new) and its file at the first save; write its mod data from
-  `WorldLoadedEvent` on.
+  loads (`WorldLoadedEvent.NewWorld` says that it is new) and its file at the first save. Write its mod data from
+  `WorldLoadedEvent` on: what `OnLoad` wrote before goes when the new world's data opens.
 - After a process exit, recovery depends on the world header and the last complete manifests on disk.
   A staging that failed or exceeded the world write's bounded wait can leave only an older generation.
   See [How consistency works](#how-consistency-works) for ambiguous dates and power loss.
@@ -1516,7 +1522,7 @@ resolves no `kiln.internal.*` name; no other name, and no ABI promise behind the
   next world's load is reported again (`LOADED`, with its own GUID, slot and revision).
 - **Mod data goes with the world.** A hosted world's data closes with it, and the next world's opens at the game's load (`WorldLoadedEvent`).
   The next world starts (`ServerStartedEvent`, server-side mods' `OnLoad`) about 10 s before that: in between `WorldData`, `PlayerData`,
-  `CharacterData` and `EntityData` are empty, `Saves.WorldDataReady` is false, and what is written there goes (a new world, with no file yet, keeps it).
+  `CharacterData` and `EntityData` are empty, `Saves.WorldDataReady` is false, and what is written there goes, in a new world too.
   Every world of a process starts as the first does. So decide nothing from "this key is not there" before `Saves.WorldDataReady`: `WorldLoadedEvent` is the moment. Before that fix the
   closed world's data stayed open: a later world read it in those 10 s (the Warden "was placed once in this world and is gone" while he stood there), and a new world filed its
   data under the old world's id. A late write can leave a pending manifest for the next load. Closing a world

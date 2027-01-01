@@ -682,7 +682,8 @@ void world_slots_on_load(const KilnSaveEvent& e) {
     if (!e.slot || !g_api->world(KILN_WORLD_SERVER)) return;
     const bool has_guid = (e.flags & KILN_SAVE_EVENT_HAS_GUID) != 0;
     // The world's own GUID with revision 0: the game found no file and has just made this world (world_slots.h).
-    // KILN_SAVE_EVENT_NEW_WORLD is not that sign: it is never set together with a GUID.
+    // The same sign as KILN_SAVE_EVENT_NEW_WORLD, which also wants to know the file's place and see that nothing is there
+    // (saves/new_world.h). Here the game's word is enough, also where two Steam accounts could own the slot.
     const bool fresh = has_guid && e.revision == 0 && e.world_unix == 0;
     const auto look_after = [&](const std::filesystem::path& folder, world_slots::Paths paths,
                                 std::function<bool(std::string&)> flush) {

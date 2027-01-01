@@ -633,7 +633,7 @@ KilnResult KILN_CALL sv_status(KilnSavesStatus* out) {
     out->last_seq = g_ev_seq;
     return KILN_OK;
 }
-// `revision` 0: the game has just made this world (its flags never say so: NEW_WORLD is not set together with a GUID).
+// `revision` 0: the game has just made this world. NEW_WORLD stays off, as when Kiln cannot tell where its file goes.
 void push_loaded(uint16_t slot, bool has_guid, const uint8_t guid[16], uint32_t revision) {
     KilnSaveEvent e{};
     e.size = sizeof e;
