@@ -18,7 +18,7 @@
 
 #include "stream_shapes.h"
 
-namespace ka::room {
+namespace ka::texture_room {
 
 // kiln-game-value: sigdb assets/stream_room.places. Two sizes only. The larger one leaves the images behind it enough for
 // everybody who takes some later, and is a whole number of pages of shape rows.
@@ -270,4 +270,4 @@ inline std::string made_line(const Made& m) {
     if (m.heap.known) s += " (renderer memory before it: " + number(m.heap.used >> 20) + " of " + number(m.heap.capacity >> 20) + " MiB)";
     return s;
 }
-}  // namespace ka::room
+}  // namespace ka::texture_room

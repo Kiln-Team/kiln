@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace ka::room;
+using namespace ka::texture_room;
 
 template <class T>
 void put(uint8_t* p, T v) { std::memcpy(p, &v, sizeof v); }

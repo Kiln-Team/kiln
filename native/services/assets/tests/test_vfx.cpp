@@ -8,6 +8,7 @@
 #include <fstream>
 #include <future>
 #ifndef KILN_ASSETS_VFX_BASELINE
+#include "stream_room.h"
 #include "vfx_preflight.h"
 
 // Production hook body; just the original call and guarded memory copy are host seams.
@@ -917,6 +918,63 @@ void metadata(const std::filesystem::path& path) {
 #endif
 }  // namespace
 
+#ifndef KILN_ASSETS_VFX_BASELINE
+// kiln#536: the count before the renderer is made sees a texture whoever brings it. Its two questions go through the production
+// type-list hook and the store, as the game's own do.
+void textures() {
+    const ka::texture_room::Walk* material = nullptr;
+    for (const auto& w : ka::texture_room::kWalks)
+        if (std::string_view(w.name) == "material") material = &w;
+    const auto key = [&](uint32_t id) { Key k = vk(id); k.type = material->type; return k; };
+    const auto with = [&](std::initializer_list<uint32_t> ids) {
+        std::string b(0x40 + ids.size() * ka::texture_room::kEntry, 0);
+        const int32_t offset = 0x40 - material->places[0];
+        const auto n = static_cast<uint32_t>(ids.size());
+        std::memcpy(b.data() + material->places[0], &offset, 4);
+        std::memcpy(b.data() + material->places[0] + 4, &n, 4);
+        size_t at = 0x40 + material->at + ka::texture_room::kHash;
+        for (const uint32_t id : ids) {
+            const ka::shapes::Hash h{64, id, 1, 2};
+            std::memcpy(b.data() + at, &h, sizeof h);
+            at += ka::texture_room::kEntry;
+        }
+        return b;
+    };
+    const auto count = [&] {
+        const ka::texture_room::Count c = ka::texture_room::count(
+            [](uint32_t type, const uint8_t** keys, uint64_t* n) {
+                TypeList out{};
+                vfx_hook::hk_by_type(&out, 1, type, nullptr);
+                *keys = out.keys, *n = out.count;
+                return !out.error;
+            },
+            [](const uint8_t* raw, const uint8_t** data, uint64_t* size) {
+                Key k;
+                std::memcpy(&k, raw, sizeof k);
+                const KilnAssetKey asked = ak(k);
+                const void* p = nullptr;
+                size_t n = 0;
+                if (op_resource_data(&asked, &p, &n) != KILN_OK) return false;
+                *data = static_cast<const uint8_t*>(p), *size = n;
+                return true;
+            });
+        check(!c.doubt(), "every material could be read");
+        return c.textures();
+    };
+    g_game[key(1)] = {1, with({1, 2})};
+    g_game[key(2)] = {2, with({3, 4})};  // in the game's own archive: also what EML, ShroudForge or another tool wrote into it
+    check(put(100, key(10), with({10, 11}), KILN_ASSET_PUT_NEW) == KILN_OK, "a pack's ready-made material");
+    check(put(101, key(1), with({1, 12}), KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "a changed material or table of the game");
+    const std::string cooked = with({10, 13});
+    const KilnAssetKey k = ak(key(11));
+    check(op_vfx_resource_put(102, {"fx", 2}, &k, cooked.data(), cooked.size(), 0) == KILN_OK, "a material Kiln cooked");
+    g_S = 1;
+    on_resource_system_ready(1);
+    check(count() == 7, "the count has the archive's, the pack's, the changed one's and the cooked one's, each content once, and not the one that was replaced");
+    check(put(103, key(12), with({14}), KILN_ASSET_PUT_NEW) == KILN_OK, "a material of a mod's own code after the resources are there");
+    check(count() == 8, "and what comes after the resources are there, before the renderer");
+}
+#endif
 int main(int argc, char** argv) {
     if (argc != 3) return 2;
     KilnApi api{}; api.log = &log_line; g_api = &api;
@@ -933,6 +991,7 @@ int main(int argc, char** argv) {
     if (mode == "boundary-any" || mode == "boundary-new") boundary(mode == "boundary-any" ? 0 : KILN_ASSET_PUT_NEW);
 #ifndef KILN_ASSETS_VFX_BASELINE
     else if (mode == "mesh") mesh_listing_test();
+    else if (mode == "textures") textures();
     else if (mode == "curve") curve_listing_test();
     else if (mode == "sound") sound_listing_test();
     else if (mode == "retry") retries();

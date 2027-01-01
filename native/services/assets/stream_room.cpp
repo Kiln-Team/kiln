@@ -14,7 +14,7 @@
 namespace ka {
 namespace gf = kiln::gate::functions;
 namespace {
-using namespace room;
+using namespace texture_room;
 
 std::atomic<uint32_t> g_places{kStock};
 bool g_possible = false;  // set at service install, before any cook and the renderer
