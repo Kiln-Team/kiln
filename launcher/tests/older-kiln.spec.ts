@@ -114,7 +114,7 @@ test("Play's own step back: stay starts the game with the newer Kiln, Escape sta
   await with112(page);
   await mock(page, "scriptStart", { scale: 0.02 });
   await mock(page, "setSwitchBack", "1.1.2", "1.0.5");
-  const play = page.getByRole("button", { name: "Play", exact: true }).first();
+  const play = page.getByRole("button", { name: /^Play / }).first();
   await play.click();
   await expect(ask(page)).toContainText("Embervale");
   await page.keyboard.press("Escape");
