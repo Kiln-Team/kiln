@@ -7,12 +7,16 @@
 #include <atomic>
 #include <memory>
 #include <unordered_map>
+#include <cstdarg>
+#include <string>
+#include <thread>
 #include <utility>
 #include "../first_calls.h"
 #include "../vk_present.h"
 #include "../faces.h"
 #include "../render_texture_vk.h"
 #include "../overlay_guard.h"
+#include "vram_return_fake.h"
 
 namespace mesh {
 using namespace kui;
@@ -135,14 +139,24 @@ void GetModuleFileNameW(HMODULE, wchar_t*, int) {}
 void* GetProcAddress(HMODULE, const char*) { return nullptr; }
 uint64_t GetTickCount64() { return 1; }
 uint32_t GetDpiForWindow(HWND) { return 96; }
-uint64_t now_ms() { return 1; }
+uint64_t clock_ms = 1;
+uint64_t now_ms() { return clock_ms; }
 uint32_t swap_logs = 0, recovery_warnings = 0, destroy_warnings = 0, suboptimal_logs = 0, pause_logs = 0, guard_drawn_calls = 0;
+std::vector<std::string> memory_logs;  // kiln.log's lines about the game's memory (vram_return.h)
 void logf(int, const char* fmt, ...) {
     if (std::strstr(fmt, "couldn't restore the game's present")) ++recovery_warnings;
     if (std::strstr(fmt, "final wait for swapchain")) ++destroy_warnings;
     if (std::strstr(fmt, "ui: recreating swapchain") || std::strstr(fmt, "ui: swapchain %ux%u")) ++swap_logs;
     if (std::strstr(fmt, "overlay continues drawing")) ++suboptimal_logs;
     if (std::strstr(fmt, "overlay skips it until recreation")) ++pause_logs;
+    if (std::strstr(fmt, "ui: graphics memory:")) {
+        char line[640];
+        va_list args;
+        va_start(args, fmt);
+        std::vsnprintf(line, sizeof line, fmt, args);
+        va_end(args);
+        memory_logs.push_back(line);
+    }
 }
 const char* vk_name(VkResult) { return "fake result"; }
 struct Real {
@@ -290,6 +304,17 @@ struct CallNote {
     CallNote(kui::FirstCalls&, const char*, const void*) {}
     VkResult done(VkResult r) { return r; }
 };
+// the game's memory back into graphics memory: vk.cpp's own part of it. Windows' faults are C++ exceptions here.
+std::atomic<bool> g_wine{true};
+uint32_t g_instance_api = VK_API_VERSION_1_3;
+bool g_properties2 = true;
+template <typename T> T dfn(Device& d, const char* name) { return reinterpret_cast<T>(d.gdpa ? d.gdpa(d.device, name) : nullptr); }
+#include "vsync_memory_made_under_test.inc"
+#define __try try
+#define __except(filter) catch (...)
+#include "vsync_memory_step_under_test.inc"
+#undef __try
+#undef __except
 #include "vsync_result_under_test.inc"
 #include "vsync_present_under_test.inc"
 VkResult VKAPI_CALL hk_create_device(VkPhysicalDevice, const VkDeviceCreateInfo*, const VkAllocationCallbacks*, VkDevice*) { return VK_SUCCESS; }
@@ -419,10 +444,16 @@ VkResult VKAPI_CALL create_swap(VkDevice, const VkSwapchainCreateInfoKHR*, const
 void VKAPI_CALL destroy_swap(VkDevice, VkSwapchainKHR sc, const VkAllocationCallbacks*) {
     check(!stalled_fence || sc != stalled_swap, "driver must not destroy an image still used by the overlay draw (VUID-01282)");
 }
+bool memory_driver = false;  // the calls of the game's memory go to vram_return_fake.h
+int memory_lookups = 0;      // how often Vulkan was asked for one of them
 PFN_vkVoidFunction VKAPI_CALL gdpa(VkDevice, const char* name) {
 #define RETURN(n, f) if (std::strcmp(name, #n) == 0) return reinterpret_cast<PFN_vkVoidFunction>(f);
     RETURN(vkQueueWaitIdle, idle_driver) RETURN(vkQueueSubmit, submit_driver) RETURN(vkWaitForFences, wait) RETURN(vkGetFenceStatus, fence_status_driver)
     RETURN(vkCreateSwapchainKHR, create_swap) RETURN(vkDestroySwapchainKHR, destroy_swap) RETURN(vkQueuePresentKHR, present_driver)
+    if (memory_driver) {
+        memory_lookups += std::strcmp(name, "vkAllocateMemory") == 0 || std::strcmp(name, "vkFreeMemory") == 0;
+        RETURN(vkAllocateMemory, kui::vram::fake::take) RETURN(vkFreeMemory, kui::vram::fake::give)
+    }
 #define BACKEND(n) RETURN(n, driver.pfn_##n)
     IMGUI_VULKAN_FUNC_MAP(BACKEND)
 #undef BACKEND
@@ -431,6 +462,7 @@ PFN_vkVoidFunction VKAPI_CALL gdpa(VkDevice, const char* name) {
 }
 PFN_vkVoidFunction VKAPI_CALL gipa(VkInstance, const char* name) {
     if (std::strcmp(name, "vkGetDeviceProcAddr") == 0) return reinterpret_cast<PFN_vkVoidFunction>(gdpa);
+    if (memory_driver && std::strcmp(name, "vkGetPhysicalDeviceProperties2") == 0) return reinterpret_cast<PFN_vkVoidFunction>(kui::vram::fake::properties);
     return gdpa(info().Device, name);
 }
 void game_destroy(Device& d, VkSwapchainKHR sc) {
@@ -549,6 +581,109 @@ void cleanup(Device& d) {
     if (d.pool) destroy(d.device, d.pool, nullptr);
     ImGui::DestroyContext(); g_dev = nullptr; failed = false;
     check(live.empty(), "recreate regression frees every owned GPU object at orderly game device teardown"); live.clear();
+}
+// The game's memory back into graphics memory (vram_return.h), in vk.cpp's own present: the game's present and its result
+// stay what they are, the ask comes after the driver's present with no lock of Kiln's drawing held, and never where it
+// must not. The rule itself, and every condition: vram_return_test.cpp.
+namespace fake = kui::vram::fake;
+struct Presented { VkResult result; uint32_t driver, recovered; size_t waits; bool operator==(const Presented&) const = default; };
+// Ten seconds of presents, 100 ms apart; what the game and the driver saw of each.
+std::vector<Presented> ten_seconds(VkSwapchainKHR swap) {
+    std::vector<Presented> seen;
+    for (int i = 0; i < 100; ++i) {
+        clock_ms += 100;
+        uint32_t index = static_cast<uint32_t>(i % 3);
+        VkSemaphore game = reinterpret_cast<VkSemaphore>(uintptr_t{7}); signalled[game] = true;
+        VkPresentInfoKHR p{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR}; p.swapchainCount = 1; p.pSwapchains = &swap; p.pImageIndices = &index;
+        p.waitSemaphoreCount = 1; p.pWaitSemaphores = &game;
+        const VkResult r = hk_present(info().Queue, &p);
+        seen.push_back({r, present_calls, recoveries, last_present_waits.size()});
+    }
+    return seen;
+}
+uint32_t presents_at_ask = 0;
+bool lock_free_at_ask = false, device_held_at_ask = false;
+void memory_scenarios() {
+    for (const bool drawn : {true, false}) for (const VkResult result : {VK_SUCCESS, VK_SUBOPTIMAL_KHR, VK_ERROR_OUT_OF_DATE_KHR, VK_ERROR_DEVICE_LOST}) {
+        std::vector<Presented> without, with;
+        for (const bool on : {false, true}) {
+            Device d; initialize(d); timeout_wait = false; pre_only = !drawn;
+            fake::d = {}; fake::d.physical = d.physical; fake::d.device = d.device; fake::d.outside = 3'000 * vram::kMiB;
+            fake::d.in_take = [] { presents_at_ask = present_calls; };
+            fake::d.in_give = [] {
+                std::thread([] {
+                    lock_free_at_ask = g_mu.try_lock();
+                    if (lock_free_at_ask) g_mu.unlock();
+                    device_held_at_ask = !g_vram_mu.try_lock();
+                    if (!device_held_at_ask) g_vram_mu.unlock();
+                }).join();
+            };
+            memory_driver = true; memory_logs.clear(); presents_at_ask = 0; memory_lookups = 0;
+            g_vram = vram::Session{}; g_vram_on = on;
+            d.memory_budget = fake::memory;
+            fake::Game game;
+            vram_device_made(d, &game.ci);
+            check(on ? memory_lookups == 2 && fake::d.properties == 1 : !memory_lookups && !fake::d.properties && !fake::d.reads,
+                  "switched off: not one question to Vulkan");
+            auto swap = recreate(d, VK_NULL_HANDLE);
+            next_present = result;
+            (on ? with : without) = ten_seconds(swap);
+            next_present = VK_SUCCESS;
+            const bool asks = on && result >= 0;
+            check(fake::d.takes == (asks ? 1 : 0) && fake::d.gives == fake::d.takes && fake::d.wrong.empty(),
+                  "one ask after five seconds of room, none when it is off or the present did not go through");
+            if (asks) {
+                check(presents_at_ask > 45 && lock_free_at_ask && device_held_at_ask,
+                      "the ask comes after the driver's present, without the overlay's lock and with the device held");
+                check(memory_logs.size() == 2 && memory_logs[1].find("the game has 3000 MiB more on the card now (5000 MiB in all)") != std::string::npos &&
+                          memory_logs[1].find("(8000 MiB)") != std::string::npos && memory_logs[1].find("1 of at most 3") != std::string::npos,
+                      "kiln.log says once what came back");
+            } else check(memory_logs.size() == (on ? 1u : 0u), "no line about a return that was not");
+            const int takes = fake::d.takes, reads = fake::d.reads;
+            vram_device_gone(d.device);
+            ten_seconds(swap);
+            check(fake::d.takes == takes && fake::d.reads == reads, "nothing any more once the device is gone");
+            memory_driver = false; pre_only = false;
+            cleanup(d);
+        }
+        check(with == without, "the game's presents, their waits and results are the same with and without it");
+    }
+    for (const bool fault : {false, true}) {
+        Device d; initialize(d); timeout_wait = false; next_present = VK_SUCCESS;
+        fake::d = {}; fake::d.physical = d.physical; fake::d.device = d.device; fake::d.outside = 3'000 * vram::kMiB;
+        if (fault) fake::d.in_take = [] { throw 1; };
+        else fake::d.answer = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        memory_driver = true; memory_logs.clear(); g_vram = vram::Session{}; g_vram_on = true;
+        d.memory_budget = fake::memory;
+        fake::Game game;
+        vram_device_made(d, &game.ci);
+        auto swap = recreate(d, VK_NULL_HANDLE);
+        bool good = true;
+        for (int i = 0; i < 20; ++i) for (const auto& p : ten_seconds(swap)) good &= p.result == VK_SUCCESS;
+        check(good && !g_failed, "a failed or faulting ask never reaches the game or the overlay");
+        check(fake::d.takes == 1 && fake::d.gives == 0 && g_vram.rule.off() && memory_logs.size() == 2 &&
+                  memory_logs[1].find("ask again in this session") != std::string::npos, "it is off for the session then, and kiln.log says so once");
+        check(g_vram_mu.try_lock(), "its lock is free again"); g_vram_mu.unlock();
+        memory_driver = false;
+        cleanup(d);
+    }
+    for (const int missing : {0, 1, 2}) {  // vk.cpp's own conditions: Wine, the budget, the device's create info
+        Device d; initialize(d); timeout_wait = false; next_present = VK_SUCCESS;
+        fake::d = {}; fake::d.physical = d.physical; fake::d.device = d.device;
+        memory_driver = true; memory_logs.clear(); g_vram = vram::Session{}; g_wine = missing != 0; memory_lookups = 0;
+        d.memory_budget = missing == 1 ? nullptr : fake::memory;
+        fake::Game game;
+        if (missing == 2) game.ci.pNext = nullptr;
+        vram_device_made(d, &game.ci);
+        auto swap = recreate(d, VK_NULL_HANDLE);
+        ten_seconds(swap);
+        check(!fake::d.takes && !fake::d.reads && memory_logs.size() == (missing ? 1u : 0u), "a missing condition means no call at all");
+        check(missing || (!memory_lookups && !fake::d.properties), "on Windows itself: not one question to Vulkan");
+        memory_driver = false; g_wine = true;
+        cleanup(d);
+    }
+    clock_ms = 1;
+    g_vram = vram::Session{};
 }
 void additional_scenarios() {
     {
@@ -925,7 +1060,7 @@ void dispatch_spec_checks() {
 }
 } // namespace bridge
 int main() {
-    bridge::scenarios(); bridge::additional_scenarios(); bridge::dispatch_spec_checks();
+    bridge::scenarios(); bridge::additional_scenarios(); bridge::memory_scenarios(); bridge::dispatch_spec_checks();
     std::printf("vk_vsync: %d checks, %d failures\n", checks, errors);
     return errors ? 1 : 0;
 }

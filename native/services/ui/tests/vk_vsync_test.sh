@@ -56,6 +56,8 @@ save('vsync_dispatch', part(vk, 'PFN_vkVoidFunction swap_in(', '// LoadLibraryEx
 save('vsync_upload', part(vk, 'VkResult VKAPI_CALL bounded_upload_wait(', '// ImGui\'s function loader:') if 'VkResult VKAPI_CALL bounded_upload_wait(' in vk else '')
 save('vsync_loader', part(vk, 'PFN_vkVoidFunction imgui_loader(', '\nvoid destroy_swap_resources('))
 save('vsync_result', part(vk, 'void present_result(', '\nVkResult VKAPI_CALL hk_present(') if 'void present_result(' in vk else '')
+save('vsync_memory_made', part(vk, '// ---- the game\'s memory back into graphics memory', '// The external images\' Vulkan calls on one device') if 'vram_after_present' in vk else '')
+save('vsync_memory_step', part(vk, 'bool vram_step(', '// Present waits may still be pending') if 'vram_after_present' in vk else 'void vram_after_present(VkResult) {}\n')
 save('faces_buffer', part(faces, 'Buffer* buffer_locked(', '// Buffers whose faces'))
 save('faces_record', part(faces, 'void record(VkCommandBuffer', '\nvoid after_present('))
 PY

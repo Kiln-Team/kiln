@@ -370,6 +370,33 @@ out to system memory instead of failing, so a little over is safe. Only an alloc
 check off the overlay never asks: a card that is truly out of memory can then stutter, or crash the game, where the check
 would have switched only the overlay off. Turn it off only if the looser check still switches the overlay off on a card
 that runs the game and the overlay fine without it.
+
+`"ui": {"videoMemoryReturn": false}`: Kiln does not bring the game's memory back onto the graphics card, as
+`KILN_UI_VIDEO_MEMORY_RETURN=0` (which wins where it is set; `1` turns it on over kiln.json). On by default, read by
+kiln.ui at start, not shown in any settings page. It does something only under Wine or Proton with NVIDIA's own driver,
+with the overlay's Vulkan hooks in place (so not with `KILN_UI_OVERLAY=0`); everywhere else Kiln asks nothing.
+What it is for: when other programs have filled the card while the game takes its memory, NVIDIA's driver puts part of
+the game's memory into normal memory and leaves it there, also once those programs are closed, and the game stays slow.
+So when more than 512 MiB of graphics memory have been free for 5 seconds without a break, Kiln takes 1 MiB at the
+highest priority and gives it back at once; the driver then brings the memory back, all of it if there is room enough,
+otherwise a part. **The picture stands still while it does:** about 0.35 seconds for 2.7 GB and 0.6 seconds for 4.6 GB
+on an RTX 3080 Ti. Kiln asks at most every 30 seconds, at the earliest 5 minutes after a time that brought back 64 MiB
+or more or held up the picture for 0.1 seconds or more, and after three such times not again until the next start. After
+an ask that brought nothing it waits 5 minutes too, unless there are 64 MiB more room by then. An ask with nothing to
+bring back takes less than a millisecond as a rule. A failed call turns it off for the session. While the other program
+stays open there is no room, and nothing can help. Nobody has seen it work in the game yet: the times are from a test
+program that takes its memory as the game does. kiln.log has these lines, all beginning with `ui: graphics memory:`
+
+- at the start, either that Kiln will ask (`if the card is full while the game takes its memory, Kiln asks NVIDIA's driver
+  to bring that memory back ...`) or, with NVIDIA's driver under Wine, what is missing for it (`Kiln can't bring the game's
+  memory back onto the card if it gets pushed out: ...`);
+- after each time it worked: `there was room on the card again (8015 MiB), and Kiln asked the driver to bring the game's
+  memory back: the game has 4740 MiB more on the card now (6780 MiB in all). The picture stood still for 561 ms (1 of at
+  most 3 times in this session)`. The amount is how much the driver's own count for the game rose during the call; it is
+  too low, down to 0, when the game itself gave memory back meanwhile;
+- once, when a call failed or faulted: `... it does not ask again in this session`;
+- when it is switched off: `Kiln does not bring the game's memory back onto the card (...)` with the switch that did it.
+
 `"ui": {"fogPatch": false}` (kiln#203): Kiln's change to the game's fog shader off, as `KILN_FOG_PATCH=0` (which wins where it is
 set; `KILN_FOG_PATCH=1` turns it on over kiln.json). On by default, read by kiln.ui at start, not shown in the launcher's Settings.
 While the game loads, kiln.ui makes a copy of the one shader that adds the point lights up in the volumetric fog, so a mod's

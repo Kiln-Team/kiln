@@ -709,6 +709,7 @@ std::string mesh_glow_shader_off_reason();
 // ---- vk.cpp ----
 bool vk_install();  // called once vulkan-1.dll is loaded (from the LoadLibraryExW hook)
 void vk_memory_check_start();  // plugin main, beside fog_shader_start: kiln.json ui.overlayMemoryCheck, KILN_UI_MEMORY_CHECK (the overlay's graphics-memory check)
+void vk_memory_return_start();  // plugin main, right after it: kiln.json ui.videoMemoryReturn, KILN_UI_VIDEO_MEMORY_RETURN (vram_return.h)
 bool vk_video_memory(uint64_t* used, uint64_t* budget);  // the card's memory (ui_memory_internal.h). Any thread
 bool vk_device_name(char* out, size_t cap);  // the name of the card the game draws with; false until it is known. Any thread
 void vk_extent(uint32_t* width, uint32_t* height);  // the game window's swapchain (any thread; 0 before one exists)

@@ -564,6 +564,7 @@ Settings > Kiln or in the launcher's Settings.
 | `ui.overlay` | `"auto"` | `auto`, `on`, `off` |
 | `ui.subsurface` | `true` | Light under the skin for mods that use it. Change it in Settings > Graphics. Applies at the next start. `KILN_SUBSURFACE=0` or `1` overrides it. |
 | `ui.overlayMemoryCheck`, `ui.fogPatch`, `ui.meshGlowPatch`, `ui.backpackScroll` | `true` | |
+| `ui.videoMemoryReturn` | `true` | Linux with an NVIDIA card only: `false` leaves the game's memory where the driver put it ([client.md](client.md)). Applies at the next start. `KILN_UI_VIDEO_MEMORY_RETURN=0` or `1` overrides it. |
 | `ui.chatHistory` | `false` | Up/Down history in the chat field |
 | `ui.chatCompletion`, `ui.chatColors`, `ui.chatRich`, `ui.chatPad`, `ui.chatClicks`, `ui.chatLinks`, `ui.chatLog`, `ui.offlineChat` | `true` | [Chat history and the chat log](chat-history.md) |
 | `ui.chatLogLines` | `2000` | 200 to 10000 |

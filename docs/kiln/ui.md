@@ -3197,6 +3197,8 @@ nothing left, and every Kiln menu was off). Only beyond that does drawing turn o
 counts in kiln.log before that memory allocation. kiln.json `"ui": {"overlayMemoryCheck": false}` or
 `KILN_UI_MEMORY_CHECK=0` turns the check off ([client.md](client.md), with its risk). Missing or zero budget data does not disable drawing. Readings can
 change, so allocation failures are still handled the same way.
+On Linux with NVIDIA's driver Kiln also gets the game's own memory back onto the card once there is room again: kiln.json
+`"ui": {"videoMemoryReturn": false}` or `KILN_UI_VIDEO_MEMORY_RETURN=0` turns that off ([client.md](client.md)).
 Once per start kiln.log also names the GPU and device-local memory size, and the layer names seen in the game's Vulkan
 create infos. Implicit or other loaded layers not exposed in those infos are reported as unknown, not assumed absent.
 
