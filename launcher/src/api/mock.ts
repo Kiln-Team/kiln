@@ -4495,7 +4495,7 @@ const handlers: Record<string, Handler> = {
         const running = rec.status.state === "running";
         const seen = new Set<string>();
         const refs = [...report.imported, ...report.existing].filter((r) => !seen.has(`${r.kind}:${r.id}`) && !!seen.add(`${r.kind}:${r.id}`));
-        const items = refs.map((r) => serverAddItem(r, running));
+        const items = refs.map((r) => serverAddItem(r, running, rec.inst.id));
         const packs: NonNullable<ServerAddPlan["packs"]> = [];
         const packSkipped: NonNullable<ServerAddPlan["packSkipped"]> = [];
         for (const file of packFiles) {
@@ -4504,7 +4504,7 @@ const handlers: Record<string, Handler> = {
           const at = (kind: ModKind, id: string): LibraryRef => ({ kind, id, version: "1.0.0", hash: kdh(kind + id + "1.0.0") });
           const mine = importPaths(forPlayers ? ["ember-keeper-1.0.0.zip"] : ["ember-keeper-1.0.0.zip", "ember-warden-1.0.0.zip"]);
           for (const r of [...mine.imported, ...mine.existing]) {
-            if (!items.some((i) => i.entry.kind === r.kind && i.entry.id === r.id)) items.push({ ...serverAddItem(r, running), profileEntry: null, pack });
+            if (!items.some((i) => i.entry.kind === r.kind && i.entry.id === r.id)) items.push({ ...serverAddItem(r, running, rec.inst.id), profileEntry: null, pack });
           }
           packSkipped.push(
             { entry: at("kiln", "isle-hud"), name: "Isle HUD", pack, why: "client" },
@@ -5212,7 +5212,7 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   /** "Open web panel": Kilnwarden and/or Kiln Web Admin on the lab server (src/pages/servers/mockServers.ts). */
   webPanelMods: webPanelModMockHooks,
   /** (dev.32.25) The lab server's mods (rows as server_mods answers them) and the launcher's backups of removed ones. */
-  serverMods: { put: serverModsMockHooks.put, list: serverModsMockHooks.list, backups: serverModsMockHooks.backups, failList: serverModsMockHooks.failList },
+  serverMods: { put: serverModsMockHooks.put, list: (serverId = "lab") => serverModsMockHooks.list(serverId), backups: serverModsMockHooks.backups, failList: serverModsMockHooks.failList },
   /** (dev.32.25) A mod in the Library (as an import puts it there); a rented server's mod row (`rentedMod`). */
   addLibraryMod: (kind: ModKind, m: MockManifest) => {
     const fresh = entryFor(kind, m, now());
