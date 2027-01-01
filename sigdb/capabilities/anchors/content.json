@@ -174,13 +174,10 @@
       "void map_old_free(const"
     ],
     "native/services/content/gamedata_clones.cpp#map_old_release": [
-      "// The tables earlier",
-      "} else if (!g_perk_map_destroy"
+      "// The tables earlier"
     ],
     "native/services/content/gamedata_clones.cpp#map_room": [
-      "// Room in `world`'s",
-      "if (!g_perk_map_create",
-      "if (!rd(map, old.header"
+      "// Room in `world`'s"
     ],
     "native/services/content/gamedata_clones.cpp#map_strange": [
       "// What is wrong with"

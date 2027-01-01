@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: exempt helper of the gated callers (gamedata_clones.cpp map_room, newcontent.cpp id_list_room): game functions through the gate
+// gate: binder definitions (a bigger table for an id map of a registry: the game's own create and destroy through the gate, the header swap after every entry checked out)
 // More room in one of the game's id maps (docs/re/gamedata.md "Perk room", "Item room"). A registry's loader makes its map
 // once per world with the engine's HashMap create: 2 x next_pow2(n) slots for the n entries of the game's list, half of them
 // usable (linear probing must always meet a free slot). The game never grows it. When an entry of a mod's needs a slot past
