@@ -2040,9 +2040,41 @@ void test_a_table_that_grows() {
     check(grow::held.empty(), "nobody was held back");
 
     // stand-ins take the last places where the table grows, and leave them where it does not
-    const auto stand_in = [&](const std::string& guid, const char* name) {
-        return define(guid, name, "Base_WithDestr", {{"placeholder", {{"mod", "gone"}, {"components", {"CurrentTransform"}}}}}, 30);
+    const auto stand_in = [&](const std::string& guid, const char* name, KilnOwner owner = 30) {
+        return define(guid, name, "Base_WithDestr", {{"placeholder", {{"mod", "gone"}, {"components", {"CurrentTransform"}}}}}, owner);
     };
+    // Kiln's own for a world it reads cannot wait: the game reads the placed things next (made in Kiln's tick, or while the load waits)
+    fake::owner_labels[31] = "missing gamedata";
+    const auto prev_api = kc::g_fake_api;
+    static bool tick_thread = true, jobs_waited = true, in_program = false;
+    static KilnWorldApi steps{};
+    steps.header.size = sizeof steps;
+    steps.in_program = []() -> uint32_t { return in_program; };
+    kc::g_fake_api.on_tick_thread = [] { return tick_thread; };
+    kc::g_fake_api.feature = [](KilnStr name) { return std::string_view(name.ptr, name.len) != "tick.wait_jobs" || jobs_waited; };
+    kc::g_fake_api.service = [](KilnStr name, uint32_t version) -> const void* {
+        return std::string_view(name.ptr, name.len) == KILN_WORLD_SERVICE ? &steps : fake::api_service(name, version);
+    };
+    grow::next = grow::tr::Growth::Later;
+    const auto at_full = [&](KilnOwner owner) {
+        fake::tstorage.count = fake::tstorage.cap, grow::asked_quiet = 0;
+        const std::string g = id();
+        const auto rep = owner == 23 ? define(g, "herd.now" + g, "Base_Bare") : stand_in(g, ("gone.now" + g).c_str(), owner);
+        return rep.value("ok", false) && rep.value("state", "") != "waiting" && registered(g) && grow::asked_quiet == 1;
+    };
+    check(at_full(31), "a stand-in Kiln makes for a world that is being read is in at once");
+    check(!at_full(30) && !at_full(23), "nobody else's definition counts as made at rest");
+    in_program = true;
+    check(!at_full(31), "nor one made inside a program of the world");
+    in_program = false, tick_thread = false;
+    check(!at_full(31), "nor one made on another thread");
+    tick_thread = true, jobs_waited = false;
+    check(!at_full(31), "nor one where the load cannot wait for the world's jobs");
+    kc::g_fake_api = prev_api;
+    {
+        const QuietPoint pre(fake::world_ptr);
+        clones_tick(6);  // what waited is in
+    }
     fake::tstorage.count = fake::tstorage.cap - 1;
     r = stand_in(id(), "gone.last");
     check(r.value("ok", false) && r.value("state", "") == "placeholder", "the last place is no matter in a table that grows: " + r.dump());

@@ -605,6 +605,8 @@ internal static unsafe partial class GameDataMissing
         return waits;
     }
 
+    // Called only while no program of the world runs (a tick's Pre; the load kiln.saves holds): kiln.content relies on it to make the
+    // game's template list longer at once for these (gamedata_clones.cpp stand_in_at_rest), whose things the game reads next.
     private static void DefineStandIns(List<(Guid Guid, SeenPlaced Seen)> todo, List<string> none)
     {
         var t = Content.T;

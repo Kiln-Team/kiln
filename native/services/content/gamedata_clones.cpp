@@ -59,6 +59,7 @@
 #include "gamedata_copier.h"
 #include "gamedata_span_arena.h"
 #include "gamedata_template_room.h"
+#include "../spawn/midstep.h"
 #include "ground_start.h"
 #include "id_map_room.h"
 #include "template_flags.h"
@@ -878,23 +879,41 @@ thread_local uintptr_t g_quiet_world = 0;     // the world whose Pre this thread
 uint32_t g_told_no_place = 0;                 // clones named in the log because the table is full, this world
 constexpr uint32_t kTellNoPlace = 20;         // ... and no more: the rest is in the line that counts them by mod, and in the listing
 
+// A joined client takes every stand-in its server has ("server sync"): the server kept the room. All others leave the last places free.
+bool leaves_room(bool placeholder, KilnOwner owner) { return placeholder && owner_label(owner) != "server sync"; }
+
+// Kiln.Content's stand-ins for placed things of a missing mod (owner "missing gamedata", GameDataMissing.Placed.cs) can't wait for
+// the next Pre: in a hosted world the game reads the placed things right after they are made. They are made on the world's own
+// thread while none of its programs runs: in a Pre that is not kiln.content's (a dedicated server), or as kiln.saves announces
+// the load, which waits for the world's jobs first (saves.cpp announce_load; without "tick.wait_jobs" it can't). So the template
+// map may grow there as in a QuietPoint. Every other definition made away from one waits for the next Pre.
+bool stand_in_at_rest(KilnOwner owner) {
+    if (owner_label(owner) != "missing gamedata" || !g_api->on_tick_thread || !g_api->on_tick_thread() || !g_api->service || !g_api->feature ||
+        !g_api->feature(KilnStr{"tick.wait_jobs", 14}))
+        return false;
+    const auto table = [](const char* name, size_t n) { return g_api->service(KilnStr{name, n}, 1); };
+    return !kspawn::world_mid_step(static_cast<const KilnWorldApi*>(table(KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1))) &&
+           !kspawn::in_system_hook(static_cast<const KilnTypesApi*>(table(KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1)));
+}
+
 // Whether the world's template table takes one more template. The table grows here when it is full (gamedata_template_room.h).
 // Free: it takes one, or `guid` is in it already (a clone the game's own loop registered into this world), or the table cannot be
 // read (has_template_room says that). Later: it grows at the world's next step (*why). None: it is full and stays so (*why).
 enum class Place : uint8_t { Free, Later, None };
-Place template_place(uintptr_t world, const uint8_t* guid, bool stand_in, std::string* why) {
+Place template_place(uintptr_t world, const uint8_t* guid, bool placeholder, KilnOwner owner, std::string* why) {
     uintptr_t storage = 0;
     uint64_t count = 0, cap = 0;
     if (!rdv(world + static_cast<uintptr_t>(g_storage), storage) || !storage || !rdv(storage + g_tarr + g_tcount, count) ||
         !rdv(storage + g_tarr + g_tcap, cap))
         return Place::Free;
     const auto& room = template_room::bridge();
-    const uint64_t keep = stand_in && count + 1 + kStandInReserve > cap && !template_room::grows(storage) ? kStandInReserve : 0;
+    const uint64_t keep = leaves_room(placeholder, owner) && count + 1 + kStandInReserve > cap && !template_room::grows(storage) ? kStandInReserve : 0;
     if (count + 1 + keep <= cap) return Place::Free;
     if (const auto holds = room.holds.load(std::memory_order_acquire); holds && holds(storage, guid)) return Place::Free;
     std::string reason;
     const auto grow = room.grow.load(std::memory_order_acquire);
-    const auto grown = grow ? grow(storage, g_quiet_world == world, &reason) : template_room::Growth::Refused;
+    const bool quiet = g_quiet_world == world || (placeholder && stand_in_at_rest(owner));
+    const auto grown = grow ? grow(storage, quiet, &reason) : template_room::Growth::Refused;
     if (grown == template_room::Growth::Grown) return Place::Free;
     *why = "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(cap) + ")";
     if (grown == template_room::Growth::Later) {
@@ -905,10 +924,6 @@ Place template_place(uintptr_t world, const uint8_t* guid, bool stand_in, std::s
             (g_creature_users ? g_creature_users(world, KILN_GD_TEMPLATES) : std::string()) + reason;
     return Place::None;
 }
-
-// Whether a definition is a stand-in that leaves the last places free (a joined client takes every stand-in its server has: the
-// server kept the room).
-bool leaves_room(bool placeholder, KilnOwner owner) { return placeholder && owner_label(owner) != "server sync"; }
 
 // d can't be made: the reason goes into its state and, when it is a new one, into the log. A mod that defines in OnLoad hears nothing
 // back (no world is there yet), so the log is where its author looks.
@@ -925,9 +940,9 @@ void wait_for_place(Def& d, std::string why) {
 
 // Whether the world's template table has a place for the clone. false: it has none, and d.state says which way ("waiting": at the
 // world's next step; "error"). A thousand clones past a full table are a thousand states, not a thousand lines.
-bool has_template_room(Def& d, uintptr_t world, bool stand_in) {
+bool has_template_room(Def& d, uintptr_t world) {
     std::string why;
-    const Place place = template_place(world, d.guid, stand_in, &why);
+    const Place place = template_place(world, d.guid, d.placeholder, d.owner, &why);
     if (place == Place::Free) return true;
     if (place == Place::Later) {
         wait_for_place(d, std::move(why));
@@ -950,7 +965,7 @@ bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
         uintptr_t storage = 0;
         uint64_t cap = 0;
         const uintptr_t holder = world + static_cast<uintptr_t>(g_storage);
-        if (!has_template_room(d, world, leaves_room(d.placeholder, d.owner))) return false;
+        if (!has_template_room(d, world)) return false;
         if (!rdv(world + static_cast<uintptr_t>(g_storage), storage) || !storage || !rdv(storage + g_tarr + g_tcap, cap)) {
             refuse(d, "the world's template storage is not readable");
             return false;
@@ -2705,7 +2720,7 @@ void register_template(Def& d, uintptr_t world) {
     if (d.placeholder && !d.data) {
         // a stand-in without a place leaves no resource behind: its own mod may still define it (define_parsed keeps a
         // stand-in that has one)
-        if (!has_template_room(d, world, leaves_room(d.placeholder, d.owner))) return;
+        if (!has_template_room(d, world)) return;
     }
     if (!d.data) {
         // already served (an earlier world of this process)?
@@ -2717,7 +2732,7 @@ void register_template(Def& d, uintptr_t world) {
         } else {
             // A resource once served is registered by the game's own loop into every later world: with no place for it in
             // this one it is not served at all, so that loop never gets more than a table holds (gamedata_template_room.h).
-            if (!has_template_room(d, world, false)) return;
+            if (!has_template_room(d, world)) return;
             std::vector<uint8_t> bytes;
             std::string err;
             bool built = false, copy_wait = false;
@@ -5345,7 +5360,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             const uintptr_t w = active_world();
             std::string full;
             if (w && g_api->on_world_thread(active_kind()) && res_ready() &&
-                template_place(w, d.guid, leaves_room(true, owner), &full) == Place::None)
+                template_place(w, d.guid, true, owner, &full) == Place::None)
                 return fail(full);
         }
         if (section == KILN_GD_TEMPLATES && it->placeholder && !d.placeholder && it->data) {
