@@ -73,6 +73,7 @@
     "beta": "Esta é uma versão beta: o projeto ainda não tem versão final.",
     "brings": "Também adiciona {name} {version}.",
     "needs": "Também adiciona {name} {version}, de que {by} precisa.",
+    "newer": "{by} precisa desta versão.",
     "leaves": "Tira {name}: a versão nova não o tem mais."
   },
   "undo": {
@@ -151,8 +152,10 @@
       "client": "só no jogo",
       "server": "só no servidor"
     },
+    "updates": "Também atualiza:",
     "also": "Também instala:",
     "neededBy": "exigido por {by}",
+    "partOf": "vem com {by}",
     "leaves": "Não faz mais parte, então sai do perfil: {names}",
     "leavesServer": "Não faz mais parte, então sai do servidor: {names}",
     "players": "Quem entrar também pode precisar destes: {names}",
@@ -172,7 +175,61 @@
     "serverStaged": "O servidor continua ligado. Passa a valer na próxima reinicialização.",
     "working": "Instalando…",
     "done": "{name} instalado",
-    "failed": "Nada foi instalado"
+    "linked": "{name}: as atualizações agora vêm do kiln.nexus",
+    "failed": "Nada foi instalado",
+    "pickOne": "Escolha pelo menos um lugar.",
+    "multi": {
+      "installIn": {
+        "one": "Instalar em {count} lugar",
+        "other": "Instalar em {count} lugares"
+      },
+      "anywayIn": {
+        "one": "Instalar mesmo assim em {count} lugar",
+        "other": "Instalar mesmo assim em {count} lugares"
+      },
+      "new": "Novo",
+      "inLibrary": "Já está na biblioteca",
+      "already": "Já está lá",
+      "done": {
+        "one": "Instalado em {count} lugar",
+        "other": "Instalado em {count} lugares"
+      },
+      "failedHead": {
+        "one": "Falhou em {count} lugar",
+        "other": "Falhou em {count} lugares"
+      },
+      "alreadyHead": "Já está lá",
+      "asksHead": "Tem uma pergunta antes",
+      "skippedHead": "Não instalado",
+      "changed": "Algo mudou aqui, então nada foi instalado.",
+      "lookAgain": "Ver de novo",
+      "serverAsks": "Baixado. Antes há uma pergunta.",
+      "installed": "Instalado",
+      "undone": "Desfeito",
+      "working": "Instalando em {place}…",
+      "doneToast": {
+        "one": "{name} instalado em {count} lugar",
+        "other": "{name} instalado em {count} lugares"
+      },
+      "partialToast": "{name}: instalado em {done}, falhou em {failed}"
+    },
+    "progress": {
+      "waiting": "Aguardando outra instalação",
+      "downloading": "Baixando",
+      "checking": "Verificando o download",
+      "unpacking": "Descompactando",
+      "placing": "Colocando em {place}",
+      "placingAny": "Colocando no lugar",
+      "linking": "Vinculando ao kiln.nexus",
+      "of": "{done} de {total}",
+      "resumed": "Continua em {at}",
+      "itemOf": "{item} de {items}",
+      "etaSec": "cerca de {n} s restantes",
+      "etaMin": "cerca de {n} min restantes",
+      "etaHour": "cerca de {h} h {m} min restantes",
+      "stalled": "Sem dados do kiln.nexus há {seconds} segundos, ainda tentando",
+      "stalledAny": "Sem dados há {seconds} segundos, ainda tentando"
+    }
   },
   "pack": {
     "linked.one": "{count} mod vem da própria página no kiln.nexus.",
@@ -503,6 +560,7 @@
       "tabs": "Partes desta página",
       "tab": {
         "about": "Descrição",
+        "addons": "Complementos",
         "pictures": "Imagens",
         "versions": "Versões",
         "changes": "Alterações"
@@ -525,6 +583,10 @@
       "open": "Abrir no kiln.nexus",
       "report": "Denunciar",
       "reportHint": "Abre a página dele no seu navegador, onde você pode denunciá-lo"
+    },
+    "addons": {
+      "lead": "Extras para {title}. Cada um é um mod à parte e só funciona com ele.",
+      "for": "Complemento para {title}"
     },
     "version": {
       "here": "Você tem esta",

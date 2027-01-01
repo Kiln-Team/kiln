@@ -71,6 +71,14 @@
     "removeSameNameMany": {
       "one": "Eine weitere Mod mit demselben Namen nutzt eine andere Engine und bleibt in deiner Liste: {others}. Nur die aufgeführten Mods werden entfernt.",
       "other": "Weitere Mods mit demselben Namen nutzen eine andere Engine und bleiben in deiner Liste: {others}. Nur die aufgeführten Mods werden entfernt."
+    },
+    "removeNeeded": {
+      "one": "{mods} braucht {target} und läuft ohne diese Mod nicht.",
+      "other": "{mods} brauchen {target} und laufen ohne diese Mod nicht."
+    },
+    "removeNeededMany": {
+      "one": "{mods} braucht einige dieser Mods und läuft ohne sie nicht.",
+      "other": "{mods} brauchen einige dieser Mods und laufen ohne sie nicht."
     }
   },
   "updates": {
@@ -9759,6 +9767,8 @@
         "undrawable": "Dieses Aussehen kann noch nicht in 3D gezeigt werden.",
         "loadFailed": "Die 3D-Ansicht konnte nicht starten.",
         "modPart": "Einige Mod-Aussehen können noch nicht in 3D gezeigt werden; stattdessen steht das Aussehen des Spiels.",
+        "modTooLarge": "Einige Modelle oder Texturen aus {mods} sind für die 3D-Vorschau zu groß.",
+        "modPartTooLarge": "Ein Mod-Modell ist für die 3D-Vorschau zu groß; stattdessen steht das Aussehen des Spiels.",
         "restoring": "Die 3D-Ansicht wird wiederhergestellt…",
         "noStatus": "Der Launcher konnte die Dateien des 3D-Charakters nicht prüfen.",
         "actions": {
@@ -11369,6 +11379,7 @@
       "gone": "Das lässt sich nicht rückgängig machen.",
       "profileMods": "Seine Mod-Liste verschwindet; die Mods bleiben in der Bibliothek.",
       "usedBy": "Verwendet von: {users}",
+      "neededBy": "Benötigt von: {mods}",
       "settings": "Auch ihre Einstellungen gehen (eine Kopie bleibt in den Sicherungen des Launchers).",
       "packProfile": "Das Profil des Packs und seine eigenen Dateien verschwinden; Mods, die andere Profile nutzen, bleiben in der Bibliothek.",
       "serverMods": "Entfernt: {names}",

@@ -350,6 +350,37 @@ static void hair(const fs::path& dir) {
     same_as_today("the direction painted differently", dir.string(), "strand", strand, recs, &cache, 1, 0);
 }
 
+static void layers_and_detail(const fs::path& dir) {
+    fs::create_directories(dir / "layers");
+    write_png(dir / "layers/a.png", 32, 32, 1);
+    write_png(dir / "layers/b.png", 32, 32, 2);
+    write_png(dir / "layers/blend.png", 32, 32, 3);
+    write_png(dir / "layers/ov.png", 32, 32, 4);
+    write_png(dir / "layers/mask.png", 32, 32, 5, 5);
+    const ojson layered = kvb::parse_relaxed(
+        R"({"albedo":"layers/a.png","secondLayer":{"blend":"layers/blend.png","albedo":"layers/b.png","tintMask":"layers/mask.png"},"detail":{"normal":"layers/ov.png","uvScale":8}})");
+    ojson changed = layered;
+    changed["detail"]["uvScale"] = 12;
+    ojson doc = ojson::object();
+    doc["format"] = 1;
+    doc["materials"] = {{"layered", layered}};
+    kvb::ModInput mod;
+    mod.id = "test-mod";
+    mod.dir = dir.string();
+    mod.side = "client";
+    mod.documents.emplace_back("blocks/t.materials.json", doc.dump(2));
+    Records recs;
+    std::map<std::string, kvb::Bytes> cache;
+    const kvb::CookResult b = boot(mod, &recs, &cache);
+    CHECK(b.errors.empty() && b.materials_built == 1 && b.materials[0].tint_bits1 == 5);
+    same_as_today("layers+detail unchanged", dir.string(), "layered", layered, recs, &cache, 0, 1);
+    const kvb::CookResult taken = define("test-mod", dir.string(), "layered", layered, &recs, &cache);
+    CHECK(taken.materials.size() == 1 && taken.materials[0].tint_bits1 == 5);
+    same_as_today("layers+detail uvScale changed", dir.string(), "layered", changed, recs, &cache, 1, 0);
+    write_png(dir / "layers/blend.png", 32, 32, 9);
+    same_as_today("layers+detail blend PNG edited", dir.string(), "layered", layered, recs, &cache, 1, 0);
+}
+
 static int timed(const fs::path& modDir) {
     // every blocks/*.materials.json of the mod: the boot build of them all, then define_json's cook of each block on its own
     kvb::ModInput mod;
@@ -493,6 +524,7 @@ int main(int argc, char** argv) {
     vfx_files(dir);
     tint_masks(dir);
     hair(dir);
+    layers_and_detail(dir);
 
     fs::remove_all(dir);
     if (failures) {

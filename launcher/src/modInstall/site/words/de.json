@@ -73,6 +73,7 @@
     "beta": "Das ist eine Beta: Das Projekt hat noch keine fertige Version.",
     "brings": "Bringt außerdem {name} {version} mit.",
     "needs": "Bringt außerdem {name} {version} mit, das {by} braucht.",
+    "newer": "{by} braucht diese Version.",
     "leaves": "Nimmt {name} heraus: Die neue Version enthält sie nicht mehr."
   },
   "undo": {
@@ -151,8 +152,10 @@
       "client": "nur Spiel",
       "server": "nur Server"
     },
+    "updates": "Aktualisiert außerdem:",
     "also": "Installiert außerdem:",
     "neededBy": "benötigt von {by}",
+    "partOf": "kommt mit {by}",
     "leaves": "Nicht mehr enthalten, wird deshalb aus dem Profil entfernt: {names}",
     "leavesServer": "Nicht mehr enthalten, wird deshalb vom Server entfernt: {names}",
     "players": "Mitspieler brauchen diese vielleicht auch: {names}",
@@ -172,7 +175,61 @@
     "serverStaged": "Der Server läuft weiter. Aktiv wird es beim nächsten Neustart.",
     "working": "Wird installiert …",
     "done": "{name} installiert",
-    "failed": "Es wurde nichts installiert"
+    "linked": "{name}: Updates kommen jetzt von kiln.nexus",
+    "failed": "Es wurde nichts installiert",
+    "pickOne": "Wähle mindestens ein Ziel.",
+    "multi": {
+      "installIn": {
+        "one": "In {count} Ziel installieren",
+        "other": "In {count} Zielen installieren"
+      },
+      "anywayIn": {
+        "one": "Trotzdem in {count} Ziel installieren",
+        "other": "Trotzdem in {count} Zielen installieren"
+      },
+      "new": "Neu",
+      "inLibrary": "Schon in der Bibliothek",
+      "already": "Schon vorhanden",
+      "done": {
+        "one": "In {count} Ziel installiert",
+        "other": "In {count} Zielen installiert"
+      },
+      "failedHead": {
+        "one": "Fehlgeschlagen bei {count} Ziel",
+        "other": "Fehlgeschlagen bei {count} Zielen"
+      },
+      "alreadyHead": "Schon vorhanden",
+      "asksHead": "Hat zuerst eine Frage",
+      "skippedHead": "Nicht installiert",
+      "changed": "Hier hat sich etwas geändert, deshalb wurde nichts installiert.",
+      "lookAgain": "Nochmal ansehen",
+      "serverAsks": "Heruntergeladen. Vorher gibt es noch eine Frage.",
+      "installed": "Installiert",
+      "undone": "Rückgängig gemacht",
+      "working": "Wird in {place} installiert …",
+      "doneToast": {
+        "one": "{name} in {count} Ziel installiert",
+        "other": "{name} in {count} Zielen installiert"
+      },
+      "partialToast": "{name}: in {done} installiert, bei {failed} fehlgeschlagen"
+    },
+    "progress": {
+      "waiting": "Wartet auf eine andere Installation",
+      "downloading": "Wird heruntergeladen",
+      "checking": "Download wird geprüft",
+      "unpacking": "Wird entpackt",
+      "placing": "Wird in {place} eingefügt",
+      "placingAny": "Wird eingefügt",
+      "linking": "Wird mit kiln.nexus verknüpft",
+      "of": "{done} von {total}",
+      "resumed": "Weiter ab {at}",
+      "itemOf": "{item} von {items}",
+      "etaSec": "noch etwa {n} s",
+      "etaMin": "noch etwa {n} Min.",
+      "etaHour": "noch etwa {h} Std. {m} Min.",
+      "stalled": "Seit {seconds} Sekunden keine Daten von kiln.nexus, es wird weiter versucht",
+      "stalledAny": "Seit {seconds} Sekunden keine Daten, es wird weiter versucht"
+    }
   },
   "pack": {
     "linked.one": "{count} Mod kommt von ihrer eigenen Seite auf kiln.nexus.",
@@ -503,6 +560,7 @@
       "tabs": "Teile dieser Seite",
       "tab": {
         "about": "Beschreibung",
+        "addons": "Add-ons",
         "pictures": "Bilder",
         "versions": "Versionen",
         "changes": "Änderungen"
@@ -525,6 +583,10 @@
       "open": "Auf kiln.nexus öffnen",
       "report": "Melden",
       "reportHint": "Öffnet die Seite der Mod in deinem Browser, wo du sie melden kannst"
+    },
+    "addons": {
+      "lead": "Extras für {title}. Jedes ist eine eigene Mod und läuft nur mit ihr.",
+      "for": "Add-on für {title}"
     },
     "version": {
       "here": "Du hast diese",

@@ -81,6 +81,18 @@
       "few": "Inne mody o tej samej nazwie używają innego silnika i pozostaną na liście: {others}. Usunięte zostaną tylko wymienione mody.",
       "many": "Inne mody o tej samej nazwie używają innego silnika i pozostaną na liście: {others}. Usunięte zostaną tylko wymienione mody.",
       "other": "Inne mody o tej samej nazwie używają innego silnika i pozostaną na liście: {others}. Usunięte zostaną tylko wymienione mody."
+    },
+    "removeNeeded": {
+      "one": "{mods} potrzebuje moda {target} i nie będzie bez niego działać.",
+      "few": "{mods} potrzebują moda {target} i nie będą bez niego działać.",
+      "many": "{mods} potrzebują moda {target} i nie będą bez niego działać.",
+      "other": "{mods} potrzebują moda {target} i nie będą bez niego działać."
+    },
+    "removeNeededMany": {
+      "one": "{mods} potrzebuje niektórych z tych modów i nie będzie bez nich działać.",
+      "few": "{mods} potrzebują niektórych z tych modów i nie będą bez nich działać.",
+      "many": "{mods} potrzebują niektórych z tych modów i nie będą bez nich działać.",
+      "other": "{mods} potrzebują niektórych z tych modów i nie będą bez nich działać."
     }
   },
   "updates": {
@@ -10257,6 +10269,8 @@
         "undrawable": "Tego wyglądu nie da się jeszcze narysować w 3D.",
         "loadFailed": "Nie udało się uruchomić widoku 3D.",
         "modPart": "Niektórych wyglądów z modów nie da się jeszcze pokazać w 3D; zastępuje je wygląd z gry.",
+        "modTooLarge": "Niektóre modele lub tekstury z {mods} są za duże do podglądu 3D.",
+        "modPartTooLarge": "Model z moda jest za duży do podglądu 3D; zastępuje go wygląd z gry.",
         "restoring": "Przywracanie widoku 3D…",
         "noStatus": "Launcher nie mógł sprawdzić plików postaci 3D.",
         "actions": {
@@ -11935,6 +11949,7 @@
       "gone": "Tego nie można cofnąć.",
       "profileMods": "Jego lista modów znika; mody zostają w Bibliotece.",
       "usedBy": "Używany przez: {users}",
+      "neededBy": "Wymagany przez: {mods}",
       "settings": "Jego ustawienia też znikną (kopia zostaje w kopiach zapasowych launchera).",
       "packProfile": "Profil paczki i jej własne pliki znikną; mody używane przez inne profile zostają w Bibliotece.",
       "serverMods": "Usuwane: {names}",

@@ -1,12 +1,12 @@
 //! Installing one mod from its link onto a server: what the site's mod means for that server ([`view`]). Where the
 //! server has an older version, and on a server on another computer, the button's plan is the update's own
 //! ([`crate::updates::apply::server`]): settings are kept, there is a way back, and parts the new version dropped are
-//! taken off. Else (a server on this PC that has none of it, or a copy the update leaves alone) the download goes into
+//! taken off. The same where the server has a mod the new one needs in a version it does not work with. Else (a server on this PC that has none of it, or a copy the update leaves alone) the download goes into
 //! the Library ([`fetch`]) and the server's own add flow puts it on, with its own questions (`server::add`). Nothing
 //! here writes into a server's folder.
 
-use super::install::{Also, At, Copies, FilePart, Found, From, Have, Row, Stopped, changed, changes, confirmed, fit, has_core, key, wrong_kiln};
-use super::updates::{Site, mods_of, of_record};
+use super::install::{Also, At, Copies, FilePart, Found, From, Have, Row, Stopped, changed, changes, confirmed, fit, has_core, key, stays_on, wrong_kiln};
+use super::updates::{Needed, Place, Site, lists, mods_of, of_record};
 use crate::game::{GameInstall, GameKind, PathMode, Platform};
 use crate::library::LibraryRef;
 use crate::manifest::{ModKind, RunSide, Side};
@@ -31,7 +31,7 @@ pub struct ServerView {
     pub leaves: Vec<String>,
     /// Only the game runs this download: a server takes none of it.
     pub game_only: bool,
-    /// Mods of the download that run in the game too: whoever joins may need them.
+    /// Mods of the download, and those that change with it, that run in the game too: whoever joins may need them.
     pub players: Vec<String>,
     pub stopped: Option<Stopped>,
     pub new_owner: bool,
@@ -207,12 +207,13 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
         .filter(|m| !game_only && !mods.iter().any(|(k, id)| m.is(*k, id)))
         .filter(|m| m.source.as_ref().is_some_and(|r| ledger.of(r).is_some_and(|c| c.project == project)))
         .collect();
-    let is_this = |m: &Has| m.source.as_ref().is_some_and(|r| copies.is_this(r));
+    let is_this = |m: &Has| !m.by_hand && m.source.as_ref().is_some_and(|r| copies.is_this(site, r));
+    let can_take_over = |m: &Has| !m.by_hand && m.source.as_ref().is_some_and(|r| copies.take_over(site, r));
     let version = |m: &Has| m.source.as_ref().map_or_else(|| shown(&m.version), |r| copies.version(r));
     let copies_here = site.held(record);
     let held = copies_here.is_some();
 
-    let changing: Vec<&Has> = present.iter().copied().filter(|m| !is_this(m)).chain(dropped.iter().copied()).collect();
+    let changing: Vec<&Has> = present.iter().copied().filter(|m| !is_this(m) && !can_take_over(m)).chain(dropped.iter().copied()).collect();
     // (by hand: nothing says it is this project's)
     let other = changing.iter().find(|m| m.source.as_ref().is_none_or(|r| copies.elsewhere(site, r)));
     let mut row = if let Some(other) = other {
@@ -224,7 +225,8 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
         let older = old.source.as_ref().is_some_and(|r| copies.is_older(r, found.newest()));
         if older { Row::Newer { have: version(old) } } else { Row::Older { have: version(old) } }
     } else if let Some(first) = present.first().filter(|_| present.len() == mods.len()) {
-        Row::Same { key: key(first.kind, &first.id) }
+        let from = present.iter().find(|m| can_take_over(m)).and_then(|m| m.source.as_ref()).map(|r| copies.came_from(r));
+        Row::Same { key: key(first.kind, &first.id), from }
     } else if !game_only && held {
         Row::InLibrary
     } else {
@@ -243,14 +245,15 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
         }
     }
     let settled = game_only || matches!(row, Row::Same { .. } | Row::NeedsKiln { .. } | Row::OlderKiln { .. } | Row::NoKiln);
-    // the update's way: an older version there (never over a copy put there by hand), and everything on a server that
-    // has no add flow
-    let update = !settled && (!on_this_pc || (matches!(row, Row::Older { .. } | Row::Elsewhere { newer: false, .. })
+    // the update's way: an older version there (never over a copy put there by hand), a needed mod that has to change
+    // (below), and everything on a server that has no add flow
+    let mut update = !settled && (!on_this_pc || (matches!(row, Row::Older { .. } | Row::Elsewhere { newer: false, .. })
         && !changing.iter().any(|m| m.by_hand)));
 
     let mut plan = ServerPlan { server: instance.id.clone(), update: None, mods: Vec::new(), site: Vec::new(), library: Vec::new(), kiln };
     let mut also = Vec::new();
     let mut leaves = Vec::new();
+    let mut players: Vec<String> = mods.iter().filter(|(k, id)| side_of(*k, id) == Side::Both).map(|(k, id)| found.name(*k, id)).collect();
     let mut stopped = None;
     let mut trouble = None;
     let mut new_owner = false;
@@ -260,8 +263,15 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
         mods.iter().filter_map(|(kind, id)| Some((*kind, of_record(record, *kind, id)?)))
             .any(|(kind, of)| fit(&there.games, found, kind, &of.api, of.side) == Compatibility::Unknown)
     });
+    let here: Vec<Have> = present.iter().map(|m| m.copy()).collect();
+    let mut needed = Ok(Needed::default());
+    if let Some(there) = there.as_ref().filter(|_| !update) {
+        let place = Place { ctx, profile: &as_profile(instance, &have), games: &there.games, others: &[] };
+        needed = site.needed(&place, record, &found.title(), stays_on(&here), &all);
+        // a mod there that has to be another version for it: the update's way changes both, and there is a way back
+        update = needed.as_ref().is_ok_and(|n| !n.mods.is_empty());
+    }
     if let Some(there) = there.filter(|_| update) {
-        let here: Vec<Have> = present.iter().map(|m| m.copy()).collect();
         let gone: Vec<Have> = dropped.iter().map(|m| m.copy()).collect();
         let at = At { profile: &there.profile, games: &there.games, copies: &copies, present: &here, dropped: &gone };
         let mut c = changes(ctx, site, found, &at, &mods, &all)?;
@@ -270,6 +280,8 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
             m.data_too_big = false;
             m.shared_with_server |= there.players.contains(&(m.kind, m.id.clone()));
         }
+        // (whoever joins needs the new version of those that change with it too)
+        players.extend(c.group.mods.iter().filter(|m| m.shared_with_server && !lists(&all, m.kind, &m.id)).map(|m| m.name.clone()));
         (also, new_owner, stopped) = (c.also, c.new_owner, c.stopped);
         leaves = c.group.leaves.iter().map(|l| l.name.clone()).collect();
         if stopped.is_none()
@@ -280,7 +292,7 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
         let downloads = |s: &Source| if let Source::Catalog { version_id, size, .. } = s { Some((version_id.clone(), *size)) } else { None };
         sizes.extend(c.group.mods.iter().filter_map(|m| downloads(&m.source)));
         sizes.extend(c.group.brings.iter().filter_map(|a| downloads(&a.source)));
-        sizes.retain(|(version, _)| !held || *version != record.id);
+        sizes.retain(|(version, _)| !site.holds(version));
         let empty = c.group.mods.is_empty() && c.group.brings.is_empty() && c.group.leaves.is_empty();
         if stopped.is_none() && !empty {
             sizes.sort();
@@ -294,7 +306,7 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
         for (kind, id) in &mods {
             let Some(of) = of_record(record, *kind, id) else { continue };
             let on_server = present.iter().find(|m| m.is(*kind, id));
-            if on_server.is_some_and(|m| is_this(m)) {
+            if on_server.is_some_and(|m| is_this(m) || can_take_over(m)) {
                 continue;
             }
             new_owner |= on_server.and_then(|m| m.source.as_ref())
@@ -307,11 +319,10 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
                 sizes.push((record.id.clone(), record.primary().size));
             }
         }
-        let profile = as_profile(instance, &have);
-        match site.needed(&profile, record, &found.title(), &all) {
+        match needed {
             Ok(needed) => {
-                for a in needed {
-                    also.push(Also { name: a.name.clone(), version: a.version.clone(), needed_by: a.needed_by.clone().unwrap_or_default() });
+                for a in needed.brings {
+                    also.push(Also { name: a.name.clone(), version: a.version.clone(), needed_by: a.needed_by.clone().unwrap_or_default(), have: None, part: false });
                     plan.mods.push((a.kind, a.id.clone()));
                     match &a.source {
                         Source::Library { hash } => {
@@ -338,7 +349,6 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
     sizes.dedup();
 
     let parts = found.parts(|kind, id| changing.iter().find(|m| m.kind == kind && m.id.eq_ignore_ascii_case(id)).map(|m| version(m)));
-    let players = mods.iter().filter(|(k, id)| side_of(*k, id) == Side::Both).map(|(k, id)| found.name(*k, id)).collect();
     let running = host.running();
     let view = ServerView {
         row,
@@ -395,7 +405,9 @@ fn cannot_now(host: &dyn Host, by_hand: &[(ModKind, String)], group: &crate::upd
 fn as_profile(instance: &ServerInstance, have: &[Has]) -> crate::profile::Profile {
     let mut mods = crate::profile::ProfileMods::default();
     for m in have {
-        mods.list_mut(m.kind).push(crate::profile::ProfileMod { id: m.id.clone(), version: m.version.clone(), hash: String::new(), enabled: m.enabled });
+        // (one put there by hand is no copy of the Library's)
+        let hash = m.source.as_ref().map(|r| r.hash.clone()).unwrap_or_default();
+        mods.list_mut(m.kind).push(crate::profile::ProfileMod { id: m.id.clone(), version: m.version.clone(), hash, enabled: m.enabled });
     }
     crate::profile::Profile {
         format: 1, id: updates::profile_id(&instance.id), name: instance.name.clone(), created: String::new(), updated: String::new(),
@@ -448,4 +460,63 @@ pub fn fetch(ctx: &Ctx, site: &Site, plan: &ServerPlan, progress: &mut dyn Progr
         }
     }
     Ok(refs)
+}
+
+fn take_over_now(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result<usize> {
+    let have = mods_on(ctx, host)?;
+    let ledger = site.ledger();
+    let receipts = site.receipts()?;
+    let copies = Copies { ledger: &ledger, receipts: &receipts, project: &found.project.id, record: &found.record };
+    let all = mods_of(&found.record);
+    let side_of = |kind: ModKind, id: &str| of_record(&found.record, kind, id).map_or(Side::Both, |of| of.side);
+    let mods: Vec<(ModKind, String)> = all.iter().filter(|(k, id)| side_of(*k, id) != Side::Client).cloned().collect();
+    let mut refs: Vec<LibraryRef> = mods.iter()
+        .filter_map(|(k, id)| have.iter().find(|m| m.is(*k, id)))
+        .filter(|m| !m.by_hand)
+        .filter_map(|m| m.source.as_ref())
+        .filter(|r| copies.take_over(site, r))
+        .cloned()
+        .collect();
+    if refs.is_empty() {
+        return Ok(0);
+    }
+    super::install::add_archive_siblings(ctx.dirs, site, found, &copies, &mut refs);
+    super::updates::record_take_over(ctx.dirs, &refs, &found.record, found.owner())?;
+    site.read_again();
+    Ok(refs.len())
+}
+
+/// Links the server's copies that are byte for byte `found`'s file to this project (`How::Hash`), without downloading
+/// or changing any file on this PC or on the server. Returns how many copies were linked.
+pub fn take_over(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance) -> Result<usize> {
+    take_over_on(ctx, site, found, &Live::new(instance.clone()))
+}
+
+/// [`take_over`] over the server as `host` reaches it.
+pub fn take_over_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result<usize> {
+    let (view, _) = view_on(ctx, site, found, host)?;
+    if !matches!(view.row, Row::Same { from: Some(_), .. }) {
+        return Ok(0);
+    }
+    take_over_now(ctx, site, found, host)
+}
+
+/// Right after the install window's button for a same-file copy on a server: links it if the server still matches what
+/// the window `said`. Err with reason `changed` if anything changed meanwhile.
+pub fn take_over_as_shown(ctx: &Ctx, site: &Site, found: &Found, instance: &ServerInstance, said: &ServerView, yes: bool) -> Result<usize> {
+    take_over_as_shown_on(ctx, site, found, &Live::new(instance.clone()), said, yes)
+}
+
+/// [`take_over_as_shown`] over the server as `host` reaches it.
+pub fn take_over_as_shown_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host, said: &ServerView, yes: bool) -> Result<usize> {
+    let (now, _) = view_on(ctx, site, found, host)?;
+    let same = ServerView { running: said.running, download_bytes: said.download_bytes, ..now.clone() } == *said;
+    if !same || !matches!(now.row, Row::Same { from: Some(_), .. }) || !yes {
+        return Err(changed());
+    }
+    let n = take_over_now(ctx, site, found, host)?;
+    if n == 0 {
+        return Err(changed());
+    }
+    Ok(n)
 }

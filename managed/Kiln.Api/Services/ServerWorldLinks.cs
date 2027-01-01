@@ -37,6 +37,12 @@ internal static class ServerWorldLinks
     /// client world's step, a joined game).</summary>
     internal static bool MustWait => Game.IsTickThread && !Here;
 
+    /// <summary>What a native service's "wrong thread" means to the mod that called it here: on the thread its ticks run on,
+    /// that no server world does.</summary>
+    internal static string WrongThread => MustWait
+        ? "no server world runs here (a joined client, or the main menu). Code that runs there too starts with: if (Mods.Side != ModSide.Server && !Game.IsHost) return;"
+        : "not on the tick thread";
+
     /// <summary>Links waiting for the server world's thread.</summary>
     internal static int Waiting => _count;
 

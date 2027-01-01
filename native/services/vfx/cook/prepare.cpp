@@ -118,6 +118,7 @@ private:
             out.built.render_flags = known.render_flags;
             out.built.block_flags = known.block_flags;
             out.built.tint_bits = known.tint_bits;
+            out.built.tint_bits1 = known.tint_bits1;
             out.chains = std::move(known.chains);
             finished(w);
             return;
@@ -262,6 +263,7 @@ private:
                 rec.render_flags = out.built.render_flags;
                 rec.block_flags = out.built.block_flags;
                 rec.tint_bits = out.built.tint_bits;
+                rec.tint_bits1 = out.built.tint_bits1;
                 rec.subsurface = w.block->def.scattering.has_value();
                 rec.definition_text = w.block->definition_text;
                 for (const MaterialMap& map : out.maps)
@@ -383,6 +385,7 @@ private:
                 rec.render_flags = out.built.render_flags;
                 rec.block_flags = out.built.block_flags;
                 rec.tint_bits = out.built.tint_bits;
+                rec.tint_bits1 = out.built.tint_bits1;
                 rec.subsurface = w.block->def.scattering.has_value();
                 rec.textures = static_cast<uint32_t>(out.maps.size());
                 rec.chains = out.chains;

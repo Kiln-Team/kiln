@@ -400,6 +400,10 @@ int cmd_cook(const Args& a, bool write) {
             spit(out / "cooked/surface.spv", r.surface_module.data(), r.surface_module.size());
             report["surfaceModule"]["file"] = "cooked/surface.spv";
         }
+        if (!r.solid_surface_module.empty()) {  // not served: the module the game's Model_GBuffer shaders take their dispatch from (for the harnesses)
+            spit(out / "cooked/solid_surface.spv", r.solid_surface_module.data(), r.solid_surface_module.size());
+            report["solidSurfaceModule"]["file"] = "cooked/solid_surface.spv";
+        }
         ojson manifest = ojson::object();
         manifest["format"] = 1;
         manifest["entries"] = entries;
@@ -658,6 +662,12 @@ const unsigned char kKitSurface[] = {
 const unsigned char kKitSurfaceMain[] = {
 #embed "../../../../native/services/vfx/shaders/kiln_surface_main.hlsl"
     , 0};
+const unsigned char kKitSolid[] = {
+#embed "../../../../native/services/vfx/shaders/kiln_solid.hlsl"
+    , 0};
+const unsigned char kKitSolidMain[] = {
+#embed "../../../../native/services/vfx/shaders/kiln_solid_main.hlsl"
+    , 0};
 // Sources written for the old whole-module kit include these two names: they now build a hook module unchanged.
 const char kKitParticleShim[] = "// The hook kit under its old name: see kiln_hooks.hlsl.\n#include \"kiln_hooks.hlsl\"\n";
 const char kKitMainShim[] = "// The hook kit under its old name: see kiln_hooks_main.hlsl.\n#include \"kiln_hooks_main.hlsl\"\n";
@@ -669,7 +679,8 @@ bool write_kit(const fs::path& dir) {
         {"kiln_hooks.hlsl", reinterpret_cast<const char*>(kKitHooks)}, {"kiln_hooks_main.hlsl", reinterpret_cast<const char*>(kKitHooksMain)},
         {"kiln_math.hlsl", reinterpret_cast<const char*>(kKitMath)},   {"kiln_vfx_params.h", reinterpret_cast<const char*>(kKitParams)},
         {"kiln_particle.hlsl", kKitParticleShim},                      {"kiln_particle_main.hlsl", kKitMainShim},
-        {"kiln_surface.hlsl", reinterpret_cast<const char*>(kKitSurface)}, {"kiln_surface_main.hlsl", reinterpret_cast<const char*>(kKitSurfaceMain)}};
+        {"kiln_surface.hlsl", reinterpret_cast<const char*>(kKitSurface)}, {"kiln_surface_main.hlsl", reinterpret_cast<const char*>(kKitSurfaceMain)},
+        {"kiln_solid.hlsl", reinterpret_cast<const char*>(kKitSolid)}, {"kiln_solid_main.hlsl", reinterpret_cast<const char*>(kKitSolidMain)}};
     for (const auto& [name, text] : files) spit(dir / name, text, std::strlen(text));
     return !ec;
 }
@@ -726,13 +737,13 @@ ojson check_one(const Bytes& code, Bytes* linked_out = nullptr) {
 }
 
 // spirv-val on a linked module, when it is installed: true = valid or not installed (o says which).
-bool validate(const Bytes& linked, const fs::path& tmp, ojson& o) {
+bool validate(const Bytes& linked, const fs::path& tmp, ojson& o, const char* env = "vulkan1.2") {
     if (std::system((std::string("spirv-val --version") + kNull).c_str()) != 0) {
         o["validated"] = "spirv-val not installed";
         return true;
     }
     spit(tmp, linked.data(), linked.size());
-    const bool good = std::system(("spirv-val --target-env vulkan1.2 --scalar-block-layout " + quote(u8(tmp))).c_str()) == 0;
+    const bool good = std::system((std::string("spirv-val --target-env ") + env + " --scalar-block-layout " + quote(u8(tmp))).c_str()) == 0;
     std::error_code ec;
     fs::remove(tmp, ec);
     o["validated"] = good ? "spirv-val passed" : "spirv-val failed: see its messages above";
@@ -879,10 +890,13 @@ int cmd_shader(const Args& a) {
 ojson check_surface_one(const Bytes& code, Bytes* linked_out = nullptr) {
     HookLinkInfo info;
     Bytes linked;
-    const std::string bad = check_surface_hook(code.data(), code.size(), &info, &linked);
+    const std::string kind = surface_hook_kind(code.data(), code.size());
+    const std::string bad = kind == "solid" ? check_solid_hook(code.data(), code.size(), &info, &linked)
+                                            : check_surface_hook(code.data(), code.size(), &info, &linked);
     ojson o = ojson::object();
     o["ok"] = bad.empty();
     if (!bad.empty()) o["problem"] = bad;
+    if (!kind.empty()) o["kind"] = kind;
     o["bytes"] = code.size();
     o["abi"] = info.abi;
     o["instructions"] = info.instructions;
@@ -900,35 +914,48 @@ int cmd_surface(const Args& a) {
     const std::string sub = a.rest.empty() ? "" : a.rest[0];
     if (sub == "check") return check_files(a, &check_surface_one);
     if (sub == "graft") {
-        // The game's Grid fragment shader with this start's surface module grafted in, as kiln.ui hands it to the driver (kiln.internal.vfx.surface):
-        // for the harnesses (test_surface.py, grid_gpu.py). surface graft FS.spv SURFACE.spv --out OUT.spv
+        // The game's Grid or Model_GBuffer fragment shader with this start's surface module grafted in, as kiln.ui hands it to the driver:
+        // for the harnesses (test_surface.py, grid_gpu.py, solid_gpu.py). surface graft FS.spv SURFACE.spv --out OUT.spv
         if (a.rest.size() != 3 || a.out.empty()) {
-            std::fprintf(stderr, "usage: kiln-vfxcook surface graft GRID_FS.spv SURFACE.spv --out OUT.spv\n");
+            std::fprintf(stderr, "usage: kiln-vfxcook surface graft GAME_FS.spv SURFACE.spv --out OUT.spv\n");
             return 2;
         }
         const std::string fs_text = slurp(a.rest[1]), surface = slurp(a.rest[2]);
+        const bool solid = is_solid_surface_module(reinterpret_cast<const uint8_t*>(surface.data()), surface.size());
         ojson o = ojson::object();
         o["fs"] = a.rest[1];
         o["surface"] = a.rest[2];
+        o["kind"] = solid ? "solid" : "transparent";
         if (fs_text.size() % 4) {
-            o["verdict"] = "not_grid";
+            o["verdict"] = solid ? "not_gbuffer" : "not_grid";
             o["why"] = "not whole SPIR-V words";
             std::cout << o.dump(1) << "\n";
             return 1;
         }
         std::vector<uint32_t> fs_words(fs_text.size() / 4), grafted;
         std::memcpy(fs_words.data(), fs_text.data(), fs_text.size());
-        const GridGraftInfo g = graft_grid_surface(fs_words.data(), fs_words.size(), reinterpret_cast<const uint8_t*>(surface.data()), surface.size(), &grafted);
-        o["verdict"] = g.verdict == GridGraft::grafted ? "grafted" : g.verdict == GridGraft::not_grid ? "not_grid" : "refused";
-        o["why"] = g.why;
-        o["functions"] = g.functions;
-        o["privates"] = g.privates;
-        o["bound"] = g.bound;
-        bool ok = g.verdict == GridGraft::grafted;
+        bool ok = false;
+        if (solid) {
+            const SolidGraftInfo g = graft_solid_surface(fs_words.data(), fs_words.size(), reinterpret_cast<const uint8_t*>(surface.data()), surface.size(), &grafted);
+            o["verdict"] = g.verdict == SolidGraft::grafted ? "grafted" : g.verdict == SolidGraft::not_gbuffer ? "not_gbuffer" : "refused";
+            o["why"] = g.why;
+            o["functions"] = g.functions;
+            o["privates"] = g.privates;
+            o["bound"] = g.bound;
+            ok = g.verdict == SolidGraft::grafted;
+        } else {
+            const GridGraftInfo g = graft_grid_surface(fs_words.data(), fs_words.size(), reinterpret_cast<const uint8_t*>(surface.data()), surface.size(), &grafted);
+            o["verdict"] = g.verdict == GridGraft::grafted ? "grafted" : g.verdict == GridGraft::not_grid ? "not_grid" : "refused";
+            o["why"] = g.why;
+            o["functions"] = g.functions;
+            o["privates"] = g.privates;
+            o["bound"] = g.bound;
+            ok = g.verdict == GridGraft::grafted;
+        }
         if (ok) {
             Bytes bytes(grafted.size() * 4);
             std::memcpy(bytes.data(), grafted.data(), bytes.size());
-            ok = validate(bytes, fs::path(a.out).replace_extension(".val.tmp"), o);
+            ok = validate(bytes, fs::path(a.out).replace_extension(".val.tmp"), o, solid ? "vulkan1.3" : "vulkan1.2");
             if (ok) {
                 spit(a.out, bytes.data(), bytes.size());
                 o["file"] = a.out;
@@ -942,11 +969,16 @@ int cmd_surface(const Args& a) {
         return ok ? 0 : 1;
     }
     if (sub != "build" || a.mods.size() != 1) {
-        std::fprintf(stderr, "usage: kiln-vfxcook surface build --mod DIR [--glslang PATH] | surface check FILE.spv ... | surface graft GRID_FS.spv SURFACE.spv --out OUT.spv\n");
+        std::fprintf(stderr, "usage: kiln-vfxcook surface build --mod DIR [--glslang PATH] | surface check FILE.spv ... | surface graft GAME_FS.spv SURFACE.spv --out OUT.spv\n");
         return 2;
     }
-    const fs::path kit = fs::temp_directory_path() / ("kiln-vfx-surface-kit-" + std::to_string(KILN_SURFACE_ABI));
-    return build_sources(a, "surfaces", kit, [](Bytes* spv, std::string* why, bool) { return stamp_surface_module(spv, why); }, &check_surface_one, false, false);
+    const fs::path kit = fs::temp_directory_path() / ("kiln-vfx-surface-kit-" + std::to_string(KILN_SURFACE_ABI) + "-" + std::to_string(KILN_SOLID_ABI));
+    return build_sources(
+        a, "surfaces", kit,
+        [](Bytes* spv, std::string* why, bool) {
+            return surface_hook_kind(spv->data(), spv->size()) == "solid" ? stamp_solid_module(spv, why) : stamp_surface_module(spv, why);
+        },
+        &check_surface_one, false, false);
 }
 
 }  // namespace

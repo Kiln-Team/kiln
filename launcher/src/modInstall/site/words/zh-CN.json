@@ -70,6 +70,7 @@
     "beta": "这是测试版：该项目还没有正式版。",
     "brings": "同时添加 {name} {version}。",
     "needs": "同时添加 {by} 需要的 {name} {version}。",
+    "newer": "{by} 需要这个版本。",
     "leaves": "移除 {name}：新版本里已经没有它。"
   },
   "undo": {
@@ -147,8 +148,10 @@
       "client": "仅游戏",
       "server": "仅服务端"
     },
+    "updates": "同时更新：",
     "also": "同时安装：",
     "neededBy": "{by} 需要",
+    "partOf": "随 {by} 提供",
     "leaves": "不再包含在内，因此会从配置中移除：{names}",
     "leavesServer": "不再包含在内，因此会从服务器中移除：{names}",
     "players": "加入的玩家可能也需要：{names}",
@@ -168,7 +171,56 @@
     "serverStaged": "服务器会继续运行，下次重启后生效。",
     "working": "正在安装…",
     "done": "已安装 {name}",
-    "failed": "没有安装任何内容"
+    "linked": "{name}：之后的更新来自 kiln.nexus",
+    "failed": "没有安装任何内容",
+    "pickOne": "请至少选择一个位置。",
+    "multi": {
+      "installIn": {
+        "other": "安装到 {count} 个位置"
+      },
+      "anywayIn": {
+        "other": "仍安装到 {count} 个位置"
+      },
+      "new": "全新安装",
+      "inLibrary": "已在库中",
+      "already": "已存在",
+      "done": {
+        "other": "已安装到 {count} 个位置"
+      },
+      "failedHead": {
+        "other": "{count} 个位置安装失败"
+      },
+      "alreadyHead": "已存在",
+      "asksHead": "需要先确认",
+      "skippedHead": "未安装",
+      "changed": "这里发生了变化，因此没有安装任何内容。",
+      "lookAgain": "重新查看",
+      "serverAsks": "已下载。需要先确认一项内容。",
+      "installed": "已安装",
+      "undone": "已撤销",
+      "working": "正在安装到 {place}…",
+      "doneToast": {
+        "other": "已将 {name} 安装到 {count} 个位置"
+      },
+      "partialToast": "{name}：已安装 {done} 个，失败 {failed} 个"
+    },
+    "progress": {
+      "waiting": "等待另一个安装完成",
+      "downloading": "正在下载",
+      "checking": "正在校验下载",
+      "unpacking": "正在解压",
+      "placing": "正在放入 {place}",
+      "placingAny": "正在放入",
+      "linking": "正在关联到 kiln.nexus",
+      "of": "{done} / {total}",
+      "resumed": "从 {at} 继续",
+      "itemOf": "第 {item} / {items} 个",
+      "etaSec": "约剩余 {n} 秒",
+      "etaMin": "约剩余 {n} 分钟",
+      "etaHour": "约剩余 {h} 小时 {m} 分钟",
+      "stalled": "已有 {seconds} 秒未收到 kiln.nexus 的数据，仍在尝试",
+      "stalledAny": "已有 {seconds} 秒未收到数据，仍在尝试"
+    }
   },
   "pack": {
     "linked.one": "{count} 个模组来自它在 kiln.nexus 上的页面。",
@@ -496,6 +548,7 @@
       "tabs": "本页内容",
       "tab": {
         "about": "介绍",
+        "addons": "附加组件",
         "pictures": "图片",
         "versions": "版本",
         "changes": "更新日志"
@@ -518,6 +571,10 @@
       "open": "在 kiln.nexus 打开",
       "report": "举报",
       "reportHint": "在浏览器中打开它的页面，可在那里举报"
+    },
+    "addons": {
+      "lead": "为 {title} 增添内容。每个都是独立的模组，必须与它一起使用。",
+      "for": "{title} 的附加组件"
     },
     "version": {
       "here": "你已有此版本",

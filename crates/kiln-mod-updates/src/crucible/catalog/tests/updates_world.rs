@@ -45,6 +45,8 @@ pub struct New<'a> {
     /// (mod, the project that carries it). A mod of another kind, without an address of its own: `<kind>/<mod>`; with
     /// a `!` after it the record says that it comes with Kiln.
     pub needs: &'a [(&'a str, Option<&'a str>)],
+    /// The versions of one of `needs` it works with; any, when it is not named here.
+    pub ranges: &'a [(&'a str, &'a str)],
     /// (mod, the versions of it that this one does not work with)
     pub clashes: &'a [(&'a str, &'a str)],
     /// The catalog's kind word of the last mod; the others are Kiln mods.
@@ -70,13 +72,24 @@ pub struct New<'a> {
     pub left_out: bool,
 }
 
+impl New<'_> {
+    fn range_of(&self, needed: &str) -> &str {
+        self.ranges.iter().find(|(m, _)| *m == needed).map_or("*", |(_, range)| range)
+    }
+}
+
 pub fn new<'a>(project: &'a str, version: &'a str, mods: &'a [&'a str]) -> New<'a> {
-    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None, stated: false, listed: None, side: "both", kiln: None, unsaid: false, left_out: false }
+    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], ranges: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None, stated: false, listed: None, side: "both", kiln: None, unsaid: false, left_out: false }
 }
 
 /// The zip of a version: one folder per mod, each with its manifest. `own`: the mods with another version; `depends`:
-/// what the first one's manifest says it needs, each in the versions it names.
+/// what the first one's manifest says it needs, each in the versions it names. `repo`: when set, every mod's manifest
+/// names that GitHub repository as its update source.
 fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depends: &[(&str, &str)], side: &str, left_out: bool) -> Vec<u8> {
+    zip_with_updates(mods, version, salt, own, depends, side, left_out, None)
+}
+
+pub fn zip_with_updates(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depends: &[(&str, &str)], side: &str, left_out: bool, repo: Option<&str>) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     let mut w = zip::ZipWriter::new(&mut out);
     let o = zip::write::SimpleFileOptions::default();
@@ -84,6 +97,9 @@ fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depend
         let version = own.iter().find(|(m, _)| m == id).map_or(version, |(_, v)| v);
         let mut manifest = json!({"id": id, "name": id.to_uppercase(), "version": version, "apiVersion": "0.2", "side": side,
             "entryAssembly": "M.dll", "authors": ["Ember"]});
+        if let Some(repo) = repo {
+            manifest["updates"] = json!({"provider": "github", "repository": repo});
+        }
         if i == 0 && !depends.is_empty() {
             manifest["dependencies"] = depends.iter().map(|(d, range)| (d.to_string(), json!(range))).collect::<serde_json::Map<_, _>>().into();
         }
@@ -243,7 +259,7 @@ impl World {
 
     /// Publishes a version: its file, its record and the list that offers it. -> the version's id.
     pub fn publish(&mut self, v: New) -> String {
-        let needs: Vec<(&str, &str)> = v.needs.iter().filter(|_| v.stated).map(|(m, _)| (*m, "*")).chain(v.kiln.map(|range| ("kiln", range))).collect();
+        let needs: Vec<(&str, &str)> = v.needs.iter().filter(|_| v.stated).map(|(m, _)| (*m, v.range_of(m))).chain(v.kiln.map(|range| ("kiln", range))).collect();
         let zip = match v.bare {
             Some(dll) => bare_zip(dll, v.version),
             None => zip_of(v.mods, v.version, v.project, v.own, &needs, v.side, v.left_out),
@@ -260,7 +276,7 @@ impl World {
         let named = |m: &str| if v.capitals { m.to_uppercase() } else { v.listed.unwrap_or(m).to_string() };
         let own = |m: &str| v.own.iter().find(|(x, _)| *x == m).map_or(v.version, |(_, own)| own);
         let deps: Vec<Value> = v.needs.iter().map(|(m, p)| match p {
-            Some(p) => json!({"type": "required", "kind": "kiln", "mod": m, "range": "*", "project": id_of("prj_", p)}),
+            Some(p) => json!({"type": "required", "kind": "kiln", "mod": m, "range": v.range_of(m), "project": id_of("prj_", p)}),
             None if m.contains('/') => {
                 let (kind, m) = m.split_once('/').unwrap();
                 let mut dep = json!({"type": "required", "kind": kind, "mod": m.trim_end_matches('!'), "range": "*", "project": null});
@@ -269,7 +285,7 @@ impl World {
                 }
                 dep
             }
-            None => json!({"type": "required", "kind": "kiln", "mod": m, "range": "*", "project": null,
+            None => json!({"type": "required", "kind": "kiln", "mod": m, "range": v.range_of(m), "project": null,
                 "name": m.to_uppercase(), "url": format!("https://example.org/{m}")}),
         }).chain(v.kiln.filter(|_| !v.unsaid).map(|range| json!({"type": "required", "kind": "kiln", "mod": "kiln", "range": range, "project": null})))
         .chain(v.clashes.iter().map(|(m, range)| json!({"type": "incompatible", "kind": "kiln", "mod": m, "range": range, "project": null,
@@ -382,6 +398,26 @@ impl World {
         }
         let owner = client.last_check().ok().and_then(|f| f.project(&record.project).ok().flatten().and_then(|p| p.o.clone()));
         record_install(&self.b.dirs, &refs, &record, owner.as_deref(), How::Install).unwrap();
+        refs
+    }
+
+    /// Publishes `zip` as version `v` on the site and returns `(version_id, sha256)`.
+    pub fn publish_bytes(&mut self, v: New, zip: Vec<u8>) -> (String, String) {
+        let sha = crate::hash::sha256_hex(&zip);
+        let size = zip.len() as u64;
+        self.b.site.put(&format!("https://cdn.frostdev.io/f/{sha}.zip"), ok(zip));
+        (self.publish_file(v, sha.clone(), size), sha)
+    }
+
+    /// Imports raw archive bytes into the Library and adds every mod in it to the active profile.
+    pub fn import_bytes(&self, name: &str, zip: &[u8]) -> Vec<LibraryRef> {
+        let path = self.b.dirs.root.parent().unwrap().join(format!("{name}.zip"));
+        std::fs::write(&path, zip).unwrap();
+        let report = library::import(&self.b.dirs, &[path], &mut NoProgress).unwrap();
+        let refs: Vec<LibraryRef> = report.imported.into_iter().chain(report.existing).collect();
+        for r in &refs {
+            self.add_to(&self.pid, r);
+        }
         refs
     }
 

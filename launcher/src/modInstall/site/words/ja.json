@@ -70,6 +70,7 @@
     "beta": "これはベータ版です。このプロジェクトには正式版がまだありません。",
     "brings": "{name} {version} も追加します。",
     "needs": "{by} に必要な {name} {version} も追加します。",
+    "newer": "{by} にはこのバージョンが必要です。",
     "leaves": "{name} を取り除きます。新しいバージョンには含まれていません。"
   },
   "undo": {
@@ -147,8 +148,10 @@
       "client": "ゲームのみ",
       "server": "サーバーのみ"
     },
+    "updates": "一緒に更新:",
     "also": "一緒にインストール:",
     "neededBy": "{by} に必要",
+    "partOf": "{by} に付属",
     "leaves": "含まれなくなったためプロファイルから外れます: {names}",
     "leavesServer": "含まれなくなったためサーバーから外れます: {names}",
     "players": "参加するプレイヤーにも必要になる場合があります: {names}",
@@ -168,7 +171,56 @@
     "serverStaged": "サーバーは動いたままです。次の再起動で反映されます。",
     "working": "インストール中…",
     "done": "{name} をインストールしました",
-    "failed": "何もインストールされませんでした"
+    "linked": "{name}: 以後の更新は kiln.nexus から届きます",
+    "failed": "何もインストールされませんでした",
+    "pickOne": "インストール先を1つ以上選んでください。",
+    "multi": {
+      "installIn": {
+        "other": "{count} か所にインストール"
+      },
+      "anywayIn": {
+        "other": "それでも {count} か所にインストール"
+      },
+      "new": "新規",
+      "inLibrary": "すでにライブラリにあります",
+      "already": "すでにあります",
+      "done": {
+        "other": "{count} か所にインストールしました"
+      },
+      "failedHead": {
+        "other": "{count} か所で失敗しました"
+      },
+      "alreadyHead": "すでにあります",
+      "asksHead": "先に確認があります",
+      "skippedHead": "インストールしていません",
+      "changed": "ここで状態が変わったため、何もインストールしませんでした。",
+      "lookAgain": "もう一度見る",
+      "serverAsks": "ダウンロードしました。先に確認が必要です。",
+      "installed": "インストール済み",
+      "undone": "元に戻しました",
+      "working": "{place} にインストール中…",
+      "doneToast": {
+        "other": "{name} を {count} か所にインストールしました"
+      },
+      "partialToast": "{name}: {done} か所にインストール、{failed} か所で失敗"
+    },
+    "progress": {
+      "waiting": "別のインストールを待機中",
+      "downloading": "ダウンロード中",
+      "checking": "ダウンロードを確認中",
+      "unpacking": "展開中",
+      "placing": "{place} に入れています",
+      "placingAny": "入れています",
+      "linking": "kiln.nexus と紐付け中",
+      "of": "{done} / {total}",
+      "resumed": "{at} から再開",
+      "itemOf": "{item} / {items}",
+      "etaSec": "残り約 {n} 秒",
+      "etaMin": "残り約 {n} 分",
+      "etaHour": "残り約 {h} 時間 {m} 分",
+      "stalled": "kiln.nexus から {seconds} 秒間データが届いていません。引き続き試しています",
+      "stalledAny": "{seconds} 秒間データが届いていません。引き続き試しています"
+    }
   },
   "pack": {
     "linked.one": "{count} 個のモッドは kiln.nexus のそのモッドのページから入手します。",
@@ -496,6 +548,7 @@
       "tabs": "このページの項目",
       "tab": {
         "about": "説明",
+        "addons": "アドオン",
         "pictures": "画像",
         "versions": "バージョン",
         "changes": "更新履歴"
@@ -518,6 +571,10 @@
       "open": "kiln.nexus で開く",
       "report": "通報",
       "reportHint": "ブラウザーでこのページを開き、そこから通報できます"
+    },
+    "addons": {
+      "lead": "{title} 用の追加モッドです。それぞれ独立したモッドで、{title} と一緒でないと動きません。",
+      "for": "{title} のアドオン"
     },
     "version": {
       "here": "入手済み",

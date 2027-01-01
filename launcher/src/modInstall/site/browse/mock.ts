@@ -2,7 +2,7 @@
 // case before the page loads as `window.__kilnBrowseSeed`, or later through `__kilnBrowseMock.set(patch)`; `.calls()`
 // lists every command so far.
 import type { LibraryRef, ModKind, Profile } from "../../../api/commands";
-import { BYTES_EVENT, INSTALL_TASK, type Answer, type AskWhy, type FacetCount, type Lists, type Mark, type ModCard, type ModQuery, type ModVersion, type Pack, type PackCard, type PackQuery, type Project, type Target, type Trouble, type VersionLine, type Why } from "./api";
+import { BYTES_EVENT, INSTALL_TASK, type Addon, type Answer, type AskWhy, type FacetCount, type Lists, type Mark, type ModCard, type ModQuery, type ModVersion, type Pack, type PackCard, type PackQuery, type Project, type Target, type Trouble, type VersionLine, type Why } from "./api";
 import type { LinkCase } from "../installMock";
 import { scene, sign } from "./mockArt";
 import { MODS, PACKS, type MockMod, type MockPack } from "./mockMods";
@@ -30,6 +30,10 @@ export interface BrowseSeed {
   marks?: Record<string, Partial<Mark>>;
   /** A press on Install opens the window for these, and why. */
   ask?: Record<string, AskWhy>;
+  /** A press on Install answers "have" (already there, nothing to take over). */
+  have?: string[];
+  /** A press on Install takes over an existing same-file copy from elsewhere without downloading. */
+  linked?: string[];
   /** The install of these ends in an error. */
   breaks?: string[];
   /** The game runs: the install of these waits for its end. */
@@ -41,6 +45,8 @@ export interface BrowseSeed {
   /** The whole list instead of the mock's own. */
   empty?: boolean;
   noPacks?: boolean;
+  /** More add-ons, each with the mod it belongs to; null: a site that knows none and leaves both fields out. */
+  addonOf?: Record<string, string> | null;
   bugReports?: "on" | "off" | "fail" | "signed-out";
   /** The site forgets every place in a list it gave before. */
   era?: number | "never" | "repeat" | "cycle";
@@ -105,7 +111,9 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
     return { state: "ok", data, asOf: why ? seed.old! : null, trouble: why ? trouble(why) : null };
   };
 
+  const mainOf = (m: MockMod) => (seed.addonOf === null ? null : find(seed.addonOf?.[m.slug] ?? m.addonOf));
   const card = (m: MockMod): ModCard => {
+    const main = mainOf(m);
     const art = seed.art?.[m.slug];
     const v = m.version;
     return {
@@ -114,7 +122,13 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
       owner: m.team ? null : { id: `u_${m.by}`, name: m.by }, team: m.team ? { slug: m.by.toLowerCase().replace(/\W+/g, "-"), name: m.by, icon: null } : null,
       kinds: (m.kinds ?? ["kiln"]).map((k) => KINDS.find((x) => x.id === k)!), sides: m.sides ?? ["client"], categories: m.cats, adult: !!m.adult, downloads: m.dl, upvotes: m.up, comments: Math.round(m.up / 14),
       published: ago(m.days + 200), updated: ago(m.days), latest: { id: mv(m.slug, v), version: v, channel: channel(v), api: apiOf(m), builds: ["c-26430253"], compat: { state: "verified", kiln: KILN.kiln, at: ago(1) } },
+      ...(seed.addonOf === null ? {} : { addonOf: main && { id: id(main.slug), slug: main.slug, title: main.title, icon: sign(main.slug) } }),
     };
+  };
+  const addon = (m: MockMod): Addon => {
+    const { id, slug, title, icon, summary, adult, owner, team } = card(m);
+    const l = linesOf(m)[0];
+    return { id, slug, title, icon, summary, adult, owner, team, version: { id: l.id, version: l.version, channel: l.channel, size: l.size, side: l.side, api: l.api } };
   };
   const fits = (m: MockMod) => !above(apiOf(m), KILN.api);
   const passes = (m: MockMod, q: ModQuery, but?: string) => {
@@ -147,6 +161,7 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
       links: { source: `https://github.com/example/${m.slug}`, issues: `https://github.com/example/${m.slug}/issues`, ...(m.up > 1000 ? { discord: "https://discord.gg/example", donate: "https://ko-fi.com/example" } : {}) },
       licence: { spdx: "MIT", name: "MIT", url: "https://spdx.org/licenses/MIT.html" }, members: [{ user: { id: `u_${m.by}`, name: m.by }, role: "owner", credit: null }, ...(m.team ? [{ user: { id: "u_wren", name: "Wren" }, role: "member", credit: "Sounds" }] : [])],
       latestRelease: release, latestBeta: beta, created: ago(m.days + 200), page: `https://kiln.nexus/mods/${m.slug}`,
+      ...(seed.addonOf === null ? {} : { addons: MODS.filter((x) => mainOf(x) === m).map(addon) }),
     };
   };
   const version = (vid: unknown): ModVersion | Why => {
@@ -215,7 +230,11 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
       return { outcomes: [{ state: "updated", profile: p.id, created: p.created, group: `${mod.kind}/${mod.id}`, notes: [], notActivated: [], history: deps.record(p.id, [ref], m.title), mods: [{ kind: mod.kind, id: mod.id, name: m.title, from, to: ref, switchOn: true }] }], asks: [], stays: stay };
     }, ms);
     going.set(at, { task, project: id(m.slug), target });
-    for (let i = 1; i <= steps; i++) setTimeout(() => emit(BYTES_EVENT, { task, project: id(m.slug), target, done: Math.round((total * i) / steps), total }), ms * i);
+    emit(BYTES_EVENT, { task, project: id(m.slug), target, done: 0, total, stage: "download" });
+    for (let i = 1; i <= steps; i++) setTimeout(() => {
+      if (!going.has(at)) return;
+      emit(BYTES_EVENT, { task, project: id(m.slug), target, done: Math.round((total * i) / steps), total, stage: i === steps ? "import" : "download" });
+    }, ms * i);
     return task;
   };
 
@@ -300,6 +319,12 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
       if (now) return { state: "going", task: now.task };
       const line = a.version ? linesOf(m).find((l) => l.id === a.version) : null;
       const k = markOf(m, target);
+      if (seed.have?.includes(m.slug)) return { state: "have" };
+      if (seed.linked?.includes(m.slug)) {
+        const v = line?.version ?? m.version;
+        put.set(`${key(target)} ${m.slug}`, { have: "installed", version: v, versionId: mv(m.slug, v), from: null, on: k.on, update: v !== m.version && !a.stay, stays: !!a.stay, waiting: false, pack: null });
+        return { state: "linked" };
+      }
       const why: AskWhy | null = seed.ask?.[m.slug] ?? (line && k.have === "installed" && above(k.version!, line.version) ? "newer" : m.adult ? "adult" : k.kiln && !line ? "kiln" : k.have === "elsewhere" ? "elsewhere" : k.pack ? "pack" : m.needs?.length ? "also" : null);
       if (why) return { state: "ask", link: `kiln://crucible/mod/${m.slug}${line ? `/${line.id}` : ""}`, why };
       return { state: "going", task: install(m, target, line?.version ?? m.version, !!a.stay) };

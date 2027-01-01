@@ -253,7 +253,7 @@ internal static unsafe class ContentNative
         InvalidArgument => "invalid argument or value out of range",
         NotFound => "not found",
         Unavailable => "unavailable (not ready, or not on this game build)",
-        WrongThread => "not on the tick thread",
+        WrongThread => ServerWorldLinks.WrongThread,
         BufferTooSmall => "buffer too small",
         Internal => "internal error (see kiln.log)",
         _ => $"error {rc}",

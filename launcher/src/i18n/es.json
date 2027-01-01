@@ -71,6 +71,14 @@
     "removeSameNameMany": {
       "one": "Otro mod con el mismo nombre usa otro motor y permanece en tu lista: {others}. Solo se eliminarán los mods listados.",
       "other": "Otros mods con el mismo nombre usan otro motor y permanecen en tu lista: {others}. Solo se eliminarán los mods listados."
+    },
+    "removeNeeded": {
+      "one": "{mods} necesita {target} y no funcionará sin ese mod.",
+      "other": "{mods} necesitan {target} y no funcionarán sin ese mod."
+    },
+    "removeNeededMany": {
+      "one": "{mods} necesita algunos de estos mods y no funcionará sin ellos.",
+      "other": "{mods} necesitan algunos de estos mods y no funcionarán sin ellos."
     }
   },
   "updates": {
@@ -9759,6 +9767,8 @@
         "undrawable": "Este aspecto aún no se puede dibujar en 3D.",
         "loadFailed": "La vista 3D no pudo iniciarse.",
         "modPart": "Algunos aspectos de mods aún no se ven en 3D; se muestra el aspecto del juego.",
+        "modTooLarge": "Algunos modelos o texturas de {mods} son demasiado grandes para la vista previa en 3D.",
+        "modPartTooLarge": "Un modelo de mod es demasiado grande para la vista previa en 3D; se muestra el aspecto del juego.",
         "restoring": "Recuperando la vista 3D…",
         "noStatus": "El launcher no pudo comprobar los archivos del personaje 3D.",
         "actions": {
@@ -11369,6 +11379,7 @@
       "gone": "No se puede deshacer.",
       "profileMods": "Su lista de mods desaparece; los mods se quedan en la Biblioteca.",
       "usedBy": "Lo usa: {users}",
+      "neededBy": "Necesario para: {mods}",
       "settings": "Su configuración también se quita (queda una copia en las copias de seguridad del launcher).",
       "packProfile": "El perfil del pack y sus propios archivos desaparecen; los mods que usan otros perfiles se quedan en la Biblioteca.",
       "serverMods": "Se quitan: {names}",

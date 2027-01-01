@@ -30,7 +30,9 @@ export interface View {
   api?: string; needsKiln?: string; has?: string; kiln?: "game" | "launcher" | null;
   /** `elsewhere`: the player's copy has the higher version. */
   newer?: boolean;
-  also: { name: string; version: string; neededBy: string }[];
+  /** What goes in with it. `have`: a mod of the target that is too old for it, updated in the same step. `part`: it comes
+   *  with `neededBy` instead of being needed by it. */
+  also: { name: string; version: string; neededBy: string; have?: string; part?: boolean }[];
   /** `have`: the version of the copy a part takes the place of. */
   parts: { name: string; version: string; side: "server" | "client" | "both"; have?: string | null }[];
   /** Mods the new version no longer holds: they leave the profile, or come off the server. */

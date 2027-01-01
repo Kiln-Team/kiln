@@ -464,7 +464,7 @@ pub fn open(dirs: &DataDirs, dir: &Path) -> Result<Studio> {
         rev.push_str(&format!("|{}:{}:{t}", f.path, f.size));
     }
     let revision = crate::hash::sha256_hex(rev.as_bytes())[..16].to_string();
-    let needs_kiln = mods.iter().any(|m| m.linked.is_some()).then(pack::links_floor);
+    let needs_kiln = mods.iter().any(|m| m.linked.is_some()).then(|| pack::links_floor(!files.is_empty()));
     Ok(Studio { dir: dir.to_path_buf(), source, mods, credits, profile_name, layer_files: files.len(), needs_kiln, revision })
 }
 

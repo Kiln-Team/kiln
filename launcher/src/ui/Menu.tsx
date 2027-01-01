@@ -1,6 +1,7 @@
 // A More button and a list shared by every launcher context menu.
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Check } from "lucide-react";
 import { IconButton, type ButtonSize, type ButtonVariant } from "./Button";
 import { COVERED } from "./Modal";
 import { staggerStyle, useExitGhost } from "./motion";
@@ -12,6 +13,8 @@ export interface MenuItem {
   onSelect: () => void;
   danger?: boolean;
   disabled?: boolean;
+  /** One of a few choices: the chosen one (true) shows a check mark. */
+  checked?: boolean;
   /** A rule above this item (a group of its own: the danger at the end). */
   sep?: boolean;
   /** What it does, or why it is disabled (the item's tooltip). */
@@ -145,10 +148,10 @@ export function MenuList({ anchor, label, items, close }: {
       {(typeof items === "function" ? items() : items).map((it, i) => (
         <Fragment key={i}>
           {it.sep && i > 0 && <div className="k-menu-sep" role="separator" />}
-          <button type="button" role="menuitem" id={id + "-" + i} className={"k-menu-item k-pop-item" + (it.danger ? " danger" : "")}
+          <button type="button" role={it.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={it.checked} id={id + "-" + i} className={"k-menu-item k-pop-item" + (it.danger ? " danger" : "")}
             disabled={it.disabled} title={it.title} style={staggerStyle(i)}
             onClick={() => { close(); it.onSelect(); }}>
-            {it.icon}{it.label}
+            {it.icon}{it.label}{it.checked && <Check className="k-menu-check" aria-hidden />}
           </button>
         </Fragment>
       ))}

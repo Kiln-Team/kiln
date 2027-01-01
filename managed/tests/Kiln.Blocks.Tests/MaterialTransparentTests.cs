@@ -513,8 +513,11 @@ public sealed class MaterialTransparentTests
         { Glass with { ShaderConstants = new float[17] }, "shaderConstants", "17 numbers" },
         { Glass with { ShaderConstants = [float.NaN] }, "shaderConstants[0]", "finite" },
         { Glass with { ShaderConstants = [0, float.PositiveInfinity] }, "shaderConstants[1]", "finite" },
-        { new MaterialBlock { Shader = "fx/glass.spv" }, "shader", "kind \"transparent\"" },
-        { new MaterialBlock { Kind = MaterialKind.Metal, ShaderConstants = [1] }, "shaderConstants", "only kind \"transparent\"" },
+        { new MaterialBlock { Shader = "fx/solid.png" }, "shader", "expected the path of a compiled .spv" },
+        { new MaterialBlock { Kind = MaterialKind.Metal, ShaderConstants = [1] }, "shaderConstants", "goes with a surface shader" },
+        { new MaterialBlock { Kind = MaterialKind.Opaque, Shader = "fx/solid.spv", ShaderConstants = new float[17] }, "shaderConstants", "17 numbers" },
+        { new MaterialBlock { Kind = MaterialKind.Opaque, Shader = "fx/solid.spv", ShaderConstants = [float.NaN] }, "shaderConstants[0]", "finite" },
+        { new MaterialBlock { Edits = "39745562-5d58-4749-bc64-582e5630324a", Subsurface = true, Shader = "fx/solid.spv" }, "shader", "edits takes only subsurface and comment" },
     };
 
     [Theory]
@@ -589,5 +592,21 @@ public sealed class MaterialTransparentTests
         var (h, low, _) = Compiler.Lower(new ModBlocks("glassworks", 1), "ok", Glass with { Shader = "fx/GLASS.SPV", ShaderConstants = new float[16] });
         Assert.Equal(16, low.Json["definition"]!["shaderConstants"]!.AsArray().Count);
         Assert.NotEqual(Guid.Empty, h.Guid);
+    }
+
+    [Fact]
+    public void Solid_kinds_accept_shader_and_shader_constants_and_round_trip()
+    {
+        foreach (var kind in Enum.GetValues<MaterialKind>().Where(k => k != MaterialKind.Transparent))
+        {
+            var block = new MaterialBlock { Kind = kind, Tint = "#ff8800", Shader = "surfaces/build/lava.spv", ShaderConstants = [1.5f, -0.5f] };
+            var (h, low, _) = Compiler.Lower(new ModBlocks("solidworks", 1), $"mat_{kind}", block);
+            Assert.NotEqual(Guid.Empty, h.Guid);
+            Assert.Equal("surfaces/build/lava.spv", (string?)low.Json["definition"]!["shader"]);
+            Assert.Equal(2, low.Json["definition"]!["shaderConstants"]!.AsArray().Count);
+            var parsed = BlockJson.Parse<MaterialBlock>(low.Json["definition"]!.ToJsonString());
+            Assert.Equal("surfaces/build/lava.spv", parsed.Shader);
+            Assert.Equal(new[] { 1.5f, -0.5f }, parsed.ShaderConstants);
+        }
     }
 }

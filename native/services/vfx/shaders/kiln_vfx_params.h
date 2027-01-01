@@ -19,6 +19,9 @@
 // The layout of KilnSurface (kiln_surface.hlsl) that a transparent material's hook module is built against. Stamped into the module as
 // "kiln-vfx-surface-<n>" by kiln-vfxcook surface build; another one is refused and the material keeps the stock grid in its tint.
 #define KILN_SURFACE_ABI 1
+// The layout of KilnSolid and KilnSolidContext (kiln_solid.hlsl) that a solid material's hook module is built against. Stamped into the
+// module as "kiln-vfx-solid-<n>" by kiln-vfxcook surface build; another one is refused and the material draws as an ordinary PBR material.
+#define KILN_SOLID_ABI 1
 
 // ---- kiln_emitter: the root entry (depth 0). Spawns into its child entry. ---------------------------------------------
 #define KE_VERSION          0   // u32 KILN_VFX_ABI

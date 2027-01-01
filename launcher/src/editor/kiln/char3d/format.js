@@ -132,7 +132,10 @@ const pairOf = (v) => {
 export function materialDesc(m, submeshFlags = null) {
   if (!m) return { pbrFlags: [], renderFlags: submeshFlags ?? [], maps: {} };
   if (m.pbrFlags || m.renderFlags) {
-    return submeshFlags?.length ? { ...m, renderFlags: [...new Set([...(m.renderFlags ?? []), ...submeshFlags])] } : m;
+    // a mod's material has the index's name for the vertex colours
+    const swizzle = m.multiplyAlbedoVertexColorChannelSwizzle == null ? m.albedoVertexColorSwizzle : null;
+    const d = swizzle != null ? { ...m, multiplyAlbedoVertexColorChannelSwizzle: swizzle } : m;
+    return submeshFlags?.length ? { ...d, renderFlags: [...new Set([...(m.renderFlags ?? []), ...submeshFlags])] } : d;
   }
   const b = m.block ?? {};
   const bits = typeof b.flags === 'number' ? b.flags : null;
@@ -145,6 +148,7 @@ export function materialDesc(m, submeshFlags = null) {
     constantReflectance: fin(m.constantReflectance, layer0(b.constantReflectance), 0.5),
     multiplyAlbedoVertexColorChannelSwizzle: fin(m.albedoVertexColorSwizzle, m.multiplyAlbedoVertexColorChannelSwizzle, b.multiplyAlbedoVertexColorChannelSwizzle, 255),
     anisotropyStrength: fin(m.anisotropyStrength, layer0(b.anisotropyStrength), b.anisotropy, 0),
+    ...(fin(m.emissiveStrength) != null ? { emissiveStrength: fin(m.emissiveStrength) } : {}),
     maps: m.maps ?? {},
   };
 }
@@ -276,7 +280,8 @@ export function normaliseDraw(d, base = null) {
     const common = { slot: p.slot, morphs, gradient, tint, ...(tints ? { tints } : {}), ...(fb ? { fallback: fb } : {}) };
     if (mod) {
       const mats = materialsOf(m.materials);
-      const g = { ...common, kind: 'gltf', model: `mod:${m.url}`, url: m.url, attach: m.attach ?? null, ...(mats ? { materials: mats } : {}),
+      const g = { ...common, kind: 'gltf', model: `mod:${m.url}`, url: m.url, attach: m.attach ?? null, ...(p.mod ? { mod: p.mod } : {}),
+        ...(mats ? { materials: mats } : {}), ...(typeof m.base === 'string' && GUID.test(m.base) ? { base: m.base.toLowerCase() } : {}),
         // weighted to bones of the mod's own (drawn at rest), and the set's model, where a rigid one finds its bone
         ...(m.bones ? { bones: true } : {}), ...(typeof m.rig === 'string' && m.rig ? { rig: m.rig } : {}) };
       parts.push(g); gltf.push(g);
@@ -288,6 +293,8 @@ export function normaliseDraw(d, base = null) {
   return {
     gender,
     parts, gltf,
+    ...(d.modMaterials && typeof d.modMaterials === 'object' && !Array.isArray(d.modMaterials) && Object.keys(d.modMaterials).length
+      ? { modMaterials: d.modMaterials } : {}),
     colours: { skin: tintOf(c.skin), eyebrows: tintOf(c.eyebrows ?? c.eyeBrows), eyes: tintOf(c.eyes), hair: gradOf(c.hair), beard: gradOf(c.beard) },
     shape: d.shape ?? (sc ? { height: sc[1], width: sc[0] } : null),
     base: d.urls?.art ?? d.base ?? null,

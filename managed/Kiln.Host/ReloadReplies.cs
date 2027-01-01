@@ -11,14 +11,17 @@
 // item 3): kiln.content set the mod apart (what its packs did came off; its packs from before apply again, or none do), and
 // before, only kiln.log and Content.PackReport() said so. The pack report's "setApart" rows of an application newer than the
 // one before the reload (its generation) name the mod, the file and the throw; data.packs carries them (known, setApart[]).
+// And (since 1.1) which parts of the reloaded mods' clones wait: a template's bytes are built once in a process, so a component
+// a definition adds or removes later is in the game from the next start. The pack report's "restartRequired" rows, as of now.
 using System.Text.Json;
 
 namespace Kiln.Host;
 
 internal sealed class ReloadReplies
 {
-    /// <summary>One edit that waits for a restart: registry.json's refused row (mod, registry, id, field, reason, source).</summary>
-    internal sealed record Edit(string Mod, string Registry, string Id, string Field, string Reason, string Source)
+    /// <summary>One edit that waits for a restart: registry.json's refused row (mod, registry, id, field, reason, source), or,
+    /// <paramref name="InLog"/>, one that only kiln.log has.</summary>
+    internal sealed record Edit(string Mod, string Registry, string Id, string Field, string Reason, string Source, bool InLog = false)
     {
         /// <summary>Where it is, as the reply names it: <c>items[game:wood].maxStack</c>, <c>balance.levelCap</c>, else the reason.</summary>
         public string Place => Field.Length == 0 ? Registry.Length == 0 ? Reason : Registry
@@ -104,6 +107,7 @@ internal sealed class ReloadReplies
             {
                 if (!packsRead) { packsRead = true; try { packText = packs(); } catch { packText = null; } }
                 packOutcome = PacksOf(packText, w.Mods, after);
+                outcome = With(outcome, ClonesOf(packText, w.Mods));
             }
             write(w.ResultFile, w.Command, w.Result.Ok, w.Result.Message + PacksSuffix(packOutcome) + Suffix(outcome), Data(w.Result, outcome, packOutcome));
         }
@@ -113,8 +117,26 @@ internal sealed class ReloadReplies
     internal static Outcome With(Outcome o, IReadOnlyList<(string Mod, string Reason)> notes)
     {
         if (notes.Count == 0) return o;
-        var edits = notes.Select(n => new Edit(n.Mod, "", "", "OnRegistry (GameStart)", n.Reason, "")).Concat(o.Edits).ToList();
-        return o with { Total = o.Total + notes.Count, Edits = edits, Known = true };
+        return With(o, notes.Select(n => new Edit(n.Mod, "", "", "OnRegistry (GameStart)", n.Reason, "", InLog: true)).ToList());
+    }
+
+    private static Outcome With(Outcome o, IReadOnlyList<Edit> first) => first.Count == 0 ? o
+        : o with { Total = o.Total + first.Count, Edits = first.Concat(o.Edits).ToList(), Known = true };
+
+    /// <summary>The changed parts of <paramref name="mods"/>' clones that are in the game from the next start: the "restartRequired"
+    /// rows of kiln.content's pack report. They are as of the report's reading, so its generation says nothing of them.</summary>
+    internal static IReadOnlyList<Edit> ClonesOf(string? report, IReadOnlyCollection<string> mods)
+    {
+        if (string.IsNullOrEmpty(report)) return [];
+        try
+        {
+            using var doc = JsonDocument.Parse(report);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("restartRequired", out var rows) ||
+                rows.ValueKind != JsonValueKind.Array) return [];
+            return rows.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.Object && mods.Contains(Text(r, "mod")))
+                .Select(r => new Edit(Text(r, "mod"), Text(r, "section"), Text(r, "name"), Text(r, "what"), Text(r, "reason"), "", InLog: true)).ToList();
+        }
+        catch (JsonException) { return []; }
     }
 
     /// <summary>The reply's data: the reload's affected mods, the registry part and the data packs' part.</summary>
@@ -187,7 +209,9 @@ internal sealed class ReloadReplies
             var shown = o.Edits.Take(Shown).Select(e => $"{e.Mod} {e.Place}").ToList();
             var more = o.Total - shown.Count;
             parts.Add($"{o.Total} edit{(o.Total == 1 ? "" : "s")} need{(o.Total == 1 ? "s" : "")} a restart: {string.Join(", ", shown)}" +
-                      (more > 0 ? $" and {more} more" : "") + " (kiln/state/registry.json has each reason)");
+                      (more > 0 ? $" and {more} more" : "") + (!o.Edits.Any(e => e.InLog) ? " (kiln/state/registry.json has each reason)"
+                          : o.Edits.All(e => e.InLog) ? " (kiln/logs/kiln.log has each reason)"
+                          : " (kiln/state/registry.json and kiln/logs/kiln.log have the reasons)"));
         }
         return parts.Count == 0 ? "" : "; registry: " + string.Join("; ", parts);
     }

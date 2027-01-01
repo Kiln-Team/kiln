@@ -202,6 +202,8 @@ Kiln.TamingAdvanceContext.WillTryFinalCommit.get -> bool
 Kiln.TamingAdvanceContext.WillTryFinalCommit.init -> void
 Kiln.TamingAdvancingEvent
 Kiln.TamingAdvancingEvent.Context.get -> Kiln.TamingAdvanceContext!
+Kiln.TamingAdvancingEvent.Reason.get -> string!
+Kiln.TamingAdvancingEvent.Reason.set -> void
 Kiln.TamingAttemptView
 Kiln.TamingAttemptView.<Clone>$() -> Kiln.TamingAttemptView!
 Kiln.TamingAttemptView.Attempt.get -> Kiln.TameAttemptId
@@ -252,6 +254,8 @@ Kiln.TamingBeginContext.TotalSteps.get -> int
 Kiln.TamingBeginContext.TotalSteps.init -> void
 Kiln.TamingBeginningEvent
 Kiln.TamingBeginningEvent.Context.get -> Kiln.TamingBeginContext!
+Kiln.TamingBeginningEvent.Reason.get -> string!
+Kiln.TamingBeginningEvent.Reason.set -> void
 Kiln.TamingCanceledEvent
 Kiln.TamingChangedEvent
 Kiln.TamingChangedEvent.After.get -> Kiln.TamingProgress!
@@ -304,6 +308,8 @@ Kiln.TamingCommitContext.Target.init -> void
 Kiln.TamingCommitDeferredEvent
 Kiln.TamingCommittingEvent
 Kiln.TamingCommittingEvent.Context.get -> Kiln.TamingCommitContext!
+Kiln.TamingCommittingEvent.Reason.get -> string!
+Kiln.TamingCommittingEvent.Reason.set -> void
 Kiln.TamingCompletedEvent
 Kiln.TamingCostView
 Kiln.TamingCostView.<Clone>$() -> Kiln.TamingCostView!
@@ -565,8 +571,6 @@ Kiln.WeakenStep.Equals(Kiln.WeakenStep? other) -> bool
 Kiln.WeakenStep.MaxHealthFraction.get -> double
 Kiln.WeakenStep.MaxHealthFraction.init -> void
 Kiln.WeakenStep.WeakenStep(double MaxHealthFraction) -> void
-[KILNX002]static Kiln.NativeTaming.PetStep(Kiln.EntityId creature) -> Kiln.NativeStepResult!
-[KILNX002]static Kiln.NativeTaming.PlaceBait(Kiln.EntityId creature, Kiln.WorldPosition? at = null, double distance = 2.5) -> System.Threading.Tasks.Task<Kiln.EntityId>!
 abstract Kiln.TamingStep.<Clone>$() -> Kiln.TamingStep!
 abstract Kiln.TamingStep.Kind.get -> string!
 const Kiln.AnimalProduce.Capability = "taming.produce" -> string!
@@ -695,7 +699,9 @@ static Kiln.NativeStepResult.operator !=(Kiln.NativeStepResult? left, Kiln.Nativ
 static Kiln.NativeStepResult.operator ==(Kiln.NativeStepResult? left, Kiln.NativeStepResult? right) -> bool
 static Kiln.NativeTaming.Available.get -> bool
 static Kiln.NativeTaming.Hook(string! creature, Kiln.NativeTamingHook! hook) -> System.IDisposable!
+static Kiln.NativeTaming.PetStep(Kiln.EntityId creature) -> Kiln.NativeStepResult!
 static Kiln.NativeTaming.PetStep(Kiln.EntityId creature, Kiln.PlayerRef by) -> Kiln.NativeStepResult!
+static Kiln.NativeTaming.PlaceBait(Kiln.EntityId creature, Kiln.WorldPosition? at = null, double distance = 2.5) -> System.Threading.Tasks.Task<Kiln.EntityId>!
 static Kiln.NativeTaming.Read(Kiln.EntityId creature) -> Kiln.NativeTamingState?
 static Kiln.NativeTamingHook.operator !=(Kiln.NativeTamingHook? left, Kiln.NativeTamingHook? right) -> bool
 static Kiln.NativeTamingHook.operator ==(Kiln.NativeTamingHook? left, Kiln.NativeTamingHook? right) -> bool

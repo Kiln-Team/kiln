@@ -79,6 +79,7 @@
     "beta": "To wersja beta: projekt nie ma jeszcze wydania.",
     "brings": "Dodaje też {name} {version}.",
     "needs": "Dodaje też {name} {version}, którego potrzebuje {by}.",
+    "newer": "{by} potrzebuje tej wersji.",
     "leaves": "Usuwa {name}: nowa wersja już go nie ma."
   },
   "undo": {
@@ -159,8 +160,10 @@
       "client": "tylko gra",
       "server": "tylko serwer"
     },
+    "updates": "Aktualizuje też:",
     "also": "Instaluje też:",
-    "neededBy": "wymaga: {by}",
+    "neededBy": "wymagany przez: {by}",
+    "partOf": "razem z: {by}",
     "leaves": "Nie jest już częścią, więc zniknie z profilu: {names}",
     "leavesServer": "Nie jest już częścią, więc zniknie z serwera: {names}",
     "players": "Dołączający gracze też mogą ich potrzebować: {names}",
@@ -180,7 +183,71 @@
     "serverStaged": "Serwer działa dalej. Zacznie działać po następnym restarcie.",
     "working": "Instalowanie…",
     "done": "Zainstalowano {name}",
-    "failed": "Nic nie zainstalowano"
+    "linked": "{name}: aktualizacje pochodzą teraz z kiln.nexus",
+    "failed": "Nic nie zainstalowano",
+    "pickOne": "Wybierz co najmniej jedno miejsce.",
+    "multi": {
+      "installIn": {
+        "one": "Zainstaluj w {count} miejscu",
+        "few": "Zainstaluj w {count} miejscach",
+        "many": "Zainstaluj w {count} miejscach",
+        "other": "Zainstaluj w {count} miejscach"
+      },
+      "anywayIn": {
+        "one": "Zainstaluj mimo to w {count} miejscu",
+        "few": "Zainstaluj mimo to w {count} miejscach",
+        "many": "Zainstaluj mimo to w {count} miejscach",
+        "other": "Zainstaluj mimo to w {count} miejscach"
+      },
+      "new": "Nowy",
+      "inLibrary": "Już w bibliotece",
+      "already": "Już tu jest",
+      "done": {
+        "one": "Zainstalowano w {count} miejscu",
+        "few": "Zainstalowano w {count} miejscach",
+        "many": "Zainstalowano w {count} miejscach",
+        "other": "Zainstalowano w {count} miejscach"
+      },
+      "failedHead": {
+        "one": "Nie udało się w {count} miejscu",
+        "few": "Nie udało się w {count} miejscach",
+        "many": "Nie udało się w {count} miejscach",
+        "other": "Nie udało się w {count} miejscach"
+      },
+      "alreadyHead": "Już tu jest",
+      "asksHead": "Najpierw ma pytanie",
+      "skippedHead": "Nie zainstalowano",
+      "changed": "Coś się tutaj zmieniło, więc nic nie zainstalowano.",
+      "lookAgain": "Sprawdź ponownie",
+      "serverAsks": "Pobrano. Najpierw jest pytanie.",
+      "installed": "Zainstalowano",
+      "undone": "Cofnięto",
+      "working": "Instalowanie w {place}…",
+      "doneToast": {
+        "one": "Zainstalowano {name} w {count} miejscu",
+        "few": "Zainstalowano {name} w {count} miejscach",
+        "many": "Zainstalowano {name} w {count} miejscach",
+        "other": "Zainstalowano {name} w {count} miejscach"
+      },
+      "partialToast": "{name}: zainstalowano w {done}, błąd w {failed}"
+    },
+    "progress": {
+      "waiting": "Oczekiwanie na inną instalację",
+      "downloading": "Pobieranie",
+      "checking": "Sprawdzanie pobranego pliku",
+      "unpacking": "Rozpakowywanie",
+      "placing": "Umieszczanie w {place}",
+      "placingAny": "Umieszczanie",
+      "linking": "Łączenie z kiln.nexus",
+      "of": "{done} z {total}",
+      "resumed": "Wznawianie od {at}",
+      "itemOf": "{item} z {items}",
+      "etaSec": "zostało ok. {n} s",
+      "etaMin": "zostało ok. {n} min",
+      "etaHour": "zostało ok. {h} godz. {m} min",
+      "stalled": "Brak danych z kiln.nexus od {seconds} s, nadal próbuję",
+      "stalledAny": "Brak danych od {seconds} s, nadal próbuję"
+    }
   },
   "pack": {
     "linked.one": "{count} mod pochodzi z własnej strony na kiln.nexus.",
@@ -539,6 +606,7 @@
       "tabs": "Części tej strony",
       "tab": {
         "about": "Opis",
+        "addons": "Dodatki",
         "pictures": "Obrazy",
         "versions": "Wersje",
         "changes": "Lista zmian"
@@ -561,6 +629,10 @@
       "open": "Otwórz na kiln.nexus",
       "report": "Zgłoś",
       "reportHint": "Otwiera jego stronę w przeglądarce, gdzie możesz go zgłosić"
+    },
+    "addons": {
+      "lead": "Dodatki do {title}. Każdy to osobny mod i działa tylko z nim.",
+      "for": "Dodatek do {title}"
     },
     "version": {
       "here": "Masz tę wersję",

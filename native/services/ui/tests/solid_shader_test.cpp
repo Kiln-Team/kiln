@@ -1,0 +1,803 @@
+// SPDX-License-Identifier: MIT
+// Production solid surface shader host (solid_shader.cpp + mesh_glow_shader.cpp) over synthetic patchers/grafter and a
+// fake Vulkan driver recording exact module/pipeline retries, fallbacks, markers, off-lists and 7-thread concurrency.
+#include <windows.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cassert>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <latch>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "../../vfx/kiln_vfx_solid_internal.h"
+#include "../../vfx/kiln_vfx_subsurface_internal.h"
+#include "../mesh_glow_patch.h"
+#include "../mesh_glow_shader.h"
+#include "../shader_swap.h"
+#include "../solid_shader.h"
+#include "../subsurface_mark.h"
+#include "../subsurface_shader.h"
+#include "../ui.h"
+#include "services/kiln_caps.h"
+
+namespace fs = std::filesystem;
+using namespace kui;
+namespace skin = kui::subsurface;
+
+namespace {
+
+enum Code : uint32_t {
+    other = 1,
+    model,
+    glow,
+    mark,
+    glow_mark,
+    solid_only,
+    glow_solid,
+    mark_solid,
+    all3,
+};
+
+fs::path root;
+std::atomic<unsigned> status_calls{}, graft_calls{}, glow_scans{}, mark_scans{}, log_lines{}, paths{};
+uint64_t solid_bytes = 4096;
+uint32_t hooks_salt = 1;
+uint32_t skin_demand = 0;
+bool solid_json_on = true, glow_on = true, reject_glow = false, reject_mark = false;
+KilnResult graft_rc = KILN_OK;
+std::string graft_why = "bad gbuffer shape";
+bool too_small_once = false;
+std::vector<uint32_t> not_gbuffer_salts;
+
+struct Report {
+    uint32_t state = 0, reason = 0;
+    std::string why;
+};
+std::mutex report_mu;
+std::vector<Report> solid_reports;
+std::atomic<uint32_t> skin_last{0};
+
+std::latch all_modules(7), all_pipelines(7);
+bool threaded = false;
+bool expect_marker = true;
+thread_local std::vector<uint32_t> modules, pipes, destroyed;
+thread_local std::vector<uint32_t> deny_modules, deny_pipes;
+thread_local VkResult refusal = VK_ERROR_UNKNOWN;
+thread_local unsigned sequence = 0, partial = 0;
+const auto device = reinterpret_cast<VkDevice>(0xabcd);
+const char* const marker = "solid-surface-patch.trying";
+const char* const disabled = "solid-surface-patch.off";
+
+constexpr uint32_t inst(uint32_t wc, uint32_t op) { return (wc << 16) | op; }
+
+std::vector<uint32_t> make_spv(bool fragment = true, bool s244 = true, bool s128 = true, uint32_t salt = 0, Code tail = model) {
+    std::vector<uint32_t> w = {0x07230203u, 0x00010500u, 0u, 32u, 0u};
+    w.insert(w.end(), {inst(2, 17), 1});                                     // OpCapability Shader
+    w.insert(w.end(), {inst(3, 14), 0, 1});                                  // OpMemoryModel Logical GLSL450
+    w.insert(w.end(), {inst(5, 15), fragment ? 4u : 0u, 2, 0x6e69616du, 0});  // OpEntryPoint
+    if (s244) w.insert(w.end(), {inst(4, 71), 5, 6, 244});                   // ArrayStride 244
+    if (s128) w.insert(w.end(), {inst(4, 71), 6, 6, 128});                   // ArrayStride 128
+    w.insert(w.end(), {inst(4, 43), 7, 8, salt});                            // salt constant
+    w.insert(w.end(), {inst(5, 54), 3, 2, 0, 4});                            // OpFunction
+    w.insert(w.end(), {inst(2, 248), 9, inst(1, 253), inst(1, 56)});         // OpLabel, OpReturn, OpFunctionEnd
+    w.push_back(tail);                                                       // sentinel tag for synthetic patchers/driver
+    return w;
+}
+
+uint32_t last_code(const uint32_t* w, size_t n) { return w[n - 1] & 255u; }
+uint32_t spv_salt(const uint32_t* w, size_t n) {
+    // OpConstant salt sits right before OpFunction (offset n - 1 - 9 + ... -> scan for OpConstant %7 %8 salt)
+    for (size_t i = 5; i + 4 <= n; ++i)
+        if (w[i] == inst(4, 43) && w[i + 1] == 7 && w[i + 2] == 8) return w[i + 3];
+    return 0;
+}
+
+std::string text(const char* file) {
+    std::ifstream in(root / file, std::ios::binary);
+    return in ? std::string(std::istreambuf_iterator<char>(in), {}) : std::string();
+}
+
+unsigned reported(uint32_t state, uint32_t reason = UINT32_MAX, const std::string& part = {}) {
+    std::lock_guard<std::mutex> lk(report_mu);
+    unsigned n = 0;
+    for (const auto& r : solid_reports)
+        n += r.state == state && (reason == UINT32_MAX || r.reason == reason) && r.why.find(part) != std::string::npos;
+    return n;
+}
+
+// ---- Fake kiln.internal.vfx.solid & kiln.internal.vfx.subsurface ----
+KilnResult KILN_CALL v_solid_status(KilnVfxSolidStatus* out) {
+    ++status_calls;
+    if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    out->cases = solid_bytes ? 2 : 0;
+    out->hooks = solid_bytes ? 1 : 0;
+    out->bytes = solid_bytes;
+    return KILN_OK;
+}
+
+std::vector<uint32_t> grafted_of(const std::vector<uint32_t>& base, uint32_t salt_hooks) {
+    const uint32_t prev = last_code(base.data(), base.size());
+    Code next = solid_only;
+    if (prev == glow) next = glow_solid;
+    else if (prev == mark) next = mark_solid;
+    else if (prev == glow_mark) next = all3;
+    std::vector<uint32_t> out = base;
+    out.push_back((salt_hooks << 8) | next);
+    return out;
+}
+
+KilnResult KILN_CALL v_solid_graft(const uint32_t* fs, size_t words, uint32_t* out, size_t cap, size_t* out_words, char* why, size_t why_cap) {
+    ++graft_calls;
+    *out_words = 0;
+    if (why && why_cap) std::snprintf(why, why_cap, "%s", graft_why.c_str());
+    const uint32_t salt = spv_salt(fs, words);
+    if (std::find(not_gbuffer_salts.begin(), not_gbuffer_salts.end(), salt) != not_gbuffer_salts.end())
+        return KILN_ERR_NOT_FOUND;
+    if (!solid_bytes) return KILN_ERR_UNAVAILABLE;
+    if (graft_rc != KILN_OK) return graft_rc;
+    const std::vector<uint32_t> in(fs, fs + words);
+    const std::vector<uint32_t> g = grafted_of(in, hooks_salt);
+    *out_words = g.size();
+    if (too_small_once) {
+        too_small_once = false;
+        *out_words = cap + 9;
+        return KILN_ERR_BUFFER_TOO_SMALL;
+    }
+    if (!out || cap < g.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(out, g.data(), g.size() * 4);
+    return KILN_OK;
+}
+
+void KILN_CALL v_solid_report(uint32_t state, uint32_t reason, const char* why) {
+    std::lock_guard<std::mutex> lk(report_mu);
+    solid_reports.push_back({state, reason, why ? why : ""});
+}
+
+KilnVfxSolidInternalApi solid_table{{sizeof(solid_table), KILN_VFX_SOLID_INTERNAL_VERSION}, v_solid_status, v_solid_graft, v_solid_report};
+
+uint32_t KILN_CALL skin_wanted() { return skin_demand; }
+void KILN_CALL skin_outcome(uint32_t state, uint32_t, const char*) {
+    uint32_t cur = skin_last.load();
+    while (state > cur && !skin_last.compare_exchange_weak(cur, state)) {}
+}
+KilnVfxSubsurfaceInternalApi skin_table{{sizeof(skin_table), KILN_VFX_SUBSURFACE_INTERNAL_VERSION}, skin_wanted, skin_outcome};
+
+const void* KILN_CALL service(KilnStr key, uint32_t v) {
+    const std::string name(key.ptr, key.len);
+    if (name == KILN_VFX_SOLID_INTERNAL_SERVICE && v == 1) return &solid_table;
+    if (name == KILN_VFX_SUBSURFACE_INTERNAL_SERVICE && v == 1) return &skin_table;
+    return nullptr;
+}
+
+KilnResult KILN_CALL path(int32_t k, char* dst, size_t cap, size_t* n) {
+    ++paths;
+    assert(k == KILN_PATH_STATE);
+    const std::string s = root.string();
+    *n = s.size();
+    assert(*n < cap);
+    std::memcpy(dst, s.data(), *n);
+    return KILN_OK;
+}
+
+std::string solid_key_record(const std::vector<uint32_t>& orig, const std::vector<uint32_t>& grafted) {
+    char b[96];
+    std::snprintf(b, sizeof b, "%zu-%016llx-%016llx v%u", orig.size() * 4,
+                  static_cast<unsigned long long>(shader_swap::fnv64(orig.data(), orig.size() * 4)),
+                  static_cast<unsigned long long>(shader_swap::fnv64(grafted.data(), grafted.size() * 4)), solid::kGraftVersion);
+    return b;
+}
+
+std::string glow_key_record(const std::vector<uint32_t>& orig) {
+    char b[96];
+    std::snprintf(b, sizeof b, "%zu-%016llx v%u", orig.size() * 4,
+                  static_cast<unsigned long long>(shader_swap::fnv64(orig.data(), orig.size() * 4)), mesh_glow::kPatchVersion);
+    return b;
+}
+
+// ---- Fake Vulkan driver ----
+bool denied(const std::vector<uint32_t>& list, uint32_t code) {
+    return std::find(list.begin(), list.end(), code) != list.end();
+}
+uint32_t handle_code(VkShaderModule m) { return reinterpret_cast<uintptr_t>(m) & 255u; }
+bool is_solid_code(uint32_t c) { return c == solid_only || c == glow_solid || c == mark_solid || c == all3; }
+
+VkResult fake_module(VkDevice, const VkShaderModuleCreateInfo* info, const VkAllocationCallbacks*, VkShaderModule* out) {
+    const uint32_t code = last_code(info->pCode, info->codeSize / 4);
+    modules.push_back(code);
+    if (is_solid_code(code)) {
+        if (threaded) all_modules.arrive_and_wait();
+        assert(fs::exists(root / marker));
+    }
+    if (denied(deny_modules, code)) return refusal;
+    *out = reinterpret_cast<VkShaderModule>((static_cast<uintptr_t>(++sequence) << 8) | code);
+    return VK_SUCCESS;
+}
+
+VkResult fake_graphics(VkDevice, VkPipelineCache, uint32_t n, const VkGraphicsPipelineCreateInfo* infos,
+                       const VkAllocationCallbacks*, VkPipeline* out) {
+    if (n == 2 && (infos[0].flags & VK_PIPELINE_CREATE_EARLY_RETURN_ON_FAILURE_BIT)) {
+        assert(handle_code(infos[0].pStages[0].module) == other);
+        assert(!out[0] && !out[1]);
+        return VK_ERROR_UNKNOWN;
+    }
+    const uint32_t code = handle_code(infos[0].pStages[0].module);
+    pipes.push_back(code);
+    if (is_solid_code(code)) {
+        if (threaded) all_pipelines.arrive_and_wait();
+        if (expect_marker) assert(fs::exists(root / marker));
+        else assert(!fs::exists(root / marker));
+        assert(!fs::exists(root / "subsurface-patch.trying"));
+        assert(!fs::exists(root / "mesh-glow-patch.trying"));
+    }
+    if (denied(deny_pipes, code)) {
+        for (uint32_t i = 0; i < n; ++i) assert(!out[i]);
+        if (refusal == VK_ERROR_UNKNOWN) out[0] = reinterpret_cast<VkPipeline>(0xd00d);
+        return refusal;
+    }
+    for (uint32_t i = 0; i < n; ++i) out[i] = reinterpret_cast<VkPipeline>(static_cast<uintptr_t>(i + 1));
+    return VK_SUCCESS;
+}
+
+void fake_destroy_module(VkDevice, VkShaderModule m, const VkAllocationCallbacks*) { destroyed.push_back(handle_code(m)); }
+void fake_destroy_pipeline(VkDevice, VkPipeline p, const VkAllocationCallbacks*) {
+    assert(p == reinterpret_cast<VkPipeline>(0xd00d));
+    ++partial;
+}
+PFN_vkVoidFunction fake_proc(VkDevice, const char* name) {
+    if (!std::strcmp(name, "vkDestroyPipeline")) return reinterpret_cast<PFN_vkVoidFunction>(fake_destroy_pipeline);
+    if (!std::strcmp(name, "vkDestroyShaderModule")) return reinterpret_cast<PFN_vkVoidFunction>(fake_destroy_module);
+    return nullptr;
+}
+const MeshGlowReal kModels{fake_module, fake_graphics, fake_proc};
+
+void start(bool call_ready = true) {
+    mesh_glow_shader_start();
+    skin::start();
+    solid::start();
+    paths = 0;
+    if (call_ready) {
+        skin::ready();
+        solid::ready();
+    }
+}
+
+VkShaderModule make(const std::vector<uint32_t>& spv, VkResult expected = VK_SUCCESS, const MeshGlowReal& real = kModels) {
+    VkShaderModuleCreateInfo info{};
+    info.codeSize = spv.size() * 4;
+    info.pCode = spv.data();
+    VkShaderModule m{};
+    VkResult r = VK_SUCCESS;
+    if (!mesh_glow_create_shader_module(real, device, &info, nullptr, &m, &r))
+        r = real.create_shader_module(device, &info, nullptr, &m);
+    assert(r == expected);
+    return m;
+}
+
+void build(VkShaderModule m, VkResult expected = VK_SUCCESS, uint32_t count = 2) {
+    std::vector<VkPipeline> out(count, reinterpret_cast<VkPipeline>(0xbad));
+    VkPipelineShaderStageCreateInfo stage{};
+    stage.module = m;
+    std::vector<VkGraphicsPipelineCreateInfo> infos(count);
+    for (auto& i : infos) {
+        i.stageCount = 1;
+        i.pStages = &stage;
+    }
+    const VkResult r = mesh_glow_create_graphics_pipelines(kModels, device, {}, count, infos.data(), nullptr, out.data());
+    assert(stage.module == m);
+    assert(r == expected);
+    if (r == VK_SUCCESS)
+        for (auto p : out) assert(p);
+}
+
+void concurrent() {
+    skin_demand = 1;
+    start();
+    threaded = true;
+    const auto spv = make_spv();
+    std::vector<std::thread> threads;
+    for (unsigned i = 0; i < 7; ++i) threads.emplace_back([i, &spv] {
+        sequence = 100 * i;
+        const auto m = make(spv);
+        assert(handle_code(m) == all3);
+        build(m);
+        mesh_glow_destroy_shader_module(device, m);
+    });
+    for (auto& t : threads) t.join();
+    assert(graft_calls == 1 && reported(KILN_VFX_SOLID_GRAFTED) == 1 && reported(KILN_VFX_SOLID_RUNS) == 1);
+    assert(mesh_glow_shader_offsets(nullptr, nullptr) && skin_last.load() == KILN_VFX_SUBSURFACE_PATCHED);
+    assert(!fs::exists(root / marker));
+}
+
+struct Case { const char* name; void (*run)(); };
+const Case cases[]{
+    {"no-module", [] {
+        solid_bytes = 0;
+        const auto spv = make_spv();
+        const auto g = grafted_of(spv, 1);
+        std::ofstream(root / marker) << solid_key_record(spv, g) << "\n";
+        start();
+        assert(!status_calls);
+        auto m = make(spv);
+        assert(handle_code(m) == glow);
+        build(m);
+        assert(status_calls == 1 && !graft_calls && !paths && solid_reports.empty());
+        assert(fs::exists(root / marker) && !fs::exists(root / disabled));  // untouched when no solid module
+        solid_bytes = 4096;  // late build waits for next start
+        assert(handle_code(make(make_spv(true, true, true, 1))) == glow);
+        assert(!graft_calls);
+    }},
+    {"nothing-read", [] {
+        glow_on = false;
+        skin_demand = 0;
+        solid_bytes = 0;
+        start();
+        VkShaderModuleCreateInfo info{};
+        info.pCode = reinterpret_cast<const uint32_t*>(1);
+        info.codeSize = 1024;
+        VkShaderModule m{};
+        VkResult r{};
+        for (int i = 0; i < 64; ++i)
+            assert(!mesh_glow_create_shader_module(kModels, device, &info, nullptr, &m, &r));
+        assert(!glow_scans && !mark_scans && !graft_calls && status_calls == 1 && !paths && fs::is_empty(root));
+    }},
+    {"overlay-off", [] {
+        g_overlay_mode = OverlayMode::drawing_off;
+        g_overlay_reason = "KILN_UI_OVERLAY=0";
+        start();
+        assert(!solid::hooks());
+        assert(handle_code(make(make_spv())) == model);
+        assert(!status_calls && !graft_calls && !paths);
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_POLICY, "overlay") == 1);
+    }},
+    {"json-off", [] {
+        solid_json_on = false;
+        start();
+        assert(!solid::hooks());
+        assert(handle_code(make(make_spv())) == glow);
+        assert(!status_calls && !graft_calls && !paths);
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_POLICY, "ui.solidSurfacePatch") == 1);
+    }},
+    {"env-off", [] {
+        setenv("KILN_SOLID_SURFACE_PATCH", "0", 1);
+        start();
+        assert(!solid::hooks());
+        assert(handle_code(make(make_spv())) == glow);
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_POLICY, "KILN_SOLID_SURFACE_PATCH=0") == 1);
+    }},
+    {"env-on", [] {
+        solid_json_on = false;
+        setenv("KILN_SOLID_SURFACE_PATCH", "1", 1);
+        start();
+        assert(solid::hooks());
+        assert(handle_code(make(make_spv())) == glow_solid);
+        assert(graft_calls == 1);
+    }},
+    {"old-table", [] {
+        solid_table.header.size--;
+        start();
+        assert(handle_code(make(make_spv())) == glow && !status_calls && !graft_calls && log_lines >= 1);
+    }},
+    {"early", [] {
+        start(false);
+        assert(handle_code(make(make_spv())) == glow);
+        solid::ready();
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "before Kiln's solid surface shaders were ready") == 1);
+        assert(handle_code(make(make_spv(true, true, true, 2))) == glow && !graft_calls);
+    }},
+    {"success-alone", [] {
+        glow_on = false;
+        skin_demand = 0;
+        start();
+        // non-candidates (vertex shader, missing stride 244) bypass solid completely
+        assert(handle_code(make(make_spv(false, true, true, 0, other))) == other);
+        assert(handle_code(make(make_spv(true, false, true, 0, other))) == other);
+        assert(!graft_calls);
+        const auto spv = make_spv();
+        auto m = make(spv);
+        assert(handle_code(m) == solid_only && graft_calls == 1);
+        assert(reported(KILN_VFX_SOLID_GRAFTED) == 1 && reported(KILN_VFX_SOLID_RUNS) == 0);
+        build(m);
+        assert(reported(KILN_VFX_SOLID_RUNS) == 1 && !fs::exists(root / marker) && !fs::exists(root / disabled));
+        assert(!mesh_glow_shaders_patched() && !mesh_glow_shader_offsets(nullptr, nullptr));
+        // second copy of same shader uses cache
+        auto m2 = make(spv);
+        assert(handle_code(m2) == solid_only && graft_calls == 1);
+        build(m2);
+        assert(reported(KILN_VFX_SOLID_RUNS) == 1);
+        // destroy & device_gone forget live handles cleanly
+        mesh_glow_destroy_shader_module(device, m);
+        mesh_glow_device_gone(device);
+        VkPipelineShaderStageCreateInfo st{};
+        st.module = m2;
+        VkGraphicsPipelineCreateInfo ci{};
+        ci.stageCount = 1;
+        ci.pStages = &st;
+        VkPipeline p{};
+        deny_pipes.clear();
+        expect_marker = false;  // after device_gone, hook no longer wraps m2 with marker
+        assert(mesh_glow_create_graphics_pipelines(kModels, device, {}, 1, &ci, nullptr, &p) == VK_SUCCESS);
+    }},
+    {"success-all-three", [] {
+        skin_demand = 1;
+        start();
+        const auto spv = make_spv();
+        auto m = make(spv);
+        assert(handle_code(m) == all3 && graft_calls == 1);
+        assert(reported(KILN_VFX_SOLID_GRAFTED) == 1 && skin_last.load() == KILN_VFX_SUBSURFACE_PATCHED);
+        build(m);
+        assert(reported(KILN_VFX_SOLID_RUNS) == 1 && mesh_glow_shader_offsets(nullptr, nullptr));
+        assert(!fs::exists(root / marker) && !fs::exists(root / disabled));
+    }},
+    {"buffer-grows", [] {
+        too_small_once = true;
+        start();
+        assert(handle_code(make(make_spv())) == glow_solid && graft_calls == 2);
+    }},
+    {"not-gbuffer", [] {
+        not_gbuffer_salts = {7};
+        start();
+        const auto spv = make_spv(true, true, true, 7);
+        assert(handle_code(make(spv)) == glow);
+        assert(handle_code(make(spv)) == glow);
+        assert(graft_calls == 1 && solid_reports.empty() && !fs::exists(root / disabled));
+    }},
+    {"graft-refused", [] {
+        skin_demand = 1;
+        graft_rc = KILN_ERR_INVALID_ARGUMENT;
+        graft_why = "material.flags reads reserved solid tag bits";
+        start();
+        const auto spv = make_spv();
+        auto m = make(spv);
+        // inner layers (glow + mark) survive intact!
+        assert(handle_code(m) == glow_mark);
+        build(m);
+        assert(mesh_glow_shader_offsets(nullptr, nullptr) && skin_last.load() == KILN_VFX_SUBSURFACE_PATCHED);
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "reserved solid tag bits") == 1);
+        assert(!fs::exists(root / disabled));  // structural refusal never writes .off
+    }},
+    {"mesh-glow-off-does-not-block-solid", [] {
+        const auto spv = make_spv();
+        std::ofstream(root / "mesh-glow-patch.off") << glow_key_record(spv) << "\n";
+        start();
+        auto m = make(spv);
+        assert(handle_code(m) == solid_only && !mesh_glow_shaders_patched());
+        build(m);
+        assert(reported(KILN_VFX_SOLID_RUNS) == 1 && !mesh_glow_shaders_patched());
+    }},
+    {"mesh-glow-off-leaves-the-mark-out", [] {
+        skin_demand = 1;
+        const auto spv = make_spv();
+        std::ofstream(root / "mesh-glow-patch.off") << glow_key_record(spv) << "\n";
+        start();
+        auto m = make(spv);
+        assert(handle_code(m) == solid_only && !mesh_glow_shaders_patched());
+        build(m);
+        assert(reported(KILN_VFX_SOLID_RUNS) == 1 && skin_last.load() != KILN_VFX_SUBSURFACE_PATCHED);
+    }},
+    {"solid-module-refused-falls-to-mark-glow", [] {
+        skin_demand = 1;
+        deny_modules = {all3};
+        start();
+        const auto spv = make_spv();
+        auto m = make(spv);
+        assert(handle_code(m) == glow_mark);
+        assert((modules == std::vector<uint32_t>{all3, glow_mark}));
+        build(m);
+        assert(mesh_glow_shader_offsets(nullptr, nullptr) && skin_last.load() == KILN_VFX_SUBSURFACE_PATCHED);
+        assert(!text(disabled).empty() && !fs::exists(root / "subsurface-patch.off") && !fs::exists(root / "mesh-glow-patch.off"));
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "driver refused") == 1);
+    }},
+    {"solid-and-mark-modules-refused-falls-to-glow", [] {
+        skin_demand = 1;
+        deny_modules = {all3, glow_mark};
+        start();
+        auto m = make(make_spv());
+        assert(handle_code(m) == glow);
+        assert((modules == std::vector<uint32_t>{all3, glow_mark, glow}));
+        build(m);
+        assert(mesh_glow_shader_offsets(nullptr, nullptr));
+        assert(fs::exists(root / disabled) && fs::exists(root / "subsurface-patch.off") && !fs::exists(root / "mesh-glow-patch.off"));
+    }},
+    {"all-three-modules-refused-falls-to-stock", [] {
+        skin_demand = 1;
+        deny_modules = {all3, glow_mark, glow};
+        start();
+        auto m = make(make_spv());
+        assert(handle_code(m) == model);
+        assert((modules == std::vector<uint32_t>{all3, glow_mark, glow, model}));
+        assert(fs::exists(root / disabled) && fs::exists(root / "subsurface-patch.off") && fs::exists(root / "mesh-glow-patch.off"));
+    }},
+    {"solid-only-module-refused-falls-to-stock", [] {
+        glow_on = false;
+        skin_demand = 0;
+        deny_modules = {solid_only};
+        start();
+        auto m = make(make_spv());
+        assert(handle_code(m) == model);
+        assert((modules == std::vector<uint32_t>{solid_only, model}));
+        assert(fs::exists(root / disabled) && reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED) == 1);
+    }},
+    {"solid-pipeline-refused-falls-to-mark-glow", [] {
+        skin_demand = 1;
+        deny_pipes = {all3};
+        start();
+        const auto spv = make_spv();
+        auto m = make(spv);
+        assert(handle_code(m) == all3);
+        build(m);
+        assert((pipes == std::vector<uint32_t>{all3, glow_mark}) && partial == 1);
+        assert((destroyed == std::vector<uint32_t>{glow_mark}));
+        assert(mesh_glow_shader_offsets(nullptr, nullptr) && skin_last.load() == KILN_VFX_SUBSURFACE_PATCHED);
+        assert(fs::exists(root / disabled) && !fs::exists(root / "subsurface-patch.off") && !fs::exists(root / "mesh-glow-patch.off"));
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED) == 1 && reported(KILN_VFX_SOLID_RUNS) == 0);
+        // next build with same handle or new module skips solid directly
+        build(m);
+        assert(pipes.back() == glow_mark && handle_code(make(spv)) == glow_mark);
+    }},
+    {"all-three-pipelines-refused-cascades-to-stock", [] {
+        skin_demand = 1;
+        deny_pipes = {all3, glow_mark, glow};
+        start();
+        auto m = make(make_spv());
+        build(m);
+        assert((pipes == std::vector<uint32_t>{all3, glow_mark, glow, model}) && partial == 3);
+        assert(!mesh_glow_shaders_patched());
+        assert(fs::exists(root / disabled) && fs::exists(root / "subsurface-patch.off") && fs::exists(root / "mesh-glow-patch.off"));
+    }},
+    {"solid-and-mark-pipelines-refused-keep-the-glow", [] {
+        skin_demand = 1;
+        deny_pipes = {all3, glow_mark};
+        start();
+        auto m = make(make_spv());
+        build(m);
+        assert((pipes == std::vector<uint32_t>{all3, glow_mark, glow}) && partial == 2);
+        // the game makes more pipelines of the same module: they keep the glow too
+        build(m);
+        assert(pipes.back() == glow && mesh_glow_shader_offsets(nullptr, nullptr));
+        assert(!fs::exists(root / "mesh-glow-patch.off"));
+    }},
+    {"solid-only-pipeline-refused-falls-to-stock", [] {
+        glow_on = false;
+        skin_demand = 0;
+        deny_pipes = {solid_only};
+        start();
+        auto m = make(make_spv());
+        build(m);
+        assert((pipes == std::vector<uint32_t>{solid_only, model}) && partial == 1);
+        assert(fs::exists(root / disabled) && reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED) == 1);
+    }},
+    {"other-hooks-retried", [] {
+        glow_on = false;
+        const auto spv = make_spv();
+        std::ofstream(root / disabled) << solid_key_record(spv, grafted_of(spv, 1)) << "\n";
+        hooks_salt = 1;
+        start();
+        assert(handle_code(make(spv)) == model);
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "solid-surface-patch.off") == 1);
+    }},
+    {"other-hooks-succeed", [] {
+        glow_on = false;
+        const auto spv = make_spv();
+        std::ofstream(root / disabled) << solid_key_record(spv, grafted_of(spv, 1)) << "\n";
+        hooks_salt = 2;  // different mod hook set -> different grafted hash -> retried!
+        start();
+        auto m = make(spv);
+        assert(handle_code(m) == solid_only);
+        build(m);
+        assert(reported(KILN_VFX_SOLID_RUNS) == 1 && reported(KILN_VFX_SOLID_OFF) == 0);
+    }},
+    {"crash-marker-transfers-to-off", [] {
+        glow_on = false;
+        const auto spv = make_spv();
+        const auto g1 = grafted_of(spv, 1);
+        const solid::Shader s1{spv.size() * 4, shader_swap::fnv64(spv.data(), spv.size() * 4),
+                               shader_swap::fnv64(g1.data(), g1.size() * 4)};
+        const auto child = fork();
+        assert(child >= 0);
+        if (!child) {
+            start();
+            assert(solid::wanted());
+            solid::Attempt crash(s1);
+            _exit(crash ? 0 : 1);  // exit without destructor -> marker left on disk
+        }
+        int st = 0;
+        assert(waitpid(child, &st, 0) == child && st == 0);
+        assert(text(marker) == solid_key_record(spv, g1) + "\n");
+        // Next start moves .trying to .off and skips hooks_salt=1
+        start();
+        assert(handle_code(make(spv)) == model);
+        assert(!fs::exists(root / marker) && text(disabled) == solid_key_record(spv, g1) + "\n");
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "solid-surface-patch.off") == 1);
+    }},
+    {"unreadable-off", [] {
+        fs::create_directory(root / disabled);
+        start();
+        assert(handle_code(make(make_spv())) == glow && !graft_calls);
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED) == 1);
+    }},
+    {"crash-record-not-transferred", [] {
+        const auto spv = make_spv();
+        std::ofstream(root / marker) << solid_key_record(spv, grafted_of(spv, 1)) << "\n";
+        fs::create_directory(root / disabled);
+        start();
+        assert(handle_code(make(spv)) == glow && !graft_calls);
+        assert(fs::exists(root / marker));  // preserved when .off cannot be written
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED) == 1);
+    }},
+    {"unreadable-trying-at-start", [] {
+        start();
+        fs::create_directory(root / marker);
+        auto m = make(make_spv());
+        assert(handle_code(m) == glow);
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "could not be read or updated") == 1);
+        assert(!fs::exists(root / disabled));
+    }},
+    {"unwritable-trying-at-module", [] {
+        start();
+        // First shader passes load_files(); second distinct shader encounters unwritable .trying in Attempt::Attempt.
+        assert(handle_code(make(make_spv(true, true, true, 1))) == glow_solid);
+        fs::create_directory(root / marker);
+        assert(handle_code(make(make_spv(true, true, true, 2))) == glow);
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "cannot be written") == 1);
+        assert(!fs::exists(root / disabled));
+    }},
+    {"trying-lost-before-pipeline", [] {
+        start();
+        auto m = make(make_spv());
+        assert(handle_code(m) == glow_solid);
+        fs::create_directory(root / marker);
+        build(m);
+        assert((pipes == std::vector<uint32_t>{glow}));
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "cannot be written") == 1);
+    }},
+    {"device-lost", [] {
+        refusal = VK_ERROR_DEVICE_LOST;
+        deny_modules = {glow_solid};
+        start();
+        make(make_spv(), VK_ERROR_DEVICE_LOST);
+        deny_modules.clear();
+        deny_pipes = {glow_solid};
+        auto m = make(make_spv());
+        build(m, VK_ERROR_DEVICE_LOST);
+        assert(!fs::exists(root / disabled) && reported(KILN_VFX_SOLID_OFF) == 0);
+    }},
+    {"compile-required", [] {
+        refusal = VK_PIPELINE_COMPILE_REQUIRED;
+        deny_pipes = {glow_solid};
+        start();
+        auto m = make(make_spv());
+        build(m, VK_PIPELINE_COMPILE_REQUIRED);
+        assert(reported(KILN_VFX_SOLID_RUNS) == 0 && reported(KILN_VFX_SOLID_OFF) == 0 && !fs::exists(root / disabled));
+        deny_pipes.clear();
+        build(m);
+        assert(reported(KILN_VFX_SOLID_RUNS) == 1);
+    }},
+    {"early-return-unattempted", [] {
+        start();
+        VkPipelineShaderStageCreateInfo stages[2]{};
+        stages[0].module = make(make_spv(false, false, false, 0, other));
+        stages[1].module = make(make_spv());
+        assert(handle_code(stages[1].module) == glow_solid);
+        VkGraphicsPipelineCreateInfo infos[2]{};
+        infos[0].flags = VK_PIPELINE_CREATE_EARLY_RETURN_ON_FAILURE_BIT;
+        for (unsigned i = 0; i < 2; ++i) {
+            infos[i].stageCount = 1;
+            infos[i].pStages = &stages[i];
+        }
+        VkPipeline out[2]{};
+        assert(mesh_glow_create_graphics_pipelines(kModels, device, {}, 2, infos, nullptr, out) == VK_ERROR_UNKNOWN);
+        assert(!fs::exists(root / disabled) && !fs::exists(root / "mesh-glow-patch.off"));
+        assert(reported(KILN_VFX_SOLID_OFF) == 0);
+        build(stages[1].module);
+        assert(pipes.back() == glow_solid && reported(KILN_VFX_SOLID_RUNS) == 1);
+    }},
+    {"incomplete-hooks-and-missing-gdpa", [] {
+        start();
+        MeshGlowReal no_gdpa = kModels;
+        no_gdpa.gdpa = nullptr;
+        assert(handle_code(make(make_spv(), VK_SUCCESS, no_gdpa)) == glow);
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "unavailable") == 1 && !fs::exists(root / disabled));
+        solid::incomplete_hooks();
+        assert(handle_code(make(make_spv(true, true, true, 5))) == glow);
+    }},
+    {"watch-600-presents", [] {
+        start();
+        for (int i = 0; i < 599; ++i) solid::after_present();
+        const unsigned before = log_lines.load();
+        solid::after_present();
+        assert(log_lines.load() == before + 1 && !solid::watch.load() && solid_reports.empty());
+        for (int i = 0; i < 100; ++i) solid::after_present();
+        assert(log_lines.load() == before + 1);
+    }},
+    {"concurrent", concurrent},
+};
+
+}  // namespace
+
+namespace kui {
+const KilnApi* g_api = nullptr;
+bool vk_install() { return true; }
+uint64_t vk_presents() { return 0; }
+void logf(int, const char* fmt, ...) {
+    if (std::strstr(fmt, "solid surface patch")) ++log_lines;
+}
+bool chat_kiln_json_option(const char* key, bool fallback) {
+    if (!std::strcmp(key, "meshGlowPatch")) return glow_on;
+    if (!std::strcmp(key, "solidSurfacePatch")) return solid_json_on;
+    return fallback;
+}
+int chat_env_switch(const char* name) {
+    const auto* env = std::getenv(name);
+    return !env ? -1 : std::strcmp(env, "1") == 0 ? 1 : std::strcmp(env, "0") == 0 ? 0 : -1;
+}
+namespace mesh_glow {
+bool candidate(const uint32_t* w, size_t n) { ++glow_scans; return last_code(w, n) == model; }
+Verdict patch(const uint32_t* w, size_t n, std::vector<uint32_t>* out, Info* info) {
+    if (reject_glow) return Verdict::refused;
+    info->member3_offset = 40;
+    info->member4_offset = 44;
+    out->assign(w, w + n);
+    out->push_back(glow);
+    return Verdict::patched;
+}
+}  // namespace mesh_glow
+namespace subsurface {
+bool lighting_candidate(const uint32_t*, size_t) { return false; }
+bool mark_candidate(const uint32_t* w, size_t n) { ++mark_scans; return last_code(w, n) == model; }
+Verdict patch_lighting(const uint32_t*, size_t, std::vector<uint32_t>*, Info*) { return Verdict::not_candidate; }
+Verdict patch_mark(const uint32_t* w, size_t n, std::vector<uint32_t>* out, Info*) {
+    if (reject_mark) return Verdict::refused;
+    out->assign(w, w + n);
+    out->push_back(last_code(w, n) == glow ? glow_mark : mark);
+    return Verdict::patched;
+}
+}  // namespace subsurface
+}  // namespace kui
+
+int main(int argc, char** argv) {
+    assert(argc >= 2);
+    KilnApi api{};
+    api.path = path;
+    api.service = service;
+    g_api = &api;
+    unsetenv("KILN_MESH_GLOW_PATCH");
+    unsetenv("KILN_SUBSURFACE");
+    unsetenv("KILN_SOLID_SURFACE_PATCH");
+    if (argc == 3) {  // TSan: threads directly, without fork
+        root = fs::path(argv[1]) / "tsan";
+        fs::remove_all(root);
+        fs::create_directories(root);
+        concurrent();
+        return 0;
+    }
+    unsigned failures = 0;
+    for (const auto& test : cases) {
+        root = fs::path(argv[1]) / test.name;
+        fs::remove_all(root);
+        fs::create_directories(root);
+        const auto child = fork();
+        assert(child >= 0);
+        if (!child) {
+            test.run();
+            _exit(0);
+        }
+        int status = 0;
+        if (waitpid(child, &status, 0) != child || status) {
+            std::fprintf(stderr, "FAILED: %s\n", test.name);
+            ++failures;
+        }
+    }
+    std::printf("solid shader: %zu cases, %u failed\n", std::size(cases), failures);
+    return failures ? 1 : 0;
+}

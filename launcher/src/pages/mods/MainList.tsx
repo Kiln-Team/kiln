@@ -47,7 +47,7 @@ import { AddMenu, BackAfterFailure, DetailsUpdate, historyItems, ModName, nexusN
 import { availableUpdate, checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
-  notRemovableText, removable, removalCompanionNotes, removalCompanionsForTarget, removalSameNameNote,
+  notRemovableText, removable, removalCompanionNotes, removalCompanionsForTarget, removalNeededNote, removalSameNameNote,
   keepsSettings, removeMany, removeMod, settingsNotes, useRemoveCheck, useRemoveMany, wholeMod, withoutRows, type RemoveTarget,
 } from "../../shell/removeMod";
 import { canReplaceDll, replacementLabel } from "../../shell/replaceDll";
@@ -938,9 +938,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     ...(hiddenClashes > 0 ? [{ label: t("foreignClashNotice.manageMenu", { count: hiddenClashes }), sep: true, onSelect: () => setAckedClashesOpen(true) }] : []),
     // (33.12 R16) the rows' height: a pick here is kept; without one a short window gets compact rows (./density.ts)
     ...(newLook && visibleRows.length > 0 ? [
-      { label: t("newLook.density.comfortable"), icon: density === "comfortable" ? <Check aria-hidden /> : undefined, sep: true,
+      { label: t("newLook.density.comfortable"), checked: density === "comfortable", sep: true,
         title: t("newLook.density.hint"), onSelect: () => setDensity("comfortable") },
-      { label: t("newLook.density.compact"), icon: density === "compact" ? <Check aria-hidden /> : undefined,
+      { label: t("newLook.density.compact"), checked: density === "compact",
         title: densityChoice ? t("newLook.density.hint") : t("newLook.density.autoHint"), onSelect: () => setDensity("compact") },
     ] : []),
   ];
@@ -1538,6 +1538,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           const manyCompanions = leftBehindSettings(removing, mods.rows);
           const manyCompanionNotes = removalCompanionNotes(manyCompanions, allSharedNames);
           const manySameName = removalSameNameNote(removing, mods.rows, manyCompanions, allSharedNames);
+          const manyNeeded = removalNeededNote(removing, mods.rows, manyCompanions, allSharedNames);
           return (
             <>
               <span>{!check2.ready ? t("mods.list.checkingUsers") : check2.error ? t("mods.list.checkUsersFailed", { error: check2.error }) : t("mods.list.filesLeave")}</span>
@@ -1555,6 +1556,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                   {manyCompanionNotes.map((line, i) => <p key={i}>{line}</p>)}
                 </div>
               )}
+              {manyNeeded && <p className="k-remove-warn" role="note" data-testid="remove-needed">{manyNeeded}</p>}
               {manySameName && <p className="k-remove-note" data-testid="remove-same-name-note">{manySameName}</p>}
               <SettingsCheck many checked={rmSettings} onChange={setRmSettings} />
             </>
@@ -1579,6 +1581,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           const rmCompanions = removalCompanionsForTarget(rm, mods.rows, removeComp);
           const rmCompanionNotes = removalCompanionNotes(rmCompanions, allSharedNames);
           const rmSameName = removalSameNameNote(effectiveRemoveRows(rm, removeComp), mods.rows, rmCompanions, allSharedNames, isUnusedVersionRemoval(rm));
+          const rmNeeded = removalNeededNote(effectiveRemoveRows(rm, removeComp), mods.rows, rmCompanions, allSharedNames, !!rm.copyOnly || isUnusedVersionRemoval(rm));
           return (
             <>
               {check.message}
@@ -1596,6 +1599,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                   {rmCompanionNotes.map((line, i) => <p key={i}>{line}</p>)}
                 </div>
               )}
+              {rmNeeded && <p className="k-remove-warn" role="note" data-testid="remove-needed">{rmNeeded}</p>}
               {rmSameName && <p className="k-remove-note" data-testid="remove-same-name-note">{rmSameName}</p>}
               {rm.copyOnly && duplicateRemovalNote(rm.row, mods.profile).map((line, i) => (
                 <p key={`copy-${i}`} className="k-remove-note" data-testid="remove-copy-note">{line}</p>

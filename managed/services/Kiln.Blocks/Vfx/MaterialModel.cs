@@ -23,8 +23,10 @@ namespace Kiln;
 /// </code>
 /// Everything has a default: a material with no maps is a flat colour. A mod with a new material needs <c>clients: "mod"</c>: the textures have to be on every player's game.
 /// The game lists every material's textures once at start, so one defined from code that it hasn't seen is there from the next start. One in a data file is there at once.
-/// <para><see cref="MaterialKind.Transparent"/> is the exception to "the game's own shaders": a surface drawn by the mod's own <see cref="Shader"/> in the game's transparent pass
-/// (docs/kiln/modding/materials.md).</para>
+/// <para>Solid kinds (<see cref="MaterialKind.Opaque"/>, <see cref="MaterialKind.Metal"/>, <see cref="MaterialKind.Cutout"/>, <see cref="MaterialKind.Foliage"/>,
+/// <see cref="MaterialKind.Cloth"/>, <see cref="MaterialKind.Emissive"/>, <see cref="MaterialKind.Dithered"/>) may also carry an optional <see cref="Shader"/>
+/// and <see cref="ShaderConstants"/> (since 1.1.0) that modify the surface before the game lights it, while <see cref="MaterialKind.Transparent"/> requires a
+/// <see cref="Shader"/> in the game's transparent pass (docs/kiln/modding/materials.md).</para>
 /// </summary>
 [BlockClients(ClientsLevel.Mod)]
 public sealed record MaterialBlock : IBlock
@@ -95,10 +97,11 @@ public sealed record MaterialBlock : IBlock
     public DissolveBlock? Dissolve { get; init; }
     /// <summary>Repeats of every map: a number, or <c>(u, v)</c>. Default 1.</summary>
     public MaterialUvScale? UvScale { get; init; }
-    /// <summary>For <see cref="MaterialKind.Transparent"/>, and required there: its compiled surface hook, a <c>.spv</c> in your mod's folder by a relative path.
-    /// Any other kind draws with the game's own shaders, so naming one there is an error: a material must not silently draw without the shader it asks for.</summary>
+    /// <summary>A compiled surface hook, a <c>.spv</c> in your mod's folder by a relative path. Required for <see cref="MaterialKind.Transparent"/> (since 1.0);
+    /// optional on solid kinds (since 1.1.0; built with <c>kiln_solid.hlsl</c>). Not allowed with <see cref="Edits"/>.</summary>
     public string? Shader { get; init; }
-    /// <summary>For <see cref="MaterialKind.Transparent"/>: up to 16 finite numbers its <see cref="Shader"/> reads, in order. Null: none. Since 1.0.</summary>
+    /// <summary>Up to 16 finite numbers <see cref="Shader"/> reads, in order (requires <see cref="Shader"/> on the same material). Null: none.
+    /// Since 1.0 for <see cref="MaterialKind.Transparent"/>; since 1.1.0 for solid kinds.</summary>
     public IReadOnlyList<float>? ShaderConstants { get; init; }
     /// <summary>The name this block had before a rename. Ids come from the oldest name.</summary>
     public string? Was { get; init; }
@@ -112,6 +115,12 @@ public sealed record MaterialBlock : IBlock
     /// <summary>The GUID of a game material to keep, adding only <see cref="Subsurface"/>. Leave every other setting out.
     /// Like <see cref="Replaces"/>, it applies to every use of that material. The first mod in load order wins.</summary>
     public string? Edits { get; init; }
+    /// <summary>A second surface layer blended over the first by a mask PNG or a vertex colour channel, with optional height blending.
+    /// Works on every Pbr kind and with <see cref="Replaces"/>; plain values work without pictures. Null: single layer. Since 1.1.0.</summary>
+    public MaterialLayerBlock? SecondLayer { get; init; }
+    /// <summary>Fine repeating detail (normal map and optional ambient occlusion) layered over the surface for close-up scratches, weave or pores.
+    /// Works on every Pbr kind and with <see cref="Replaces"/>. Null: none. Since 1.1.0.</summary>
+    public MaterialDetailBlock? Detail { get; init; }
 
     /// <inheritdoc cref="VfxBlock.Comment"/>
     [EditorBrowsable(EditorBrowsableState.Never)]

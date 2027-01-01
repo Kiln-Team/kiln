@@ -11,7 +11,8 @@ the game.
 | **Particle compute module** (level D, `ShaderBlock`) | Its own per-particle code: motion, forces, spawn placement, colour, size, rotation. Drawn by the game's own sprite shaders | **Yes** | Built (0.2.0-dev.16) as *hooks*: a verified hook module linked into Kiln's sprite at start (§1); CPU and GPU harness, not yet seen in the game |
 | **Transparent surface shader, one slot** (E1) | A model drawn with a mod's own fragment code, unlit, 16 constants from its material | **Yes** | Built (1.0): material, model, one linked module a start, grafted by kiln.ui into the game's Grid shader (§3); host and headless GPU tests, not yet seen in a game client |
 | Many transparent / particle pixel shaders (E2) | A pixel look per sprite or per material | Yes, at more cost | Plan in `docs/kiln/vfx-plan.md` (L) |
-| Opaque surface shaders (F1/F2) | Any model's G-buffer code, vertex displacement | Yes, with a large blast radius | Plan in `docs/kiln/vfx-plan.md` (L–XL) |
+| **Solid surface shader** (1.1, `MaterialBlock.Shader` on solid kinds) | A mod's own fragment hook on any solid `MaterialBlock` (items, worn armor, props, creatures, skinned models) before game lighting, shadows, fog and wetness | **Yes** | Settled offline + headless GPU (§8); building in 1.1 |
+| Vertex displacement (F2) | Moving vertices in `Model_GBuffer` / visibility / shadow | Yes, with a large blast radius | Plan in `docs/kiln/vfx-plan.md` (L–XL) |
 
 The particle module is the smallest working path: the game already compiles one compute module per particle entry from a content hash, so a
 mod's SPIR-V needs no hook at all, only data. Every surface path needs code substitution in the render path.
@@ -291,3 +292,134 @@ millimetres, separately per colour. Point lights use the angle to the light. The
 light and the brightness estimate use the game's formulas. At the final half-float writes, only marked pixels
 are limited to 0 through 65504, with NaNs replaced by zero. See
 [materials.md](../kiln/modding/materials.md#light-under-the-skin) for the fields and limits.
+
+
+## 8. Solid surface shaders (1.1) **[refl] [data] [dis] [spv] [gpu]**
+
+Client Steam build 27410447 (`enshrouded.exe` sha256 `189a2b13…`, KFC `1326332|^/game38/branches/release_1.0|2026-12-15T11:32:45.315061Z`;
+74 GPCs, 1,144 distinct SPIR-V modules, 3,526 `RenderMaterialResource` records: 3,471 Pbr, 48 TerraformingCursor, 7 SkyTexture). Read offline
+with `tools/kfc`, `spirv-dis`/`spirv-val`, `capstone`, and measured on real GPUs in the headless harness (`native/services/vfx/shaders/gpu/`).
+Nothing here has run in the game client.
+
+### 8.1 Identifying a mod's material safely **[refl] [data] [dis] [spv]**
+- **Record & field:** `keen::PbrRfxRenderMaterial` (244 B, layout hash `0x1220f31f`, `ArrayStride 244`, `g_rfxMaterials` set 2 binding 0),
+  member 33 `flags` (`uint32` at `+0xf0`).
+- **`[refl]`** `keen::PbrRfxRenderMaterialFlag` defines 15 flags only: bits `0..14`.
+- **`[data]`** Across all 3,471 vanilla Pbr `RenderMaterialResource` records in KFC 1326332, the bitwise OR of `flags` is `0x00006fff`.
+  Zero vanilla materials set any bit in `15..31`.
+- **`[spv]`** Across all 1,144 distinct SPIR-V modules in all 74 GPCs, 25 distinct modules declare `ArrayStride 244`. Every read of
+  `flags` (`+0xf0`) across all 25 modules is `OpBitwiseAnd` against a constant mask whose union is `0x00007fed` (a subset of bits `0..14`).
+  No shader reads bits `15..31` or tests the whole word.
+- **`[dis]`** On client 27410447, `RenderMaterialManager` registers `PbrRfxRenderMaterial` at `0x104dd8` (type hash `0xaa9c102b`,
+  capacity `0x1000` = 4,096); the only other `.text` xref to `0xaa9c102b` is the type-lookup thunk `0xfc610`. All Pbr records upload through
+  generic `MaterialUpdate` (`0xd2d20..0xd2f08`), which `memcpy`s the record's `data` verbatim and patches only `images[].dataOffset` and
+  `feedbacks[].dataOffset`. No CPU code creates or modifies `PbrRfxRenderMaterial.flags`.
+- **Tag allocation and coexistence:** bit `31` (`0x80000000`) is Kiln's subsurface mark (`kvb::subsurface::kMaterialFlag`, §7). Bits
+  `15..17` stay spare for future game flags. **Bits `18..30`** (`kSolidTagShift = 18`, `kSolidTagMask = 0x7ffc0000u`, 13 bits = tags
+  `1..8191`, twice the 4,096 Pbr table capacity; `0` = unhooked) carry the per-start solid shader tag. Multi-layer materials use the game's
+  layer/overlay fields and do not touch `flags` bits `18..30`.
+- **Graft-time guard and stock fallback:** the grafter verifies that every use of `material.flags` in `fs_main` is `OpBitwiseAnd` with a
+  constant mask satisfying `(mask & 0x7ffc0000u) == 0`; if a future game build reads any tag bit, the graft refuses cleanly. Because stock
+  shaders ignore bits `18..30`, a tagged material renders bit-for-bit identically as an ordinary Pbr material whenever the graft is absent,
+  disabled, or refused (`[gpu]` verified across all 6 G-buffer render targets).
+
+### 8.2 Target shaders, insertion site, inputs/outputs, and textures **[refl] [spv] [dis]**
+- **Target shaders (4 distinct FS modules):** all 12 reachable solid model G-buffer pipelines in `renderer/renderer.gpc`
+  (`Model_GBuffer[_DoubleSided]_GpuCulling2_{Instanced,Meshlet,MeshletEmulation_Instanced}`, both release v0 and debug v1) share only
+  4 distinct fragment modules:
+  - `Model_GBuffer[_DoubleSided]_GpuCulling2_Instanced`: v0 (48,092 B) and v1 Debug (57,660 B).
+  - `Model_GBuffer[_DoubleSided]_GpuCulling2_{Meshlet,MeshletEmulation_Instanced}`: v0 (48,052 B) and v1 Debug (57,620 B).
+  Alpha-tested (`cutout`, `foliage`) and hashed-alpha (`dithered`) materials have no separate G-buffer fragment shader: they discard in
+  `Model_Visibility_*` and shade surviving pixels in these same 4 modules (`EarlyFragmentTests`, `depthWriteEnable = False`,
+  `depthComparisonFunction = Equal`). All 4 have zero `OpLoopMerge` instructions.
+  Distinct non-target G-buffer shaders: `Model_GBuffer_DetailScattering` (4 modules, no stride-128 instance buffer),
+  `PbrModelChunk_GBuffer` (2 modules, terrain/chunk), and `VfxCpuDrawcall_GBuffer` (1 module in `vfx/vfx_cpu_drawcall.gpc`, 28,832 B,
+  model particles).
+- **Insertion site:** immediately after the translucency merge block (`%1328`/`%1336` in v0, `%1567`/`%1575` in v1) and immediately before
+  the highlight block, weather (wetness/frost/snow), debug viewmodes (v1), G-buffer packing, and the 6 final `OpStore`s. At this point all
+  7 mutable surface values (`color`/albedo, `normal`, `roughness`, `metallic`, `emissive`, `ao`, `reflectance`) already incorporate layer 0,
+  layer 1, blend, `tintMask`, `dissolve`, instance tint, `vertexColor`, hair `gradient`, overlay normal/AO, and `FlipBackNormals`, and have
+  zero uses at or before the merge block. Running the hook here preserves highlight, held-weapon glow (`mesh_glow_patch`), weather,
+  G-buffer packing, `subsurface_mark`, and `overlay_patch`.
+- **Composition order:** `subsurface_mark` and `overlay_patch` require a single-function module (`fs_main` only) and only edit after the
+  highlight block / before the 6 final `OpStore`s, never touching the translucency merge block. Solid surface grafting therefore runs
+  **last** (`stock` -> `mesh_glow` -> `subsurface_mark` -> `overlay_patch` -> `graft_solid_surface`), with an independent fallback to the
+  pre-graft G-buffer copy on driver refusal.
+- **Inputs and outputs:**
+  - Mutable `KilnSolid` (pre-filled from the game's sampled pictures, sanitized on return before highlight/weather/packing):
+    `color` (`float3`, linear RGB, clamped `0..1`), `normal` (`float3`, world-space unit vector; scaled by max abs component before
+    `normalize`, falling back to pre-hook normal if zero or non-finite), `roughness` (`0..1`), `metallic` (`0..1`), `emissive` (`float3`,
+    linear HDR RGB, clamped `0..65408`, RGB9E5 max), `ao` (`0..1`), `reflectance` (`0..1`). Non-finite outputs become `0` (or pre-hook
+    normal for `normal`).
+  - Read-only `KilnSolidContext`:
+    - `uv` (`float2`, loc 5 in v0 / loc 6 in v1) and `uvFootprint` (`fwidth(uv)`).
+    - `worldPosition` (`camRelPos + float3(int3(cameraPosition)) * (1.0/131072.0)`) and `worldFootprint` (`length(fwidth(camRelPos))`).
+      Verified `[spv]`: `g_constants` (set 1 b16, `keen::RenderGBufferConstants`, 1024 B) carries live `time` at `+0xbc` (member 4,
+      read by 24 VS/MS shaders in `renderer.gpc` including all 12 `Model_GBuffer_*GpuCulling2*` vertex/mesh shaders), live fixed-point
+      `cameraPosition` (`int3`, `1/131072` m) at `+0x330` (member 29, read by `Model_GBuffer` VS/MS; `+0xb0` `cameraWorldPosition` has
+      zero readers in `renderer.gpc` and is not used), and `exposure` at `+0x240 + 20` (member 18 sub 5, already loaded in `fs_main`).
+    - `modelPosition` (`bindPosAndNx.xyz`, loc 6/7, local/bind-pose metres — stays anchored on skinned/bending models) and
+      `modelFootprint` (`length(fwidth(modelPosition))`).
+    - `viewDirection` (`normalize(-camRelPos)`), `vertexNormal` (the interpolated vertex normal, backface-flipped when `FlipBackNormals` is set), `tangent`
+      (`vertTangent.xyz`), `bitangent` (`vertTangent.w * cross(vertNormal, tangent)`), `vertexColor` (`float4`, loc 4/5), `coverage`
+      (sampled layer-0 albedo alpha), `time`, `exposure`, `frontFacing` (`+1.0` / `-1.0`), `tint` (material block's linear RGB), and
+      `c0..c3` (up to 16 `shaderConstants`).
+    - Because `tag` is derived solely from `Flat` `culledIdx`, `tag != 0` is quad-uniform (the same property the game's own
+      `material.flags` branches use for implicit-LOD sampling and `OpDPdx`), so `OpFwidth` inside `if (tag != 0)` is spec-valid and costs
+      zero instructions on non-mod pixels.
+- **Mod textures inside the hook: not supported.** The hook verifier forbids image and buffer descriptors (the sandbox boundary against
+  arbitrary bindless reads and unbounded texture loops), `MaterialUpdate` only patches fixed `PbrRfxRenderMaterial` slots (8-image
+  feedback limit, runtime-assigned handles unknown at cook time), and a solid material already supplies arbitrary mod PNGs through its own
+  material maps (`albedo`, `normal`, `params`/`metallicRoughness`, `occlusion`, `emissive`, `height`), which arrive pre-sampled with mip
+  streaming and feedback.
+
+### 8.3 Cost for non-mod pixels on real GPUs **[gpu]**
+Measured headless with the game's own `Model_GBuffer_GpuCulling2_Instanced` (v0, 48,092 B) and its `PbrModelRfxGBufferPipelineLayout`,
+rendering 256× 1024×1024 full-screen quads (**268.4 million non-mod pixels** per sample, `tag == 0`, 25 interleaved rounds after 8 warmup
+passes, driver shader disk caches disabled, flat 64×64 L1-cached textures so stock ALU/ROP time sits at its shortest floor):
+
+- **Critical codegen constraint:** leaving `DontInline` on `kiln_solid_dispatch` caused **+44.76%** slowdown on non-mod pixels on an
+  RTX 3080 Ti (call-stack spills at shader entry). Stripping `DontInline` (`None`) on grafted functions and guarding the dispatch with
+  `OpSelectionMerge ... DontFlatten` eliminates the call-stack cost.
+
+| GPU (driver, Vulkan API) | Stock (268.4M px) | +1 hook (`None` + `DontFlatten`) | +16 materials / 4 3D-noise hooks | Stock -> 16-mat compile |
+|---|---|---|---|---|
+| NVIDIA GeForce RTX 3080 Ti (`0x9b154080`, 1.4.357) | 11.585–11.599 ms (sd 0.11 ms) | 11.801–11.806 ms (**+1.74% to +1.91%**, +3 µs / 1440p screen) | 11.817–11.900 ms (**+2.01% to +2.60%**, +4 µs / 1440p screen) | 88–103 ms -> 102–149 ms |
+| AMD Ryzen 7 7800X3D iGPU (RADV RAPHAEL_MENDOCINO, 2 CUs, `0x6803001`, 1.4.363) | 224.74–224.83 ms (sd 0.03 ms) | 227.20–227.26 ms (**+1.08% to +1.10%**, +33 µs / 1440p screen) | 229.85–229.92 ms (**+2.26% to +2.27%**, +70 µs / 1440p screen) | 15.5–17.0 ms -> 28.6–36.4 ms |
+
+**All four shaders, RTX 3080 Ti, measured again on 2026-12-31** (`solid_gpu.py --cost`, 268.4M pixels, 6 interleaved rounds, each shader
+compiled twice). The time is for a whole 2560x1440 screen, against the game's own shader:
+
+| Shader | Ordinary, 1 hook | Second layer, 1 hook | Second layer, 8 hooks | Empty hook | Sample's blade |
+|---|---|---|---|---|---|
+| Instanced v0 | -1 to 0 µs | +1 µs | -6 µs | +46 µs | +73 µs |
+| Instanced v1 | -5 to -2 µs | -165 µs | -131 µs | +57 µs | +78 µs |
+| Meshlet v0 | +4 µs | +30 µs | +200 µs | +54 µs | +76 µs |
+| Meshlet v1 | +1 to +7 µs | +4 µs | +162 µs | +58 µs | +76 µs |
+
+The second layer's numbers come from the driver's register count for the whole shader (`VK_KHR_pipeline_executable_properties`): 80 is quick, 93 to
+96 is slow. The game's own Instanced v1 has 95 and is slow; the graft happens to bring it to 80. Eight hooks bring Meshlet v0 from 80 to 95. The
+older patches do the same (held-weapon glow alone: Meshlet v1 from 80 to 96, +136 µs). It stays the same every time the shader is compiled. 22
+of the game's 3,471 materials have a second layer.
+
+On non-mod pixels (`tag == 0`), all 6 G-buffer render targets match the unchanged shader **bit for bit**. When no mod uses a solid shader on a
+start, `Model_GBuffer` is not grafted at all. Compiling takes 175 to 221 ms per shader with eight hooks instead of 83 to 121 ms, once; `vk_pipeline_cache.bin` keeps it.
+
+### 8.4 Depth and shadow passes (cutting holes) **[spv] [data]**
+`Model_GBuffer_*` runs with `EarlyFragmentTests`, `depthWriteEnable = False`, and `depthComparisonFunction = Equal`; depth was already
+written by `Model_Visibility_*`. Discarding inside G-buffer alone disables early-Z for every solid model on screen, leaves stale depth
+holes that occlude geometry behind them, and leaves solid shadows.
+
+Shader-driven dynamic cutting would require grafting **5 additional fragment modules** —
+`Model_Visibility_Discard_GpuCulling2_{Instanced,Meshlet}` (7,228 B ×2),
+`Model_Visibility_HashedAlpha_GpuCulling2_{Instanced,Meshlet}` (11,512 B ×2), and
+`Model_Shadow_Discard_GpuCulling2_*` (5,580 B ×1, shared by 13 shadow pipelines) — plus routing non-cutout hooked materials onto
+`_Discard`/`_HashedAlpha` in `modelcook` via `RenderMaterialFlag`. Those passes also lack the G-buffer's inputs:
+- `Model_Visibility_Discard_*`: only `culledIdx`, `vertexColor`, `uv`, `bindPos` (no world position, normal, tangent, or `g_constants`/`time`).
+- `Model_Visibility_HashedAlpha_*`: same 4 inputs plus `RenderDepthConstants` (still no world position, normal, or tangent).
+- `Model_Shadow_Discard_*`: only `matIdx`, `uv`, `instIdx`, `bindPos` (no `vertexColor`, world position, normal, tangent, or `g_constants`/`time`).
+- Non-discard `Model_Shadow_*` has no fragment shader at all (`fs = []`), and non-discard `Model_Visibility_*` does not read `g_rfxMaterials`.
+
+Dynamic hole-cutting is therefore a separate multi-pass job and is **left out of 1.1**. Static cutouts (`cutout`, `foliage`, `dithered` via
+albedo alpha) and the game's `dissolve` already cut depth and shadows, and a solid surface shader shades their surviving pixels (with
+read-only `coverage`).

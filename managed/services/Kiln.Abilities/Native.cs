@@ -360,7 +360,7 @@ internal static unsafe class AbilitiesNative
         InvalidArgument => "invalid argument",
         NotFound => "not found",
         Unavailable => "unavailable on this build (or the world is not running yet)",
-        WrongThread => "not on the tick thread",
+        WrongThread => ServerWorldLinks.WrongThread,
         BufferTooSmall => "buffer too small",
         _ => $"error {rc}",
     };

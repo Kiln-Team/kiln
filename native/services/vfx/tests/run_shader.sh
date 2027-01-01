@@ -11,10 +11,13 @@ mkdir -p "$out"
 "${CXX:-c++}" -std=c++23 -O1 -Wall -Wextra -pthread -I"$root/native/third_party" \
     "$here/test_shader.cpp" "${objects[@]}" -o "$out/test_shader"
 "$out/test_shader" "$out" "$root"
-# The actual surface table and its capability against fake services.
+# The actual surface tables and their capabilities against fake services.
 "${CXX:-c++}" -std=c++23 -O1 -Wall -Wextra -pthread -I"$root/native/third_party" -I"$root/native/core/abi" \
     "$here/test_surface_state.cpp" "$here/../surface.cpp" "${objects[@]}" -o "$out/test_surface_state"
 "$out/test_surface_state"
+"${CXX:-c++}" -std=c++23 -O1 -Wall -Wextra -pthread -I"$root/native/third_party" -I"$root/native/core/abi" \
+    "$here/test_solid_surface_state.cpp" "$here/../solid_surface.cpp" "${objects[@]}" -o "$out/test_solid_surface_state"
+"$out/test_solid_surface_state"
 # Compile the actual boot reskin state machine and KFC-key reader with mock APIs. Windows/game boot code is excluded, not reimplemented.
 python3 - "$root" "$out" <<'PY'
 import sys

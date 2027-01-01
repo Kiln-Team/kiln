@@ -197,7 +197,7 @@ impl Host for Staging {
 }
 
 /// `id version` of the mods in the server's folder.
-fn on(folder: &Path) -> Vec<String> {
+pub(super) fn on(folder: &Path) -> Vec<String> {
     let mut v: Vec<String> = names(&folder.join("kiln/mods")).iter().map(|f| {
         let m = read_json(&folder.join("kiln/mods").join(f).join("kiln.mod.json")).unwrap();
         format!("{} {}", m["id"].as_str().unwrap(), m["version"].as_str().unwrap())
@@ -225,7 +225,7 @@ impl World {
     }
 }
 
-fn history(outcomes: &[Outcome]) -> u64 {
+pub(super) fn history(outcomes: &[Outcome]) -> u64 {
     match outcomes {
         [Outcome::Updated(s)] => s.history,
         other => panic!("{other:?}"),
@@ -647,4 +647,76 @@ fn a_dropped_part_with_cheaper_skills_is_asked_about_on_a_server_elsewhere_too()
         assert!(host.staged().is_empty());
         assert!(matches!(updates::put(ctx, &host, &ready, false, true, &mut NoProgress).unwrap(), Outcome::Updated(_)));
     });
+}
+
+#[test]
+fn same_file_from_manifest_github_on_local_and_remote_server_reports_source() {
+    use crate::crucible::catalog::at_once::{self, Ask, Press};
+    use crate::crucible::catalog::updates::marks::{self, At, Has};
+    use crate::manifest::{ModKind, UpdatesSpec};
+    use crate::updates::receipt;
+    use crate::updates::status::SourceOrigin;
+
+    let spec = UpdatesSpec::Github { repository: "ember/lamp".into(), tag_pattern: "v{version}".into(), asset: None, channel: Default::default() };
+
+    for kind in ["local", "remote"] {
+        let mut w = world(&format!("server-manifest-gh-same-{kind}"));
+        let to = with_kiln(&w);
+        let zip = zip_with_updates(&["lamp"], "1.15.1", "gh-srv", &[], &[], "server", false, Some("ember/lamp"));
+        let (mv, _) = w.publish_bytes(New { side: "server", ..new("lamps", "1.15.1", &["lamp"]) }, zip.clone());
+        let refs = w.import_bytes("lamp-srv", &zip);
+        receipt::update(&w.b.dirs, |f| { f.accept(ModKind::Kiln, "lamp", &spec, SourceOrigin::Manifest, w.secs()); (true, ()) }).unwrap();
+        crate::server::add::add_with(&w.b.dirs, &to, &refs, AddOptions::default(), &mut NoProgress).unwrap();
+        w.b.client().check_feed().unwrap();
+
+        let local = Live::new(to.clone());
+        let far = Staging::elsewhere(&w, &to);
+        let host: &dyn Host = if kind == "local" { &local } else { &far };
+
+        let mark = |w: &World| {
+            let id = super::updates_world::id_of("prj_", "lamps");
+            w.with_ctx(false, |ctx, site| marks::marks(ctx, site, &At::Server(host), &[id.clone()], &|_| None).unwrap().marks.remove(&id).unwrap())
+        };
+        assert_eq!(mark(&w).have, Has::Elsewhere, "{kind}");
+        let (found, view, plan) = w.said(host, "lamps");
+        let json = serde_json::to_value(&view.row).unwrap();
+        assert_eq!((&json["row"], &json["from"]), (&json!("same"), &json!("github")), "{kind}: {json}");
+        assert_eq!(at_once::press_server(&found, &view, &plan), Press::TakeOver, "{kind}");
+
+        let dl_before = w.downloads();
+        // install window path (as_shown) requires confirmation and links without downloading or staging anything
+        assert!(w.with_ctx(false, |ctx, site| server::take_over_as_shown_on(ctx, site, &found, host, &view, false)).is_err());
+        let linked = if kind == "local" {
+            w.with_ctx(false, |ctx, site| server::take_over_on(ctx, site, &found, host).unwrap())
+        } else {
+            w.with_ctx(false, |ctx, site| server::take_over_as_shown_on(ctx, site, &found, host, &view, true).unwrap())
+        };
+        assert_eq!(linked, 1, "{kind}");
+        assert_eq!(w.downloads(), dl_before, "{kind}: no download");
+        assert!(far.staged().is_empty(), "{kind}: nothing staged on remote server");
+        let m = mark(&w);
+        assert_eq!((m.have, m.version_id.as_deref(), m.update), (Has::Installed, Some(mv.as_str()), false), "{kind}: {m:?}");
+        let (found2, view2, plan2) = w.said(host, "lamps");
+        assert_eq!(at_once::press_server(&found2, &view2, &plan2), Press::Have, "{kind}");
+
+        // later version on kiln.nexus is offered as an update for the server
+        w.publish(New { side: "server", ..new("lamps", "1.16.0", &["lamp"]) });
+        w.b.client().check_feed().unwrap();
+        let m = mark(&w);
+        assert_eq!((m.have, m.update, m.offer.as_ref().map(|o| o.version.as_str())), (Has::Installed, true, Some("1.16.0")), "{kind}: {m:?}");
+        let (_, view3, _) = w.said(host, "lamps");
+        assert_eq!((view3.row, view3.update), (Row::Older { have: "1.15.1".into() }, true), "{kind}");
+    }
+
+    // manual source on a server with same bytes still asks first
+    let mut w = world("server-manual-same");
+    let to = with_kiln(&w);
+    let zip = zip_with_updates(&["lamp"], "1.15.1", "gh-srv-man", &[], &[], "server", false, Some("ember/lamp"));
+    w.publish_bytes(New { side: "server", ..new("lamps", "1.15.1", &["lamp"]) }, zip.clone());
+    let refs = w.import_bytes("lamp-srv-man", &zip);
+    receipt::set_manual_source(&w.b.dirs, ModKind::Kiln, "lamp", &spec, true, w.secs()).unwrap();
+    crate::server::add::add_with(&w.b.dirs, &to, &refs, AddOptions::default(), &mut NoProgress).unwrap();
+    let host = Live::new(to);
+    let (found, view, plan) = w.said(&host, "lamps");
+    assert_eq!(at_once::press_server(&found, &view, &plan), Press::Ask(Ask::Elsewhere));
 }

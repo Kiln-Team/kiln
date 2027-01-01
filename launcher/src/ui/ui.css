@@ -700,6 +700,7 @@ button.k-sform-arrow:focus-visible { outline: 2px solid var(--k-ember-400); outl
 .k-menu-item:disabled { opacity: .42; cursor: not-allowed; }
 .k-menu-item.danger { color: var(--k-err); }
 .k-menu-item svg { display: none; }
+.k-menu-item svg.k-menu-check { display: block; flex: none; align-self: center; width: 16px; height: 16px; margin-left: auto; color: var(--k-ember-400); }
 .k-menu-item .k-mono { font-size: 14.5px; color: var(--k-text-2); margin-left: auto; white-space: nowrap; }
 .k-menu-sep { height: 1px; margin: 5px 8px; background: var(--k-line); }
 .k-skeleton { background: var(--k-bg-2); border-radius: var(--k-radius-s); height: 18px; }

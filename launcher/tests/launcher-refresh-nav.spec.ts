@@ -106,8 +106,19 @@ test.describe("Hearth Dusk Mods list (R4, R7, R16)", () => {
     // density: Compact rows from the bar's ⋯ menu, one 48 px line, kept across a reload
     await page.keyboard.press("Escape");
     await bar(page).getByRole("button", { name: /^More/ }).first().click();
-    await page.getByRole("menu").getByRole("menuitem", { name: "Compact rows" }).click();
+    // the menu says which one is on: a check mark that can be seen, on that one only
+    const rows = (name: string) => page.getByRole("menu").getByRole("menuitemradio", { name });
+    await expect(rows("Comfortable rows")).toBeChecked();
+    await expect(rows("Comfortable rows").locator("svg")).toBeVisible();
+    await expect(rows("Compact rows")).not.toBeChecked();
+    await expect(rows("Compact rows").locator("svg")).toHaveCount(0);
+    await rows("Compact rows").click();
     await expect(page.locator('.k-mods[data-density="compact"]')).toBeVisible();
+    await bar(page).getByRole("button", { name: /^More/ }).first().click();
+    await expect(rows("Compact rows")).toBeChecked();
+    await expect(rows("Compact rows").locator("svg")).toBeVisible();
+    await expect(rows("Comfortable rows").locator("svg")).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await expect.poll(() => list(page).locator("li.k-mod").first().evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(48);
     expect(await page.evaluate(() => localStorage.getItem("kiln.modDensity"))).toBe("compact");
   });

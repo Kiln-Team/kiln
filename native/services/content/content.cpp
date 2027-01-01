@@ -1298,6 +1298,14 @@ KilnResult KILN_CALL t_reload_packs() {
 
 KilnResult KILN_CALL t_report(char* buf, size_t cap, size_t* len) {
     if (!tick()) return KILN_ERR_WRONG_THREAD;
+#if KC_GAMEDATA
+    if (gjson waiting = gd::clones_waiting(); !waiting.empty()) {  // as it is now, not as of the last application
+        gjson r = gjson::parse(g_report);
+        r["restartRequired"] = std::move(waiting);
+        copy_out(r.dump(1, ' ', false, gjson::error_handler_t::replace), buf, cap, len);
+        return KILN_OK;
+    }
+#endif
     copy_out(g_report, buf, cap, len);
     return KILN_OK;
 }

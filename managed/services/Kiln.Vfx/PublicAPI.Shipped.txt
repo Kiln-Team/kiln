@@ -34,11 +34,20 @@ Kiln.NightLightEye.Limit.get -> float
 Kiln.NightLightEye.Limit.init -> void
 Kiln.NightLightEye.LimitShare.get -> float
 Kiln.NightLightEye.LimitShare.init -> void
+Kiln.NightLightEye.LimitSource.get -> Kiln.NightLightLimitSource
+Kiln.NightLightEye.LimitSource.init -> void
 Kiln.NightLightEye.Night.get -> float
 Kiln.NightLightEye.Night.init -> void
 Kiln.NightLightEye.NightLightEye() -> void
+Kiln.NightLightEye.OpenSky.get -> float?
+Kiln.NightLightEye.OpenSky.init -> void
 Kiln.NightLightEye.Used.get -> float
 Kiln.NightLightEye.Used.init -> void
+Kiln.NightLightLimitSource
+Kiln.NightLightLimitSource.Default = 3 -> Kiln.NightLightLimitSource
+Kiln.NightLightLimitSource.Mod = 1 -> Kiln.NightLightLimitSource
+Kiln.NightLightLimitSource.None = 0 -> Kiln.NightLightLimitSource
+Kiln.NightLightLimitSource.Sky = 2 -> Kiln.NightLightLimitSource
 Kiln.NightLightOptions
 Kiln.NightLightOptions.<Clone>$() -> Kiln.NightLightOptions!
 Kiln.NightLightOptions.Ambient.get -> float
@@ -252,6 +261,28 @@ Kiln.Slot.Root = 0 -> Kiln.Slot
 Kiln.Vfx
 Kiln.VfxCarried
 Kiln.VfxCloneExtensions
+Kiln.VfxDistance
+Kiln.VfxDistance.Deconstruct(out float Min, out float Max) -> void
+Kiln.VfxDistance.Equals(Kiln.VfxDistance other) -> bool
+Kiln.VfxDistance.Max.get -> float
+Kiln.VfxDistance.Max.init -> void
+Kiln.VfxDistance.Min.get -> float
+Kiln.VfxDistance.Min.init -> void
+Kiln.VfxDistance.VfxDistance() -> void
+Kiln.VfxDistance.VfxDistance(float Min, float Max) -> void
+Kiln.VfxDrawDistance
+Kiln.VfxDrawDistance.Deconstruct(out Kiln.VfxDistance Game, out Kiln.VfxDistance Shown, out Kiln.VfxDistance? Wanted, out Kiln.VfxDistance? OwnHold) -> void
+Kiln.VfxDrawDistance.Equals(Kiln.VfxDrawDistance other) -> bool
+Kiln.VfxDrawDistance.Game.get -> Kiln.VfxDistance
+Kiln.VfxDrawDistance.Game.init -> void
+Kiln.VfxDrawDistance.OwnHold.get -> Kiln.VfxDistance?
+Kiln.VfxDrawDistance.OwnHold.init -> void
+Kiln.VfxDrawDistance.Shown.get -> Kiln.VfxDistance
+Kiln.VfxDrawDistance.Shown.init -> void
+Kiln.VfxDrawDistance.VfxDrawDistance() -> void
+Kiln.VfxDrawDistance.VfxDrawDistance(Kiln.VfxDistance Game, Kiln.VfxDistance Shown, Kiln.VfxDistance? Wanted, Kiln.VfxDistance? OwnHold) -> void
+Kiln.VfxDrawDistance.Wanted.get -> Kiln.VfxDistance?
+Kiln.VfxDrawDistance.Wanted.init -> void
 Kiln.VfxEndReason
 Kiln.VfxEndReason.EntityGone = 3 -> Kiln.VfxEndReason
 Kiln.VfxEndReason.Fault = 8 -> Kiln.VfxEndReason
@@ -296,10 +327,18 @@ Kiln.VfxInfo.Instance.get -> uint
 Kiln.VfxInfo.Instance.init -> void
 Kiln.VfxInfo.Lifetime.get -> System.TimeSpan?
 Kiln.VfxInfo.Lifetime.init -> void
+Kiln.VfxInfo.Offset.get -> Kiln.Offset?
+Kiln.VfxInfo.Offset.init -> void
 Kiln.VfxInfo.Position.get -> Kiln.WorldPosition
 Kiln.VfxInfo.Position.init -> void
 Kiln.VfxInfo.Reason.get -> Kiln.VfxEndReason
 Kiln.VfxInfo.Reason.init -> void
+Kiln.VfxInfo.Rotation.get -> System.Numerics.Quaternion?
+Kiln.VfxInfo.Rotation.init -> void
+Kiln.VfxInfo.Scale.get -> float?
+Kiln.VfxInfo.Scale.init -> void
+Kiln.VfxInfo.Slot.get -> Kiln.Slot?
+Kiln.VfxInfo.Slot.init -> void
 Kiln.VfxInfo.StartDelay.get -> System.TimeSpan?
 Kiln.VfxInfo.StartDelay.init -> void
 Kiln.VfxInfo.State.get -> Kiln.VfxState
@@ -488,6 +527,8 @@ override Kiln.ScreenStatus.ToString() -> string!
 override Kiln.ScreenVignette.Equals(object? obj) -> bool
 override Kiln.ScreenVignette.GetHashCode() -> int
 override Kiln.ScreenVignette.ToString() -> string!
+override Kiln.VfxDistance.GetHashCode() -> int
+override Kiln.VfxDrawDistance.GetHashCode() -> int
 override Kiln.VfxHandle.GetHashCode() -> int
 override Kiln.VfxHandle.ToString() -> string!
 override Kiln.VfxId.GetHashCode() -> int
@@ -544,8 +585,10 @@ static Kiln.ScreenEffects.Play(Kiln.ScreenEffect! effect) -> Kiln.ScreenHandle
 static Kiln.ScreenEffects.PlayFor(Kiln.EntityId player, Kiln.ScreenEffect! effect) -> Kiln.ScreenHandle
 static Kiln.ScreenEffects.PlayNear(Kiln.WorldPosition at, float radius, Kiln.ScreenEffect! effect) -> Kiln.ScreenHandle
 static Kiln.ScreenEffects.SetStrength(Kiln.ScreenHandle h, float strength) -> void
+static Kiln.ScreenEffects.ShownOf(Kiln.ScreenHandle h) -> float?
 static Kiln.ScreenEffects.Status() -> Kiln.ScreenStatus!
 static Kiln.ScreenEffects.Stop(Kiln.ScreenHandle h, bool immediate = false) -> void
+static Kiln.ScreenEffects.StrengthOf(Kiln.ScreenHandle h) -> float?
 static Kiln.ScreenHandle.operator !=(Kiln.ScreenHandle left, Kiln.ScreenHandle right) -> bool
 static Kiln.ScreenHandle.operator ==(Kiln.ScreenHandle left, Kiln.ScreenHandle right) -> bool
 static Kiln.ScreenSlot.operator !=(Kiln.ScreenSlot left, Kiln.ScreenSlot right) -> bool
@@ -556,11 +599,14 @@ static Kiln.ScreenVignette.implicit operator Kiln.ScreenVignette!(float amount) 
 static Kiln.ScreenVignette.operator !=(Kiln.ScreenVignette? left, Kiln.ScreenVignette? right) -> bool
 static Kiln.ScreenVignette.operator ==(Kiln.ScreenVignette? left, Kiln.ScreenVignette? right) -> bool
 static Kiln.Vfx.Available.get -> bool
+static Kiln.Vfx.ClearDrawDistance(Kiln.VfxId vfx) -> bool
+static Kiln.Vfx.DrawDistance(Kiln.VfxId vfx) -> Kiln.VfxDrawDistance?
 static Kiln.Vfx.GameLayouts.get -> System.Collections.Generic.IReadOnlyList<Kiln.VfxLayout!>!
 static Kiln.Vfx.GameLayoutsSource.get -> string!
 static Kiln.Vfx.Info(Kiln.VfxHandle h) -> Kiln.VfxInfo?
 static Kiln.Vfx.IsKnown(Kiln.VfxId vfx) -> bool
 static Kiln.Vfx.IsPlaying(Kiln.VfxHandle h) -> bool
+static Kiln.Vfx.IsPreloaded(Kiln.VfxId vfx) -> bool
 static Kiln.Vfx.Layout(Kiln.VfxId vfx) -> Kiln.VfxLayout?
 static Kiln.Vfx.Move(Kiln.VfxHandle h, Kiln.WorldPosition to, System.Numerics.Quaternion? rotation = null) -> Kiln.VfxMoveResult
 static Kiln.Vfx.MoveAvailable.get -> bool
@@ -575,6 +621,7 @@ static Kiln.Vfx.Set(Kiln.VfxHandle h, string! parameter, Kiln.Color value) -> vo
 static Kiln.Vfx.Set(Kiln.VfxHandle h, string! parameter, System.Numerics.Vector3 value) -> void
 static Kiln.Vfx.Set(Kiln.VfxHandle h, string! parameter, float value) -> void
 static Kiln.Vfx.Set(Kiln.VfxHandle h, string! parameter, int value) -> void
+static Kiln.Vfx.SetDrawDistance(Kiln.VfxId vfx, float min, float max) -> bool
 static Kiln.Vfx.State(Kiln.VfxHandle h) -> Kiln.VfxState
 static Kiln.Vfx.Status() -> Kiln.VfxStatus!
 static Kiln.Vfx.StatusJson() -> string!
@@ -605,6 +652,10 @@ static Kiln.VfxCarried.SetParameters(Kiln.GameDataEntry! template, Kiln.VfxParam
 static Kiln.VfxCarried.Tint(Kiln.EntityId entity, Kiln.Color color) -> System.Threading.Tasks.Task<Kiln.WorldWriteResult!>!
 static Kiln.VfxCarried.Tint(Kiln.GameDataEntry! template, Kiln.Color color) -> int
 static Kiln.VfxCloneExtensions.WithVfxParameters(this Kiln.GameDataClone! clone, Kiln.VfxId vfx, Kiln.VfxParams? values = null) -> Kiln.GameDataClone!
+static Kiln.VfxDistance.operator !=(Kiln.VfxDistance left, Kiln.VfxDistance right) -> bool
+static Kiln.VfxDistance.operator ==(Kiln.VfxDistance left, Kiln.VfxDistance right) -> bool
+static Kiln.VfxDrawDistance.operator !=(Kiln.VfxDrawDistance left, Kiln.VfxDrawDistance right) -> bool
+static Kiln.VfxDrawDistance.operator ==(Kiln.VfxDrawDistance left, Kiln.VfxDrawDistance right) -> bool
 static Kiln.VfxHandle.operator !=(Kiln.VfxHandle left, Kiln.VfxHandle right) -> bool
 static Kiln.VfxHandle.operator ==(Kiln.VfxHandle left, Kiln.VfxHandle right) -> bool
 static Kiln.VfxId.Game(string! name) -> Kiln.VfxId
@@ -637,6 +688,10 @@ virtual Kiln.ScreenEffect.PrintMembers(System.Text.StringBuilder! builder) -> bo
 ~override Kiln.ScreenHandle.Equals(object obj) -> bool
 ~override Kiln.ScreenSlot.Equals(object obj) -> bool
 ~override Kiln.ScreenSlot.ToString() -> string
+~override Kiln.VfxDistance.Equals(object obj) -> bool
+~override Kiln.VfxDistance.ToString() -> string
+~override Kiln.VfxDrawDistance.Equals(object obj) -> bool
+~override Kiln.VfxDrawDistance.ToString() -> string
 ~override Kiln.VfxHandle.Equals(object obj) -> bool
 ~override Kiln.VfxId.Equals(object obj) -> bool
 ~override Kiln.VfxPoolUse.Equals(object obj) -> bool

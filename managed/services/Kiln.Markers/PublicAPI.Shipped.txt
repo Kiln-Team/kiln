@@ -1,4 +1,15 @@
 #nullable enable
+Kiln.CompassStripLimit
+Kiln.CompassStripLimit.<Clone>$() -> Kiln.CompassStripLimit!
+Kiln.CompassStripLimit.CompassStripLimit(int? MaxCount = null, float? MaxDistance = null, int? KeepPriorityAtLeast = 1) -> void
+Kiln.CompassStripLimit.Deconstruct(out int? MaxCount, out float? MaxDistance, out int? KeepPriorityAtLeast) -> void
+Kiln.CompassStripLimit.Equals(Kiln.CompassStripLimit? other) -> bool
+Kiln.CompassStripLimit.KeepPriorityAtLeast.get -> int?
+Kiln.CompassStripLimit.KeepPriorityAtLeast.init -> void
+Kiln.CompassStripLimit.MaxCount.get -> int?
+Kiln.CompassStripLimit.MaxCount.init -> void
+Kiln.CompassStripLimit.MaxDistance.get -> float?
+Kiln.CompassStripLimit.MaxDistance.init -> void
 Kiln.MarkerAnchor
 Kiln.MarkerAnchor.Dispose() -> void
 Kiln.MarkerAnchor.Entity.get -> Kiln.EntityId
@@ -75,6 +86,30 @@ Kiln.MarkerIconResult.Ok.get -> bool
 Kiln.MarkerIconResult.Ok.init -> void
 Kiln.MarkerIconResult.Reason.get -> string?
 Kiln.MarkerIconResult.Reason.init -> void
+Kiln.MarkerInfo
+Kiln.MarkerInfo.<Clone>$() -> Kiln.MarkerInfo!
+Kiln.MarkerInfo.DisplayName.get -> string!
+Kiln.MarkerInfo.DisplayName.init -> void
+Kiln.MarkerInfo.Equals(Kiln.MarkerInfo? other) -> bool
+Kiln.MarkerInfo.FollowedEntity.get -> Kiln.EntityId
+Kiln.MarkerInfo.FollowedEntity.init -> void
+Kiln.MarkerInfo.Follows.get -> bool
+Kiln.MarkerInfo.Follows.init -> void
+Kiln.MarkerInfo.Id.get -> string!
+Kiln.MarkerInfo.Id.init -> void
+Kiln.MarkerInfo.MarkerInfo() -> void
+Kiln.MarkerInfo.Mine.get -> bool
+Kiln.MarkerInfo.Mine.init -> void
+Kiln.MarkerInfo.Owner.get -> string!
+Kiln.MarkerInfo.Owner.init -> void
+Kiln.MarkerInfo.PublisherGeneration.get -> ulong
+Kiln.MarkerInfo.PublisherGeneration.init -> void
+Kiln.MarkerInfo.Recipient.get -> Kiln.EntityId
+Kiln.MarkerInfo.Recipient.init -> void
+Kiln.MarkerInfo.Source.get -> Kiln.MarkerSource
+Kiln.MarkerInfo.Source.init -> void
+Kiln.MarkerInfo.Spec.get -> Kiln.MarkerSpec!
+Kiln.MarkerInfo.Spec.init -> void
 Kiln.MarkerMapLabel
 Kiln.MarkerMapLabel.NativeTooltip = 1 -> Kiln.MarkerMapLabel
 Kiln.MarkerMapLabel.None = 0 -> Kiln.MarkerMapLabel
@@ -121,6 +156,8 @@ Kiln.MarkerSpec.Id.get -> string!
 Kiln.MarkerSpec.Id.init -> void
 Kiln.MarkerSpec.MapLabel.get -> Kiln.MarkerMapLabel
 Kiln.MarkerSpec.MapLabel.init -> void
+Kiln.MarkerSpec.MapScale.get -> float?
+Kiln.MarkerSpec.MapScale.init -> void
 Kiln.MarkerSpec.MarkerSpec(string! Id, Kiln.WorldPosition Position, string! Text, Kiln.MarkerIcon Icon, Kiln.MarkerSurface Surfaces = Kiln.MarkerSurface.Map | Kiln.MarkerSurface.Compass, Kiln.MarkerAnchor? Follow = null, float Height = 0, float MaxDistance = 0, int Priority = 0, uint Rgba = 4294967295, Kiln.MarkerMapLabel MapLabel = Kiln.MarkerMapLabel.None) -> void
 Kiln.MarkerSpec.MaxDistance.get -> float
 Kiln.MarkerSpec.MaxDistance.init -> void
@@ -130,6 +167,8 @@ Kiln.MarkerSpec.Priority.get -> int
 Kiln.MarkerSpec.Priority.init -> void
 Kiln.MarkerSpec.Rgba.get -> uint
 Kiln.MarkerSpec.Rgba.init -> void
+Kiln.MarkerSpec.Scale.get -> float?
+Kiln.MarkerSpec.Scale.init -> void
 Kiln.MarkerSpec.Shape.get -> Kiln.MarkerShape?
 Kiln.MarkerSpec.Shape.init -> void
 Kiln.MarkerSpec.ShowDistance.get -> bool
@@ -189,6 +228,7 @@ Kiln.MarkerVisibilityReason.SourceStale = 10 -> Kiln.MarkerVisibilityReason
 Kiln.MarkerVisibilityReason.SurfaceBudget = 2 -> Kiln.MarkerVisibilityReason
 Kiln.MarkerVisibilityReason.WorldInactive = 8 -> Kiln.MarkerVisibilityReason
 Kiln.Markers
+Kiln.Markers.Compass
 Kiln.Markers.Icons
 Kiln.Markers.Pins
 Kiln.Pin
@@ -305,6 +345,9 @@ Kiln.PinsStatus.Sequence.init -> void
 [KILNX001]static Kiln.MarkersLab.Counters() -> (int Threads, int OtherThreads, int Watched, int Leases, int References, ulong Creates, ulong Destroys, ulong NetworkCreates, ulong Ended, ulong Serials)?
 [KILNX001]static Kiln.MarkersLab.CreateRaw(uint requestedId, System.Guid template, Kiln.WorldPosition position) -> Kiln.EntityId
 [KILNX001]static Kiln.MarkersLab.FollowNow(Kiln.MarkerAnchor! anchor) -> (string! State, ulong Incarnation, Kiln.EntityId Entity, Kiln.WorldPosition Position)?
+override Kiln.CompassStripLimit.Equals(object? obj) -> bool
+override Kiln.CompassStripLimit.GetHashCode() -> int
+override Kiln.CompassStripLimit.ToString() -> string!
 override Kiln.MarkerAnchorResult.Equals(object? obj) -> bool
 override Kiln.MarkerAnchorResult.GetHashCode() -> int
 override Kiln.MarkerAnchorResult.ToString() -> string!
@@ -315,6 +358,9 @@ override Kiln.MarkerIconInfo.ToString() -> string!
 override Kiln.MarkerIconResult.Equals(object? obj) -> bool
 override Kiln.MarkerIconResult.GetHashCode() -> int
 override Kiln.MarkerIconResult.ToString() -> string!
+override Kiln.MarkerInfo.Equals(object? obj) -> bool
+override Kiln.MarkerInfo.GetHashCode() -> int
+override Kiln.MarkerInfo.ToString() -> string!
 override Kiln.MarkerResult.Equals(object? obj) -> bool
 override Kiln.MarkerResult.GetHashCode() -> int
 override Kiln.MarkerResult.ToString() -> string!
@@ -338,6 +384,8 @@ override Kiln.PinSpec.ToString() -> string!
 override Kiln.PinsStatus.Equals(object? obj) -> bool
 override Kiln.PinsStatus.GetHashCode() -> int
 override Kiln.PinsStatus.ToString() -> string!
+static Kiln.CompassStripLimit.operator !=(Kiln.CompassStripLimit? left, Kiln.CompassStripLimit? right) -> bool
+static Kiln.CompassStripLimit.operator ==(Kiln.CompassStripLimit? left, Kiln.CompassStripLimit? right) -> bool
 static Kiln.MarkerAnchorResult.operator !=(Kiln.MarkerAnchorResult? left, Kiln.MarkerAnchorResult? right) -> bool
 static Kiln.MarkerAnchorResult.operator ==(Kiln.MarkerAnchorResult? left, Kiln.MarkerAnchorResult? right) -> bool
 static Kiln.MarkerIcon.None.get -> Kiln.MarkerIcon
@@ -347,18 +395,31 @@ static Kiln.MarkerIconInfo.operator !=(Kiln.MarkerIconInfo? left, Kiln.MarkerIco
 static Kiln.MarkerIconInfo.operator ==(Kiln.MarkerIconInfo? left, Kiln.MarkerIconInfo? right) -> bool
 static Kiln.MarkerIconResult.operator !=(Kiln.MarkerIconResult? left, Kiln.MarkerIconResult? right) -> bool
 static Kiln.MarkerIconResult.operator ==(Kiln.MarkerIconResult? left, Kiln.MarkerIconResult? right) -> bool
+static Kiln.MarkerInfo.operator !=(Kiln.MarkerInfo? left, Kiln.MarkerInfo? right) -> bool
+static Kiln.MarkerInfo.operator ==(Kiln.MarkerInfo? left, Kiln.MarkerInfo? right) -> bool
 static Kiln.MarkerResult.operator !=(Kiln.MarkerResult? left, Kiln.MarkerResult? right) -> bool
 static Kiln.MarkerResult.operator ==(Kiln.MarkerResult? left, Kiln.MarkerResult? right) -> bool
 static Kiln.MarkerSpec.FromJson(System.Text.Json.JsonElement json) -> Kiln.MarkerSpec!
 static Kiln.MarkerSpec.FromJson(string! json) -> Kiln.MarkerSpec!
 static Kiln.MarkerSpec.operator !=(Kiln.MarkerSpec? left, Kiln.MarkerSpec? right) -> bool
 static Kiln.MarkerSpec.operator ==(Kiln.MarkerSpec? left, Kiln.MarkerSpec? right) -> bool
+static Kiln.Markers.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.MarkerInfo!>!
 static Kiln.Markers.CaptureAnchorAsync(Kiln.EntityId entity, System.Threading.CancellationToken cancel = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.MarkerAnchorResult!>!
 static Kiln.Markers.CaptureServerAnchor(Kiln.EntityId entity) -> Kiln.MarkerAnchorResult!
 static Kiln.Markers.CatalogChanged -> System.Action<Kiln.MarkerCatalogChangedEvent!>?
 static Kiln.Markers.Changed -> System.Action<Kiln.MarkerChangedEvent!>?
 static Kiln.Markers.Clear() -> Kiln.MarkerResult!
 static Kiln.Markers.ClearSent(Kiln.EntityId player = default(Kiln.EntityId)) -> Kiln.MarkerResult!
+static Kiln.Markers.Compass.Available.get -> bool
+static Kiln.Markers.Compass.HiddenCount.get -> int
+static Kiln.Markers.Compass.Limit.get -> Kiln.CompassStripLimit?
+static Kiln.Markers.Compass.LimitHolder.get -> string?
+static Kiln.Markers.Compass.Scale.get -> double
+static Kiln.Markers.Compass.ScaleHolder.get -> string?
+static Kiln.Markers.Compass.SetLimit(Kiln.CompassStripLimit! limit) -> System.IDisposable!
+static Kiln.Markers.Compass.SetScale(double scale) -> System.IDisposable!
+static Kiln.Markers.Compass.UnavailableReason.get -> string!
+static Kiln.Markers.Get(string! id) -> Kiln.MarkerInfo?
 static Kiln.Markers.Icons.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.MarkerIconInfo!>!
 static Kiln.Markers.Icons.IsReady.get -> bool
 static Kiln.Markers.Icons.Resolve(string! name) -> Kiln.MarkerIconResult!
@@ -371,9 +432,11 @@ static Kiln.Markers.Pins.Status.get -> Kiln.PinsStatus!
 static Kiln.Markers.Pins.Subscribe(System.Action<Kiln.PinEvent!>! handler) -> System.IDisposable!
 static Kiln.Markers.Remove(string! id) -> Kiln.MarkerResult!
 static Kiln.Markers.Send(Kiln.EntityId player, Kiln.MarkerSpec! marker) -> Kiln.MarkerResult!
+static Kiln.Markers.Sent(Kiln.EntityId player = default(Kiln.EntityId)) -> System.Collections.Generic.IReadOnlyList<Kiln.MarkerInfo!>!
 static Kiln.Markers.Set(Kiln.MarkerSpec! marker) -> Kiln.MarkerResult!
 static Kiln.Markers.SetNameplate(string! id, Kiln.EntityId entity, string! text, float height = 2) -> System.Threading.Tasks.Task<Kiln.MarkerResult!>!
 static Kiln.Markers.SuppressSent(Kiln.EntityId player, string! id) -> Kiln.MarkerResult!
+static Kiln.Markers.SuppressedSent(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyList<string!>!
 static Kiln.Markers.Unsend(Kiln.EntityId player, string! id) -> Kiln.MarkerResult!
 static Kiln.Markers.VisibilityChanged -> System.Action<Kiln.MarkerVisibilityChangedEvent!>?
 static Kiln.Pin.operator !=(Kiln.Pin? left, Kiln.Pin? right) -> bool

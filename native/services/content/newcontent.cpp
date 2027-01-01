@@ -1356,6 +1356,8 @@ struct WorldState {
     bool early = false;          // bound while the game set the world up; session = the one its first step will start
     uint64_t bound_ms = 0;       // when (GetTickCount64)
     uint64_t registered_ms = 0;  // when every definition was first in (0: not yet)
+    uint64_t items_ms = 0;       // when every item was first in (0: not yet); recipes can wait for the world's first step
+    bool items_early = false;    // ... and that was before the world's first step
     bool find_decided = false;   // the client world's line on the item lookup hook is out (itemfind_hooked)
     bool find_late_said = false; // ... and the one for an item defined while this world runs
     size_t find_items = 0;       // items mods defined when that line went out
@@ -3039,6 +3041,10 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
              d.guid_s.c_str(), rc == 4 ? "replaced in" : "added to", wname(kind), d.base.c_str(), reinterpret_cast<void*>(clone));
     }
     items_timer.reset();
+    if (settled && !ws.items_ms) {
+        ws.items_ms = GetTickCount64();
+        ws.items_early = g_api->world(kind) != world;
+    }
     if (kind == g_early_kind) {
         unknown_enable(ws);  // the registry is complete: from here a miss is an unknown id
         if (added_items) g_prepare_wanted.store(true, std::memory_order_relaxed);  // the client world's registry got items: some ids are no longer lacking
@@ -6076,6 +6082,11 @@ void note_registered(uint32_t kind, uintptr_t world, WorldState& ws) {
              "steps, before the save is read; %s): %zu item(s), %zu recipe(s)",
              reinterpret_cast<void*>(world), static_cast<unsigned long long>(g_first_step_ms[kind] ? ws.registered_ms - g_first_step_ms[kind] : 0),
              g_in_update_hook ? "at registry load" : "in its Pre", items, ws.recipes.size());
+    else if (ws.items_early)  // recipes beyond the game's own room wait for the world's exclusive phase
+        LOGI("new content: %s world %p: definitions registered: %zu item(s) before its first step, the last of %zu recipe(s) %llu ms after it "
+             "(they waited for that step)",
+             wname(kind), reinterpret_cast<void*>(world), items, ws.recipes.size(),
+             static_cast<unsigned long long>(g_first_step_ms[kind] ? ws.registered_ms - g_first_step_ms[kind] : 0));
     else
         LOGW("new content: %s world %p: definitions registered %llu ms AFTER its first step (the early hook did not run): %zu item(s), %zu recipe(s)",
              wname(kind), reinterpret_cast<void*>(world), static_cast<unsigned long long>(g_first_step_ms[kind] ? ws.registered_ms - g_first_step_ms[kind] : 0), items, ws.recipes.size());
@@ -6356,6 +6367,11 @@ void world_started(const KilnWorldEvent& ev) {
     if (cw && ws.world == cw && ws.registered_ms)
         LOGI("new content: %s world %p first step (session %u): the client world's registry got the definitions %llu ms before it: %zu item(s), %zu recipe(s)",
              wname(ev.kind), reinterpret_cast<void*>(ev.world), ev.session, static_cast<unsigned long long>(g_first_step_ms[ev.kind] - ws.registered_ms), items, ws.recipes.size());
+    else if (cw && ws.world == cw && ws.items_ms)
+        LOGI("new content: %s world %p first step (session %u): the client world's registry got its %zu item(s) %llu ms before it; %zu recipe(s) "
+             "are in, the others wait for the client world's first step",
+             wname(ev.kind), reinterpret_cast<void*>(ev.world), ev.session, items,
+             static_cast<unsigned long long>(g_first_step_ms[ev.kind] - ws.items_ms), ws.recipes.size());
     else
         LOGW("new content: %s world %p first step (session %u): the definitions are NOT in the client world's registry yet; unknown ids answer Missing mod item if the template is in",
              wname(ev.kind), reinterpret_cast<void*>(ev.world), ev.session);

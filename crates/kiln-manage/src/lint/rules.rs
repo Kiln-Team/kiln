@@ -176,6 +176,7 @@ pub(crate) fn run(l: &mut Linter) {
         perk_values(&mut out, m);
         skipped_refs += vfx(&mut out, m, cat);
         hook_modules(&mut out, m);
+        material_kiln(&mut out, m);
         surfaces(&mut out, m);
         quests_native(&mut out, m);
         mod_values(&mut out, &m.files.iter().filter(|f| f.kind == "mod-values").collect::<Vec<_>>(), Some(&m.root));
@@ -4587,31 +4588,60 @@ fn newer_hook_module(dir: &Path, depth: u32) -> Option<PathBuf> {
     None
 }
 
-/// KL326: a module of hook ABI 2 (its hook reads what 0.2.0-dev.33.28 added to KilnContext) is not linked by an older Kiln, which
-/// draws the particle without it, so a manifest that still lets one load the mod is told what to write.
-fn hook_modules(out: &mut Out, m: &LMod) {
+/// A mod that uses what Kiln `first` brought while its manifest still lets an older Kiln load it is told what to write. `why` finds
+/// the use and says what an older Kiln does with it; it is asked only when the manifest lets one in.
+fn wants_kiln(out: &mut Out, m: &LMod, code: &'static str, first: &str, why: impl FnOnce() -> Option<String>) {
     let Some(mf) = m.manifest().filter(|f| f.kind == "manifest") else { return };
     let (Some(root), Ok(text)) = (&mf.root, std::str::from_utf8(&mf.bytes)) else { return };
     let Ok(manifest) = crate::manifest::parse_kiln(text) else { return };
-    let Some(before) = crate::semver::SemVersion::try_parse("0.2.0-dev.33.27") else { return };
+    let Some(version) = crate::semver::SemVersion::try_parse(first) else { return };
+    // a release's own test builds have it too
+    let from = if version.is_prerelease() { version } else { version.lowest() };
     let floor = manifest.dependencies.iter().any(|d| {
-        d.id == "kiln" && !d.optional && crate::semver::VersionRange::try_parse(&d.range).is_ok_and(|r| !r.satisfies_kiln(&before))
+        d.id == "kiln" && !d.optional && crate::semver::VersionRange::try_parse(&d.range).is_ok_and(|r| !r.admits_kiln_before(&from))
     });
     if floor {
         return;
     }
-    let Some(module) = newer_hook_module(&m.root.join("shaders"), 0) else { return };
-    let shown = module.strip_prefix(&m.root).unwrap_or(&module).to_string_lossy().replace('\\', "/");
+    let Some(why) = why() else { return };
     let stated = root.get("dependencies").and_then(|d| d.get("kiln"));
     let span = stated.map_or(root.span, |n| n.span);
-    let mut d = Diagnostic::new(&mf.display, codes::VFX_HOOK_KILN, span, &format!(
-        "{shown} has a hook that reads the particle's index, the camera or the effect's numbers, new in Kiln 0.2.0-dev.33.28: an older Kiln loads this mod and draws those particles without the hook. Write \"kiln\": \">=0.2.0-dev.33.28\" under \"dependencies\""
-    ));
+    let mut d = Diagnostic::new(&mf.display, code, span, &format!("{why} Write \"kiln\": \">={first}\" under \"dependencies\""));
     // a range of several parts (an upper bound) is the author's to rewrite: the fix would drop the rest of it
     if let Some(n) = stated.filter(|n| n.as_str().is_some_and(|r| !r.trim().contains(|c: char| c.is_whitespace() || "<|,".contains(c)))) {
-        d = d.with_fix(Fix::new("Require Kiln 0.2.0-dev.33.28", vec![TextEdit::new(&mf.display, n.span, "\">=0.2.0-dev.33.28\"")]));
+        d = d.with_fix(Fix::new(&format!("Require Kiln {first}"), vec![TextEdit::new(&mf.display, n.span, &format!("\">={first}\""))]));
     }
     out.push(d);
+}
+
+/// A file of the mod as its author knows it: from the mod's folder on.
+fn in_mod(m: &LMod, file: &Path) -> String {
+    file.strip_prefix(&m.root).unwrap_or(file).to_string_lossy().replace('\\', "/")
+}
+
+/// KL326: a module of hook ABI 2 (its hook reads what 0.2.0-dev.33.28 added to KilnContext) is not linked by an older Kiln, which
+/// draws the particle without it.
+fn hook_modules(out: &mut Out, m: &LMod) {
+    wants_kiln(out, m, codes::VFX_HOOK_KILN, "0.2.0-dev.33.28", || {
+        let module = newer_hook_module(&m.root.join("shaders"), 0)?;
+        let shown = in_mod(m, &module);
+        Some(format!("{shown} has a hook that reads the particle's index, the camera or the effect's numbers, new in Kiln 0.2.0-dev.33.28: an older Kiln loads this mod and draws those particles without the hook."))
+    });
+}
+
+/// KL328: a material with a field Kiln 1.1 brought (a second layer, a detail map, a shader on a solid kind). An older Kiln refuses the block.
+fn material_kiln(out: &mut Out, m: &LMod) {
+    wants_kiln(out, m, codes::MATERIAL_KILN, "1.1.0", || {
+        let (file, name, field) = m.files.iter().filter(|f| f.kind == "blocks").find_map(|f| {
+            f.root.as_ref()?.get("materials")?.as_object()?.iter().find_map(|b| {
+                let solid = b.value.get("kind").and_then(Node::as_str) != Some("transparent");
+                let field = ["secondLayer", "detail"].into_iter().chain(solid.then_some("shader")).find(|k| b.value.get(k).is_some())?;
+                Some((in_mod(m, &f.path), &b.key, field))
+            })
+        })?;
+        Some(format!("material \"{name}\" in {file} has \"{field}\", {}new in Kiln 1.1.0: an older Kiln loads this mod and refuses that material.",
+            if field == "shader" { "on a solid material " } else { "" }))
+    });
 }
 
 /// KL320 to KL325 over one mod. Returns how many references a missing catalog left unchecked.
@@ -4659,19 +4689,51 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
         }
         // A material's maps: what the builder refuses, said earlier. Bigger than a particle's, as a surface is close to the camera.
         for b in root.get("materials").and_then(Node::as_object).into_iter().flatten() {
-            let map = |key: &'static str| {
-                let v = b.value.get(key)?;
+            fn map_in<'a>(obj: &'a Node, prefix: &str, key: &'static str) -> Option<(String, &'a str, Span)> {
+                let v = obj.get(key)?;
                 let file = v.get("map").unwrap_or(v);
                 let name = file.as_str()?;
-                (key != "emissive" || !name.starts_with('#')).then_some((key, name, file.span))
-            };
-            let surface = |(key, path)| {
-                let file = b.value.get("subsurface")?.get(key)?;
-                Some((path, file.as_str()?, file.span))
-            };
+                (key != "emissive" || !name.starts_with('#')).then_some((format!("{prefix}{key}"), name, file.span))
+            }
             let maps = ["albedo", "tintMask", "anisotropy", "height", "normal", "params", "metallicRoughness", "occlusion", "emissive"];
-            let scattering = [("mask", "subsurface/mask"), ("thickness", "subsurface/thickness")];
-            for (key, name, span) in maps.into_iter().filter_map(map).chain(scattering.into_iter().filter_map(surface)) {
+            let mut entries: Vec<(String, &str, Span)> = maps.into_iter().filter_map(|k| map_in(&b.value, "", k)).collect();
+            if let Some(sub) = b.value.get("subsurface") {
+                for (key, path) in [("mask", "subsurface/mask"), ("thickness", "subsurface/thickness")] {
+                    if let Some(file) = sub.get(key) {
+                        if let Some(name) = file.as_str() {
+                            entries.push((path.to_string(), name, file.span));
+                        }
+                    }
+                }
+            }
+            if let Some(l2) = b.value.get("secondLayer") {
+                entries.extend(maps.into_iter().filter_map(|k| map_in(l2, "secondLayer/", k)));
+                if let Some(blend) = l2.get("blend") {
+                    let file = blend.get("map").unwrap_or(blend);
+                    if let Some(name) = file.as_str().filter(|s| !matches!(*s, "r" | "g" | "b" | "a")) {
+                        let ptr = if blend.get("map").is_some() { "secondLayer/blend/map" } else { "secondLayer/blend" };
+                        entries.push((ptr.to_string(), name, file.span));
+                    }
+                }
+            }
+            if let Some(det) = b.value.get("detail") {
+                if let Some(name) = det.as_str() {
+                    entries.push(("detail".to_string(), name, det.span));
+                } else {
+                    if let Some(n) = det.get("normal") {
+                        let file = n.get("map").unwrap_or(n);
+                        if let Some(name) = file.as_str() {
+                            entries.push(("detail/normal".to_string(), name, file.span));
+                        }
+                    }
+                    if let Some(occ) = det.get("occlusion") {
+                        if let Some(name) = occ.as_str() {
+                            entries.push(("detail/occlusion".to_string(), name, occ.span));
+                        }
+                    }
+                }
+            }
+            for (key, name, span) in entries {
                 let Some((w, h)) = png_size(&normalize(&m.root.join(name.replace('\\', "/")))) else { continue };
                 let at = format!("/materials/{}/{key}", ptr_seg(&b.key));
                 if !w.is_power_of_two() || !h.is_power_of_two() {

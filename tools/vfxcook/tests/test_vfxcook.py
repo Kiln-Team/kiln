@@ -1951,6 +1951,9 @@ def validate(node, schema, root, path="$"):
             hits = sum(1 for s in schema[key] if not validate(node, s, root, path))
             if (need is not None and hits != need) or (need is None and hits < 1):
                 bad.append(f"{path}: fits {hits} of {key}")
+    if "allOf" in schema:
+        for s in schema["allOf"]:
+            bad += validate(node, s, root, path)
     return bad
 
 

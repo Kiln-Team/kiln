@@ -34,6 +34,24 @@ Kiln.GateRequestOp
 Kiln.GateRequestOp.Add = 1 -> Kiln.GateRequestOp
 Kiln.GateRequestOp.Mul = 2 -> Kiln.GateRequestOp
 Kiln.GateRequestOp.Set = 0 -> Kiln.GateRequestOp
+Kiln.GuardOutcome
+Kiln.GuardOutcome.Protected = 0 -> Kiln.GuardOutcome
+Kiln.GuardOutcome.UnprotectedFailed = 1 -> Kiln.GuardOutcome
+Kiln.GuardOutcome.UnprotectedVanilla = 2 -> Kiln.GuardOutcome
+Kiln.HandshakePropertyInfo
+Kiln.HandshakePropertyInfo.<Clone>$() -> Kiln.HandshakePropertyInfo!
+Kiln.HandshakePropertyInfo.DisplayName.get -> string!
+Kiln.HandshakePropertyInfo.DisplayName.init -> void
+Kiln.HandshakePropertyInfo.Equals(Kiln.HandshakePropertyInfo? other) -> bool
+Kiln.HandshakePropertyInfo.HandshakePropertyInfo() -> void
+Kiln.HandshakePropertyInfo.Key.get -> string!
+Kiln.HandshakePropertyInfo.Key.init -> void
+Kiln.HandshakePropertyInfo.Mine.get -> bool
+Kiln.HandshakePropertyInfo.Mine.init -> void
+Kiln.HandshakePropertyInfo.Mod.get -> string?
+Kiln.HandshakePropertyInfo.Mod.init -> void
+Kiln.HandshakePropertyInfo.Provider.get -> System.Func<string!>?
+Kiln.HandshakePropertyInfo.Provider.init -> void
 Kiln.INetMessage<TSelf>
 Kiln.INetMessage<TSelf>.Decode(ref Kiln.NetReader r) -> TSelf
 Kiln.INetMessage<TSelf>.Encode(Kiln.NetWriter! w) -> void
@@ -69,6 +87,9 @@ Kiln.NetChannel.SendTo<T>(Kiln.EntityId player, T message) -> bool
 Kiln.NetChannel.SendTo<T>(Kiln.NetPeer! peer, T message) -> bool
 Kiln.NetChannel.SendToAll<T>(T message, Kiln.NetPeer? except = null) -> int
 Kiln.NetChannel.SendToServer<T>(T message) -> bool
+Kiln.NetChannel.SendsOverHiddenLines.get -> bool
+Kiln.NetChannel.UseHiddenLines() -> Kiln.NetChannel!
+Kiln.NetChannel.UsesHiddenLines.get -> bool
 Kiln.NetChannel.Version.get -> string!
 Kiln.NetClientHandshakeEvent
 Kiln.NetClientHandshakeEvent.Extra.get -> System.Collections.Generic.IReadOnlyList<string!>!
@@ -81,6 +102,7 @@ Kiln.NetClientHandshakeEvent.Refuse.set -> void
 Kiln.NetContext
 Kiln.NetContext.Channel.get -> Kiln.NetChannel!
 Kiln.NetContext.Direction.get -> Kiln.NetDirection
+Kiln.NetContext.OverHiddenLines.get -> bool
 Kiln.NetContext.Player.get -> Kiln.EntityId
 Kiln.NetContext.Reply<T>(T message) -> bool
 Kiln.NetContext.Sender.get -> Kiln.NetPeer!
@@ -343,6 +365,7 @@ Kiln.SteamAcceptResult.Refusal.get -> Kiln.SteamMessagesRefusal
 Kiln.SteamAcceptResult.Refusal.init -> void
 Kiln.SteamAcceptResult.SteamAcceptResult() -> void
 Kiln.SteamAcceptResult.SteamAcceptResult(bool Ok, string? Reason, Kiln.SteamMessagesRefusal Refusal) -> void
+Kiln.SteamGuardRelay
 Kiln.SteamLeaseResult
 Kiln.SteamLeaseResult.<Clone>$() -> Kiln.SteamLeaseResult!
 Kiln.SteamLeaseResult.Deconstruct(out bool Ok, out string? Reason, out Kiln.SteamMessagesRefusal Refusal, out Kiln.SteamMessageLease? Lease) -> void
@@ -371,6 +394,8 @@ Kiln.SteamMessageInfo.SteamMessageInfo() -> void
 Kiln.SteamMessageInfo.SteamMessageInfo(ulong Sender, ushort Channel, int Length, bool Reliable) -> void
 Kiln.SteamMessageLease
 Kiln.SteamMessageLease.Accept(ulong steamId) -> Kiln.SteamAcceptResult
+Kiln.SteamMessageLease.AcceptMode.get -> Kiln.SteamAcceptMode
+Kiln.SteamMessageLease.AcceptedIds.get -> System.Collections.Generic.IReadOnlyList<ulong>!
 Kiln.SteamMessageLease.AnswersSessions.get -> bool
 Kiln.SteamMessageLease.Dispose() -> void
 Kiln.SteamMessageLease.FirstChannel.get -> ushort
@@ -480,14 +505,6 @@ Kiln.SyncSettings.SendContent.get -> bool
 Kiln.SyncSettings.SendContent.set -> void
 Kiln.SyncSettings.SyncSettings() -> void
 [KILNX001]static Kiln.Network.LabStandIn(Kiln.NetPeer! labPeer, Kiln.EntityId player) -> void
-[KILNX002]Kiln.GuardOutcome
-[KILNX002]Kiln.GuardOutcome.Protected = 0 -> Kiln.GuardOutcome
-[KILNX002]Kiln.GuardOutcome.UnprotectedFailed = 1 -> Kiln.GuardOutcome
-[KILNX002]Kiln.GuardOutcome.UnprotectedVanilla = 2 -> Kiln.GuardOutcome
-[KILNX002]Kiln.SteamGuardRelay
-[KILNX002]static Kiln.SteamGuardRelay.LatchFor(Kiln.EntityId player, string! reason) -> System.Threading.Tasks.Task<Kiln.GuardOutcome>!
-[KILNX002]static Kiln.SteamGuardRelay.LatchForAll(string! reason) -> System.Threading.Tasks.Task<Kiln.GuardOutcome>!
-[KILNX002]static Kiln.SteamGuardRelay.Note(Kiln.GuardOutcome outcome) -> string?
 const Kiln.ConfigSync.ChannelName = "kiln:config" -> string!
 const Kiln.ConfigSync.ChannelVersion = "1" -> string!
 const Kiln.DirHash.Empty = "kdh1:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" -> string!
@@ -498,6 +515,9 @@ const Kiln.SteamMessages.Capability = "net.steam_messages" -> string!
 const Kiln.SteamMessages.MaxLeases = 16 -> int
 const Kiln.SteamMessages.MaxListedIds = 256 -> int
 const Kiln.SteamMessages.MaxMessageBytes = 524288 -> int
+override Kiln.HandshakePropertyInfo.Equals(object? obj) -> bool
+override Kiln.HandshakePropertyInfo.GetHashCode() -> int
+override Kiln.HandshakePropertyInfo.ToString() -> string!
 override Kiln.NetChannel.ToString() -> string!
 override Kiln.NetHoldResult.Equals(object? obj) -> bool
 override Kiln.NetHoldResult.GetHashCode() -> int
@@ -540,8 +560,11 @@ static Kiln.DirHash.Compute(string! root) -> string!
 static Kiln.DirHash.Files(string! root) -> System.Collections.Generic.List<(byte[]! Key, string! Path)>!
 static Kiln.DirHash.ModIdentity(string! root) -> string!
 static Kiln.DirHash.Signature(string! root) -> string!
+static Kiln.HandshakePropertyInfo.operator !=(Kiln.HandshakePropertyInfo? left, Kiln.HandshakePropertyInfo? right) -> bool
+static Kiln.HandshakePropertyInfo.operator ==(Kiln.HandshakePropertyInfo? left, Kiln.HandshakePropertyInfo? right) -> bool
 static Kiln.NetEntityHolds.Available.get -> bool
 static Kiln.NetEntityHolds.Hold(Kiln.EntityId entity, System.Collections.Generic.IReadOnlyCollection<Kiln.EntityId>? seenBy = null) -> Kiln.NetHoldResult!
+static Kiln.NetEntityHolds.HoldOf(Kiln.EntityId entity) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>?
 static Kiln.NetEntityHolds.IsHeld(Kiln.EntityId entity) -> bool
 static Kiln.NetEntityHolds.Release(Kiln.EntityId entity) -> bool
 static Kiln.NetHoldResult.operator !=(Kiln.NetHoldResult? left, Kiln.NetHoldResult? right) -> bool
@@ -561,6 +584,7 @@ static Kiln.Network.Channels.get -> System.Collections.Generic.IReadOnlyList<Kil
 static Kiln.Network.Config.get -> Kiln.NetworkConfig!
 static Kiln.Network.ConfigError.get -> string?
 static Kiln.Network.Disconnected -> System.Action<Kiln.NetPeer!>?
+static Kiln.Network.HandshakeProperty(string! key) -> Kiln.HandshakePropertyInfo?
 static Kiln.Network.Kick(Kiln.NetPeer! peer, string! reason) -> System.Threading.Tasks.Task<Kiln.KickResult!>!
 static Kiln.Network.PeerOf(Kiln.EntityId player) -> Kiln.NetPeer?
 static Kiln.Network.Peers.get -> System.Collections.Generic.IReadOnlyList<Kiln.NetPeer!>!
@@ -586,6 +610,9 @@ static Kiln.NetworkStatus.operator !=(Kiln.NetworkStatus left, Kiln.NetworkStatu
 static Kiln.NetworkStatus.operator ==(Kiln.NetworkStatus left, Kiln.NetworkStatus right) -> bool
 static Kiln.SteamAcceptResult.operator !=(Kiln.SteamAcceptResult left, Kiln.SteamAcceptResult right) -> bool
 static Kiln.SteamAcceptResult.operator ==(Kiln.SteamAcceptResult left, Kiln.SteamAcceptResult right) -> bool
+static Kiln.SteamGuardRelay.LatchFor(Kiln.EntityId player, string! reason) -> System.Threading.Tasks.Task<Kiln.GuardOutcome>!
+static Kiln.SteamGuardRelay.LatchForAll(string! reason) -> System.Threading.Tasks.Task<Kiln.GuardOutcome>!
+static Kiln.SteamGuardRelay.Note(Kiln.GuardOutcome outcome) -> string?
 static Kiln.SteamLeaseResult.operator !=(Kiln.SteamLeaseResult? left, Kiln.SteamLeaseResult? right) -> bool
 static Kiln.SteamLeaseResult.operator ==(Kiln.SteamLeaseResult? left, Kiln.SteamLeaseResult? right) -> bool
 static Kiln.SteamMessageInfo.operator !=(Kiln.SteamMessageInfo left, Kiln.SteamMessageInfo right) -> bool
