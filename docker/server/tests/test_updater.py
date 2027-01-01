@@ -294,6 +294,31 @@ class UpdaterTests(unittest.TestCase):
                 self.assertEqual(fetched.called, goes)
                 self.assertEqual([s for s in said if "no room for a world" in s and "KILN_OLDER_ANYWAY=true" in s] != [], not goes)
 
+    def test_a_pinned_older_kiln_asks_about_the_world_also_when_no_kiln_is_installed(self) -> None:
+        """Kiln was taken out of the server folder and its world stayed (kiln/data): the older kilnctl that comes with a
+        pinned version would put it over that world without a word. The newest Kiln at hand goes in instead."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env, server_dir, state_dir = self._half_installed(root, ("1.1.2",))
+            (server_dir / "kiln" / ".install.changing").unlink()
+            (server_dir / "kiln" / ".install.json").unlink()
+            (state_dir / "kiln" / "bin" / "kilnctl").write_text(
+                '#!/bin/sh\n[ "$1 $2 $3" = "bundle fits 1.0.5" ] || exit 2\necho "Kiln 1.0.5 has no room for a world of this game"\nexit 3\n')
+            env |= {"KILN_VERSION": "1.0.5"}
+            deployed: list[str] = []
+            said: list[str] = []
+            with mock.patch.object(updater, "resolve_target_kiln_release", return_value=("1.0.5", "1.0.5")), \
+                 mock.patch.object(updater, "fetch_and_stage_kiln_release") as fetched, \
+                 mock.patch.object(updater, "fetch_packs_index", return_value=None), \
+                 mock.patch.object(updater, "query_remote_steam_buildid", return_value="11111111"), \
+                 mock.patch.object(updater, "deploy_kiln_bundle", side_effect=lambda **kw: deployed.append(Path(str(kw["bundle_path"])).name)), \
+                 mock.patch.object(updater, "sync_build_packs", side_effect=lambda *_: None), \
+                 mock.patch.object(updater, "log_warn", side_effect=said.append):
+                updater.apply_coordinated_update(environ=env)
+            self.assertEqual(deployed, ["kiln-runtime-1.1.2.zip"])
+            self.assertFalse(fetched.called)
+            self.assertTrue(any("KILN_OLDER_ANYWAY=true" in s and "None" not in s for s in said), said)
+
     def test_offline_a_half_installed_kiln_is_installed_again_at_its_own_version(self) -> None:
         """No release to go by (the feed cannot be reached): a half-installed Kiln was installed again from the first
         bundle in reverse name order, 33.9 over a world that ran 33.22. It goes back to the receipt's version (what the

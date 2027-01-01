@@ -1022,12 +1022,13 @@ def apply_coordinated_update(
         log_warn(f"Kiln {had} is only partly installed and the {channel} release {target_ver} is older: installing {had} again")
         target_ver, target_folder = None, None
     # asked before the older release's kilnctl comes: that one doesn't know which worlds need the newer Kiln. The server
-    # goes on with the Kiln it has, whatever the pin says, until KILN_OLDER_ANYWAY says otherwise
+    # goes on with the Kiln it has (with none: the newest at hand), whatever the pin says, until KILN_OLDER_ANYWAY says otherwise
     older_anyway = env_bool("KILN_OLDER_ANYWAY", False, env)
-    if target_ver and had and not older_anyway and compare_semver(_version_core(target_ver), _version_core(had)) < 0:
+    if target_ver and not older_anyway and (not had or compare_semver(_version_core(target_ver), _version_core(had)) < 0):
         no_room = worlds_without_room(kilnctl_bin, server_dir, target_ver)
         if no_room:
-            log_warn(f"{no_room}\nThe server keeps Kiln {had}. To go back to {target_ver} anyway, make a backup first, then set KILN_OLDER_ANYWAY=true")
+            keeps = f"The server keeps Kiln {had}" if had else "The newest Kiln at hand is installed instead"
+            log_warn(f"{no_room}\n{keeps}. To go back to {target_ver} anyway, make a backup first, then set KILN_OLDER_ANYWAY=true")
             target_ver, target_folder = None, None
 
     staged_bundle: Path | None = None
