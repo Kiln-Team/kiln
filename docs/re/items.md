@@ -603,6 +603,21 @@ block ceiling via `kiln::bounded_allocator`) into `allocator`; lists of 16 pages
 `native/services/items/tests/page_list_sigdb_test.py` (all 11 kept builds) and `page_list_test.cpp` (ASan/UBSan and
 TSan).
 
+**What reads a grown list [dis] (server 27410843; the client's copies are the same instructions).** Nothing after the
+collectors assumes 16 pages. Only the eight callers build a list with `items/PageListGrow`, and the list never leaves their
+stack frame: no copy of its header, no stored pointer.
+- All loops over the list compare a 64-bit index with the list's count and read its data pointer again after the collector.
+  The 8-bit counters are the slot inside one page (0 to 7). Removing the hotbar pages (S `0x1b6ab0`, `0x1b6670`,
+  `0x1ba560`) moves entries inside the buffer and only lowers the count.
+- The one callee that gets the entries is the default slot finder (S `0x1b9560`), as a `{data, count}` pair it does not keep.
+  Its local array holds 2 entries: at most one hit for each of the two hotbar pages.
+- The transaction's list of touched inventories (`tx+0x7140`) also holds 16, but counts inventories, not pages: S `0x1b9e00`
+  adds an entity only when it has `InventoryEmptyState`, and a page has `Inventory` and `OwnerRelationship` only
+  (`items/PageBuilder`).
+- The transaction's 128 transfers and 512 operations stay. A full array is an error (0x27) and the game rolls back. A
+  QuickStack into a chest takes up to two transfers for each stack of the player, so it can be refused from 65 matching
+  stacks on. That limit is older than this change, but a larger backpack meets it sooner, now that QuickStack sees all pages.
+
 Not known: what the client shows after a server-side move while the player's window is open (the game's own drag is predicted by the
 client, a server move is not); the meaning of move all's `mode` (kiln.items passes 1 as the game's own caller does for a client
 action); how quick stack's `feedback` reaches the client; whether anything in a real player's tx (operator, events) changes
