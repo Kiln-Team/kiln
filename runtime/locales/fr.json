@@ -1702,11 +1702,11 @@
   },
   "modelroom": {
     "models": "Certains modèles ne peuvent pas être affichés.",
-    "models_why": "Le jeu n'a plus de place pour d'autres matériaux.",
+    "models_why": "Le jeu n'a plus de place pour les matériaux d'autres modèles.",
     "textures": "Certaines textures restent floues.",
     "textures_why": "Le jeu n'a plus de place pour d'autres textures en pleine résolution.",
-    "affected": "Concernés : {names}",
-    "also": "Également concernés : {names}",
+    "affected": "Concerne : {names}",
+    "also": "Concerne aussi : {names}",
     "others": "des modèles du jeu ou d'autres mods",
     "others_too": "{names}, ainsi que des modèles du jeu ou d'autres mods",
     "hint": "Pour libérer de la place, désactivez les mods dont vous pouvez vous passer et redémarrez le jeu."

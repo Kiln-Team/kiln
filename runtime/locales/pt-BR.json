@@ -1702,13 +1702,13 @@
   },
   "modelroom": {
     "models": "Alguns modelos não podem ser exibidos.",
-    "models_why": "O jogo não tem espaço para mais materiais.",
+    "models_why": "O jogo não tem espaço para os materiais de mais modelos.",
     "textures": "Algumas texturas continuam borradas.",
     "textures_why": "O jogo não tem espaço para mais texturas com todos os detalhes.",
-    "affected": "Afetados: {names}",
-    "also": "Também afetados: {names}",
+    "affected": "Afeta: {names}",
+    "also": "Também afeta: {names}",
     "others": "modelos do jogo ou de outros mods",
-    "others_too": "{names} e modelos do jogo ou de outros mods",
+    "others_too": "{names}, além de modelos do jogo ou de outros mods",
     "hint": "Para abrir espaço, desative os mods de que você não precisa e reinicie o jogo."
   },
   "modstart": {

@@ -102,7 +102,7 @@ public sealed unsafe class MaterialNoticeTests : IDisposable
     public void The_toast_says_what_is_missing_and_whose_it_is()
     {
         var name = (string id) => id.ToUpperInvariant();
-        Assert.Equal("Some models can't be shown.\nThe game has no room for more materials.\nAffected: A, B, C and 2 more\n" +
+        Assert.Equal("Some models can't be shown.\nThe game has no room for the materials of more models.\nAffected: A, B, C and 2 more\n" +
                      "To make room, turn off mods you can do without and restart the game.",
             MaterialNotice.Text("models\nfirst\n\na\nb\nc\nd\ne", name));
         Assert.Equal("Some textures stay blurry.\nThe game has no room for more textures in full detail.\n" +

@@ -1945,7 +1945,7 @@
   },
   "modelroom": {
     "models": "Some models can't be shown.",
-    "models_why": "The game has no room for more materials.",
+    "models_why": "The game has no room for the materials of more models.",
     "textures": "Some textures stay blurry.",
     "textures_why": "The game has no room for more textures in full detail.",
     "affected": "Affected: {names}",
