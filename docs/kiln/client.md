@@ -645,6 +645,23 @@ the system browser (Windows: `ShellExecuteW` "open"; under Proton that is the ho
 - One dialog at a time, at most 4 waiting. Capability `client.open_url`. Server windows' links use the same path
   ([services/server-ui.md](services/server-ui.md)).
 
+### Opening a folder (`Client.OpenFolderDialog`, since 1.0.4)
+`await Client.OpenFolderDialog(initialPath)` (any thread, game client only) opens the system's own folder picker —
+Windows' `IFileOpenDialog` with `FOS_PICKFOLDERS` (under Proton that is Wine's, the same picker the desktop would
+show) — owned by the game window, and answers with the folder the player chose. There is no Kiln dialog before it:
+the player operates the picker itself.
+
+- `initialPath` is where the picker opens: an absolute Windows path (`C:\...`, `\\server\share` or `/`), at most 2048
+  characters, no control characters. `null` or empty opens the picker at its own place, and so does a path the shell
+  cannot make an item of. Under Proton the path is already a Windows one (a mod passes what the OS gives): Kiln never
+  translates it (no `Z:\` rewriting).
+- `FolderPickResult` carries the outcome and, when `Picked`, the folder's absolute Windows path: `Picked` (with
+  `Path`); `Cancelled` (the player closed the picker without choosing); `Refused` (a path that breaks the rules, the
+  game window does not have the focus, or one picker is already open: a warn-once log line says why, never the path);
+  `Unavailable` (a dedicated server, or the system refused to show one).
+- The picker runs on a dedicated STA thread and blocks there until the player answers; the returned task completes
+  when they do. Capability `client.open_folder_dialog`.
+
 ### The clipboard (`Client.CopyToClipboard`, since 0.2.0-dev.32.12)
 `Client.CopyToClipboard(text)` (any thread, game client only) puts text on the player's system clipboard, with the same
 Windows call Kiln's own Copy buttons make (under Proton or Wine, Wine hands it on to the desktop's clipboard). A map mod's
