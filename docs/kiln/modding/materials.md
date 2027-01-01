@@ -699,7 +699,7 @@ void flame_loop(inout KilnSolid s, KilnSolidContext c)
 - **Give the frames of a flipbook a small empty edge.** Filtering mixes in a little of the next frame there.
 - **The same rules as for every PNG of a material:** a power of two on both sides, 4 to 16384, packed by the build from any folder. Each picture is one streamed texture ([limits](#limits)). Seen from close up it takes about 1.3 bytes of graphics memory a pixel. Two materials that name the same PNG in the same way share it.
 - **Not with `secondLayer`:** the pictures lie where the second layer's maps would. The game start, C# and `kiln lint` refuse a material with both. `detail` and `subsurface` go with pictures. A `transparent` material takes none for now: a mod's own pictures work on solid surfaces only.
-- **What a read costs**, measured on an RTX 3080 Ti for a whole 2560×1440 screen: one or two are next to nothing (under 30 µs), four about 50 µs, eight about 120 µs. A material without a shader pays up to 16 µs more while a mod with pictures is installed. For Kiln's limit on the length of a shader one read counts as 64 instructions.
+- **What a read costs**, measured on an RTX 3080 Ti for a whole 2560×1440 screen: one or two are next to nothing (up to 40 µs), four 30 to 80 µs, eight about 90 to 130 µs. A material without a shader pays up to 16 µs more while a mod with pictures is installed. For Kiln's limit on the length of a shader one read counts as 64 instructions.
 - **Your manifest needs `"kiln": ">=1.1.1"`** under `dependencies`. An older Kiln refuses the material.
 - In C# `handle.Block.Pictures` gives the list back.
 
@@ -812,7 +812,7 @@ Blocks.Define("burning_blade", new MaterialBlock
 - **Shadows.** A shadow far away can be up to three frames behind, like that of anything that moves. Lamps that trace their light through the world don't see holes, neither yours nor those in the game's own leaves.
 - **A `transparent` material** can't cut. Give it an opacity of 0 there instead ([Its shader](#its-shader)).
 - **An older Kiln** draws the thing whole: 1.1.0 knows the shader, but not `KILN_CUT`.
-- **What it costs**, measured on an RTX 3080 Ti for a whole 2560×1440 screen full of such a thing: about 10 µs for the depth and one shadow together, about 25 µs when the function reads a picture. Nothing else gets slower, and without a cutting material the game's depth and shadow shaders stay untouched.
+- **What it costs**, measured on an RTX 3080 Ti for a whole 2560×1440 screen full of such a thing: about 15 to 20 µs for the depth and one shadow together, about 35 µs when the function reads a picture. Nothing else gets slower, and without a cutting material the game's depth and shadow shaders stay untouched.
 
 **If it can't be used,** the thing is drawn whole, with its own pictures and the rest of its shader, and `kiln.log` says why once. A hole needs up to eight of the game's shaders changed, for the screen and for shadows. If one of them can't take the change, or the graphics driver refuses it, Kiln leaves all eight alone: at once for those the game has yet to make, and all of them from the next start on, so that no shadow has a hole its thing doesn't have. Only until that restart can a hole and its shadow differ. `Capabilities.Get("vfx.surface_cut")` tells your code ([below](#rules-limits-and-fallbacks)).
 

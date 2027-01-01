@@ -134,6 +134,14 @@ full of such pixels, on top of the 24 to 60 the game's own shader takes:
 | Depth `_HashedAlpha` | 0 to +1 | +1 | −2 | −7 | −2 |
 | Shadow | +2 | +3 | +2 | +2 | +10 |
 
+A second run on the joined code (December 31, 2026, the same card, c154e1ed6e) came out higher, most of all in the shadow. The modding page goes by this one:
+
+| | The game's material | Mod's, no hole | Burning edge | Rings | One picture |
+|---|---|---|---|---|---|
+| Depth `_Discard` | +7 to +8 | +8 to +9 | +9 | +9 | +17 to +18 |
+| Depth `_HashedAlpha` | +1 | 0 | 0 to +1 | −4 | +1 to +2 |
+| Shadow | +6 | +7 | +9 | +8 | +17 |
+
 Opaque things pay nothing, and nobody pays anything as long as no mod's shader cuts: then these shaders stay the game's own.
 
 ## 6. Where a mod's pictures can sit
@@ -204,6 +212,9 @@ or loop it isn't. There the function has to hand over how large a pixel is.
 | Reads in a mod's shader | 1 | 2 | 4 | 8 | 16 | 32 | 64 | Loop without end |
 |---|---|---|---|---|---|---|---|---|
 | Against the same shader without | −4 to +12 | +6 to +29 | +41 to +59 | +106 to +130 | +248 to +315 | +479 to +661 | +925 to +1,203 | +1,504 to +1,869 |
+| Second run, c154e1ed6e | −4 to +23 | +9 to +40 | +30 to +83 | +92 to +128 | +195 to +245 | +313 to +389 | +290 to +380 | +516 to +1,275 |
+
+Up to 8 reads the two runs agree. From 16 on the second is cheaper, and 64 reads cost no more than 32 there; why is open, so don't build on the numbers above 8.
 
 ## 9. See-through surfaces **[data] [spv]**
 
