@@ -15087,7 +15087,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "1.0.3",
+      "version": "1.0.4",
       "since": "0.1.0",
       "history": [
         {
@@ -15311,7 +15311,7 @@
           "version": "1.0.2"
         },
         {
-          "version": "1.0.3"
+          "version": "1.0.4"
         }
       ],
       "fields": {
@@ -47558,7 +47558,7 @@
         },
         "items.collectAddPages": {
           "id": 1361,
-          "since": "1.0.3",
+          "since": "1.0.4",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -47586,7 +47586,7 @@
         },
         "items.collectAllPages": {
           "id": 1362,
-          "since": "1.0.3",
+          "since": "1.0.4",
           "kind": "function",
           "side": "both",
           "stability": "internal",
