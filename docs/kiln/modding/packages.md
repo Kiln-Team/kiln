@@ -57,6 +57,11 @@ the game or server checks only the space needed to unpack one copy, including on
 For 10 GiB of expanded files, allow 10 GiB free plus that rounding, in addition to what is already installed.
 A later cook may need extra space. If the files won't fit, the log gives the amount needed and the amount free.
 
+In a deep game folder the full path of such a file can reach 260 characters, which Windows programs do not open by
+themselves. Since Kiln 1.0.4 the game and the server do, on Windows 10 (version 1703 or later), Windows 11 and Windows
+Server 2019 or later. Keep file names short all the same: an older Windows, a cook before the start and DLL mods made
+for another loader still need a full path of fewer than 260 characters.
+
 The first start and each update read and check the whole package, then check every file as it is unpacked.
 Kiln reads large packages in pieces of up to 4 MiB per worker. A mod can still allocate memory for assets it uses.
 On later starts, Kiln checks every archive byte up to 512 MiB. For larger archives it checks the headers, both

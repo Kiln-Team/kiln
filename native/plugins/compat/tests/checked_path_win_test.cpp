@@ -29,6 +29,7 @@ static DWORD WINAPI query_name(HANDLE h, LPWSTR buf, DWORD size, DWORD flags) {
 #define GetFinalPathNameByHandleW query_name
 #include "compat.h"
 #undef GetFinalPathNameByHandleW
+#include "../../../core/src/long_paths.h"
 
 namespace fs = std::filesystem;
 
@@ -432,6 +433,25 @@ int wmain(int argc, wchar_t** argv) {
                   "while_open=" + std::to_string(while_open) + " err=" + std::to_string(open_err) +
                       " after_close=" + std::to_string(after_close));
         }
+    }
+
+    // (f) From 260 characters on a path stays refused when Kiln's core has made Windows open it. Last: the flag is for the whole process.
+    {
+        ScopedCase sc(base, L"case_f_long", account);
+        check(kiln_enable_long_paths().enabled == 1, "(f) Windows opens long paths in this process");
+        fs::path mod = sc.dir;
+        while (mod.native().size() < 150) mod /= L"folder_with_a_long_name";
+        fs::create_directories(mod);
+        const auto file_of = [&](size_t length) { return mod / (std::wstring(length - mod.native().size() - 5, L'm') + L".dll"); };
+        const fs::path fits = file_of(259), too_long = file_of(260);
+        write_bytes(fits, "MZ");
+        write_bytes(too_long, "MZ");
+        check(fits.native().size() == 259 && too_long.native().size() == 260 && fs::exists(fits) && fs::exists(too_long), "(f) both files are there");
+        kcompat::CheckedPath cp_fits;
+        check(cp_fits.open(mod, fits, true), "(f) 259 characters accepted", cp_fits.error);
+        kcompat::CheckedPath cp_long;
+        check(!cp_long.open(mod, too_long, true) && cp_long.error.find("260 characters long") != std::string::npos,
+              "(f) 260 characters refused, with the length", cp_long.error);
     }
 
     std::printf("checked_path_win_test: %d passed, %d failed\n", g_pass, g_fail);

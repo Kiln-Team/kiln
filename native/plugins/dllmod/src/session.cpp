@@ -267,7 +267,8 @@ bool Session::start_world(const std::string& world_id, std::string* why) {
             const fs::path& held = file.target.empty() ? file.path : file.target;
             if (!file.checked.CheckedPath::open(held.parent_path(), held, true)) {
                 // One the loader could not open either: say so now, while nothing is loaded and the start can be repeated.
-                HANDLE h = CreateFileW(held.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+                HANDLE h = !kcompat::path_too_long(held).empty() ? INVALID_HANDLE_VALUE :
+                    CreateFileW(held.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
                 if (h == INVALID_HANDLE_VALUE) {
                     item->error = file.checked.error;
                     return true;

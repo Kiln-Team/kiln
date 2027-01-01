@@ -33,6 +33,7 @@
 #include "debug_descriptor.h"
 #include "image.h"
 #include "log.h"
+#include "long_paths.h"
 #include "native_mods.h"
 #include "early_plugins.h"
 #include "emf_loader.h"
@@ -1015,6 +1016,7 @@ static bool site_check(KilnOwner owner, uintptr_t target, std::string* why) {
 
 void boot() {
     snapshot_entry();  // before anything loads a DLL
+    const KilnLongPathsResult long_paths = kiln_enable_long_paths();
     init_paths();
     BootFacts f;
     f.started_ms = now_ms();
@@ -1029,6 +1031,18 @@ void boot() {
     log::start();
     if (f.boot_id.empty()) KLOG_W("boot: system random sources failed; reports have no bootId (run pairing unavailable)");
     KLOG_I("Kiln %.*s%s starting (pid %lu)", static_cast<int>(kVersion.size()), kVersion.data(), KILN_BUILD, GetCurrentProcessId());
+    if (long_paths.enabled) {
+        KLOG_D("long paths: enabled (Windows %lu.%lu.%lu, PEB flag %s, probe %u chars -> error %lu)",
+               long_paths.major, long_paths.minor, long_paths.build,
+               long_paths.already_set ? "already set" : (long_paths.flag_set ? "set" : "not set"),
+               long_paths.probe_length, long_paths.probe_error);
+    } else {
+        KLOG_W("long paths: not enabled on this Windows (%lu.%lu.%lu, PEB flag %s, probe %u chars -> error %lu); "
+               "mods' files with full paths of 260 characters or more may fail to open (a shorter game folder helps)",
+               long_paths.major, long_paths.minor, long_paths.build,
+               long_paths.flag_set ? "set" : "not set",
+               long_paths.probe_length, long_paths.probe_error);
+    }
     staged_boot();  // before kiln.json, the profile and every mod: kiln/mods/<folder> is the new version from here on
     load_config();
     profile::load();

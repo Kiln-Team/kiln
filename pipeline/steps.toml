@@ -426,7 +426,7 @@ why     = "the direct and Nexus pages, checked before compression"
 
 [step.cook-helper]
 run     = "pipeline/run/cook-helper.sh"
-src     = ["pipeline/run/runtime-env.sh", "tools/soundcook/native/**", "native/third_party/**", "native/cmake/**"]
+src     = ["pipeline/run/runtime-env.sh", "tools/soundcook/native/**", "native/third_party/**", "native/cmake/**", "native/core/src/long_paths.h"]
 kind    = "build"
 out     = ["cook-helpers/kiln-soundcook", "cook-helpers/kiln-soundcook.exe"]
 cores   = 4

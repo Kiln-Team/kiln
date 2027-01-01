@@ -422,7 +422,7 @@ why      = "carrying addresses to a new game build: {name}"
 [check.py-soundcook]
 discover = ["tools/soundcook/tests/test_*.py"]
 run      = "pipeline/run/python-test.py --python python3.14 {path}"
-src      = ["tools/soundcook/**", "tools/kfc/**", "mods/samples/SoundSample/**", "native/third_party/**"]
+src      = ["tools/soundcook/**", "tools/kfc/**", "mods/samples/SoundSample/**", "native/third_party/**", "native/core/src/long_paths.h"]
 needs    = ["python3.14", "g++"]
 tier     = "full"
 class    = "pure"
@@ -460,7 +460,7 @@ why      = "noticing a game update: {name}"
 discover = ["tools/surfacecook/tests/test_*.py"]
 run      = "pipeline/run/python-test.py {path}"
 src      = ["tools/surfacecook/**", "native/services/surfaces/**", "native/services/vfx/**", "native/services/worldtables/**",
-            "native/third_party/**", "native/core/abi/**"]
+            "native/third_party/**", "native/core/abi/**", "native/core/src/long_paths.h"]
 needs    = ["g++", "cmake"]
 tier     = "full"
 class    = "pure"
@@ -486,7 +486,7 @@ why      = "the type generator: {name}"
 [check.py-vfxcook]
 discover = ["tools/vfxcook/tests/test_*.py"]
 run      = "pipeline/run/with-compilers.sh pipeline/run/python-test.py --python python3.14 {path}"
-src      = ["tools/vfxcook/**", "tools/kfc/**", "native/services/vfx/**", "native/third_party/**", "native/core/abi/**", "managed/services/Kiln.Vfx/**",
+src      = ["tools/vfxcook/**", "tools/kfc/**", "native/services/vfx/**", "native/third_party/**", "native/core/abi/**", "native/core/src/long_paths.h", "managed/services/Kiln.Vfx/**",
             "mods/samples/**", "schema/**", "docs/kiln/modding/materials.md", "tools/pipe/cc.py", "pipeline/run/host-compilers.sh", "pipeline/run/python-test.py"]
 needs    = ["python3.14", "g++-16", "cmake", "ninja"]
 env      = ["KILN_PLAIN_COMPILERS"]
