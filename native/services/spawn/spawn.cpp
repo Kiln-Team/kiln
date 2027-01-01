@@ -352,13 +352,14 @@ std::filesystem::path sidecar_of(const std::string& key) {
     return u8p(path_of(KILN_PATH_DATA)) / "spawn" / (key + ".json");
 }
 
-// A hosted world tracked in memory takes its own sidecar once kiln.saves names it: at the game's load (a brand-new world
-// has its name then too). An adventure is never named, and what is spawned in it is forgotten with it. Only the running
+// A world tracked in memory takes its own sidecar once it has a name: kiln.saves knows it from the game's load on (a
+// brand-new world's too). An adventure is never named, and what is spawned in it is forgotten with it. Only the running
 // world's tracker: a closed world's records never move into the next one's sidecar. Tick thread.
-bool adopt_world() {
-    if (!g_client || !g_started || !tracker::memory_only()) return false;
+// save_folder: a server's save folder is asked as well (file work: not at every step), for when kiln.saves can't tell.
+bool adopt_world(bool save_folder = false) {
+    if (!g_started || !tracker::memory_only()) return false;
     std::string key, save;
-    if (!world_identity(key, save)) return false;
+    if (!(save_folder ? world_identity(key, save) : saves_world_guid(key, save))) return false;
     const std::filesystem::path file = sidecar_of(key);
     tracker::adopt(file, key, save);
     g_session_start = now_s();
@@ -381,16 +382,18 @@ bool ensure_tracker() {
     if (!named) {
         key = "unknown-world";
         save = "";
-        // A client hosts one world after another, and one it can't name yet (or ever: an adventure) must not share a
-        // sidecar with them: nothing is read or written until it is named (adopt_world).
+        // Worlds without a name must not share a sidecar: nothing is read or written until this one is named
+        // (adopt_world). A client hosts one world after another, and an adventure is never named. A server's is brand-new
+        // (a world with a save has its name from the save folder), so the unknown-world.json that Kiln kept for it up to
+        // 1.0.5-beta.2 can only hold another world's records: it is left as it is.
         if (g_client)
             logi("kiln.spawn: the hosted world is not known yet; what is spawned is tracked in memory until it is (an "
                  "adventure, which the game never saves: for as long as it lasts)");
-        else  // expected for a new world: the key follows at its first save
-            logi("kiln.spawn: no world save found yet; tracking under '%s' (the key changes once the world is saved)",
-                 key.c_str());
+        else
+            logi("kiln.spawn: no world save found yet, so this is a new world; what is spawned is tracked in memory until "
+                 "the game has loaded it");
     }
-    const std::filesystem::path file = named || !g_client ? sidecar_of(key) : std::filesystem::path();
+    const std::filesystem::path file = named ? sidecar_of(key) : std::filesystem::path();
     tracker::open(file, key, save);
     if (g_closed || g_origin_session.load() != session) return false;
     g_session_start = now_s();
@@ -978,7 +981,7 @@ void pre_impl() {
              rows.size(), with_tmpl, game::entity_map_stats().c_str());
         part("the first entity scan");
     }
-    if (adopt_world()) part("opening the hosted world's sidecar");  // its name comes with the game's load
+    if (adopt_world(g_steps % 750 == 0)) part("opening the named world's sidecar");  // its name comes with the game's load
     if (g_steps == 250 || g_steps == 2500) {
         const double t0 = now_s();
         std::vector<EntityRow> rows;
@@ -1007,16 +1010,6 @@ void pre_impl() {
         g_world_running.store(true);
         g_run_pending.store(true);
         logw("kiln.spawn: no \"LoadEcsScene to Run\" line seen; assuming the world runs");
-    }
-    // a server's new world got its first save meanwhile? (a client: adopt_world)
-    if (!g_client && g_steps % 750 == 0 && tracker::world_key() == "unknown-world") {
-        std::string key, save;
-        if (world_identity(key, save)) {
-            const std::filesystem::path file = sidecar_of(key);
-            tracker::rekey(file, key, save);  // the file work is on the tracker's own thread (0.2.0-dev.29.17)
-            logi("kiln.spawn: world saved for the first time: sidecar is now %s", u8s(file).c_str());
-        }
-        part("the world's first save (sidecar key)");
     }
     if (t - g_last_refresh >= 5) {
         g_last_refresh = t;
@@ -1048,6 +1041,9 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
 // A game client hosts one world after another. When the game closes the server world the tracker is saved; the next
 // server world opens its own sidecar (by its world GUID) at its first step and re-finds its records from there.
 void drop_world(const char* why) {
+    // A server's world that kiln.saves could not name: its first save, the one at the stop too, is in the folder by now.
+    // (kiln.saves hears of the close first and has forgotten the name, so a client can't ask here.)
+    if (!g_client) guarded("the new world's sidecar", [] { return adopt_world(true), KILN_OK; });
     g_started = false;
     g_world_steps = 0;
     const bool unnamed = tracker::memory_only();
@@ -1327,7 +1323,7 @@ KilnResult KILN_CALL t_template_at(size_t index, KilnTemplateInfo* out) {
 
 // A mod may ask in its WorldLoadedEvent handler, before kiln.spawn's next Pre: the world's own records and key by then.
 void adopt_if_asked() {
-    if (g_client && !g_closed && on_tick()) guarded("the hosted world's sidecar", [] { return adopt_world(), KILN_OK; });
+    if (!g_closed && on_tick()) guarded("the named world's sidecar", [] { return adopt_world(), KILN_OK; });
 }
 
 size_t KILN_CALL t_tracked_count() {

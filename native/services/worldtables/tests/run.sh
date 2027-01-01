@@ -36,3 +36,6 @@ KILN_OUT="$KILN_OUT" bash "$here/pool_store_test.sh"
 # Paired selector taps, cache, preview, direct picks and cycling on real typed events.
 "${cxx[@]}" -D__fastcall= -I"$here/../../../core/abi" -pthread "$here/test_pool_hooks.cpp" -o "$out/test_pool_hooks"
 "$out/test_pool_hooks"
+# The build menu's Last Used and Favorites orders at their 64 places (kiln#538), on typed events and a copy of the game's list code.
+"${cxx[@]}" -D__fastcall= -I"$here/../../../core/abi" "$here/test_material_orders.cpp" -o "$out/test_material_orders"
+"$out/test_material_orders"

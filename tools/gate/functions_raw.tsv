@@ -163,4 +163,5 @@ native/services/world/relevance_range.cpp	fn_cast 2, raw_hook 1
 native/services/world/teleport.cpp	symbol_lookup 1
 native/services/world/wait.cpp	symbol_lookup 1
 native/services/world/wraps.cpp	fn_cast 1
+native/services/worldtables/material_orders.cpp	symbol_lookup 2
 native/services/worldtables/pool_room.cpp	symbol_lookup 1

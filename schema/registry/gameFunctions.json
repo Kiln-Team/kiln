@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -36758,6 +36758,40 @@
         }
       ],
       "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.materialOrderInsert",
+      "displayName": "Ui: Material Order Insert",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/MaterialOrderInsert",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "cancel"
+      ],
+      "capability": "ui.material_orders",
+      "doc": "Puts an item id into one of the build menu's Last Used or Favorites orders (native/services/worldtables/material_orders.h).",
+      "params": [
+        {
+          "name": "list",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "index",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "item",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "BaseDynamicArray<ItemId, 64> without an allocator: a 65th id stops the game (kiln#538). Called only from ui/MaterialOrderUse and ui/MaterialFavoriteToggle; caller() tells which. Neither reads the result."
     },
     {
       "id": "items.collectAddPages",

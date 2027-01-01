@@ -109,9 +109,9 @@
     }
   },
   "declared": {
-    "symbols": 4307,
+    "symbols": 4314,
     "constants": 3857,
-    "features": 724
+    "features": 725
   },
   "features": {
     "abilities.attributes": true,
@@ -719,6 +719,7 @@
     "ui.item_viewer_popup": true,
     "ui.language": true,
     "ui.main_menu": true,
+    "ui.material_orders": true,
     "ui.menu_footer": true,
     "ui.menu_page": true,
     "ui.menu_page_sound": true,
@@ -3119,6 +3120,11 @@
     "ui/MarkerLayerResize": "0xda42f0",
     "ui/MaterialCatalog": "0xc45e30",
     "ui/MaterialCatalog.HintBarCall": "0xc46a1e",
+    "ui/MaterialFavoriteInsertReturn": "0x412f54",
+    "ui/MaterialFavoriteToggle": "0x412ec0",
+    "ui/MaterialOrderInsert": "0x412570",
+    "ui/MaterialOrderUse": "0x4124a0",
+    "ui/MaterialUsedInsertReturn": "0x412542",
     "ui/MenuButton": "0xb84cc0",
     "ui/MenuEntryMake": "0xb2b010",
     "ui/MenuWindow": "0xd63c70",
@@ -13237,6 +13243,24 @@
       },
       "features": {
         "markers.game_identity": "static"
+      }
+    },
+    "material-orders": {
+      "level": "static",
+      "date": "2027-01-01",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@ui/MaterialOrderInsert.full": "static",
+        "@ui/MaterialOrderInsert.head": "static",
+        "ui/MaterialFavoriteInsertReturn": "static",
+        "ui/MaterialFavoriteToggle": "static",
+        "ui/MaterialOrderInsert": "static",
+        "ui/MaterialOrderUse": "static",
+        "ui/MaterialUsedInsertReturn": "static"
+      },
+      "constants": {},
+      "features": {
+        "ui.material_orders": "static"
       }
     },
     "material-places": {

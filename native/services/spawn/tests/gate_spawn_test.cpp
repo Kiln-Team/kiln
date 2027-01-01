@@ -928,8 +928,8 @@ void test_hosted_worlds() {
         steps(2);
     };
     const auto leave = [&] {
+        g_saves_world = 0;  // kiln.saves hears of the close first and forgets the name
         world_event(KILN_WORLD_STOPPING);
-        g_saves_world = 0;
         g_reloaded.clear();  // the world's entities go with it
         tracker::flush(5000);
     };
@@ -1080,16 +1080,72 @@ void test_hosted_worlds() {
     leave();
     check(text(sidecar(8).string() + ".broken") == broken && has(sidecar(8), "early8"), "a broken sidecar is kept aside, not lost");
 
-    // a dedicated server, whose new world has no file yet: as before
+    // A dedicated server's brand-new world, beside the unknown-world.json that an earlier Kiln left: a new server that was
+    // stopped before step 750 kept its records there, and the next new world took them over.
     g_client = false;
-    std::filesystem::remove(shared);
-    open(0);
+    const auto open_new = [&] {
+        while (g_steps % 750 != 1) steps(1);  // no world runs: the save folder is not asked in the steps that follow
+        open(0);
+    };
+    open_new();
+    check(tracker::count() == 0, "a server's brand-new world takes over no other world's records");
     spawn("dedicated");
-    check(has(shared, "dedicated"), "a server's new world is tracked in unknown-world.json until its first save");
+    check(world_key() == "unknown-world", "it has no name before the game has loaded it");
     g_saves_world = 5;
-    steps(751);
-    check(has(sidecar(5), "dedicated") && !std::filesystem::exists(shared), "then the sidecar takes the world's name");
+    check(world_key() == guid_of(5).text(), "a mod that asks at its load gets its own key");
+    steps(1);
+    check(has(sidecar(5), "dedicated") && !has(sidecar(5), "foreign"), "its sidecar is its own from the load on, without the other's records");
+    spawn("dedicated2");
+    steps(20);
     leave();
+    open(5);
+    check(tags() == Tags{"dedicated", "dedicated2"}, "stopped shortly after its first load, it has its records at the next start");
+    leave();
+    check(text(shared) == shared_before, "the file an earlier Kiln left is neither read nor written");
+
+    // kiln.saves can't name it (a game update, say): the save folder can, at the latest at the stop, after the last save
+    const auto saves = std::filesystem::path(g_data_dir) / "savegame";
+    const auto write_save = [&](uint32_t n) {
+        std::filesystem::create_directories(saves);
+        std::string head("SV2C\0\0\0\0\0\0\0\0", 12);
+        head.append(reinterpret_cast<const char*>(guid_of(n).b), 16);
+        head.append(8, '\0');
+        std::ofstream(saves / "world0.ksd", std::ios::binary) << head;
+    };
+    open_new();
+    spawn("folder");
+    steps(20);
+    write_save(6);
+    leave();
+    check(has(sidecar(6), "folder"), "a new world that only its save can name has its records at the stop");
+    open(0);
+    check(world_key() == guid_of(6).text() && tags() == Tags{"folder"}, "and at the next start");
+    leave();
+    std::filesystem::remove_all(saves);
+    open_new();
+    spawn("autosaved");
+    write_save(10);
+    steps(751);
+    check(has(sidecar(10), "autosaved"), "a running server asks its save folder now and then");
+    leave();
+
+    // a world that has records, but whose save could not be read at the start: the late name adds, it replaces nothing
+    std::filesystem::remove_all(saves);
+    write_sidecar(sidecar(9), "own9");
+    open_new();
+    spawn("meanwhile");
+    g_saves_world = 9;
+    steps(751);
+    leave();
+    check(has(sidecar(9), "own9") && has(sidecar(9), "meanwhile"), "a server's world named late keeps the records it had");
+
+    // never loaded, never saved: there is no world these records could belong to
+    const auto files = [&] { return std::distance(std::filesystem::directory_iterator(dir), std::filesystem::directory_iterator{}); };
+    const auto before = files();
+    open_new();
+    spawn("nowhere");
+    leave();
+    check(files() == before && text(shared) == shared_before, "a server's world that was never named writes nothing");
 }
 
 }  // namespace gst
