@@ -11,7 +11,7 @@ set(KILN_SF_SRC "${KILN_ROOT}/native/plugins/shroudforge/src")
 set(KILN_TP "${KILN_ROOT}/native/third_party")
 
 add_executable(kiln-prepass main.cpp kiln-prepass.rc)
-target_include_directories(kiln-prepass PRIVATE "${KILN_SF_SRC}" "${KILN_TP}")
+target_include_directories(kiln-prepass PRIVATE "${KILN_SF_SRC}" "${KILN_TP}" "${KILN_ROOT}/native/core/src")
 if(MSVC)
     target_compile_options(kiln-prepass PRIVATE
         /O2 /W4 /EHsc

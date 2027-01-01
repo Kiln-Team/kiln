@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "../../core/src/gate_schema.g.h"
+#include "../../core/src/long_paths.h"
 #include "../../core/src/services/client_gate.h"
 #include "../assets/kiln_assets_internal.h"
 #include "cook/surfacecook.h"
@@ -257,8 +258,20 @@ void KILN_CALL write_tables(const KilnWorldTablesApi* wt, void*) {
         WriteOptions opt;
         opt.load = [](const std::string& dir, const std::string& rel, kvb::RawImage* img, std::string* why) {
             Bytes png;
-            if (!read_file(to_path(dir) / to_path(rel), &png)) {
-                *why = kvb::kNotInMod;
+            const fs::path p = to_path(dir) / to_path(rel);
+            if (!read_file(p, &png)) {
+                std::error_code aec;
+                const size_t full_len = p.is_absolute() ? p.native().size() : fs::absolute(p, aec).native().size();
+                DWORD win_err = 0;
+                if (full_len >= KILN_WIN32_MAX_PATH && GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES)
+                    win_err = GetLastError();
+                if (kiln_long_path_read_failed(full_len, win_err)) {
+                    char buf[256];
+                    kiln_format_long_path_error(full_len, buf, sizeof buf);
+                    *why = buf;
+                } else {
+                    *why = kvb::kNotInMod;
+                }
                 return false;
             }
             return kvb::decode_png(png, kvb::kMaxTextureFormatSide, img, why);

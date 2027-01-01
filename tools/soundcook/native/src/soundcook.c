@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "audio.h"
+#include "long_paths.h"
 #include "qoa_frameless.h"
 
 #define OUTSIDE_SPEEX 1
@@ -525,6 +526,7 @@ static int run(int argc, char** argv) {
 /* main's own arguments come in the PC's old code page, where a folder's or a user's name loses letters: Windows' own,
  * as UTF-8 */
 int wmain(int argc, wchar_t** wide) {
+    (void)kiln_enable_long_paths(NULL);
     char** argv = (char**)calloc((size_t)argc + 1, sizeof *argv);
     if (!argv) return die("out of memory");
     for (int i = 0; i < argc; i++) {

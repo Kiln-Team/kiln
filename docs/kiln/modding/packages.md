@@ -52,6 +52,7 @@ file over 2 GB. The host sets no package size limit. Older hosts need packages s
 (about 2 GB). Check the limits of your distribution service separately.
 
 Kiln keeps the package and unpacks it into `kiln/data/<id>/.kiln-content/<sha256>/` in the active data folder.
+On Windows 10 (1703) and 11, Kiln enables long-path support for the game process and its native tools so files inside this cache can be opened past Windows' 260-character limit; on older Windows builds, a shorter game folder may still be needed.
 Allow room for both. During an update, keep room for the old files until the new version loads. At startup,
 the game or server checks only the space needed to unpack one copy, including one allocation unit per file.
 For 10 GiB of expanded files, allow 10 GiB free plus that rounding, in addition to what is already installed.
