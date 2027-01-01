@@ -2634,7 +2634,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-cli"
-version = "1.0.4-dev"
+version = "1.1.1-dev"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2656,7 +2656,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-launcher"
-version = "1.0.4-dev"
+version = "1.1.1-dev"
 dependencies = [
  "embed-resource",
  "kiln-launcher-lib",
@@ -2675,7 +2675,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-launcher-lib"
-version = "1.0.4-dev"
+version = "1.1.1-dev"
 dependencies = [
  "arboard",
  "bytes",
@@ -2706,7 +2706,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-launcher-runtime"
-version = "1.0.4-dev"
+version = "1.1.1-dev"
 dependencies = [
  "embed-resource",
  "kiln-launcher-lib",
@@ -2718,7 +2718,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-launcher-update"
-version = "1.0.4-dev"
+version = "1.1.1-dev"
 dependencies = [
  "embed-resource",
  "kiln-launcher-lib",
@@ -2732,7 +2732,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-manage"
-version = "1.0.4-dev"
+version = "1.1.1-dev"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -2780,7 +2780,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-mod-updates"
-version = "1.0.4-dev"
+version = "1.1.1-dev"
 dependencies = [
  "base64 0.23.1",
  "kiln-manage",
@@ -2794,7 +2794,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-runtime-fetch"
-version = "1.0.4-dev"
+version = "1.1.1-dev"
 dependencies = [
  "kiln-manage",
  "kiln-stamp",
@@ -2807,11 +2807,11 @@ dependencies = [
 
 [[package]]
 name = "kiln-stamp"
-version = "1.0.4-dev"
+version = "1.1.1-dev"
 
 [[package]]
 name = "kilnctl"
-version = "1.0.4-dev"
+version = "1.1.1-dev"
 dependencies = [
  "anyhow",
  "clap",

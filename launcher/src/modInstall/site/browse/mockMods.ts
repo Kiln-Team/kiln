@@ -1,12 +1,17 @@
 // The mock's mods and packs: as varied as a real catalog. Long names, no picture, German and Chinese, Adult, betas only, a
 // library, mods for other loaders, one nobody has updated for a year.
 import type { ModKind } from "../../../api/commands";
+import type { FileCase } from "../installMock";
 
 export interface MockMod {
   slug: string; title: string; by: string; team?: boolean; summary: string; cats: string[]; kinds?: string[]; sides?: ("client" | "server")[];
   dl: number; up: number; days: number; version: string; more?: string[]; adult?: boolean; beta?: boolean; bare?: "cover" | "icon" | "both"; api?: string; lang?: string;
   /** Its mod in the Library, where the launcher's mock has one. */
   mod?: { kind: ModKind; id: string }; needs?: string[]; body?: string; pictures?: number;
+  /** The mod it is an add-on for, by slug. */
+  addonOf?: string;
+  /** Its optional files, and those Kiln does not install. */
+  files?: FileCase[]; byHand?: { name: string; title?: string; about?: string; size: number }[];
 }
 const both: ("client" | "server")[] = ["client", "server"];
 export const MODS: MockMod[] = [
@@ -34,10 +39,19 @@ export const MODS: MockMod[] = [
   { slug: "vein-mining", title: "XHL Vein Mining", by: "Xhl", summary: "Hold a key and the whole vein comes loose.", cats: ["qol"], kinds: ["xhl"], sides: both, dl: 45900, up: 1120, days: 90, version: "0.6.0", mod: { kind: "xhl" as ModKind, id: "xhl-vein-mining" } },
   { slug: "beastmaster", title: "Beastmaster", by: "Reedwalker", summary: "Ride what you can tame. Saddles for boars, wolves and one very patient beetle.", cats: ["companions"], kinds: ["emf"], sides: both, dl: 23410, up: 1377, days: 33, version: "0.3.3", mod: { kind: "emf" as ModKind, id: "beastmaster" }, pictures: 2 },
   { slug: "lantern-glow", title: "Lantern Glow", by: "Emberwright", summary: "Softer light and longer shadows for every lantern, torch and candle.", cats: ["world", "building"], sides: ["client"], dl: 20110, up: 1042, days: 13, version: "1.2.0", more: ["1.1.0"], pictures: 3 },
-  { slug: "cozy-camp", title: "Cozy Camp", by: "Hearthling", summary: "Cushions, rugs, kettles and a cat that ignores you.", cats: ["building"], sides: both, dl: 38800, up: 2760, days: 10, version: "2.0.0", more: ["1.9.0", "1.8.0"], pictures: 4 },
+  { slug: "cozy-camp", title: "Cozy Camp", by: "Hearthling", summary: "Cushions, rugs, kettles and a cat that ignores you.", cats: ["building"], sides: both, dl: 38800, up: 2760, days: 10, version: "2.0.0", more: ["1.9.0", "1.8.0"], pictures: 4,
+    // (one of each kind: plain, one that needs another, one that brings a mod along, in the place of a copy, for another Kiln)
+    files: [
+      { id: "cats", title: "More cats", about: "Three more, and none of them listens.", size: 8_400_000, mods: ["kiln/cozy-camp-cats"] },
+      { id: "baskets", title: "Cat baskets", about: "A bed for each of them.", size: 2_100_000, mods: ["kiln/cozy-camp-baskets"], needs: ["cats"] },
+      { id: "lanterns", title: "Paper lanterns", size: 3_600_000, mods: ["kiln/cozy-camp-lanterns", "kiln/cozy-camp-strings"], also: [{ name: "Lantern Glow", version: "1.2.0", neededBy: "Paper lanterns" }] },
+      { id: "kettle", title: "Singing kettle", about: "Whistles when the tea is ready.", size: 900_000, mods: ["kiln/cozy-camp-kettle"], instead: [{ name: "Singing kettle", version: "1.1.0", from: "file" }] },
+      { id: "globes", title: "Snow globes", size: 5_200_000, mods: ["kiln/cozy-camp-globes"], cannot: { row: "needs-kiln" } },
+    ],
+    byHand: [{ name: "cozy-camp-patterns.pdf", title: "Rug patterns", about: "To draw your own.", size: 1_800_000 }] },
   { slug: "map-pins", title: "Map Pins", by: "Cartographer", summary: "Notes, colours and icons for the map, shared with your group if you like.", cats: ["ui", "qol"], sides: both, dl: 60200, up: 2011, days: 19, version: "1.6.0", more: ["1.5.0"] },
   { slug: "hardcore-hunger", title: "Hardcore Hunger", by: "Cinderhawk", summary: "Food spoils, thirst is real and soup is a strategy.", cats: ["world"], sides: both, dl: 7320, up: 301, days: 52, version: "0.3.0", bare: "cover" },
-  { slug: "deep-winter", title: "Deep Winter", by: "Wren", summary: "Snow that settles on roofs, frozen lakes and breath you can see.", cats: ["world"], sides: both, dl: 16600, up: 1290, days: 22, version: "1.0.0", pictures: 3 },
+  { slug: "deep-winter", title: "Deep Winter", by: "Wren", summary: "Snow that settles on roofs, frozen lakes and breath you can see.", cats: ["world"], sides: both, dl: 16600, up: 1290, days: 22, version: "1.0.0", pictures: 3, addonOf: "weather-plus" },
   { slug: "archers-focus", title: "Archer's Focus", by: "Fletcher & Daughters", summary: "Hold your breath, steady your aim, lose your arrows more slowly.", cats: ["combat"], sides: both, dl: 11020, up: 633, days: 27, version: "1.3.0" },
   { slug: "better-blueprints", title: "Better Blueprints", by: "Mortar", summary: "Copy a wall, turn it, mirror it, paste it. Undo when it was a bad idea.", cats: ["building"], sides: ["client"], dl: 49300, up: 3105, days: 3, version: "2.4.1", more: ["2.4.0", "2.3.0"], pictures: 3 },
   { slug: "free-cam", title: "Free Cam", by: "Framesmith", summary: "Fly the camera for screenshots.", cats: ["ui"], kinds: ["native"], sides: ["client"], dl: 33010, up: 990, days: 70, version: "1.1.0", mod: { kind: "native", id: "free-cam" }, bare: "both" },
@@ -45,7 +59,7 @@ export const MODS: MockMod[] = [
   { slug: "pferdestall", title: "Pferdestall", by: "Waldschrat", summary: "Boxen, Heuraufen und Sattelhalter für alle, deren Pferde es besser haben sollen als sie selbst.", cats: ["building"], sides: both, dl: 3010, up: 188, days: 36, version: "0.9.0", lang: "de" },
   { slug: "xiao-di-tu", title: "小地图", by: "行者", summary: "右上角的小地图，可缩放，可标记，不遮挡战斗。", cats: ["ui"], sides: ["client"], dl: 21980, up: 1105, days: 15, version: "1.8.2", lang: "zh", bare: "cover" },
   { slug: "photo-frames", title: "Photo Frames", by: "Shutterbug", summary: "Hang your own pictures on your own walls.", cats: ["building"], sides: both, dl: 6120, up: 512, days: 40, version: "1.0.0", api: "1.2.0" },
-  { slug: "whispering-shroud", title: "Whispering Shroud", by: "Vex", summary: "The fog talks. Mostly it lies.", cats: ["world"], sides: ["client"], dl: 9410, up: 844, days: 4, version: "0.1.0-beta.2", beta: true, pictures: 1 },
+  { slug: "whispering-shroud", title: "Whispering Shroud", by: "Vex", summary: "The fog talks. Mostly it lies.", cats: ["world"], sides: ["client"], dl: 9410, up: 844, days: 4, version: "0.1.0-beta.2", beta: true, pictures: 1, addonOf: "weather-plus" },
   { slug: "storage-terminal", title: "Storage Terminal", by: "Frostdev", team: true, summary: "One screen for every chest in your base, with search, sorting and a button for “put it all away”.", cats: ["qol", "building"], sides: both, dl: 57800, up: 2990, days: 8, version: "0.5.2", more: ["0.5.0"], pictures: 3 },
   { slug: "old-roads", title: "Old Roads", by: "Milestone", summary: "Roads that remember where people walked.", cats: ["world"], sides: ["server"], dl: 2210, up: 97, days: 410, version: "0.2.0" },
   { slug: "a", title: "A", by: "B", summary: "C", cats: [], dl: 3, up: 0, days: 0, version: "0.0.1", bare: "both" },

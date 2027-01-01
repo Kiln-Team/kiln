@@ -71,6 +71,14 @@
     "removeSameNameMany": {
       "one": "Eine weitere Mod mit demselben Namen nutzt eine andere Engine und bleibt in deiner Liste: {others}. Nur die aufgeführten Mods werden entfernt.",
       "other": "Weitere Mods mit demselben Namen nutzen eine andere Engine und bleiben in deiner Liste: {others}. Nur die aufgeführten Mods werden entfernt."
+    },
+    "removeNeeded": {
+      "one": "{mods} braucht {target} und läuft ohne diese Mod nicht.",
+      "other": "{mods} brauchen {target} und laufen ohne diese Mod nicht."
+    },
+    "removeNeededMany": {
+      "one": "{mods} braucht einige dieser Mods und läuft ohne sie nicht.",
+      "other": "{mods} brauchen einige dieser Mods und laufen ohne sie nicht."
     }
   },
   "updates": {
@@ -3398,8 +3406,8 @@
       "control": "Steuerport"
     },
     "overview": {
-      "cookingMod": "Mod {number} von {total} wird vorbereitet · {time} vergangen · {name}",
-      "cookWarning": "Einige Mods konnten nicht vorbereitet werden",
+      "cookingMod": "Mod {number} von {total} wird aufbereitet · {time} vergangen · {name}",
+      "cookWarning": "Einige Mods konnten nicht aufbereitet werden",
       "cookAdvice": "Der Server verwendet die vorhandenen Dateien. Behebe das Problem und aktualisiere die Mod oder führe bei gestopptem Server kiln cook <mod> --game <server> --force aus.",
       "fileBridge": "Dateibrücke",
       "sshTunnel": "SSH-Tunnel",
@@ -3440,7 +3448,7 @@
       "stage": {
         "stopping": "Stoppen",
         "preparing": "Vorbereiten",
-        "cooking": "Mods vorbereiten",
+        "cooking": "Mods aufbereiten",
         "wine": "Wine",
         "process": "Serverprozess",
         "world": "Welt laden",
@@ -7034,9 +7042,9 @@
       "cookedDetail": "Ihre Modelle, Animationen und Sounds sind für dieses Spiel erstellt.",
       "oneNotCooked": "{name} wurde nicht aufbereitet",
       "manyNotCooked": "{count} Mods wurden nicht aufbereitet",
-      "failedRestOthers.one": "{count} andere Mod wurde aufbereitet. Das Spiel startet trotzdem, und eine Mod, die nicht aufbereitet werden konnte, läuft mit den Dateien weiter, die sie hat: denen ihrer letzten Aufbereitung, oder keinen, wenn sie hier nie aufbereitet wurde. \"Neu aufbereiten\" im Menü der Mod versucht es erneut.",
-      "failedRestOthers.other": "{count} andere Mods wurden aufbereitet. Das Spiel startet trotzdem, und eine Mod, die nicht aufbereitet werden konnte, läuft mit den Dateien weiter, die sie hat: denen ihrer letzten Aufbereitung, oder keinen, wenn sie hier nie aufbereitet wurde. \"Neu aufbereiten\" im Menü der Mod versucht es erneut.",
-      "failedRest": "Das Spiel startet trotzdem, und eine Mod, die nicht aufbereitet werden konnte, läuft mit den Dateien weiter, die sie hat: denen ihrer letzten Aufbereitung, oder keinen, wenn sie hier nie aufbereitet wurde. \"Neu aufbereiten\" im Menü der Mod versucht es erneut.",
+      "failedRestOthers.one": "{count} andere Mod wurde aufbereitet. Beim Aufbereiten passt Kiln die Dateien einer Mod an diese Spielversion an. Das Spiel startet trotzdem, und eine Mod, die nicht aufbereitet werden konnte, läuft mit den Dateien weiter, die sie hat: denen vom letzten Mal, oder keinen, wenn sie hier nie aufbereitet wurde. „Neu aufbereiten“ steht auch im Menü der Mod.",
+      "failedRestOthers.other": "{count} andere Mods wurden aufbereitet. Beim Aufbereiten passt Kiln die Dateien einer Mod an diese Spielversion an. Das Spiel startet trotzdem, und eine Mod, die nicht aufbereitet werden konnte, läuft mit den Dateien weiter, die sie hat: denen vom letzten Mal, oder keinen, wenn sie hier nie aufbereitet wurde. „Neu aufbereiten“ steht auch im Menü der Mod.",
+      "failedRest": "Beim Aufbereiten passt Kiln die Dateien einer Mod an diese Spielversion an. Das Spiel startet trotzdem, und eine Mod, die nicht aufbereitet werden konnte, läuft mit den Dateien weiter, die sie hat: denen vom letzten Mal, oder keinen, wenn sie hier nie aufbereitet wurde. „Neu aufbereiten“ steht auch im Menü der Mod.",
       "cookingOne": "{name} wird aufbereitet",
       "cookingMany": "{count} Mods werden aufbereitet",
       "cookingDetail": "Ihre Modelle, Animationen und Sounds werden aus deinem Spiel erstellt, dann startet das Spiel.",
@@ -7044,7 +7052,7 @@
       "notCookedTitle": "Mods wurden nicht aufbereitet",
       "startsAnyway": "{error} Das Spiel startet trotzdem.",
       "currentTitle": "{name} ist schon aufbereitet",
-      "currentDetail": "Die Dateien wurden für dieses Spiel und diese Version des Mods erstellt, es gibt also nichts aufzubereiten.",
+      "currentDetail": "Die Dateien wurden für dieses Spiel und diese Version der Mod erstellt, es gibt also nichts aufzubereiten.",
       "cookAnyway": "Trotzdem aufbereiten",
       "bootDataNotMade": "Spieldaten für OnBoot-Mods wurden nicht erstellt",
       "taskMulti": "{active} Mods werden aufbereitet ({done} von {total} fertig)",
@@ -9759,6 +9767,8 @@
         "undrawable": "Dieses Aussehen kann noch nicht in 3D gezeigt werden.",
         "loadFailed": "Die 3D-Ansicht konnte nicht starten.",
         "modPart": "Einige Mod-Aussehen können noch nicht in 3D gezeigt werden; stattdessen steht das Aussehen des Spiels.",
+        "modTooLarge": "Einige Modelle oder Texturen aus {mods} sind für die 3D-Vorschau zu groß.",
+        "modPartTooLarge": "Ein Mod-Modell ist für die 3D-Vorschau zu groß; stattdessen steht das Aussehen des Spiels.",
         "restoring": "Die 3D-Ansicht wird wiederhergestellt…",
         "noStatus": "Der Launcher konnte die Dateien des 3D-Charakters nicht prüfen.",
         "actions": {
@@ -10855,7 +10865,7 @@
       },
       "mod-cook": {
         "title": "Kiln konnte Mod-Dateien nicht aufbereiten",
-        "text": "Bei {mods} können Modelle, Animationen oder Sounds fehlen oder veraltet sein. Öffne unter „Mods“ das Menü der Mod und wähle „Neu aufbereiten“. Beim Spielen versucht Kiln es automatisch erneut."
+        "text": "Bei {mods} können Modelle, Animationen oder Sounds fehlen oder veraltet sein. Wähle „Neu aufbereiten“ hier oder unter „Mods“ im Menü der Mod. Beim Spielen versucht Kiln es automatisch erneut."
       },
       "game-data": {
         "title": "Das Spiel braucht vielleicht eine saubere Kopie seiner Daten",
@@ -11008,7 +11018,7 @@
       },
       "effect-textures": {
         "title": "Effekte unsichtbar: kein Platz für ihre Texturen",
-        "text": "Das Spiel hält die Texturen aller Effekte in einem einzigen Block Grafikspeicher, und nicht alle haben hineingepasst. Manche Effekte, vom Spiel oder von einem Mod, bleiben unsichtbar.",
+        "text": "Es waren mehr Effekte gleichzeitig zu sehen, als in deinen Grafikspeicher passen. Manche, vom Spiel oder von einer Mod, blieben in dem Moment unsichtbar.",
         "texture": "Als erste fehlte: {texture}.",
         "mods": "Mods mit den meisten Effekttexturen: {mods}."
       },
@@ -11105,7 +11115,7 @@
       "creature-room": "Was jeder Mod belegt, sieht ein Admin, wenn er /kiln.templates in den Chat eingibt.\nFehlen Kreaturen eines Mods oder reagieren sie nicht, aktualisiere Kiln und deine Mods und starte neu. Bleibt es so, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "model-room": "Beende das Spiel und starte es neu: Der Block ist dann wieder leer.\nEs kann helfen, weniger verschiedene Reittiere, Kreaturen und Bauteile gleichzeitig um dich zu haben.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Modelle.\nFehlen weiter Modelle, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "program-room": "Steht in kiln/config/content.json \"expandedRoom\": false, ändere es auf true.\nAktualisiere Kiln und deine Mods und starte das Spiel neu.\nWirken Zauber oder Buffs dann immer noch nicht, sende einen Supportbericht aus Kiln, damit wir den Grund sehen.",
-      "effect-textures": "Beende das Spiel und starte es neu. Was keinen Platz hatte, wird neu geladen.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Texturen.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
+      "effect-textures": "Du musst nichts tun: Ein Effekt, der gefehlt hat, kann beim nächsten Abspielen wieder erscheinen.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Texturen.\nBleiben Effekte unsichtbar, starte das Spiel neu. Hilft das nicht, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "effect-data": "Beende das Spiel und starte es neu.\nAktualisiere Kiln und deine Mods.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "missing-content": {
         "copied": "Schließe das Spiel oder stoppe den Server. Spiele vorher nicht in dieser Welt weiter: Die Kopie enthält nichts von dem, was danach passiert.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nStelle auf der Seite Spielstände (bei einem Server: auf seiner Seite Sicherungen) die Kopie mit der Bezeichnung „Sicherheitskopie für Mod-Inhalte“ wieder her. Sie ersetzt nur diese Welt.\nStarte wieder über Kiln.",
@@ -11369,6 +11379,7 @@
       "gone": "Das lässt sich nicht rückgängig machen.",
       "profileMods": "Seine Mod-Liste verschwindet; die Mods bleiben in der Bibliothek.",
       "usedBy": "Verwendet von: {users}",
+      "neededBy": "Benötigt von: {mods}",
       "settings": "Auch ihre Einstellungen gehen (eine Kopie bleibt in den Sicherungen des Launchers).",
       "packProfile": "Das Profil des Packs und seine eigenen Dateien verschwinden; Mods, die andere Profile nutzen, bleiben in der Bibliothek.",
       "serverMods": "Entfernt: {names}",
@@ -11852,7 +11863,7 @@
       "oldData": "Daten von vorher verwenden",
       "alsoFor": "Das ändert sie auch für {profiles}.",
       "noCopy": "Von den Daten von vorher gibt es keine Kopie, die jetzigen bleiben also.",
-      "leaves": "Wieder entfernt, weil durch das Update dazugekommen: {names}"
+      "leaves": "Wieder entfernt: {names}"
     },
     "history": {
       "open": "Was sich geändert hat",

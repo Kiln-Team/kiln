@@ -57,6 +57,8 @@ for key, symbol in stages['symbols'].items():
         else:
             fixture.append(0 if token == '??' else int(token, 16))
     fixture += bytes(16)
+call = fields['render/PostUpscale']
+struct.pack_into('<i', fixture, call, starts['render/PostUpscale'] - call - 4)
 site = fields['stages/UsesOutput']
 struct.pack_into('<i', fixture, site, starts['@stages/Predicate'] - site - 4)
 
@@ -81,3 +83,16 @@ for pos in (fields['stages/view.features'], starts['@stages/Visibility'], starts
     assert not feature_word(changed) and output(changed)
 assert not feature_word(fixture + fixture)
 print('camera cut: both feature word offsets must agree, independently of frame output')
+
+# The finished picture: one function with one caller, a description that begins with the target, and two reads that agree
+# on where its encoding is. Its loss takes nothing else along.
+def finished(data):
+    return Resolver(Image(data), copy.deepcopy(stages)).run()[2]['render.finished_frame']
+
+assert finished(fixture) and not finished(fixture + fixture)
+for pos in (call, starts['@stages/FinishedCall'] + 5, starts['@stages/FinishedTarget'] + 3,
+            starts['@stages/FinishedEncoding'], starts['@stages/FinishedEncodingAgain'], fields['stages/finished.encoding']):
+    changed = fixture.copy()
+    changed[pos] ^= 1
+    assert not finished(changed) and output(changed), pos
+print('finished picture: a changed caller, target or encoding turns it off alone')

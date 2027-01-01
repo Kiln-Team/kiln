@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -33197,6 +33197,40 @@
         }
       ],
       "returns": "opaquePtr"
+    },
+    {
+      "id": "render.postUpscale",
+      "displayName": "Finished Picture Pass",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/PostUpscale",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after",
+        "override"
+      ],
+      "doc": "Records the last step on the world's picture: glow, colour table, tone curve and encoding, then FXAA and sharpening. What follows it is the game's UI. Has one caller.",
+      "params": [
+        {
+          "name": "scope",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "object",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "description",
+          "type": "opaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void"
     },
     {
       "id": "render.veinProcess",

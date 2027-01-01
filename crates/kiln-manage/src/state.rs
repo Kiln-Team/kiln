@@ -792,7 +792,7 @@ pub fn lock_game(game_dir: &Path, wait: std::time::Duration, canceled: &dyn Fn()
     crate::engine_mods::refuse_symlink_path(game_dir, &file)?;
     // a background cook of this game stops for whoever comes here, however long `wait` is (crate::give_way)
     let asked = crate::give_way::ask(game_dir);
-    let mut held = lock_file_mode(&file, wait, canceled, "Kiln is cooking this game's mods, changing its runtime, or starting the game: wait until that is done (the task list shows it), then try again.", false, Some(game_dir))?;
+    let mut held = lock_file_mode(&file, wait, canceled, "Kiln is preparing this game's mods, changing its runtime, or starting the game: wait until that is done (the task list shows it), then try again.", false, Some(game_dir))?;
     held._asked = Some(asked);
     Ok(Some(held))
 }

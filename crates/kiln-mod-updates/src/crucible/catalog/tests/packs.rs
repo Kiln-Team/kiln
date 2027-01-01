@@ -87,15 +87,15 @@ fn pack_of(w: &World, name: &str, mods: Vec<Value>) -> PathBuf {
 }
 
 /// A player's data folder (nothing of the maker's or of the world's in it).
-fn player(w: &World, name: &str) -> DataDirs {
+pub(super) fn player(w: &World, name: &str) -> DataDirs {
     DataDirs::at(w.b.dirs.root.parent().unwrap().join(format!("player-{name}")))
 }
 
-fn source(w: &World, dirs: &DataDirs) -> Rc<PackSource> {
+pub(super) fn source(w: &World, dirs: &DataDirs) -> Rc<PackSource> {
     PackSource::new(dirs, Fake { site: w.b.site.clone(), clock: w.b.clock.clone() })
 }
 
-fn install(s: &Rc<PackSource>, dirs: &DataDirs, file: &std::path::Path) -> crate::Result<pack::InstallResult> {
+pub(super) fn install(s: &Rc<PackSource>, dirs: &DataDirs, file: &std::path::Path) -> crate::Result<pack::InstallResult> {
     let req = InstallRequest { source: ModpackSource::Path { path: file.to_path_buf(), sha256: None }, consent: true, allow_http: false, name: None,
         optional: Default::default(), activate: None };
     linked::with_linked(Some(s.clone()), || pack::install(dirs, None, &req, &mut NoProgress))
@@ -459,7 +459,7 @@ fn linked_server_drop() {
 // ------------------------------------------------------------------------------------------- Pack Studio's side
 
 /// The site says whether packs may link.
-fn links_on(w: &World, on: bool) {
+pub(super) fn links_on(w: &World, on: bool) {
     let mut ix = super::json("index.json");
     if on {
         ix["features"].as_array_mut().unwrap().push("pack-links".into());
@@ -520,7 +520,7 @@ fn mod_of<'a>(st: &'a studio::Studio, id: &str) -> &'a studio::StudioMod {
     st.mods.iter().find(|m| m.id == id).unwrap()
 }
 
-fn with_site<T>(w: &World, dirs: &DataDirs, f: impl FnOnce() -> T) -> T {
+pub(super) fn with_site<T>(w: &World, dirs: &DataDirs, f: impl FnOnce() -> T) -> T {
     linked::with_linked(Some(source(w, dirs)), f)
 }
 
@@ -560,7 +560,7 @@ fn a_studio_pack_links_the_mods_whose_copy_is_a_version_of_the_site() {
     let built = studio::build(&maker, &st.dir, None, &mut NoProgress).unwrap();
     assert_eq!(built.index.format, 3);
     let asks = built.index.kiln.clone().unwrap();
-    assert_eq!(asks, format!(">={}-beta", pack::links_floor()));
+    assert_eq!(asks, format!(">={}-beta", pack::links_floor(false)));
     assert!(!pack::kiln_takes(&asks, "0.2.0-dev.33.26"));
     let names: Vec<String> = zip::ZipArchive::new(std::fs::File::open(&built.file).unwrap()).unwrap().file_names().filter_map(std::result::Result::ok).map(|n| n.into_owned()).collect();
     assert!(names.iter().any(|n| n.starts_with("mods/kiln/mine/")), "{names:?}");

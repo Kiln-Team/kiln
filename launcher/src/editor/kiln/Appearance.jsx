@@ -26,7 +26,7 @@ import { readOnly, useSession } from './session.js';
 import { COLOR_FIELDS, PROFILE_FIELDS, gameKnows, gameParts, lookCatalog, lookLabel, profileName, resolveProfileName, setLookBuild, styleName,
   swatch, viewOf, voiceBody, withPreset, hexId } from './looks.js';
 import { ID_FIELDS, clearLayer, decodeLook, layerEmpty, layerFields, layerParts, layerPlaces, overLook, profileSize, shapeOf, withPart, withPlace, withProfileSize, withShape } from '../shared/character-look.mjs';
-import { MIN_KILN, modGroups, pendingMods, pickModField, pickRace, placeGroups, presetLook, runtimeReads, showsModLooks, useModLooks } from './mod-looks.js';
+import { MIN_KILN, modGroups, pendingMods, pickModField, pickRace, placeGroups, presetLook, runtimeReads, showsModLooks, tooLargeMods, useModLooks } from './mod-looks.js';
 import { gameName } from './game-names.js';
 import { lookArt } from './look-art.js';
 import { lookDataUrl } from './look-parts.js';
@@ -551,6 +551,12 @@ function PendingLine({ mods, modInfo }) {
   return <p className="ke-add-line" role="note" data-testid="look-pending">{t('editor.look.pending', { mods: mods.map((m) => modInfo(m.id).name).join(', ') })}</p>;
 }
 
+/** One sentence naming enabled mods whose models or textures hit the preview's size limits. */
+function TooLargeLine({ mods, modInfo }) {
+  if (!mods.length) return null;
+  return <p className="ke-add-line warn" role="note" data-testid="look-too-large">{t('editor.look.preview.modTooLarge', { mods: mods.map((m) => modInfo(m.id).name).join(', ') })}</p>;
+}
+
 /** The enabled mods' races, colours, hairstyles and beards as tiles, grouped by mod with its name and icon. */
 function ModLookPicker({ groups, catalog, layer, mods, modInfo, scene, can, disabled, onRace, onField }) {
   return groups.map((g) => {
@@ -930,6 +936,7 @@ export default function Appearance({ model, setModel }) {
   // the Mod looks tab's groups (a mod with only body parts has them on the Body parts tab)
   const groups = modGroups(modLooks).filter(showsModLooks);
   const pending = pendingMods(modLooks);
+  const tooLarge = tooLargeMods(modLooks);
   const modParts = [...modLooks.items.values()].filter((it) => it.kind === 'part' && it.slot && it.enabled !== false && it.unlock !== 'Mods only');
   // a shape can hold only what this tab doesn't show (proportions, bones of mods' sets): the size is the game's then
   const sizeValue = shapeOf(layer?.shape) ? { height: layer.shape.Height ?? 1, ...(layer.shape.Width != null ? { width: layer.shape.Width } : {}) } : null;
@@ -949,6 +956,7 @@ export default function Appearance({ model, setModel }) {
       {places.length > 0 && old('places') ? <RuntimeLine need={MIN_KILN.places} none={!runtime} />
         : old('parts') && <RuntimeLine need={MIN_KILN.layer} none={!runtime} />}
       <PendingLine mods={pending} modInfo={modInfo} />
+      <TooLargeLine mods={tooLarge} modInfo={modInfo} />
       {worn > 0 && <div className="ke-mcs" data-testid="look-layer-parts">{partCards}{placeCards}</div>}
       <NotShown regions={model.lookRegions} modLooks={modLooks} />
       {/* an older Kiln has no places: none offered */}
@@ -964,6 +972,7 @@ export default function Appearance({ model, setModel }) {
       {model.lookLayerError && <p className="ke-note warn" role="note">{t('editor.look.layerUnreadable', { reason: model.lookLayerError })}</p>}
       {modsNeed && <RuntimeLine need={modsNeed} none={!runtime} />}
       <PendingLine mods={pending} modInfo={modInfo} />
+      <TooLargeLine mods={tooLarge} modInfo={modInfo} />
       {!layerEmpty(layer) && layerFields(layer).length + worn > 0 && <>
         <div className="ke-mcs" data-testid="look-layer-cards">{Object.keys(cards).map(fieldCard)}{partCards}{placeCards}</div>
         <Button size="s" disabled={!editable} data-deck-id="look-layer-clear" onClick={() => setLayer(clearLayer(layer, ['body', ...ID_FIELDS, 'parts', 'places']))}>

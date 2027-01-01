@@ -138,7 +138,7 @@ enum: Unknown, Kiln, Native, Plugin, Emf, Eml, ShroudForge, Set, Greeneye, Flame
 
 ## Mods — The mod list, per-mod state and inter-mod messages.
 - `static All { get; } -> IReadOnlyList<ModEntry>` — Every mod Kiln found, in load order (loaded first), then the ones that did not load.
-- `const ApiVersion = "1.0.0" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
+- `const ApiVersion = "1.1.1" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
 - `static BootState(string modId) -> BootModReport` `0.2.3` — A mod's part in this process's boot generation (Mod.OnBoot, chapter 08): its state, its committed definitions...
 - `static Current { get; } -> ModEntry?` — The mod whose code is running on this thread (null outside mod code).
 - `static FindKnown(string id, ModLoader? loader = null) -> KnownModInfo?` `1.0.0` — Finds a mod Kiln sees across any loader (or restricted to `loader`).
@@ -515,14 +515,14 @@ enum: Booting, Starting, Running, Stopping, Idle
 - `Default { get; init; } -> int` — The default group, which also sizes the ECS task queue.
 - `IsEmpty { get; } -> bool` — Both groups are left as the game sizes them.
 
-## TickEvents — Server-world tick events of one mod.
+## TickEvents — Tick events of one mod: the steps of the server world, on a dedicated server and in a game that hosts.
 - `Post -> TickHandler?` — After the sim step, once the world's jobs have finished.
 - `Pre -> TickHandler?` — Before the world's sim step.
 
 ## TickHandler — A handler of `TickEvents.Pre` or `TickEvents.Post`; it gets the step's `TickInfo`.
 - `Invoke(in TickInfo tick) -> void`
 
-## TickInfo — One server-world sim step.
+## TickInfo — One sim step of the world that runs the mod's ticks: the server world, or on a joined client the client world.
 - `Clock { get; } -> uint` — The game's 60 Hz tick clock.
 - `ClockDelta { get; } -> uint` — Game clock advance since the previous step (60 Hz units; 2-3 on a dedicated server).
 - `ClockDeltaTime { get; } -> TimeSpan` — Game time elapsed since the previous step.

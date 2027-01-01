@@ -636,6 +636,7 @@ const BLOCKED: Mods = {
 };
 
 test("a mod without an update says why, and its one button has the focus", async ({ page }) => {
+  test.setTimeout(120_000); // (nine mods' pages with the D-pad alone: about 50 s on a quiet machine)
   await open(page, { weather: false, mods: BLOCKED });
   await tab(page, "mods");
   await expect(modRow(page, "big-stacks")).toContainText("Needs a newer Kiln", { timeout: 15_000 });
@@ -886,7 +887,7 @@ test("300 mods: the list, Update all and the result work with the controller", a
   await expect(list(page)).toHaveCount(0);
 });
 
-test("Classic look: Y keeps Cook again where it has it, and the selection menu reaches that mod's page", async ({ page }) => {
+test("Classic look: Y keeps Prepare again where it has it, and the selection menu reaches that mod's page", async ({ page }) => {
   await open(page, { look: "classic" });
   await modsScreen(page);
   await expect(modRow(page, "weather-plus").getByTestId("deck-row-update")).toHaveText("Update 1.5.0");
@@ -897,14 +898,14 @@ test("Classic look: Y keeps Cook again where it has it, and the selection menu r
   await pad(page, "b");
   await expect.poll(() => focused(page)).toBe("mod-kiln-weather-plus");
 
-  // New Items has something to cook (as cook.spec.ts sets it up): its Y is "Cook again"
+  // New Items has something to cook (as cook.spec.ts sets it up): its Y is "Prepare again"
   await page.evaluate(() => {
     const mock = (window as unknown as W).__kilnMock;
     mock.setCook("new-items", { reason: null });
     mock.emit("kiln://game", { gameId: "client-steam", kind: "status" });
   });
   await seek(page, id("mod-kiln-new-items"));
-  await expect(hint(page, "y")).toContainText("Cook again");
+  await expect(hint(page, "y")).toContainText("Prepare again");
   await pad(page, "lt");
   await pad(page, "rt");
   await seek(page, id("sel-details"));

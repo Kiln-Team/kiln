@@ -229,6 +229,23 @@ public sealed class VfxAbi2Tests
     }
 
     [Fact]
+    public void Load_is_one_word_in_both_spellings_and_changes_nothing_else()
+    {
+        var block = new VfxBlock { Particles = [Spark] };
+        Assert.False(Compiler.VfxDefinition(block).ContainsKey("load"));
+        foreach (var (load, word) in new[] { (VfxLoad.Auto, "auto"), (VfxLoad.Start, "start"), (VfxLoad.Play, "play") })
+        {
+            var written = Compiler.VfxDefinition(block with { Load = load });
+            Assert.Equal(word, (string?)written["load"]);
+            Assert.Equal(load, BlockJson.Parse<VfxBlock>(written.ToJsonString()).Load);
+            Assert.Equal(WithVfx(block).Vfx.Guid, WithVfx(block with { Load = load }).Vfx.Guid);
+        }
+        Assert.Null(BlockJson.Parse<VfxBlock>(Compiler.VfxDefinition(block).ToJsonString()).Load);
+        var e = Assert.ThrowsAny<Exception>(() => BlockJson.Parse<VfxBlock>("{\"load\":\"later\",\"particles\":[{\"burst\":1}]}"));
+        Assert.Contains("load", e.ToString());
+    }
+
+    [Fact]
     public void Particle_space_round_trips_and_is_absent_by_default()
     {
         var block = new VfxBlock { Particles = [Spark, Spark with { Space = ParticleSpace.World },
@@ -388,6 +405,143 @@ public sealed class VfxAbi2Tests
             Assert.Equal(want, BlockJson.Parse<MaterialBlock>($"{{\"anisotropy\":{json}}}").Anisotropy);
         foreach (var json in new[] { "true", "{\"angle\":1}", "[0.5]" })
             Assert.ThrowsAny<Exception>(() => BlockJson.Parse<MaterialBlock>($"{{\"anisotropy\":{json}}}"));
+    }
+
+    [Fact]
+    public void Second_layer_and_detail_reach_the_builder_read_back_and_check_inputs()
+    {
+        static (BlockHandle Handle, string Json) Lower(MaterialBlock m)
+        {
+            var (h, low, _) = Compiler.Lower(new ModBlocks("vfx-layers", 1), "rich", m);
+            return (h, low.Json.ToJsonString());
+        }
+
+        // Plain values without maps on layer 2, short-form vertex channel blend, short-form detail normal
+        var shortMat = new MaterialBlock
+        {
+            Kind = MaterialKind.Metal,
+            Tint = "#c8d0d8",
+            SecondLayer = new MaterialLayerBlock { Blend = VertexChannel.R, Tint = "#3d5e2a", Roughness = 0.9f, Metallic = 0f },
+            Detail = "textures/pores_n.png",
+        };
+        var (hShort, jsonShort) = Lower(shortMat);
+        Assert.Contains("\"blend\":\"r\"", jsonShort);
+        Assert.Contains("\"detail\":\"textures/pores_n.png\"", jsonShort);
+        // Every set field is readable back on the handle's block
+        var back = Assert.IsType<MaterialBlockHandle>(hShort).Block;
+        Assert.Equal(VertexChannel.R, back.SecondLayer!.Blend!.VertexChannel);
+        Assert.Equal("#3d5e2a", back.SecondLayer.Tint);
+        Assert.Equal("textures/pores_n.png", back.Detail!.Normal!.Map);
+
+        // Full object forms (blend map + uvScale + heightRange, layer 2 maps, detail normal + occlusion + uvScale + vertexChannel)
+        var fullMat = new MaterialBlock
+        {
+            Kind = MaterialKind.Cutout,
+            Albedo = "textures/base.png",
+            Height = "textures/h0.png",
+            Replaces = "39745562-5d58-4749-bc64-582e5630324a",
+            SecondLayer = new MaterialLayerBlock
+            {
+                Blend = new MaterialBlendBlock { Map = "textures/mask.png", UvScale = (2f, 3f), HeightRange = 0.35f },
+                Albedo = "textures/moss.png",
+                Normal = new NormalMap("textures/moss_n.png", 0.6f, true),
+                Params = "textures/moss_p.png",
+                Reflectance = MaterialReflectance.FromParams,
+                Height = "textures/h1.png",
+                TintMask = "textures/moss_tm.png",
+                Emissive = new EmissiveBlock { Color = "#40ff80", Strength = 3f, Exposure = 0.5f },
+                UvScale = 4f,
+            },
+            Detail = new MaterialDetailBlock
+            {
+                Normal = new NormalMap("textures/weave_n.png", 0.8f),
+                Occlusion = "textures/weave_ao.png",
+                UvScale = (8f, 12f),
+                VertexChannel = VertexChannel.G,
+            },
+        };
+        var (hFull, jsonFull) = Lower(fullMat);
+        Assert.Contains("\"heightRange\":0.35", jsonFull);
+        Assert.Contains("\"uvScale\":[2,3]", jsonFull);
+        Assert.Contains("\"occlusion\":\"textures/weave_ao.png\"", jsonFull);
+        Assert.Contains("\"vertexChannel\":\"g\"", jsonFull);
+        var fullBack = Assert.IsType<MaterialBlockHandle>(hFull).Block;
+        Assert.Equal(0.35f, fullBack.SecondLayer!.Blend!.HeightRange);
+        Assert.Equal(VertexChannel.G, fullBack.Detail!.VertexChannel);
+
+        // Unset on a plain material: omitted from serialized JSON
+        var (_, jsonPlain) = Lower(new MaterialBlock { Albedo = "textures/base.png" });
+        Assert.DoesNotContain("secondLayer", jsonPlain);
+        Assert.DoesNotContain("detail", jsonPlain);
+
+        // JSON round-trip through BlockJson.Parse
+        var parsed = BlockJson.Parse<MaterialBlock>("""
+            {
+              "albedo": "textures/base.png",
+              "secondLayer": { "blend": { "map": "textures/mask.png", "uvScale": 2, "heightRange": 0.25, "comment": "ok" }, "tint": "#224411", "comment": "l2" },
+              "detail": { "normal": { "map": "textures/det_n.png", "strength": 0.5 }, "occlusion": "textures/det_ao.png", "uvScale": [6, 8], "vertexChannel": "b", "comment": "d" }
+            }
+            """);
+        Assert.Equal("textures/mask.png", parsed.SecondLayer!.Blend!.Map);
+        Assert.Equal(new MaterialUvScale(2, 2), parsed.SecondLayer.Blend.UvScale);
+        Assert.Equal(0.25f, parsed.SecondLayer.Blend.HeightRange);
+        Assert.Equal("textures/det_n.png", parsed.Detail!.Normal!.Map);
+        Assert.Equal(0.5f, parsed.Detail.Normal.Strength);
+        Assert.Equal("textures/det_ao.png", parsed.Detail.Occlusion);
+        Assert.Equal(new MaterialUvScale(6, 8), parsed.Detail.UvScale);
+        Assert.Equal(VertexChannel.B, parsed.Detail.VertexChannel);
+        Assert.Equal(VertexChannel.A, BlockJson.Parse<MaterialBlock>("""{"secondLayer":{"blend":"a"}}""").SecondLayer!.Blend!.VertexChannel);
+        Assert.Equal("textures/m.png", BlockJson.Parse<MaterialBlock>("""{"secondLayer":{"blend":"textures/m.png"}}""").SecondLayer!.Blend!.Map);
+        Assert.Equal("textures/d.png", BlockJson.Parse<MaterialBlock>("""{"detail":"textures/d.png"}""").Detail!.Normal!.Map);
+
+        // Refused mistakes
+        foreach (var (field, bad) in new (string, MaterialBlock)[]
+                 {
+                     ("secondLayer.blend", new MaterialBlock { SecondLayer = new MaterialLayerBlock { Tint = "#ffffff" } }),
+                     ("secondLayer.blend", new MaterialBlock { SecondLayer = new MaterialLayerBlock { Blend = new MaterialBlendBlock { Map = "a.png", VertexChannel = VertexChannel.R } } }),
+                     ("secondLayer.blend", new MaterialBlock { SecondLayer = new MaterialLayerBlock { Blend = new MaterialBlendBlock() } }),
+                     ("secondLayer.blend", new MaterialBlock { SecondLayer = new MaterialLayerBlock { Blend = "R" } }),
+                     ("secondLayer.blend.uvScale", new MaterialBlock { SecondLayer = new MaterialLayerBlock { Blend = new MaterialBlendBlock { VertexChannel = VertexChannel.R, UvScale = 2 } } }),
+                     ("secondLayer.blend.heightRange", new MaterialBlock { SecondLayer = new MaterialLayerBlock { Blend = new MaterialBlendBlock { VertexChannel = VertexChannel.R, HeightRange = 0f } } }),
+                     ("detail", new MaterialBlock { Detail = new MaterialDetailBlock() }),
+                     ("secondLayer", new MaterialBlock { Kind = MaterialKind.Transparent, Shader = "a.spv", SecondLayer = new MaterialLayerBlock { Blend = VertexChannel.R } }),
+                     ("detail", new MaterialBlock { Kind = MaterialKind.Transparent, Shader = "a.spv", Detail = "a.png" }),
+                     ("secondLayer", new MaterialBlock { Edits = "39745562-5d58-4749-bc64-582e5630324a", Subsurface = true, SecondLayer = new MaterialLayerBlock { Blend = VertexChannel.R } }),
+                     ("detail", new MaterialBlock { Edits = "39745562-5d58-4749-bc64-582e5630324a", Subsurface = true, Detail = "a.png" }),
+                 })
+        {
+            var err = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("vfx-layers", 1), "bad", bad));
+            Assert.Contains(field, err.Message);
+        }
+    }
+
+    [Fact]
+    public void Material_pictures_read_back_and_refuse_what_the_builder_refuses()
+    {
+        var made = new MaterialBlock { Shader = "fx/rust.spv", Pictures = ["textures/rust.png", new("textures/noise.png", Color: false)] };
+        var (handle, low, _) = Compiler.Lower(new ModBlocks("vfx-pictures", 1), "rust", made);
+        Assert.Contains("\"pictures\":[\"textures/rust.png\",{\"map\":\"textures/noise.png\",\"color\":false}]", low.Json.ToJsonString());
+        Assert.Equal(made.Pictures, Assert.IsType<MaterialBlockHandle>(handle).Block.Pictures);
+        Assert.DoesNotContain("pictures", Compiler.Lower(new ModBlocks("vfx-pictures", 1), "plain", new MaterialBlock { Shader = "fx/rust.spv" }).Item2.Json.ToJsonString());
+
+        var parsed = BlockJson.Parse<MaterialBlock>("""{ "shader": "a.spv", "pictures": ["a.png", { "map": "b.png", "comment": "x" }, { "map": 3, "map": "c.png", "color": true }] }""");
+        Assert.Equal([new("a.png"), new("b.png"), new("c.png", true)], parsed.Pictures!);
+        foreach (var wrong in new[] { "\"a.png\"", "[3]", "[{}]", "[{\"map\":\"a.png\",\"color\":1}]", "[{\"map\":\"a.png\",\"color\":null}]", "[{\"map\":\"a.png\",\"colour\":true}]" })
+            Assert.ThrowsAny<Exception>(() => BlockJson.Parse<MaterialBlock>($"{{\"shader\":\"a.spv\",\"pictures\":{wrong}}}"));
+
+        foreach (var (field, bad) in new (string, MaterialBlock)[]
+                 {
+                     ("pictures", made with { Shader = null }),
+                     ("pictures", made with { Shader = null, Pictures = [] }),
+                     ("pictures", made with { Pictures = ["a.png", "a.png", "a.png", "a.png", "a.png"] }),
+                     ("pictures", made with { SecondLayer = new MaterialLayerBlock { Blend = VertexChannel.R } }),
+                     ("pictures", made with { Kind = MaterialKind.Transparent }),
+                     ("pictures", new MaterialBlock { Edits = "39745562-5d58-4749-bc64-582e5630324a", Subsurface = true, Pictures = ["a.png"] }),
+                     ("pictures[1]", made with { Pictures = ["a.png", "a.jpg"] }),
+                     ("pictures[0]", made with { Pictures = ["../a.png"] }),
+                     ("pictures[0]", made with { Pictures = [null!] }),
+                 })
+            Assert.Equal(field, Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("vfx-pictures", 1), "bad", bad)).Field);
     }
 
     private static string? VfxError(VfxBlock block) =>

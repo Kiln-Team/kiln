@@ -71,6 +71,14 @@
     "removeSameNameMany": {
       "one": "列表中还有另一个同名但引擎不同的模组会保留：{others}。只会移除所列出的模组。",
       "other": "列表中还有其他同名但引擎不同的模组会保留：{others}。只会移除所列出的模组。"
+    },
+    "removeNeeded": {
+      "one": "{mods} 需要 {target}，没有它就无法运行。",
+      "other": "{mods} 需要 {target}，没有它就无法运行。"
+    },
+    "removeNeededMany": {
+      "one": "{mods} 需要这些模组中的一些，没有它们就无法运行。",
+      "other": "{mods} 需要这些模组中的一些，没有它们就无法运行。"
     }
   },
   "updates": {
@@ -2449,9 +2457,9 @@
       },
       "unselect": "取消选择",
       "selected": "已选 {count} 项",
-      "cooking": "构建资源中",
-      "cookAgain": "重新构建资源",
-      "notCooked": "资源未构建",
+      "cooking": "准备中",
+      "cookAgain": "重新准备",
+      "notCooked": "未准备",
       "noProfile": "当前未使用配置方案，将加载游戏目录里的模组。",
       "notReadable": "无法读取模组：{error}",
       "reading": "正在读取模组…",
@@ -2820,9 +2828,9 @@
       "replaceDllMenu": "替换 DLL…",
       "settings": "设置",
       "configs": "配置文件",
-      "cookAgain": "重新构建资源",
-      "cooking": "构建资源中",
-      "notCooked": "资源未构建",
+      "cookAgain": "重新准备",
+      "cooking": "准备中",
+      "notCooked": "未准备",
       "useVersion": "使用 {version}",
       "rollBack": "回退至 {version}",
       "rollBackEarlier": "回退至 {version}（较早的构建版本）",
@@ -6854,41 +6862,41 @@
       "empty": "OnBoot 模组的游戏数据中缺少 {kinds}（无法从游戏资源包提取），在 OnBoot 中读取它们时会得到空结果。"
     },
     "cook": {
-      "reasonNotCooked": "尚未为此游戏构建资源",
-      "reasonModChanged": "自上次构建资源后，模组已更改",
-      "reasonGameChanged": "自上次构建资源后，游戏已更新",
-      "reasonLastFailed": "上次资源构建失败",
-      "reasonNewerKiln": "它需要的 Kiln 版本比构建其资源时使用的更新",
-      "reasonFilesGone": "已构建的资源缺失或已更改",
-      "reasonAsked": "你要求重新构建",
+      "reasonNotCooked": "尚未为此游戏准备",
+      "reasonModChanged": "自上次准备后，模组已更改",
+      "reasonGameChanged": "自上次准备后，游戏已更新",
+      "reasonLastFailed": "上次准备失败",
+      "reasonNewerKiln": "它需要的 Kiln 版本比准备它时使用的更新",
+      "reasonFilesGone": "已准备的文件缺失或已更改",
+      "reasonAsked": "你要求重新准备",
       "notCookedText": "{name}：\n{error}",
-      "noWord": "资源构建失败，未提供原因",
-      "oneCooked": "{name} 资源已构建",
-      "manyCooked": "已为 {count} 个模组构建资源",
+      "noWord": "准备失败，未提供原因",
+      "oneCooked": "{name} 已准备好",
+      "manyCooked": "已准备好 {count} 个模组",
       "cookedDetail": "这些模组的模型、动画和音效已针对当前游戏生成。",
-      "oneNotCooked": "{name} 的资源未能构建",
-      "manyNotCooked": "有 {count} 个模组未能构建资源",
-      "failedRestOthers.other": "另有 {count} 个模组已完成资源构建。游戏仍会启动。构建失败的模组将使用上次构建的资源；若从未在这里构建过，则没有资源可用。可在模组菜单中选择「重新构建资源」。",
-      "failedRest": "游戏仍会启动。构建失败的模组将使用上次构建的资源；若从未在这里构建过，则没有资源可用。可在模组菜单中选择「重新构建资源」。",
-      "cookingOne": "正在构建{name}资源",
-      "cookingMany": "正在为 {count} 个模组构建资源",
+      "oneNotCooked": "{name} 准备失败",
+      "manyNotCooked": "有 {count} 个模组准备失败",
+      "failedRestOthers.other": "另有 {count} 个模组已准备好。准备就是让模组的文件适配当前游戏版本。游戏仍会启动。准备失败的模组将使用现有的文件，即上次准备的文件；若从未在这里准备过，则没有文件可用。模组菜单中也有「重新准备」。",
+      "failedRest": "准备就是让模组的文件适配当前游戏版本。游戏仍会启动。准备失败的模组将使用现有的文件，即上次准备的文件；若从未在这里准备过，则没有文件可用。模组菜单中也有「重新准备」。",
+      "cookingOne": "正在准备 {name}",
+      "cookingMany": "正在准备 {count} 个模组",
       "cookingDetail": "正在使用本机游戏生成模组所需的模型、动画和音效，完成后将启动游戏。",
       "bootData": "OnBoot 模组所需的游戏数据",
-      "notCookedTitle": "部分模组资源未能构建",
+      "notCookedTitle": "部分模组准备失败",
       "startsAnyway": "{error} 游戏仍会启动。",
-      "currentTitle": "{name} 的资源已构建",
-      "currentDetail": "这些文件已针对当前游戏和该版本的模组生成，无需再次构建。",
-      "cookAnyway": "仍要构建",
+      "currentTitle": "{name} 已经准备好",
+      "currentDetail": "这些文件已针对当前游戏和该版本的模组生成，无需再次准备。",
+      "cookAnyway": "仍要准备",
       "bootDataNotMade": "未能生成 OnBoot 模组所需的游戏数据",
-      "taskMulti": "正在为 {active} 个模组构建资源（已完成 {done}/{total}）",
-      "taskMultiFailed": "正在为 {active} 个模组构建资源（已完成 {done}/{total}，失败 {failed} 个）",
-      "taskOneOf": "正在构建 {name} 的资源（第 {n} 个，共 {total} 个）",
+      "taskMulti": "正在准备 {active} 个模组（已完成 {done}/{total}）",
+      "taskMultiFailed": "正在准备 {active} 个模组（已完成 {done}/{total}，失败 {failed} 个）",
+      "taskOneOf": "正在准备 {name}（第 {n} 个，共 {total} 个）",
       "taskWaiting": "正在等待启动器的其他任务完成",
       "taskPausedRunning": "游戏运行期间已暂停",
       "taskPausedStarting": "游戏启动期间已暂停",
       "taskPausedSteam": "Steam 更新游戏期间已暂停",
-      "taskDone": "已构建 {count} 个",
-      "taskDoneFailed": "已构建 {done} 个，失败 {failed} 个（{names}）",
+      "taskDone": "已准备 {count} 个",
+      "taskDoneFailed": "已准备 {done} 个，失败 {failed} 个（{names}）",
       "prepNextStartCount": "正在为下次启动准备模组：{done}/{total}",
       "prepNextStart": "正在为下次启动准备模组",
       "prepNextStartDone": "已为下次启动准备好模组"
@@ -7344,7 +7352,7 @@
     "startPanel": {
       "barAria": "正在启动游戏",
       "stepsAria": "启动步骤",
-      "cookingMods": "正在构建模组资源"
+      "cookingMods": "正在准备模组"
     },
     "stoppedStart": {
       "rosterNames": "以下模组新增的 NPC 会让幸存者总数超出游戏上限：{names}",
@@ -7583,9 +7591,9 @@
       "extractingMapArt": "正在提取地图素材",
       "importingEditorArt": "正在导入编辑器素材",
       "importingMapAssets": "正在导入地图资源",
-      "cookingMods": "正在为模组构建资源",
-      "cookingModsBackground": "正在后台为模组构建资源",
-      "cookingMod": "正在构建 {name} 的资源",
+      "cookingMods": "正在准备模组",
+      "cookingModsBackground": "正在后台准备模组",
+      "cookingMod": "正在准备 {name}",
       "bootSnapshot": "正在为 OnBoot 模组准备游戏数据",
       "updatingLauncher": "正在更新启动器",
       "switchingToBeta": "正在切换到测试版",
@@ -9502,6 +9510,8 @@
         "undrawable": "此外观暂时无法以 3D 显示。",
         "loadFailed": "3D 视图无法启动。",
         "modPart": "部分模组外观暂时无法以 3D 显示，改用游戏外观代替。",
+        "modTooLarge": "{mods} 中的部分模型或纹理过大，无法在 3D 预览中显示。",
+        "modPartTooLarge": "模组模型过大，无法在 3D 预览中显示，改用游戏外观代替。",
         "restoring": "正在恢复 3D 视图…",
         "noStatus": "启动器无法检查 3D 角色的文件。",
         "actions": {
@@ -10620,7 +10630,7 @@
       },
       "mod-cook": {
         "title": "Kiln 无法准备模组资源",
-        "text": "{mods} 的模型、动画或声音可能缺失或已过时。请在模组列表中打开该模组的菜单，选择「重新构建资源」。启动游戏时也会自动重试。"
+        "text": "{mods} 的模型、动画或声音可能缺失或已过时。请在此处或模组列表中该模组的菜单里选择「重新准备」。启动游戏时也会自动重试。"
       },
       "game-data": {
         "title": "游戏可能需要一份干净的数据副本",
@@ -10767,7 +10777,7 @@
       },
       "effect-textures": {
         "title": "特效看不见了：贴图放不下",
-        "text": "游戏把所有特效的贴图放在同一块显存里，这次没有全部放下。游戏本身或模组的部分特效会看不见。",
+        "text": "同时显示的特效超出了显存能容纳的数量。游戏本身或模组的部分特效在那一刻没有显示出来。",
         "texture": "第一个放不下的贴图：{texture}。",
         "mods": "特效贴图最多的模组：{mods}。"
       },
@@ -10864,7 +10874,7 @@
       "creature-room": "要查看每个模组的用量，管理员在聊天中输入 /kiln.templates。\n如果某个模组的生物缺失或没有反应，请更新 Kiln 和你的模组，然后重新启动。如果仍然如此，请从 Kiln 发送支持报告，方便我们查看是什么占用了空间。",
       "model-room": "关闭游戏后重新启动：这块空间从空开始。\n让身边同时出现的不同坐骑、生物和建筑部件少一些，可能会有帮助。\n更新你的模组：新版本可能使用更小的模型。\n如果模型仍然缺失，请从 Kiln 发送支持报告，方便我们查看是什么占用了空间。",
       "program-room": "如果 kiln/config/content.json 里写着 \"expandedRoom\": false，请改成 true。\n更新 Kiln 和你的模组，然后重新启动游戏。\n如果法术或增益仍然不起作用，请从 Kiln 发送支持报告，方便我们查看原因。",
-      "effect-textures": "关闭游戏后重新启动。没放下的内容会重新加载。\n更新你的模组：新版本可能使用更小的贴图。\n如果特效仍然看不见，请从 Kiln 发送支持报告，方便我们查看是什么占用了空间。",
+      "effect-textures": "你不需要做任何事：没放下的特效下次播放时可能会正常显示。\n更新你的模组：新版本可能使用更小的贴图。\n如果特效仍然看不见，请重新启动游戏。如果还是不行，请从 Kiln 发送支持报告，方便我们查看是什么占用了空间。",
       "effect-data": "关闭游戏后重新启动。\n更新 Kiln 和你的模组。\n如果特效仍然看不见，请从 Kiln 发送支持报告，方便我们查看是什么占用了空间。",
       "missing-content": {
         "copied": "关闭游戏，或停止服务器。在此之前不要继续在这个世界中游玩：副本不包含之后发生的任何内容。\n重新安装缺少的模组。如果已安装但有错误，请更新或修复它。\n在存档页面（服务器则在其备份页面）还原标有「模组内容保护副本」的副本。它只还原这个世界。\n再次通过 Kiln 启动。",
@@ -11124,6 +11134,7 @@
       "gone": "此操作无法撤销。",
       "profileMods": "它的模组列表会消失；模组会留在库中。",
       "usedBy": "使用者：{users}",
+      "neededBy": "需要它的模组：{mods}",
       "settings": "它的设置也会被移除（副本会保留在启动器的备份中）。",
       "packProfile": "整合包的配置方案和它自己的文件会被移除；其他配置方案使用的模组会留在库中。",
       "serverMods": "移除：{names}",
@@ -11591,7 +11602,7 @@
       "oldData": "使用之前的数据",
       "alsoFor": "这也会改变 {profiles} 的数据。",
       "noCopy": "没有之前数据的副本，因此保留现在的数据。",
-      "leaves": "更新时添加的，一并移除：{names}"
+      "leaves": "移除：{names}"
     },
     "history": {
       "open": "改动记录",

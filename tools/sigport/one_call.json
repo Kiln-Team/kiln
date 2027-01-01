@@ -17,6 +17,7 @@
     "render/FrameStampsReset": "render.frameStampsReset",
     "render/GlowPre": "render.glowPre",
     "render/HideThreshold": "render.hideThreshold",
+    "render/PostUpscale": "render.postUpscale",
     "render/PreWater": "render.preWater",
     "render/SceneMesher": "render.sceneMesher",
     "render/VeinProcess": "render.veinProcess",

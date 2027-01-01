@@ -382,6 +382,8 @@ KilnResult clones_define(KilnOwner, uint32_t, const std::string&, bool, const st
 QuietPoint::QuietPoint(uintptr_t) : prev_(0) {}
 QuietPoint::~QuietPoint() {}
 void buffs_sync() {}  // the model has no copy of the effects' table
+gdjson waiting = gdjson::array();
+gdjson clones_waiting() { return waiting; }
 }  // namespace gd
 // resource_rules.cpp (field edits composed with the data rules) has its own test, resource_rules_test.sh: here no resource is
 // edited, so content.cpp's world hooks into it do nothing and no table is published.
@@ -1054,6 +1056,34 @@ void modified_follows_registry_layers() {
 
 // 33.41: the items a pack adds through its registry section carry its mod's id: the pack's report counts none of them as refused,
 // and still counts one that is another mod's.
+#if KC_GAMEDATA
+// report() carries the parts of clones that wait for a restart as they are when it is read (Kiln.Host's reload reply), and is
+// the last application's report as it was when none waits.
+void report_names_what_waits() {
+    const auto read = [] {
+        std::string text(1 << 16, '\0');
+        size_t n = 0;
+        check(t_report(text.data(), text.size(), &n) == KILN_OK && n < text.size(), "report() reads");
+        text.resize(n);
+        return text;
+    };
+    setup();
+    manifest("crates", "crates", "1.0.0");
+    pack("crates", "crates.json", R"({"format": 1})");
+    pack_mods(R"(["crates"])");
+    world_load();
+    const std::string before = read();
+    check(before == g_report && before.find("restartRequired") == std::string::npos, "nothing waits: the report as it was");
+    gd::waiting.push_back({{"mod", "crates"}, {"section", "templates"}, {"name", "crates.crate.prop"}, {"what", "UpgradeStorage"}, {"reason", "RestartRequired: x"}});
+    const gdjson with = gdjson::parse(read());
+    check(with["restartRequired"] == gd::waiting && with["generation"] == gdjson::parse(before)["generation"], "what waits is in it");
+    gd::waiting.clear();
+    check(read() == before, "and is gone when nothing waits any more");
+    world_reset(true, "is stopping");
+    reg(KILN_CONTENT_ITEMS) = Registry{};
+    fs::remove_all(g_root);
+}
+#endif
 void pack_own_ids() {
     setup();
     manifest("gems", "gems", "1.0.0");
@@ -1545,6 +1575,9 @@ int main() {
     level_guard_cases();
     modified_follows_registry_layers();
     pack_own_ids();
+#if KC_GAMEDATA
+    report_names_what_waits();
+#endif
     gate_packs();
     sections_naming_a_field();
     gate_own_adds();

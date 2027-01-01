@@ -131,7 +131,7 @@ internal static unsafe class WorldNative
         InvalidArgument => "invalid argument",
         NotFound => "not found",
         Unavailable => "unavailable (feature off on this build, or no server world yet)",
-        WrongThread => "wrong thread (game state is tick-thread only)",
+        WrongThread => ServerWorldLinks.WrongThread,
         BufferTooSmall => "buffer too small",
         _ => $"error {rc}",
     };

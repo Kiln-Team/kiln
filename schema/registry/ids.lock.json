@@ -15087,7 +15087,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "1.0.2",
+      "version": "1.0.3",
       "since": "0.1.0",
       "history": [
         {
@@ -15309,6 +15309,9 @@
         },
         {
           "version": "1.0.2"
+        },
+        {
+          "version": "1.0.3"
         }
       ],
       "fields": {
@@ -47552,6 +47555,35 @@
               "order": null
             }
           ]
+        },
+        "render.postUpscale": {
+          "id": 1361,
+          "since": "1.0.3",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/PostUpscale",
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "object:opaquePtr@rdx",
+            "description:opaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         }
       },
       "retired": {},

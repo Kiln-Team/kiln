@@ -264,6 +264,8 @@ struct HookLinkInfo {
     uint32_t loops = 0;              // loop headers in linked code, each capped
     uint32_t loop_cap = 0;           // loop header passes allowed per hook call (0: no loops)
     uint32_t clamped = 0;            // dynamic indices clamped
+    uint32_t pictures = 0;           // places where linked code reads one of the material's pictures (kiln_picture; solid surfaces, since 1.1.1)
+    std::vector<std::string> guessed_pictures;  // the functions where one is read inside an if or a loop without a footprint: its size step is a guess
     size_t linked_size = 0;
 };
 using ModModuleInfo = HookLinkInfo;
@@ -467,6 +469,7 @@ struct VfxDef {
     std::vector<DecalDef> decals;
     std::string sound;    // counted in the budget; not written yet (needs kiln_sound, docs/re/vfx.md 3.6)
     float cull_min = 50, cull_max = 75;
+    kvx::texpool::Load load = kvx::texpool::Load::automatic;  // when its textures load, where those of all mods do not fit (since 1.1.1)
     bool game_sprite = false;  // a diagnostic: draw with one of the game's own sprite modules (see kGameSpriteModules)
     ContentHash game_sprite_module{};  // which of those this game has; set by cook_mods
 };
@@ -489,18 +492,30 @@ constexpr uint32_t kPbrBlockSize = 244;
 // keen::RenderMaterialFlag. AlphaTested, DoubleSided, DisableShadows and HashedAlpha reach RenderMeshDrawData2.pipelineBits, which picks the pipeline.
 constexpr uint8_t kMatAlphaTested = 1u << 1, kMatDoubleSided = 1u << 2, kMatDisableShadows = 1u << 3, kMatCanDissolve = 1u << 4, kMatTranslucent = 1u << 5,
                   kMatFoliage = 1u << 6, kMatHashedAlpha = 1u << 7;
+// Solid surface shader tag in PbrRfxRenderMaterial.flags bits 18..30 (bit 31 is subsurface; bits 0..14 are game flags; docs/re/shaders.md 8.1).
+constexpr uint32_t kSolidTagShift = 18;
+constexpr uint32_t kSolidTagBits = 13;
+constexpr uint32_t kSolidMaxTag = (1u << kSolidTagBits) - 1;        // 8191
+constexpr uint32_t kSolidTagMask = kSolidMaxTag << kSolidTagShift;  // 0x7ffc0000u
 // keen::PbrRfxRenderMaterialFlag
 constexpr uint32_t kPbrDissolve = 1u << 0, kPbrHashedAlpha = 1u << 1, kPbrGradientMap = 1u << 2, kPbrSampleAo = 1u << 3, kPbrSampleOpacity = 1u << 4, kPbrContactShadows = 1u << 5,
                    kPbrAnisotropic = 1u << 6, kPbrFlipBackfaceNormals = 1u << 7, kPbrVertexAlpha = 1u << 8, kPbrDisableFrost = 1u << 9, kPbrDisableSnow = 1u << 10, kPbrDisableWetness = 1u << 11, kPbrFoliageTranslucency = 1u << 14;
 // keen::PbrRfxRenderMaterial's fields
-constexpr uint32_t kPbrAlbedoMap = 0x14, kPbrNormalMap = 0x1c, kPbrEmissiveMap = 0x24, kPbrParamsMap = 0x2c, kPbrHeightMap = 0x34, kPbrTexCoordScaling = 0x3c,
-                   kPbrAnisotropyMap = 0x4c, kPbrAnisotropyStrength = 0x54, kPbrConstantReflectance = 0x5c,
-                   kPbrLayerFeedback = 0x64, kPbrHeightBlendingRange = 0x8c, kPbrEmissiveSwizzle = 0x94, kPbrAlbedoSwizzle = 0x98, kPbrAoSwizzle = 0x9c,
-                   kPbrTranslucencyStrength = 0xa0, kPbrEmissiveShaderData = 0xa8, kPbrDissolveColor = 0xd0, kPbrDissolveWidthInv = 0xdc, kPbrDissolveParam = 0xe0,
+constexpr uint32_t kPbrLayerParameters = 0x00, kPbrBlendMap = 0x04, kPbrBlendFeedback = 0x08, kPbrBlendUvScale = 0x0c;
+constexpr uint32_t kPbrAlbedoMap = 0x14, kPbrAlbedoMap1 = 0x18, kPbrNormalMap = 0x1c, kPbrNormalMap1 = 0x20, kPbrEmissiveMap = 0x24,
+                   kPbrEmissiveMap1 = 0x28, kPbrParamsMap = 0x2c, kPbrParamsMap1 = 0x30, kPbrHeightMap = 0x34, kPbrHeightMap1 = 0x38,
+                   kPbrTexCoordScaling = 0x3c, kPbrTexCoordScaling1 = 0x44, kPbrAnisotropyMap = 0x4c, kPbrAnisotropyMap1 = 0x50,
+                   kPbrAnisotropyStrength = 0x54, kPbrAnisotropyStrength1 = 0x58, kPbrConstantReflectance = 0x5c,
+                   kPbrConstantReflectance1 = 0x60, kPbrLayerFeedback = 0x64, kPbrLayerFeedback1 = 0x68,
+                   kPbrHeightBlendingRange = 0x8c, kPbrHeightBlendingRange1 = 0x90, kPbrEmissiveSwizzle = 0x94, kPbrAlbedoSwizzle = 0x98,
+                   kPbrAoSwizzle = 0x9c, kPbrTranslucencyStrength = 0xa0, kPbrEmissiveShaderData = 0xa8, kPbrEmissiveShaderData1 = 0xb0,
+                   kPbrOverlayNormalMap = 0xb8, kPbrOverlayAoMap = 0xbc, kPbrOverlaySwizzle = 0xc0, kPbrOverlayUvScale = 0xc4,
+                   kPbrOverlayFeedback = 0xcc, kPbrDissolveColor = 0xd0, kPbrDissolveWidthInv = 0xdc, kPbrDissolveParam = 0xe0,
                    kPbrDissolveNoiseMap = 0xe4, kPbrDissolveNoiseTiling = 0xe8, kPbrDissolveFadeRange = 0xec, kPbrFlags = 0xf0;
-// albedoTintShaderData[0]: enableLayerBitMask, then maskMaps[3]. Bit i is set exactly where mask i has an image, on all 579 of the game's
+// albedoTintShaderData[0] and [1]: enableLayerBitMask, then maskMaps[3]. Bit i is set exactly where mask i has an image, on all 579 of the game's
 // materials that have masks (docs/re/vfx.md 5.2, 5.4).
 constexpr uint32_t kPbrTintBits = 0x6c, kPbrTintMasks[3] = {0x70, 0x74, 0x78};
+constexpr uint32_t kPbrTintBits1 = 0x7c, kPbrTintMasks1[3] = {0x80, 0x84, 0x88};
 constexpr uint32_t kPbrTranslucencyMap = 0xa4;
 constexpr uint32_t kSwizzleNone = 255;        // a vertex colour channel: none
 constexpr uint32_t kDissolveNoiseMap = 2;     // the entry of g_renderNoiseMaps nearly all of the game's dissolving materials use
@@ -617,7 +632,56 @@ struct SubsurfaceDef {
     bool has_map() const { return !thickness.empty() || !mask.empty(); }
 };
 
+struct MaterialBlendDef {
+    bool use_map = false;
+    std::string map;               // PNG; R: 0 = layer 1, 1 = layer 2 (BC4 UNORM at +0x04)
+    float uv_scale[2] = {1, 1};    // blendMapTexcoordScaling (+0x0c)
+    uint32_t vertex_channel = 0;   // 0=R, 1=G, 2=B, 3=A when !use_map
+    float height_range = 1.0f;     // heightBlendingRange[1] (+0x90); < 1 enables height blending
+};
+
+struct MaterialLayerDef {
+    MaterialBlendDef blend;
+    std::string albedo;
+    float tint[3] = {1, 1, 1};
+    std::string tint_mask;
+    std::string normal;
+    bool normal_y_down = false;
+    float normal_strength = 1;
+    std::string params;
+    std::string metallic_roughness;
+    std::string occlusion;
+    bool has_roughness = false, has_metallic = false;
+    float roughness = 0.7f, metallic = 0;
+    float reflectance = kDefaultReflectance;
+    bool reflectance_from_params = false;
+    bool has_emissive = false;
+    std::string emissive_map;
+    float emissive_color[3] = {1, 1, 1};
+    float emissive_strength = 1, emissive_exposure = 0.75f;
+    std::string height;
+    float anisotropy = 0;
+    std::string anisotropy_map;
+    float anisotropy_rotation = 0;
+    float uv_scale[2] = {1, 1};
+};
+
+struct MaterialDetailDef {
+    std::string normal;                      // PNG; R, G (BC5 UNORM at +0xb8; empty emits flat normal so overlayAo runs)
+    bool normal_y_down = false;
+    float normal_strength = 1;
+    std::string occlusion;                   // PNG; R (BC4 UNORM at +0xbc)
+    float uv_scale[2] = {1, 1};              // overlayNormalMapTexCoordScaling (+0xc4)
+    uint32_t vertex_channel = kSwizzleNone;  // 0..3 = R/G/B/A, kSwizzleNone (255) = full strength (+0xc0)
+};
+
 // One block of the "materials" section. Everything a kind sets is in `kind_defaults`, so a field written in the block always wins.
+// A picture for the material's own surface hook to read (kiln_picture, kiln_solid.hlsl; since 1.1.1).
+struct MaterialPictureDef {
+    std::string map;    // PNG
+    bool color = true;  // sRGB, as a colour picture is; false: its numbers as they are
+};
+constexpr uint32_t kMaxPictures = 4;  // the second layer's map places a read can take: albedo, normal, emissive, params
 struct MaterialDef {
     std::string name, id_name, where, kind = "opaque";
     std::string albedo;                     // PNG, sRGB; alpha is what alphaTest cuts by
@@ -652,9 +716,12 @@ struct MaterialDef {
     float dissolve_color[3] = {1, 1, 1};
     float dissolve_width = 0.05f, dissolve_tiling = 0.5f, dissolve_fade = 0.3f;
     float uv_scale[2] = {1, 1};
-    std::string shader;                     // kind "transparent": the mod-relative path of its compiled surface hook (.spv). Any other kind: refused
-    std::vector<float> shader_constants;    // kind "transparent": finite numbers its hook reads, in order (kSurfaceMaxConstants at most)
+    std::string shader;                     // mod-relative path of its compiled surface hook (.spv): required on transparent, optional on solid kinds (since 1.1.0)
+    std::vector<float> shader_constants;    // finite numbers its hook reads, in order (kSurfaceMaxConstants at most)
     std::optional<SubsurfaceDef> scattering;
+    std::optional<MaterialLayerDef> second_layer;
+    std::optional<MaterialDetailDef> detail;
+    std::vector<MaterialPictureDef> pictures;  // kMaxPictures at most, in the places of the second layer's maps: never with one
     bool edits = false;  // the GUID in replaces keeps its own material, with just this edit
     std::optional<Guid> replaces;           // a game material this one draws in place of: built under its GUID, served as an override
 };
@@ -714,7 +781,7 @@ using ImageLoader = std::function<bool(const std::string& rel, RawImage* out, st
 // One map of a material, with everything that goes into its pixels and nothing else: two materials of one mod with equal keys have the
 // same map (kiln-vfx's build makes it once).
 struct MapRecipe {
-    enum class Kind { emissive, albedo, normal, params, packed, tint_mask, height, anisotropy, subsurface };  // a new one goes last: key() writes the number
+    enum class Kind { emissive, albedo, normal, params, packed, tint_mask, height, anisotropy, subsurface, picture };  // a new one goes last: key() writes the number
     Kind kind = Kind::albedo;
     uint32_t slot = 0;  // kPbr*Map
     const char* what = "";
@@ -760,7 +827,8 @@ struct BuiltMaterial {
     std::optional<MaterialEdit> edit;
     uint8_t render_flags = 0;
     uint32_t block_flags = 0;
-    uint32_t tint_bits = 0;  // bit i: colour i of the instance has a mask
+    uint32_t tint_bits = 0;   // bit i: colour i of the instance has a mask on layer 0
+    uint32_t tint_bits1 = 0;  // bit i: colour i of the instance has a mask on layer 1
 };
 // A tint mask no pixel of which takes the colour. build_material leaves it out, with its bit: it takes no texture of the game's.
 bool empty_tint_mask(const MaterialMap& map);
@@ -781,6 +849,8 @@ Bytes grid_block(const MaterialDef& d, uint32_t tag);
 uint32_t grid_tag(const uint8_t* block, size_t n);
 // A transparent surface's RenderMaterialResource: effect Grid, no flags, keen::GridRfxRenderMaterial data, no textures.
 bool build_surface_material(const MaterialDef& d, const std::string& mod, uint32_t tag, BuiltMaterial* out, std::string* why);
+// Writes a per-start solid surface shader tag (1..kSolidMaxTag, or 0 to clear) into PbrRfxRenderMaterial.flags bits 18..30.
+bool set_solid_material_tag(Bytes* resource, uint32_t tag);
 
 // ---- a transparent material's own hook (cook/spvlink.cpp "transparent surfaces", shaders/kiln_surface*.hlsl, docs/kiln/modding/materials.md)
 // A mod ships a *surface hook module*: SPIR-V of one function, kiln_surface_hook (kiln_surface.hlsl + kiln_surface_main.hlsl), stamped
@@ -826,6 +896,64 @@ struct GridGraftInfo {
     uint32_t bound = 0;      // the result's id bound
 };
 GridGraftInfo graft_grid_surface(const uint32_t* fs, size_t fs_words, const uint8_t* surface, size_t surface_size, std::vector<uint32_t>* out);
+
+// ---- a solid material's own hook (since 1.1.0; cook/spvlink.cpp, cook/solid_graft.cpp, shaders/kiln_solid*.hlsl, docs/re/shaders.md 8)
+struct SolidCase {
+    uint32_t tag = 0;                            // 1..kSolidMaxTag, stored in PbrRfxRenderMaterial.flags bits 18..30
+    float tint[3] = {1, 1, 1};                   // linear
+    float constants[kSurfaceMaxConstants] = {};  // shaderConstants, 0 past the list
+    Bytes hook;                                  // the stamped solid surface hook module
+    std::string owner;                           // "<mod>: material <name>", for messages
+};
+std::string solid_abi_marker();
+const ModuleInfo& linkable_solid();
+std::string check_solid_hook(const uint8_t* data, size_t size, HookLinkInfo* info, Bytes* linked = nullptr);
+std::string link_solid_module(const std::vector<SolidCase>& cases, Bytes* linked, SurfaceLinkInfo* info = nullptr);
+bool stamp_solid_module(Bytes* spv, std::string* why);
+// The same file's cut function (KILN_CUT, since 1.1.1; shaders/kiln_cut_linkable.hlsl): whether it has one, its check, and the start's module
+// of the materials that cut, for the game's depth and shadow shaders. The cases are SolidCases with the tags of the solid surface module.
+bool solid_hook_cuts(const uint8_t* data, size_t size);
+const ModuleInfo& linkable_cut();
+std::string check_solid_cut(const uint8_t* data, size_t size, HookLinkInfo* info, Bytes* linked = nullptr);
+std::string link_cut_module(const std::vector<SolidCase>& cases, Bytes* linked, SurfaceLinkInfo* info = nullptr);
+// Returns "solid", "surface", or "" by inspecting the module's Kiln stamp or hook function name (for CLI auto-detection).
+std::string surface_hook_kind(const uint8_t* data, size_t size);
+// True when a linked surface module contains kiln_solid_dispatch (for CLI surface graft auto-detection).
+bool is_solid_surface_module(const uint8_t* data, size_t size);
+bool is_cut_module(const uint8_t* data, size_t size);  // the same for kiln_cut_dispatch
+
+enum class SolidGraft : uint8_t { grafted, not_gbuffer, refused };
+struct SolidGraftInfo {
+    SolidGraft verdict = SolidGraft::not_gbuffer;
+    std::string why;
+    uint32_t functions = 0;
+    uint32_t privates = 0;
+    uint32_t bound = 0;
+    uint32_t pictures = 0;    // kiln_picture functions the hooks call that got their bodies
+    std::string no_pictures{};  // the hooks call one, but the game's shader doesn't read its pictures as expected: they read 0
+};
+SolidGraftInfo graft_solid_surface(const uint32_t* fs, size_t fs_words, const uint8_t* solid, size_t solid_size, std::vector<uint32_t>* out);
+
+// ---- what a solid material's shader cuts, in the game's depth and shadow passes (since 1.1.1; cook/cut_graft.cpp, docs/re/shader-cut-and-pictures.md)
+enum class CutPass : uint8_t {
+    none,             // another shader
+    depth,            // the fragment shader of a depth pass that discards
+    shadow,           // that of the shadow pass
+    shadow_geometry,  // the shadow pass's vertex or mesh shader for it: hands on the bind position, as the depth pass does
+};
+struct CutGraftInfo {
+    CutPass pass = CutPass::none;
+    bool grafted = false;     // false with a pass: refused, and `why`
+    std::string why;
+    uint32_t functions = 0;
+    uint32_t privates = 0;
+    uint32_t bound = 0;
+    uint32_t pictures = 0;    // as SolidGraftInfo's
+    std::string no_pictures;
+};
+// Goes up when the graft makes another shader of the same two inputs: a driver's refusal is remembered by it and the cut module.
+constexpr uint32_t kCutGraftVersion = 1;
+CutGraftInfo graft_cut(const uint32_t* code, size_t words, const uint8_t* cut, size_t cut_size, std::vector<uint32_t>* out);
 
 // ---- what comes out ------------------------------------------------------------------------------------------------------------
 struct ServedBlob {
@@ -935,7 +1063,8 @@ struct BuiltMaterialBlock {
     Guid guid;
     uint8_t render_flags = 0;
     uint32_t block_flags = 0;
-    uint32_t tint_bits = 0;  // BuiltMaterial's
+    uint32_t tint_bits = 0;   // BuiltMaterial's
+    uint32_t tint_bits1 = 0;
     uint32_t textures = 0;
     uint64_t definition = 0;  // hash of the parsed surface fields for Grid, the block JSON for Pbr
     bool replaces = false;  // built under a game material's GUID, served as an override
@@ -945,6 +1074,7 @@ struct BuiltMaterialBlock {
     std::vector<float> constants; // and the numbers it reads
     std::array<uint32_t, kGridWords> record{};  // a transparent surface's keen::GridRfxRenderMaterial words, as served
     bool hook = false;            // a transparent surface whose hook is linked into CookResult.surface_module (else it draws the stock grid in its tint)
+    bool cuts = false;            // a solid material whose hook also has a case in CookResult.solid_cut_module
     ContentHash hook_hash{};      // with hook: the hash of the hook module's bytes (a definition from code compares it with the boot build's)
     bool subsurface = false;
     bool edits = false;
@@ -961,6 +1091,7 @@ struct MaterialRecord {
     uint8_t render_flags = 0;
     uint32_t block_flags = 0;
     uint32_t tint_bits = 0;
+    uint32_t tint_bits1 = 0;
     uint32_t textures = 0;
     std::vector<ContentHash> chains;  // the encoded chain of each map the material has: the budget counts streamed textures by it
     // For a later start (kiln-vfx's carry-over index, carry.cpp): the definition itself, and each map as material_maps made it (a
@@ -1053,6 +1184,9 @@ struct CookOptions {
     // served), else the next from first_surface_tag. Empty: every tag is new. Tags are this start's: a record's tag says which hook draws it.
     std::function<uint32_t(const std::string& mod, const std::string& name, uint64_t definition)> known_surface_tag;
     uint32_t first_surface_tag = 1;
+    // The same for solid materials with a surface shader (tags 1..kSolidMaxTag in PbrRfxRenderMaterial.flags bits 18..30).
+    std::function<uint32_t(const std::string& mod, const std::string& name, uint64_t definition)> known_solid_tag;
+    uint32_t first_solid_tag = 1;
     bool skip_shaders = false;                              // kiln/config/vfx.json "shaders": false: mods' own modules fall back to Kiln's sprite
     // The modules for the game's binding layout (boot: the running build's, ModuleSet). Null: the committed modules. Not owned.
     const ModuleSet* modules = nullptr;
@@ -1125,10 +1259,20 @@ struct CookResult {
     // game's Grid shader is to take its dispatch.
     Bytes surface_module;
     SurfaceLinkInfo surface;
+    // Kiln's solid surface module with every solid material whose hook passed (link_solid_module); empty: none. Not served as a blob:
+    // grafted into the game's Model_GBuffer fragment shaders by kiln.ui.
+    Bytes solid_surface_module;
+    SurfaceLinkInfo solid_surface;
+    // Kiln's cut module with those of them whose shader cuts and whose material can have holes (link_cut_module); empty: none. Not served either.
+    Bytes solid_cut_module;
+    SurfaceLinkInfo solid_cut;
+    std::string solid_cut_why;  // a material's shader cuts and there is no module: why
     uint64_t used_curve_bytes = 0;
     uint32_t max_curve_slack = 0;
     // Every texture served for mods' effects (their particles' PNGs): what the game's effect texture pool has to hold.
     std::vector<kvx::texpool::Texture> effect_textures;
+    // Every VFX served for mods, with the textures of them it names: what takes turns when the pool has no room for all.
+    std::vector<kvx::texpool::Effect> effect_pictures;
     // Every VFX served for mods, with what it takes in the game's effect data store: the store is made that much bigger (data_store.h).
     std::vector<kvx::datastore::Effect> effect_data;
     GameCounts game;

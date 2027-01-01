@@ -36,6 +36,7 @@ VkCommandBuffer g_cmd = VK_NULL_HANDLE;
 VkFence g_fence = VK_NULL_HANDLE;
 VkDescriptorPool g_descPool = VK_NULL_HANDLE;
 VkSampler g_sampler = VK_NULL_HANDLE;
+VkSampler g_sampler_repeat = VK_NULL_HANDLE;
 VkQueryPool g_query = VK_NULL_HANDLE;
 double g_tickNs = 1.0;
 VkPhysicalDeviceMemoryProperties g_memProps{};
@@ -138,6 +139,7 @@ extern "C" {
 
 int vg_lost(void) { return g_lost; }
 int vg_buffer(uint64_t size);
+int vg_buffer_readback(uint64_t size);
 int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPixel, int kind, const void* pixels);
 
 // Labels later validation messages with what the caller is doing.
@@ -335,7 +337,7 @@ int vg_init(const char* name, int validate, char* info, int cap)
     CHECK(vkAllocateCommandBuffers(g_dev, &ai, &g_cmd), "cmd");
     VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     CHECK(vkCreateFence(g_dev, &fi, nullptr, &g_fence), "fence");
-    VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 512}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2048}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 70000},
+    VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 512}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2048}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 280000},
                                     {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 512}, {VK_DESCRIPTOR_TYPE_SAMPLER, 2048}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets = 128;
@@ -348,6 +350,8 @@ int vg_init(const char* name, int validate, char* info, int cap)
     sa.addressModeU = sa.addressModeV = sa.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     sa.maxLod = VK_LOD_CLAMP_NONE;
     CHECK(vkCreateSampler(g_dev, &sa, nullptr, &g_sampler), "sampler");
+    sa.addressModeU = sa.addressModeV = sa.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    CHECK(vkCreateSampler(g_dev, &sa, nullptr, &g_sampler_repeat), "sampler repeat");
     VkQueryPoolCreateInfo qp{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
     qp.queryType = VK_QUERY_TYPE_TIMESTAMP;
     qp.queryCount = 2;
@@ -376,7 +380,7 @@ int vg_init(const char* name, int validate, char* info, int cap)
 }
 
 // ---- buffers ----------------------------------------------------------------------------------------------------------
-int vg_buffer(uint64_t size)
+static int makeBuffer(uint64_t size, VkMemoryPropertyFlags liked)
 {
     ALIVE();
     Buffer b;
@@ -390,7 +394,7 @@ int vg_buffer(uint64_t size)
     vkGetBufferMemoryRequirements(g_dev, b.buf, &mr);
     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     ai.allocationSize = mr.size;
-    ai.memoryTypeIndex = memType(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+    ai.memoryTypeIndex = memType(mr.memoryTypeBits, liked | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     if (ai.memoryTypeIndex == UINT32_MAX) return -4;
     CHECK(vkAllocateMemory(g_dev, &ai, nullptr, &b.mem), "buffer memory");
@@ -400,6 +404,9 @@ int vg_buffer(uint64_t size)
     g_buffers.push_back(b);
     return (int)g_buffers.size() - 1;
 }
+int vg_buffer(uint64_t size) { return makeBuffer(size, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT); }
+// One the CPU reads a picture from. Out of the card's own memory a read goes over the bus piece by piece: a picture of 1 MB can take 50 ms.
+int vg_buffer_readback(uint64_t size) { return makeBuffer(size, VK_MEMORY_PROPERTY_HOST_CACHED_BIT); }
 void* vg_buffer_map(int id) { return g_buffers[id].map; }
 
 // Frees a buffer once nothing in flight uses it (all submits here wait on their fence).
@@ -549,6 +556,23 @@ int vg_bind_sampler(int layout, int set, int binding, int element)
     return 0;
 }
 
+int vg_bind_sampler_repeat(int layout, int set, int binding, int element)
+{
+    ALIVE();
+    Layout& L = g_layouts[layout];
+    VkDescriptorImageInfo ii{};
+    ii.sampler = g_sampler_repeat;
+    VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    w.dstSet = L.sets[set];
+    w.dstBinding = binding;
+    w.dstArrayElement = element;
+    w.descriptorCount = 1;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+    w.pImageInfo = &ii;
+    vkUpdateDescriptorSets(g_dev, 1, &w, 0, nullptr);
+    return 0;
+}
+
 // ---- pipelines --------------------------------------------------------------------------------------------------------
 static int shaderModule(const void* code, size_t size, VkShaderModule* out)
 {
@@ -671,6 +695,8 @@ int vg_graphics_pipeline(int layout, const void* vs, size_t vsSize, const char* 
 // kind 0: sampled, uploaded from pixels. kind 1: colour target. kind 2: depth target. kind 3: colour target that is also sampled.
 // kind 4: depth target that is also sampled. kind 5: storage image a compute shader writes and vg_read_image reads (also the dummy of
 // vg_init), left in the general layout.
+// kind 6: what the game's own output image can do: written by a compute shader, sampled and drawn to. It starts in the general layout, and
+// vg_cmd_storage brings it back there (for a storage write, and before the submit when vg_read_image comes next).
 int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPixel, int kind, const void* pixels)
 {
     ALIVE();
@@ -690,8 +716,11 @@ int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPi
                                        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
                                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                                        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
-    im.storage = kind == 5;
+                                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT};
+    im.storage = kind == 5 || kind == 6;
+    if (kind == 6) im.layout = VK_IMAGE_LAYOUT_GENERAL;
     ci.usage = usage[kind];
     CHECK(vkCreateImage(g_dev, &ci, nullptr, &im.img), "image");
     VkMemoryRequirements mr{};
@@ -728,7 +757,7 @@ int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPi
         vg_buffer_free(stagingId);
         if (r) return r;
     }
-    if (kind == 5) {
+    if (im.storage) {
         int r = oneShot([](VkCommandBuffer c, void* u) {
             imageBarrier(c, *(Image*)u, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
                          VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
@@ -804,7 +833,7 @@ int vg_read_image(int id, void* out)
 {
     ALIVE();
     Image& im = g_images[id];
-    int stagingId = vg_buffer(uint64_t(im.w) * im.h * im.bytes);
+    int stagingId = vg_buffer_readback(uint64_t(im.w) * im.h * im.bytes);
     if (stagingId < 0) return stagingId;
     struct Ctx { Image im; VkBuffer b; } ctx{im, g_buffers[stagingId].buf};
     int r = oneShot([](VkCommandBuffer c, void* u) {
@@ -937,6 +966,8 @@ static void moveImage(int id, VkImageLayout to, bool keep)
 
 // Makes an image readable by the following passes' shaders.
 void vg_cmd_sample(int image) { moveImage(image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true); }
+// Back to the general layout, for a compute shader's writes (kind 6).
+void vg_cmd_storage(int image) { moveImage(image, VK_IMAGE_LAYOUT_GENERAL, true); }
 
 // depth < 0: none. keep 0: colours are cleared to `clear`, depth to 0 (reverse-Z: far). keep 1: both keep what they hold.
 // The viewport is upside down (height < 0), so clip space has y up as in OpenGL and row 0 of the image is the top of the picture.
@@ -961,7 +992,8 @@ void vg_cmd_pass_begin(int nColors, const int* colors, int depth, int keep, cons
         da.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         da.clearValue.depthStencil = {0.0f, 0};
     }
-    uint32_t w = g_images[colors[0]].w, h = g_images[colors[0]].h;
+    const int sized = nColors ? colors[0] : depth;  // a pass may have a depth alone, as the game's shadow pass does
+    uint32_t w = g_images[sized].w, h = g_images[sized].h;
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = {{0, 0}, {w, h}};
     ri.layerCount = 1;
@@ -988,12 +1020,16 @@ void vg_cmd_draw(int pipeline, int layout, uint32_t vertices, uint32_t instances
 }
 
 // 32-bit indices.
-void vg_cmd_draw_indexed(int pipeline, int layout, int indexBuf, uint32_t indices, uint32_t instances)
+void vg_cmd_draw_indexed_from(int pipeline, int layout, int indexBuf, uint32_t indices, uint32_t instances, uint32_t firstInstance)
 {
     vkCmdBindPipeline(g_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipelines[pipeline]);
     bindSets(layout, VK_PIPELINE_BIND_POINT_GRAPHICS);
     vkCmdBindIndexBuffer(g_cmd, g_buffers[indexBuf].buf, 0, VK_INDEX_TYPE_UINT32);
-    vkCmdDrawIndexed(g_cmd, indices, instances, 0, 0, 0);
+    vkCmdDrawIndexed(g_cmd, indices, instances, 0, 0, firstInstance);
+}
+void vg_cmd_draw_indexed(int pipeline, int layout, int indexBuf, uint32_t indices, uint32_t instances)
+{
+    vg_cmd_draw_indexed_from(pipeline, layout, indexBuf, indices, instances, 0);
 }
 
 // Copies a colour target into a buffer as part of this command buffer: read the buffer's mapping after vg_submit_wait.
@@ -1008,6 +1044,23 @@ void vg_cmd_copy_image(int image, int buffer)
     mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
     vkCmdPipelineBarrier(g_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+}
+
+// For code of Kiln's own that records into this command buffer (screen/tests/worldgpu.cpp): instance, physical device, device, command buffer.
+uint32_t vg_handles(void** out)
+{
+    out[0] = g_instance;
+    out[1] = g_phys;
+    out[2] = g_dev;
+    out[3] = g_cmd;
+    return g_family;
+}
+void* vg_image_view(int image) { return g_images[image].view; }
+int vg_can_store(int format)   // whether a compute shader can write an image of it here
+{
+    VkFormatProperties p{};
+    vkGetPhysicalDeviceFormatProperties(g_phys, (VkFormat)format, &p);
+    return (p.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0;
 }
 
 // Ends recording, submits, waits with a timeout. Results reach the host mapping. gpuMs: top to bottom of the command buffer.
@@ -1054,6 +1107,7 @@ void vg_shutdown(void)
         for (size_t i = 0; i < g_buffers.size(); i++) vg_buffer_free((int)i);
         vkDestroyQueryPool(g_dev, g_query, nullptr);
         vkDestroySampler(g_dev, g_sampler, nullptr);
+        vkDestroySampler(g_dev, g_sampler_repeat, nullptr);
         vkDestroyDescriptorPool(g_dev, g_descPool, nullptr);
         vkDestroyFence(g_dev, g_fence, nullptr);
         vkDestroyCommandPool(g_dev, g_pool, nullptr);

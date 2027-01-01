@@ -23,6 +23,8 @@ const MINUTE: i64 = 60;
 const CARDS: usize = 20;
 /// Versions on one page of a project's list.
 const VERSIONS: usize = 20;
+/// Add-ons on a mod's page.
+const ADDONS: usize = 50;
 /// Versions on one page of the changelog: each is a request of its own.
 const CHANGES: usize = 5;
 /// The longest cursor taken back from a page.
@@ -158,6 +160,25 @@ trait Pictured {
     fn is_shown(&self) -> bool;
 }
 
+/// Something beside a page, which is there without it: a site that does not say it yet, or says it in a way Kiln cannot
+/// read, has none of it.
+trait Beside: DeserializeOwned {
+    fn is_whole(&self) -> bool;
+
+    fn read(v: Value) -> Option<Self> {
+        Self::deserialize(v).ok().filter(Self::is_whole)
+    }
+}
+
+fn beside<'de, D: Deserializer<'de>, T: Beside>(d: D) -> std::result::Result<Option<T>, D::Error> {
+    Ok(T::read(Value::deserialize(d)?))
+}
+
+fn all_beside<'de, D: Deserializer<'de>, T: Beside>(d: D) -> std::result::Result<Vec<T>, D::Error> {
+    let Value::Array(list) = Value::deserialize(d)? else { return Ok(Vec::new()) };
+    Ok(list.into_iter().take(ADDONS).filter_map(T::read).collect())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Person {
     pub id: String,
@@ -224,6 +245,58 @@ impl Pictured for Cover {
     }
 }
 
+/// The mod another one is an add-on of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MainMod {
+    pub id: String,
+    pub slug: String,
+    #[serde(deserialize_with = "line")]
+    pub title: String,
+    #[serde(default, deserialize_with = "picture")]
+    pub icon: Option<String>,
+}
+
+impl Beside for MainMod {
+    fn is_whole(&self) -> bool {
+        is_project_id(&self.id) && is_slug(&self.slug)
+    }
+}
+
+/// What an install of an add-on brings now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddonVersion {
+    pub id: String,
+    #[serde(deserialize_with = "line")]
+    pub version: String,
+    pub channel: String,
+    #[serde(default)]
+    pub size: Option<u64>,
+    pub side: String,
+    #[serde(default)]
+    pub api: Option<String>,
+}
+
+/// An add-on on its main mod's page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Addon {
+    #[serde(flatten)]
+    pub about: MainMod,
+    #[serde(deserialize_with = "line")]
+    pub summary: String,
+    pub adult: bool,
+    #[serde(default)]
+    pub owner: Option<Person>,
+    #[serde(default)]
+    pub team: Option<TeamRef>,
+    pub version: AddonVersion,
+}
+
+impl Beside for Addon {
+    fn is_whole(&self) -> bool {
+        self.about.is_whole() && is_version_id(&self.version.id)
+    }
+}
+
 /// One card of the list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Card {
@@ -256,6 +329,8 @@ pub struct Card {
     pub updated: String,
     #[serde(deserialize_with = "required")]
     pub latest: Option<Latest>,
+    #[serde(default, rename = "addonOf", deserialize_with = "beside")]
+    pub addon_of: Option<MainMod>,
 }
 
 impl Card {
@@ -411,6 +486,8 @@ pub struct Page {
     pub latest_beta: Option<VersionShort>,
     #[serde(deserialize_with = "date")]
     pub created: String,
+    #[serde(default, deserialize_with = "all_beside")]
+    pub addons: Vec<Addon>,
     /// Its page for the browser.
     #[serde(default, skip_deserializing)]
     pub page: String,
@@ -477,6 +554,18 @@ pub struct FileLine {
     #[serde(deserialize_with = "line")]
     pub name: String,
     pub size: u64,
+    /// Of an optional file, as its record has them.
+    #[serde(default, deserialize_with = "super::record::title")]
+    pub title: Option<String>,
+    #[serde(default, deserialize_with = "super::record::about")]
+    pub about: Option<String>,
+    /// Kiln can install the optional file: the site names its mods.
+    #[serde(default, rename(deserialize = "mods"), deserialize_with = "names_mods")]
+    pub installs: bool,
+}
+
+fn names_mods<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(d)?.as_array().is_some_and(|mods| !mods.is_empty()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

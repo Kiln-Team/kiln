@@ -2538,7 +2538,8 @@ fn archive_totals_include_each_mod_the_layer_and_the_override_once() {
     };
     let built = pack::build(&dirs, &req, &t.0.join("out"), &mut NoProgress).unwrap();
     let files = archives(&dirs, &built, &mut NoProgress).unwrap();
-    assert_eq!(files.index.kiln.as_deref(), Some(">=1.0.0-beta"));
+    // its layer is written for this Kiln
+    assert_eq!(files.index.kiln.as_deref().and_then(|k| k.strip_prefix(">=")).and_then(|k| k.strip_suffix("-beta")), Some(pack::links_floor(true).as_str()));
     assert_eq!(files.paths.len(), 4);
     assert_eq!(files.total, files.paths.values().map(|p| p.metadata().unwrap().len()).sum::<u64>());
     assert_eq!(pack::verify(&built.file, Some(&built.sha256)).unwrap(), built.index);

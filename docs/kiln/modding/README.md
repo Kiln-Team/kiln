@@ -69,7 +69,7 @@ generated [../status.generated.md](../status.generated.md) (an old snapshot of 2
 | [sounds.md](sounds.md) | Sounds, cues, music, voice-over: tools/soundcook, cook.json sound steps, SoundSample |
 | [vfx.md](vfx.md) | Effects: particles, lights and the game's VFX by name, in `blocks/*.json` or C#, the budget, VfxSample |
 | [shaders.md](shaders.md) | Particle shaders (advanced): your own HLSL hooks for a particle, linked into Kiln's sprite; `kiln-vfxcook shader` |
-| [screen-effects.md](screen-effects.md) | Full-screen effects: colour grading, tint, vignette, fades and flashes, on a status, an effect or from code |
+| [screen-effects.md](screen-effects.md) | Full-screen effects: colour grading, tint, vignette, fades and flashes, on a status, an effect or from code; since 1.1.1 also on the world alone, under the HUD, and by the distance |
 | [held-weapon-glow.md](held-weapon-glow.md) | A lasting glow in any colour on the mesh of a held weapon (since 0.2.0-dev.33.10): `Visuals.SetHeldGlow` |
 | [models.md](models.md) | Weapons and creature bodies from glTF, rigid or skinned: tools/modelcook, cook.json model steps |
 | [cooking.md](cooking.md) | Cooking: the files a mod makes from each player's game (models, animations, sounds, Impact programs), who cooks and when (the launcher, `kiln cook`, a server), and why only what this PC cooked is loaded |
@@ -201,7 +201,7 @@ first). `mods/samples/build.sh` builds the loader samples (`SampleLib`, `SampleC
 | `ScreenEffects` | screen-effect blocks: a cold tint while frozen, a white flash, a red pulse on each Bleeding tick |
 | `VfxSample` | VFX blocks: an original particle effect, a light and a game VFX by name, each on a key, and a spell that uses them |
 | `ShaderSample` | particle shaders (advanced): curl-noise particles moved by `shaders/swirl.hlsl`, the same block on Kiln's sprite, and a hook that fails its checks on purpose |
-| `MaterialSample` | `MaterialBlock`: two swords on materials written from nothing, by hand and from a glTF's materials, and a particle that takes a material's look |
+| `MaterialSample` | `MaterialBlock`: four swords on materials written from nothing, by hand (one with a second layer and fine detail, one whose blade a shader burns away) and from a glTF's materials, and a particle that takes a material's look |
 | `ModelSample` | tools/modelcook + kiln.assets: a game sword's model replaced, a new sword with its own model and visual template, icons rendered from the glTF |
 | `ModelPhysics` | cloth and bone chains in the model cook ([models.md](models.md#physics)): a banner with cloth from `assets/physics.json`, a three-link pendant whose chain a body block declares (on since 0.2.0-dev.31, not yet confirmed in a game) |
 | `PlayerStates` | states of a mod's own in the player's animation graph (`assets/player-states.json`): a sword whose first light attack, heavy attack and block play them (the game's clips with the sample's sword arm, from a glTF of its own rig), and a staff cast for the guided checks; cook its clips first |

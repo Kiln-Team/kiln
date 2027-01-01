@@ -77,6 +77,9 @@ enum: None, Mod, Sky, Default
 - `Rotation { get; init; } -> Quaternion?` — The offset's own rotation; null for none.
 - `World { get; init; } -> Vector3` — Metres along the world's axes.
 
+## ScreenAround `1.1.1` — What a `ScreenDistance` is measured from; in JSON `"player"` or `"camera"`.
+enum: Player, Camera
+
 ## ScreenColor — A colour and how much of it: `"#ff4030"` is all of it.
 - `ScreenColor(string Color, float Amount = 1)`
 - `Amount { get; init; } -> float` — How much of it, 0 to 1.
@@ -84,9 +87,17 @@ enum: None, Mod, Sky, Default
 - `static implicit operator ScreenColor(string color) -> ScreenColor` — A colour in `#rrggbb` form, all of it (`ScreenColor.Amount` 1).
 - `static TryParse(string text, out (float R, float G, float B) rgb) -> bool` — `#rrggbb` as sRGB values from 0 to 1.
 
+## ScreenDistance `1.1.1` — How far away a screen effect shows: none of it at `ScreenDistance.From`, all of it at `ScreenDistance.Full` and on, softly in between.
+- `Around { get; init; } -> ScreenAround?` — What it is measured from.
+- `From { get; init; } -> float?` — Metres, 0 to 10000: none of the effect up to here.
+- `Full { get; init; } -> float?` — Metres, 0 to 10000: all of it from here on.
+- `static implicit operator ScreenDistance(float from) -> ScreenDistance` — The short form: it begins at this many metres (`ScreenDistance.From`).
+- `Sky { get; init; } -> float?` — How much of it the sky gets, 0 to 1.
+
 ## ScreenEffect — A full-screen effect.
 - `ScreenEffect(ScreenEffect original)`
 - `Contrast { get; init; } -> float?` — Around mid grey, 0.05 to 4.
+- `Distance { get; init; } -> ScreenDistance?` `1.1.1` — Only what is far away, or only what is near: `20` begins at 20 metres from the player and has all of it from 40 on...
 - `Exposure { get; init; } -> float?` — Stops, -8 to 8: 1 is twice as bright.
 - `FadeIn { get; init; } -> float?` — Seconds to reach full, 0 to 60.
 - `FadeOut { get; init; } -> float?` — Seconds to fade once it ends or is stopped, 0 to 60.
@@ -94,6 +105,7 @@ enum: None, Mod, Sky, Default
 - `Gamma { get; init; } -> float?` — Above 1 lifts the mid tones, 0.1 to 5.
 - `Length { get; } -> double?` — Seconds from start to gone, or null: until it is stopped.
 - `Order { get; init; } -> int?` — Lower runs first.
+- `Place { get; init; } -> ScreenPlace?` `1.1.1` — Where it is drawn: over everything (`ScreenPlace.Screen`, the default), or on the world alone, under the game's UI...
 - `Problems() -> IReadOnlyList<(string Field, string Problem)>` — What is wrong, by field as written in JSON: `("tint.color", "\"red\" is not #rrggbb")`.
 - `Saturation { get; init; } -> float?` — 0 is grey, 0 to 4.
 - `Seconds { get; init; } -> float?` — Seconds at full, 0 to 3600.
@@ -104,6 +116,7 @@ enum: None, Mod, Sky, Default
 
 ## ScreenEffects — Full-screen effects: colour grading, a tint, a vignette, fades and flashes (`ScreenEffect`).
 - `static Available { get; } -> bool` — A play here would show (client; capability `kiln.screen`), or the relay is open (server; capability `screen.relay`).
+- `static EffectOf(ScreenHandle h) -> ScreenEffect?` `1.1.1` — The effect it plays, every number in its range and filled in: its place, its distance (null: everywhere alike) and...
 - `static IsPlaying(ScreenHandle h) -> bool` — Client: it still shows, fading out included.
 - `static Play(ScreenEffect effect) -> ScreenHandle` — Client: plays here.
 - `static PlayFor(EntityId player, ScreenEffect effect) -> ScreenHandle` — Server: on one player's Kiln client (the host's own screen when that player is the host).
@@ -113,6 +126,7 @@ enum: None, Mod, Sky, Default
 - `static Status() -> ScreenStatus` — What kiln.screen and the relay are doing.
 - `static Stop(ScreenHandle h, bool immediate = false) -> void` — Stops it, by its fade out unless `immediate`.
 - `static StrengthOf(ScreenHandle h) -> float?` `1.0.0` — The strength it plays at, 0 to 1: its `ScreenEffect.Strength` (1 when left out), or the last...
+- `static WorldAvailable { get; } -> bool` `1.1.1` — An effect on the world alone (`ScreenPlace.World`, or one with a `ScreenEffect.Distance`) played here would show...
 
 ## ScreenHandle — A playing screen effect: from `ScreenEffects`, for `ScreenEffects.Stop`.
 - `ScreenHandle()`
@@ -120,6 +134,9 @@ enum: None, Mod, Sky, Default
 - `IsNone { get; } -> bool` — True for `ScreenHandle.None`.
 - `static readonly None -> ScreenHandle` — No effect: the default value, what a play that did not start returns.
 - `Value { get; init; } -> uint` — The handle's number; 0 is `ScreenHandle.None`.
+
+## ScreenPlace `1.1.1` — Where a screen effect is drawn (`ScreenEffect.Place`); in JSON `"screen"` or `"world"`.
+enum: Screen, World
 
 ## ScreenSlot `0.2.74` — A slot of a body, or a point beside it, as this screen last drew it (`Vfx.ScreenSlotOf`).
 - `Age { get; init; } -> TimeSpan` — How long ago the picture this comes from was taken: the last frame, so a few milliseconds.
@@ -156,6 +173,7 @@ enum: Drawn, Waiting, NotOnScreen, NoSuchSlot, Unavailable
 - `Skipped { get; init; } -> long` — Frames left alone because the GPU was still using that image.
 - `Transfer { get; init; } -> string` — How the swapchain's values are read: "linear", "sRGB" or "PQ".
 - `Width { get; init; } -> int` — Width in pixels of the last swapchain drawn to.
+- `World { get; init; } -> ScreenWorldStatus` `1.1.1` — The effects drawn on the world alone, under the game's UI (`ScreenPlace.World`).
 
 ## ScreenVignette — Darker or coloured edges.
 - `Amount { get; init; } -> float?` — 0 to 1 at the corners.
@@ -163,6 +181,16 @@ enum: Drawn, Waiting, NotOnScreen, NoSuchSlot, Unavailable
 - `static implicit operator ScreenVignette(float amount) -> ScreenVignette` — The short form: a vignette of this `ScreenVignette.Amount`, in black.
 - `Radius { get; init; } -> float?` — Where it starts: 0 the centre, 1 the corners.
 - `Softness { get; init; } -> float?` — How far past `ScreenVignette.Radius` it takes to reach full, 0.001 to 2.
+
+## ScreenWorldStatus `1.1.1` — What the effects on the world alone are doing on this client (`ScreenStatus.World`).
+- `ScreenWorldStatus(bool Available, int Playing, long Frames, int Width, int Height, double GpuMs, string Reason)`
+- `Available { get; init; } -> bool` — Such an effect would show here (`ScreenEffects.WorldAvailable`).
+- `Frames { get; init; } -> long` — Frames of the game they were drawn in.
+- `GpuMs { get; init; } -> double` — What they took on the graphics card, in milliseconds: the usual frame of the last 31.
+- `Height { get; init; } -> int` — Height in pixels of the last picture they were drawn on.
+- `Playing { get; init; } -> int` — How many of them are playing.
+- `Reason { get; init; } -> string` — Why they can't be drawn, or what the last frame lacked, "" when nothing.
+- `Width { get; init; } -> int` — Width in pixels of the last picture they were drawn on.
 
 ## Slot — The game's attachment slots (keen::AttachmentSlot).
 enum: Root, Head, Chest, Pelvis, FootL, FootR, FootRL, FootRR, HandR, HandL, KneeR, KneeL, ArmL, Block, HandPalmR, HandPalmL, Generic00, Generic01, Generic02, Generic03, Generic04, Generic05, Generic06, Generic07, Generic08, Generic09, Generic10, Generic11, Generic12, Generic13, Generic14, Generic15, Generic16, Generic17, Generic18, Generic19
@@ -179,6 +207,7 @@ enum: Root, Head, Chest, Pelvis, FootL, FootR, FootRL, FootRR, HandR, HandL, Kne
 - `static IsPlaying(VfxHandle h) -> bool` — True while the VFX is queued or held by the FxController (false once it ended, after `Vfx.Stop`, and for unknown...
 - `static IsPreloaded(VfxId vfx) -> bool` `1.0.0` — Client: `Vfx.Preload` asked kiln.vfx to keep `vfx` loaded in this session, and it took the request.
 - `static Layout(VfxId vfx) -> VfxLayout?` `0.2.56` — What `vfx` takes: its parameters, their types and places, its defaults and a name for players.
+- `static LoadInfo(VfxId vfx) -> VfxLoadInfo?` `1.1.1` — Whether an effect is loaded on this client, what keeps it so and what its textures take.
 - `static Move(VfxHandle h, WorldPosition to, Quaternion? rotation = null) -> VfxMoveResult` `0.2.40` — Moves an effect played at a position (`Vfx.PlayAt`, `Vfx.PlayFor`) to `to`, turned to `rotation` (null keeps its...
 - `static MoveAvailable { get; } -> bool` `0.2.40` — True where `Vfx.Move` can move effects: in a game client, when its kiln.vfx can (capability `vfx.move`, the game's...
 - `static ParametersOf(VfxHandle h) -> uint[]?` `0.2.74` — The whole 16-word parameter block a VFX plays with now, as `VfxCarried.ParametersOf` gives an entity's: the copy...
@@ -186,6 +215,7 @@ enum: Root, Head, Chest, Pelvis, FootL, FootR, FootRL, FootRR, HandR, HandL, Kne
 - `static PlayFor(EntityId player, VfxId vfx, WorldPosition at, VfxParams? parameters = null, TimeSpan? lifetime = null) -> VfxHandle` — Server: plays `vfx` at `at` for one player (their Kiln client).
 - `static PlayOn(VfxId vfx, EntityId entity, Slot slot = Slot.Root, Offset offset = default(Offset), VfxParams? parameters = null, TimeSpan? lifetime = null, float radius = 0) -> VfxHandle` — Attaches `vfx` to `entity` at `slot`.
 - `static Preload(VfxId vfx) -> void` — Client: keeps the VFX loaded for the session while there is room for it, so its first real play does not start late...
+- `static Prepare(VfxId vfx, float seconds = 30) -> bool` `1.1.1` — Loads an effect now and keeps it loaded for `seconds`, so that a play in that time shows at once: when a boss raises...
 - `static ResourceBudget { get; } -> CapacityQueryResult` `0.2.4` — Client: the game's VFX resources for this process, all mods together (chapter 17's budget).
 - `static ScreenSlotOf(EntityId body, Slot slot, out ScreenSlotState state, Vector3 offset = default(Vector3)) -> ScreenSlot?` `0.2.74` — Where a slot of a body is drawn on this screen, and how fast it goes: for what a mod draws or plays there itself...
 - `static Set(VfxHandle h, string parameter, Color value) -> void` — Sets a named parameter of a running VFX.
@@ -306,6 +336,19 @@ enum: None, Finished, Stopped, EntityGone, UnknownVfx, StartFailed, TimedOut, Wo
 - `Vfx { get; } -> Guid` — The VFX.
 - `const Words = 16 -> int` — The block's words: 64 bytes.
 
+## VfxLoadInfo `1.1.1` — Whether an effect is loaded on this client, and what keeps it so (`Vfx.LoadInfo`).
+- `Equals(VfxLoadInfo other) -> bool`
+- `Held { get; init; } -> bool` — Kiln keeps it loaded for the session: every effect block while all of them fit, else those there is room for, and...
+- `static operator !=(VfxLoadInfo left, VfxLoadInfo right) -> bool`
+- `static operator ==(VfxLoadInfo left, VfxLoadInfo right) -> bool`
+- `PictureBytes { get; init; } -> long?` — The graphics memory those take on this card, in bytes.
+- `Pictures { get; init; } -> int?` — How many different textures it has.
+- `PreparedSeconds { get; init; } -> float` — How many seconds your mod's `Vfx.Prepare` still keeps it loaded, 0 without one.
+- `State { get; init; } -> VfxLoadState` — Where it is now.
+
+## VfxLoadState `1.1.1` — Where an effect's textures and data are (`VfxLoadInfo.State`).
+enum: Unloaded, Loading, Loaded
+
 ## VfxMoveResult `0.2.40` — What `Vfx.Move` did with a request (since 0.2.0-dev.32.12).
 enum: Moved, Sent, NotFound, Attached, Invalid, Unavailable
 
@@ -341,6 +384,18 @@ enum: Unknown, Float, Float2, Float3, Float4, Color, Int, UInt, Bool, Quaternion
 - `TryGet(string name, out bool value) -> bool` `0.2.71` — The true-or-false value `VfxParams.Set` set under `name` (the last one); false as `VfxParams.TryGet`.
 - `TryGet(string name, out float value) -> bool` `0.2.71` — The float `VfxParams.Set` set under `name`: the last one when it was set more than once.
 - `TryGet(string name, out int value) -> bool` `0.2.71` — The integer `VfxParams.Set` set under `name` (the last one); false as `VfxParams.TryGet`.
+
+## VfxPictureUse `1.1.1` — The game's effect texture pool on this client (`VfxUsage.Pictures`).
+- `Equals(VfxPictureUse other) -> bool`
+- `FreeBytes { get; init; } -> long` — What of it is free now.
+- `HeldBytes { get; init; } -> long` — What the textures of the effects take that Kiln keeps loaded.
+- `ModBytes { get; init; } -> long` — What the textures of all mods' effects take together, loaded or not.
+- `static operator !=(VfxPictureUse left, VfxPictureUse right) -> bool`
+- `static operator ==(VfxPictureUse left, VfxPictureUse right) -> bool`
+- `PoolBytes { get; init; } -> long` — How large the pool is, in bytes.
+- `Slots { get; init; } -> int` — How many textures the pool has places for.
+- `SlotsUsed { get; init; } -> int` — How many of those are taken.
+- `TakesTurns { get; init; } -> bool` — The effects of all mods don't fit at once, so some load when they first play and make room for each other.
 
 ## VfxPoolUse `0.2.74` — One of the game's effect pools on this client.
 - `VfxPoolUse()`
@@ -378,4 +433,5 @@ enum: None, Pending, Playing, Stopped, Failed
 - `Instances { get; init; } -> VfxPoolUse` — Visual effects in the world.
 - `static operator !=(VfxUsage left, VfxUsage right) -> bool`
 - `static operator ==(VfxUsage left, VfxUsage right) -> bool`
+- `Pictures { get; init; } -> VfxPictureUse?` `1.1.1` — The store for the effects' textures.
 - `Simulating { get; init; } -> VfxPoolUse` — The visual effects the graphics card is simulating.

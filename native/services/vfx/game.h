@@ -23,12 +23,17 @@ unsigned sim_culling_writes();
 uint64_t sim_params_applied();
 void sim_last_param(uint32_t* hash, uint32_t* type, float* first_float);
 uint64_t sim_preloads();
+uint64_t sim_load_states();  // how often it was asked where a VFX is
 // The effects' data store of the simulated game (data_store.h): further VFX it knows, what each takes (-1: not known, as at first),
 // what preloads may hold (no limit at first), what data_use answers (null: nothing, as at first), and what an effect still needs.
 void sim_add_known(const uint8_t guid[16]);
 void sim_set_data_bytes(int64_t bytes);
 void sim_set_data_missing(uint32_t bytes);
 void sim_set_hold_limit(uint32_t bytes);
+void sim_set_not_held(int first_byte);  // VFX whose GUID starts so are not to stay loaded (-1: all may)
+void sim_lose_last(); // the last FX started keeps its entry and has no instance any more
+void sim_end_last();  // the last FX started ends by itself
+void sim_set_with_pictures(int first_byte);  // VFX whose GUID starts so have textures of a mod (-1: none has)
 void sim_set_data_use(const datastore::Use* use);
 FxParams sim_last_start_params();  // the parameter block of the last simulated start
 FxTiming sim_last_start_timing();  // and its timing (since 1.0)

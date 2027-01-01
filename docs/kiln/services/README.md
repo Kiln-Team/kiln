@@ -256,6 +256,9 @@ made nothing yet. kiln.ui asks it when it gets ready, for `limits.sceneViews`.
 `kiln.internal.scene_views` belongs to kiln.content (`native/services/content/include/kiln_scene_views.h`, since 1.0, game
 clients only): that field's number for this start, settled in that one call and read by kiln.ui, which makes the room
 ([render.md](../render.md#room-for-a-second-view-since-10)).
+`kiln.internal.ui.finished` belongs to kiln.ui (`native/services/ui/finished_frame_internal.h`, since 1.1.1, game clients
+only): the place between the finished picture of the world and the HUD. kiln.screen attaches its callbacks there and says
+what it needs while an effect on the world plays ([screen.md](screen.md)).
 Two more belong to services and resolve for the managed host too: `kiln.internal.client_reads.characters` (kiln.characters)
 and `kiln.internal.client_reads.time` (kiln.time), both `native/services/client_reads_internal.h`, since 1.0 and on game
 clients only. Kiln.Host calls `demand(reads)` there before the main menu when an installed C# mod uses
@@ -348,6 +351,13 @@ functions. Without them it leaves the game's shader unchanged.
   `why` explains the refusal.
 - `report` tells kiln.vfx whether the driver took the shader, built its pipeline or fell back to the stock shader.
   Kiln.vfx publishes the result as `vfx.surface_transparent`.
+
+Kiln 1.1 adds `kiln.internal.vfx.solid` (`native/services/vfx/kiln_vfx_solid_internal.h`) with the same three-function
+shape for [solid surface shaders](../modding/materials.md#solid-surface-shaders): `graft` links `kiln_solid_dispatch`
+into the game's `Model_GBuffer_*GpuCulling2*` fragment shaders (including copies pre-patched by held-weapon glow,
+subsurface mark and character overlays) and `report` drives `vfx.surface_solid`. Since 1.1.1 the table is version 2:
+`graft` also links what the shaders cut (`KILN_CUT`) into the game's depth and shadow shaders and says which of the two
+it did, `report` takes the same part, and the cut has a capability of its own, `vfx.surface_cut`.
 
 This is a reach rule, not a sandbox: it keeps tables that hand out game addresses or Kiln's own lock primitives away from
 plugins and from stale or foreign service DLLs. It is no defence against arbitrary native code already in the process,

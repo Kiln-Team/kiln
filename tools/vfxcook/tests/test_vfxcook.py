@@ -32,6 +32,7 @@ SAMPLE = TOOL / "samples" / "frost"
 SHADERS = REPO / "native" / "services" / "vfx" / "shaders"
 sys.path[:0] = [str(TOOL), str(REPO / "tools" / "kfc"), str(SHADERS / "test")]
 
+import hosts  # noqa: E402
 from harness import LIGHTS, P, Entry, World  # noqa: E402
 from kfc.blob import Decoder  # noqa: E402
 from kfc.blobwrite import Encoder  # noqa: E402
@@ -55,6 +56,9 @@ def tool():
     cached = getattr(tool, "path", None)
     if cached:
         return cached
+    if hosts.WINDOWS:
+        tool.path = str(hosts.vfxcook())
+        return tool.path
     env = dict(os.environ)
     out = subprocess.run([str(TOOL / "native" / "build.sh")], capture_output=True, text=True, env=env)
     if out.returncode:
@@ -1951,6 +1955,9 @@ def validate(node, schema, root, path="$"):
             hits = sum(1 for s in schema[key] if not validate(node, s, root, path))
             if (need is not None and hits != need) or (need is None and hits < 1):
                 bad.append(f"{path}: fits {hits} of {key}")
+    if "allOf" in schema:
+        for s in schema["allOf"]:
+            bad += validate(node, s, root, path)
     return bad
 
 

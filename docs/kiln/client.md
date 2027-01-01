@@ -282,7 +282,7 @@ key, a wrong type or a value out of its bound gives the default and one kiln.log
 (`kiln.map trace` lines in kiln.log); the environment variable `KILN_MAP_LAYERS_TRACE=1` does the same; off by default, a side
 section's value replaces the top-level one ([services/map.md](services/map.md#diagnosing-a-layer-that-never-draws)).
 `"developer_debugging"`: `true` writes `kiln/state/debug/<pid>.json` and serves a local control pipe, so `kiln debug` can prove which process it attaches to ([modding/debugging.md](modding/debugging.md)); default `false`, and a side section's value replaces the top-level one.
-`"cooked"`: what kiln.assets does with a mod's cooked file no cook of this game made (no receipt lists it,
+`"cooked"`: what kiln.assets does with a mod's prepared file (mod authors call preparing cooking) that was not made from this game (no receipt lists it,
 [modding/cooking.md](modding/cooking.md)): `"warn"` (the default, `kCookedDefault` in `native/services/assets/cooktrust.h`)
 loads it with one warning per mod, `"local"` does not load it, `"any"` loads it (development servers); read by
 kiln.assets itself, with the same side sections.
@@ -389,6 +389,14 @@ the tinted grid and logs a warning if a shader fails validation. Check `vfx.surf
 If the driver rejects a patched shader, Kiln records it in `kiln/state/surface-patch.off`. An interrupted pipeline
 build leaves `kiln/state/surface-patch.trying`, which Kiln processes at the next start. Kiln tries a changed shader
 again automatically. To retry the same shader, close the game and delete `surface-patch.off`.
+
+`"ui": {"solidSurfacePatch": false}` (since 1.1.0) disables custom shaders on [solid materials](modding/materials.md#solid-surface-shaders).
+Kiln reads this setting at startup. It defaults to on. `KILN_SOLID_SURFACE_PATCH=0` or `1` overrides the setting.
+With the patch or the overlay off, solid materials draw with the game's own shaders and their own textures, and
+(since 1.1.1) without the [holes](modding/materials.md#cutting-holes) a mod's shader cuts. Check
+`vfx.surface_solid` and `vfx.surface_cut` for the current status. Driver refusals and interrupted pipeline builds use
+`kiln/state/solid-surface-patch.off` and `kiln/state/solid-surface-patch.trying` (keyed by original and grafted hashes, a line for the holes ends in `cut`,
+independent of held-weapon glow, character overlays and light under the skin).
 
 `"ui": {"backpackScroll": false}` (kiln#206): native Backpack grid scrolling and >128-slot inventory model growth off, as
 `KILN_BACKPACK_SCROLL=0` (which wins where it is set; `KILN_BACKPACK_SCROLL=1` turns it on over kiln.json). On by default when
@@ -569,6 +577,9 @@ Context.Scheduler.Post(() => { /* server tick thread: call services here */ });
   ```csharp
   if (Mods.Side != ModSide.Server && !Game.IsHost) return;   // a joined client, or the main menu
   ```
+
+  `Context.Tick` needs it as well: `Pre` and `Post` go on when a player leaves the world they hosted and joins another in
+  the same game, now as steps of the client world. End or skip there what the mod does for its own server world.
 - `ClientWorldSession`, `ServerWorldSession` and `ClientWorldSteps` count worlds and steps. `IsClientThread` tells
   whether the caller is on the main thread.
 - `NextTick()`: `await Client.NextTick()` continues on the main thread. An `await` inside a `Client.Tick` handler also
@@ -663,8 +674,8 @@ and its KAP/1 listener binds 127.0.0.1 only.
   a mod's `OnLoad`, wait for the read as before), and Kiln.Replication disconnects no client on its default while
   replication.json is unread. Files whose defaults would allow more (permissions, bans, base members) are never answered
   from before they are read; the ban list and the base members file are read on the pool at the start too. Each loaded
-  mod's `blocks/`, `quests/` and `mod-values/` folders, and whether it has cooked audio, are looked up once per load of
-  the mod, and Kiln.Audio's first index of the mods' cooked audio is built on the pool.
+  mod's `blocks/`, `quests/` and `mod-values/` folders, and whether it has prepared audio, are looked up once per load of
+  the mod, and Kiln.Audio's first index of the mods' prepared audio is built on the pool.
 - Stop: the game destroys the server world when the player leaves to the menu, joins another server or quits.
   `KILN_WORLD_STOPPING` arrives on the server thread with the world intact: `ServerStoppingEvent` (`Reason`
   `world-stopping`) to every mod, then each `server` mod unloads (dependents first, `OnUnload`, its owner revoked: its

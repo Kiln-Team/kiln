@@ -35,7 +35,8 @@ ap.add_argument("--out", help="where PNGs of the G-buffer go; default $KILN_OUT/
 args = ap.parse_args()
 
 KILN_OUT = Path(os.environ.get("KILN_OUT", Path(tempfile.gettempdir()) / "kiln-vfx-gpu"))
-subprocess.run([str(SHADERS / "gpu" / "build.sh")], check=True, capture_output=True, env={**os.environ, "KILN_OUT": str(KILN_OUT)})
+import hosts  # noqa: E402
+hosts.build("vfxgpu", KILN_OUT)
 
 import gpu  # noqa: E402
 from gpu import FMT  # noqa: E402
@@ -73,6 +74,7 @@ void main() {
     o9 = 0.0;
 }
 """
+VS_GBUFFER_VC = VS_GBUFFER.replace("o4 = vec4(1.0);", "o4 = vec4(uv.x, uv.y, 1.0 - uv.x, 0.5);")
 VS_VISIBILITY = """#version 450
 layout(location = 0) flat out uint o0;
 layout(location = 1) out vec4 o1;
@@ -125,6 +127,17 @@ FILES |= {
     "strands.png": png(SIZE, SIZE, lambda x, y: (GREYS[x * 4 // SIZE], 200 if y < SIZE // 2 else 20, 90, 255)),
     "ramp.png": png(SIZE, SIZE, lambda x, y: (x, 255 - x, 60, 255)),  # stands for the gradient texture of a hair colour
     "strands_d.png": png(SIZE, SIZE, lambda x, y: (255, 128, 255, 255) if x < SIZE // 2 else (218, 218, 128, 255)),  # glTF: along V, and at 45 degrees
+    "blend_quarters.png": png(SIZE, SIZE, lambda x, y: ((0, 85, 170, 255)[x * 4 // SIZE],) * 3 + (255,)),
+    "blend_grad.png": png(SIZE, SIZE, lambda x, y: (x, x, x, 255)),
+    "h_split0.png": png(SIZE, SIZE, lambda x, y: (204, 204, 204, 255) if y < SIZE // 2 else (51, 51, 51, 255)),
+    "h_split1.png": png(SIZE, SIZE, lambda x, y: (51, 51, 51, 255) if y < SIZE // 2 else (204, 204, 204, 255)),
+    "h_hi.png": png(SIZE, SIZE, lambda x, y: (204, 204, 204, 255)),
+    "h_lo.png": png(SIZE, SIZE, lambda x, y: (51, 51, 51, 255)),
+    "normal_y.png": png(SIZE, SIZE, lambda x, y: (128, 200, 0, 255)),
+    "ao2.png": png(SIZE, SIZE, lambda x, y: (204, 0, 0, 255)),
+    "mask2.png": png(SIZE, SIZE, lambda x, y: (0, 0, 0, 255) if x < SIZE // 2 else (0, 255, 0, 255)),
+    "detail_n.png": png(SIZE, SIZE, lambda x, y: (128, 128, 0, 255) if x < SIZE // 2 else (192, 192, 0, 255)),
+    "detail_ao.png": png(SIZE, SIZE, lambda x, y: (255, 0, 0, 255) if x < SIZE // 2 else (128, 0, 0, 255)),
 }
 MATERIALS = {
     "solid": {"tint": "#336699", "roughness": 0.25, "metallic": 0.75, "reflectance": 0.4},
@@ -141,6 +154,62 @@ MATERIALS = {
     "strands": {"albedo": "strands.png", "gradient": True, "anisotropy": {"map": "strands_d.png", "strength": 0.6}},
     "dyed": {"tint": "#f0f0f0", "tintMask": "mask.png", "gradient": True},
     "brushed": {"anisotropy": {"strength": 0.5, "rotation": 90}, "emissive": "#ffffff"},
+    "blend_map": {
+        "tint": "#c82828", "roughness": 0.25, "metallic": 1.0, "occlusion": "ao2.png", "reflectance": 0.4,
+        "secondLayer": {
+            "blend": "blend_quarters.png",
+            "tint": "#28c850", "roughness": 0.8, "metallic": 0.0, "occlusion": "ao.png", "normal": "normal_y.png", "reflectance": 0.8,
+        },
+    },
+    "blend_vtx_r": {
+        "tint": "#c82828", "roughness": 0.2, "metallic": 1.0,
+        "secondLayer": {"blend": "r", "tint": "#2850e0", "roughness": 0.8, "metallic": 0.0},
+    },
+    "blend_vtx_a": {
+        "tint": "#c82828", "roughness": 0.2, "metallic": 1.0,
+        "secondLayer": {"blend": "a", "tint": "#2850e0", "roughness": 0.8, "metallic": 0.0},
+    },
+    "height_blend": {
+        "tint": "#c82828", "height": "h_split0.png",
+        "secondLayer": {"blend": {"map": "blend_grad.png", "heightRange": 0.25}, "tint": "#28c850", "height": "h_split1.png"},
+    },
+    "detail_maps": {
+        "tint": "#c0c0c0", "occlusion": "ao2.png", "normal": "normal.png",
+        "detail": {"normal": "detail_n.png", "occlusion": "detail_ao.png", "uvScale": 4},
+    },
+    "detail_ao_only": {
+        "tint": "#c0c0c0", "occlusion": "ao2.png",
+        "detail": {"occlusion": "detail_ao.png", "uvScale": 4},
+    },
+    "detail_vc": {
+        "tint": "#c0c0c0", "occlusion": "ao2.png",
+        "detail": {"normal": "detail_n.png", "occlusion": "detail_ao.png", "uvScale": 1, "vertexChannel": "g"},
+    },
+    "both_layers_and_detail": {
+        "albedo": "albedo.png", "metallicRoughness": "mr.png", "occlusion": "ao.png", "normal": "normal.png", "height": "h_hi.png",
+        "reflectance": 0.4, "tintMask": "mask.png", "emissive": {"map": "emissive.png", "color": "#ff8040", "strength": 4, "exposure": 1.0},
+        "secondLayer": {
+            "blend": {"map": "blend_quarters.png", "heightRange": 0.4},
+            "tint": "#2050e0", "normal": "normal_y.png", "roughness": 0.25, "metallic": 0.5, "occlusion": "ao2.png",
+            "reflectance": 0.8, "height": "h_lo.png", "tintMask": "mask2.png",
+            "emissive": {"color": "#40ff80", "strength": 6, "exposure": 1.0},
+        },
+        "detail": {"normal": "detail_n.png", "occlusion": "detail_ao.png", "uvScale": 4},
+    },
+    "scales": {  # every map group at its own scale: the mask twice across, the second layer four times
+        "tint": "#c82828", "uvScale": 3,
+        "secondLayer": {"blend": {"map": "blend_quarters.png", "uvScale": [2, 1]}, "albedo": "albedo.png", "metallicRoughness": "mr.png", "uvScale": [4, 1]},
+    },
+    "blend_vtx_g": {"tint": "#c82828", "secondLayer": {"blend": "g", "tint": "#2850e0"}},
+    "blend_vtx_b": {"tint": "#c82828", "secondLayer": {"blend": "b", "tint": "#2850e0"}},
+    "shine_layers": {"anisotropy": 0.8, "secondLayer": {"blend": "r", "anisotropy": {"strength": 0.2, "rotation": 90}}},
+    "shine_second": {"secondLayer": {"blend": "r", "anisotropy": 0.6}},
+    "back_detail": {"doubleSided": True, "detail": {"normal": "detail_n.png", "uvScale": 4}},
+    "back_detail_kept": {"doubleSided": True, "flipBackNormals": False, "detail": {"normal": "detail_n.png", "uvScale": 4}},
+    "cutout_layers": {
+        "kind": "cutout", "albedo": "albedo.png",
+        "secondLayer": {"blend": "blend_quarters.png", "tint": "#2050e0"},
+    },
 }
 
 failures = 0
@@ -188,6 +257,10 @@ def world(layout, names):
         struct.pack_into("<I", buffers["g_instanceData"], 0x44, 0xff)                  # not dissolving
     if "g_constants" in buffers:
         struct.pack_into("<f", buffers["g_constants"], 0x240 + 20, 1.0)                # lightFactors: the exposure the emissive follows
+    if "g_rfxSamplers" in names:
+        si, j, _, count, _ = names["g_rfxSamplers"]
+        for e in range(max(count, 1)):
+            dev.ok(lib.vg_bind_sampler_repeat(layout, si, j, e), "rfx sampler repeat")
     return buffers
 
 
@@ -386,6 +459,189 @@ def run_gbuffer():
     check("doubleSided, the front face: its z bit stays", z_bit("flip", front), 2, 0)
     check("one sided, the back face: the shader leaves the normal", z_bit("solid"), 2, 0)
 
+    # ---- two blended layers, height blending and repeating detail overlay (Kiln 1.1) ----
+    def norm3(vx, vy, vz):
+        d = math.sqrt(vx * vx + vy * vy + vz * vz)
+        return (vx / d, vy / d, vz / d)
+
+    def map_n(rx_byte, ry_byte):
+        nx, ny = rx_byte / 255 * 2 - 1, ry_byte / 255 * 2 - 1
+        return (nx, ny, math.sqrt(max(0.0, 1.0 - nx * nx - ny * ny)))
+
+    def oct_xy(n):
+        l1 = abs(n[0]) + abs(n[1]) + abs(n[2])
+        # The game packs z>=0 normals in rotated (diamond) octahedral coordinates: ((x+y)/L1, (y-x)/L1) mapped to [0,1].
+        return (0.5 + 0.5 * (n[0] + n[1]) / l1, 0.5 + 0.5 * (n[1] - n[0]) / l1)
+
+    def mix3(a, b, t):
+        return tuple(x * (1 - t) + y * t for x, y in zip(a, b))
+
+    def srgb_rgb(lin):
+        return tuple(round(255 * to_srgb(c)) for c in lin)
+
+    def height_blend(w, h0, h1, r):
+        if r >= 1.0:
+            return w
+        lim = 1.0 - r
+        center = max(-lim, min(lim, h0 - h1))
+        e0, e1 = center - r, center + r
+        u = max(0.0, min(1.0, (2.0 * w - 1.0 - e0) / (e1 - e0)))
+        return u * u * (3.0 - 2.0 * u)
+
+    # 1. Two layers with a blend map (linear blend, heightBlendingRange[1] = 1.0)
+    g = gbuffer("blend_map")
+    l0_alb, l1_alb = linear_of("#c82828"), linear_of("#28c850")
+    n0_flat, n1_y = (0.0, 0.0, 1.0), map_n(128, 200)
+    for qi, wb in enumerate((0, 85, 170, 255)):
+        x = SIZE * (2 * qi + 1) // 8
+        t = wb / 255.0
+        v = values(g, x, 128)
+        check(f"blend_map q{qi}: albedo", v["albedo"], srgb_rgb(mix3(l0_alb, l1_alb, t)), 3)
+        check(f"blend_map q{qi}: roughness", v["roughness"], 0.25 * (1 - t) + 0.8 * t, 0.025)
+        check(f"blend_map q{qi}: metallic", v["metallic"], 255 * (1 - t), 3)
+        check(f"blend_map q{qi}: occlusion", v["ao"], 204 * (1 - t) + 128 * t, 4)
+        check(f"blend_map q{qi}: reflectance", v["reflectance"], (0.4 * (1 - t) + 0.8 * t) * 255, 2)
+        ox, oy = oct_xy(norm3(*mix3(n0_flat, n1_y, t)))
+        check(f"blend_map q{qi}: normal oct", (v["nx"], v["ny"]), (ox, oy), 0.02)
+
+    # 2. Two layers with vertex-colour blend (R = uv.x, A = 0.5)
+    vs_vc = glsl(VS_GBUFFER_VC, "material_gbuffer_vc")
+    pipe_vc = pipeline(layout, vs_vc, fs, GBUFFER)
+    g_vr = gbuffer("blend_vtx_r", pipe_vc)
+    vc0, vc1 = linear_of("#c82828"), linear_of("#2850e0")
+    for x in (64, 192):
+        t = (x + 0.5) / SIZE
+        v = values(g_vr, x, 128)
+        check(f"blend_vtx_r x={x}: albedo", v["albedo"], srgb_rgb(mix3(vc0, vc1, t)), 3)
+        check(f"blend_vtx_r x={x}: roughness", v["roughness"], 0.2 * (1 - t) + 0.8 * t, 0.025)
+        check(f"blend_vtx_r x={x}: metallic", v["metallic"], 255 * (1 - t), 3)
+    v_va = values(gbuffer("blend_vtx_a", pipe_vc), 80, 80)
+    check("blend_vtx_a: albedo at alpha=0.5", v_va["albedo"], srgb_rgb(mix3(vc0, vc1, 0.5)), 3)
+
+    # 3. Height blending (heightBlendingRange[1] = 0.25): top half h0=0.8 > h1=0.2, bottom half h0=0.2 < h1=0.8
+    g_hb = gbuffer("height_blend")
+    for y, h0, h1, label in ((64, 204 / 255, 51 / 255, "h0>h1"), (192, 51 / 255, 204 / 255, "h0<h1")):
+        for x in (64, 128, 192):
+            w = x / 255.0
+            t = height_blend(w, h0, h1, 0.25)
+            v = values(g_hb, x, y)
+            check(f"height_blend {label} x={x}: albedo (t={t:.3f})", v["albedo"], srgb_rgb(mix3(l0_alb, l1_alb, t)), 4)
+
+    # 4. Repeating detail overlay (normal + AO at uvScale=4, AO-only auto flat normal, and vertexChannel="g")
+    g_det = gbuffer("detail_maps")
+    ov_tilt = map_n(192, 192)
+    base_right = map_n(200, 128)
+    # uvScale=4: each tile is 64 px wide; inside tile, left 32 px is flat/AO=1, right 32 px is tilted/AO=128/255
+    for x, base_n, in_right_tile, desc in (
+        (16, n0_flat, False, "tile0-left (flat base + flat detail)"),
+        (48, n0_flat, True, "tile0-right (flat base + tilted detail)"),
+        (144, base_right, False, "tile2-left (tilted base + flat detail)"),
+        (176, base_right, True, "tile2-right (tilted base + tilted detail)"),
+    ):
+        v = values(g_det, x, 128)
+        want_n = norm3(*(base_n[k] + (ov_tilt[k] - n0_flat[k]) for k in range(3))) if in_right_tile else base_n
+        want_ao = 204 * (128 / 255 if in_right_tile else 1.0)
+        check(f"detail_maps {desc}: normal oct", (v["nx"], v["ny"]), oct_xy(want_n), 0.025)
+        check(f"detail_maps {desc}: AO", v["ao"], want_ao, 4)
+
+    g_ao = gbuffer("detail_ao_only")
+    check("detail_ao_only tile0-left: flat normal + base AO", (values(g_ao, 16, 128)["nx"], values(g_ao, 16, 128)["ao"]), (0.5, 204), 4)
+    v_ao_r = values(g_ao, 48, 128)
+    check("detail_ao_only tile0-right: flat normal", (v_ao_r["nx"], v_ao_r["ny"]), (0.5, 0.5), 0.02)
+    check("detail_ao_only tile0-right: AO multiplied", v_ao_r["ao"], 204 * 128 / 255, 4)
+
+    g_dvc = gbuffer("detail_vc", pipe_vc)
+    for y in (64, 192):
+        w = (y + 0.5) / SIZE
+        v = values(g_dvc, 192, y)  # right half of uvScale=1 -> tilted detail + AO 128/255
+        want_ao = 204 * (1.0 - w + w * (128 / 255))
+        comb = norm3(*(n0_flat[k] + (ov_tilt[k] - n0_flat[k]) for k in range(3)))
+        want_n = norm3(*mix3(n0_flat, comb, w))
+        check(f"detail_vc y={y}: AO (w={w:.2f})", v["ao"], want_ao, 4)
+        check(f"detail_vc y={y}: normal oct", (v["nx"], v["ny"]), oct_xy(want_n), 0.025)
+
+    # 5. Combined material: BOTH two blended layers (blendMap + heightRange + tintMask on both + emissive on both) AND repeating detail (normal + AO)
+    for i, colour in enumerate(((178, 140, 120), (60, 200, 90), (70, 130, 190))):
+        struct.pack_into("<4B", buffers["g_instanceData"], 0x60 + 4 * i, *colour, 255)
+    g_both = gbuffer("both_layers_and_detail")
+    l1_base_lin = linear_of("#2050e0")
+    e0_lin, e1_lin = linear_of("#ff8040"), linear_of("#40ff80")
+    for x, desc, wb, right_half, ov_right in (
+        (16, "q0+ovL (layer0 tinted0, flat detail)", 0, False, False),
+        (80, "q1+ovL (h-blend, layer0 tinted1, flat detail)", 85, False, False),
+        (112, "q1+ovR (h-blend, layer0 tinted1, tilted detail)", 85, False, True),
+        (176, "q2+ovR (h-blend, both tinted, both emissive, tilted detail)", 170, True, True),
+        (240, "q3+ovR (layer1 tinted1, layer1 emissive, tilted detail)", 255, True, True),
+    ):
+        v = values(g_both, x, 128)
+        t = height_blend(wb / 255.0, 204 / 255.0, 51 / 255.0, 0.4)
+        # layer 0 albedo after mask.png (q0=R 1.0, q1=G 128/255, q2=B 1.0, q3=none)
+        a0_raw = tuple(to_linear(ch / 255.0) for ch in (RIGHT_ALBEDO if right_half else LEFT_ALBEDO))
+        qi = x * 4 // SIZE
+        if qi == 0:
+            a0 = tuple(a * (c / 255.0) for a, c in zip(a0_raw, (178, 140, 120)))
+        elif qi == 1:
+            m = 128 / 255.0
+            a0 = tuple(a * (1 - m + m * c / 255.0) for a, c in zip(a0_raw, (60, 200, 90)))
+        elif qi == 2:
+            a0 = tuple(a * (c / 255.0) for a, c in zip(a0_raw, (70, 130, 190)))
+        else:
+            a0 = a0_raw
+        # layer 1 albedo after mask2.png (right_half: G=1.0 -> colour 1 (60, 200, 90))
+        a1 = tuple(a * (c / 255.0) for a, c in zip(l1_base_lin, (60, 200, 90))) if right_half else l1_base_lin
+        want_alb = srgb_rgb(mix3(a0, a1, t))
+        r0_v, m0_v = (200 / 255.0, 0.0) if right_half else (64 / 255.0, 1.0)
+        want_r = r0_v * (1 - t) + 0.25 * t
+        want_m = (m0_v * (1 - t) + 0.5 * t) * 255
+        want_refl = (0.4 * (1 - t) + 0.8 * t) * 255
+        base_ao = 128 * (1 - t) + 204 * t
+        want_ao = base_ao * (128 / 255.0 if ov_right else 1.0)
+        n0_v = base_right if right_half else n0_flat
+        n_blended = norm3(*mix3(n0_v, n1_y, t))
+        want_n = norm3(*(n_blended[k] + (ov_tilt[k] - n0_flat[k]) for k in range(3))) if ov_right else n_blended
+        em0 = tuple(c * 4 for c in e0_lin) if right_half else (0.0, 0.0, 0.0)
+        em1 = tuple(c * 6 for c in e1_lin)
+        want_em = mix3(em0, em1, t)
+        check(f"both {desc}: albedo", v["albedo"], want_alb, 4)
+        check(f"both {desc}: roughness", v["roughness"], want_r, 0.03)
+        check(f"both {desc}: metallic", v["metallic"], want_m, 4)
+        check(f"both {desc}: reflectance", v["reflectance"], want_refl, 2)
+        check(f"both {desc}: AO", v["ao"], want_ao, 5)
+        check(f"both {desc}: normal oct", (v["nx"], v["ny"]), oct_xy(want_n), 0.03)
+        check(f"both {desc}: emissive", rgb9e5(v["emissive"]), want_em, 0.12)
+    struct.pack_into("<3I", buffers["g_instanceData"], 0x60, 0, 0, 0)
+
+    # 6. Cutout + two layers in G-buffer: surviving left half blends layer 0 and layer 1
+    g_cut = gbuffer("cutout_layers")
+    check("cutout_layers q0 (left, t=0): layer 0 albedo", values(g_cut, 32, 128)["albedo"], LEFT_ALBEDO, 3)
+    check("cutout_layers q1 (left, t=85/255): blended albedo", values(g_cut, 96, 128)["albedo"],
+          srgb_rgb(mix3(tuple(to_linear(c / 255.0) for c in LEFT_ALBEDO), l1_base_lin, 85 / 255.0)), 3)
+
+    # 7. Each group of maps at its own scale. The first layer's scale (3) moves neither the mask (32 px a step) nor the second layer (64 px a tile, left and right half).
+    g_sc = gbuffer("scales")
+    for x, w, right in ((16, 0, False), (48, 85, True), (80, 170, False), (112, 255, True), (176, 85, True), (208, 170, False)):
+        t, v = w / 255, values(g_sc, x, 128)
+        l1 = tuple(to_linear(k / 255) for k in (RIGHT_ALBEDO if right else LEFT_ALBEDO))
+        check(f"scales x={x}: albedo", v["albedo"], srgb_rgb(mix3(l0_alb, l1, t)), 4)
+        check(f"scales x={x}: metallic", v["metallic"], 0 if right else 255 * t, 3)
+
+    # 8. The other two vertex colour channels: G = uv.y, B = 1 - uv.x
+    for name, at, t in (("blend_vtx_g", (128, 64), 64.5 / SIZE), ("blend_vtx_g", (128, 192), 192.5 / SIZE), ("blend_vtx_b", (64, 128), 1 - 64.5 / SIZE), ("blend_vtx_b", (192, 128), 1 - 192.5 / SIZE)):
+        check(f"{name} at {at}: albedo", values(gbuffer(name, pipe_vc), *at)["albedo"], srgb_rgb(mix3(vc0, vc1, t)), 3)
+
+    # 9. The shine of two layers: its strength is mixed, and one on the second layer alone fades in with it
+    for name, s0, s1 in (("shine_layers", 0.8, 0.2), ("shine_second", 0.0, 0.6)):
+        g_sh = gbuffer(name, pipe_vc)
+        for x in (64, 192):
+            t, v = (x + 0.5) / SIZE, values(g_sh, x, 128)
+            check(f"{name} x={x}: the G-buffer says so, and how strong", (v["flags"] & 2, shine(v)[1]), (2, s0 * (1 - t) + s1 * t), 0.01)
+
+    # 10. Detail on the back of a double-sided surface. The shader takes the vertex normal off as it was before the flip, so with a flipped normal the detail's slope counts a third
+    # (z is -1 - 1 - oz, not -oz). With "flipBackNormals": false it counts in full. x = 48 is the tilted half of a tile.
+    for name, want in (("back_detail", (ov_tilt[0], ov_tilt[1], 2 + ov_tilt[2])), ("back_detail_kept", ov_tilt)):
+        v = values(gbuffer(name), 48, 128)
+        check(f"{name}, the back face: normal oct", (v["nx"], v["ny"]), oct_xy(norm3(*want)), 0.02)
+
     # A picture, for looking at: albedo of the map material.
     res = Path(args.out) if args.out else KILN_OUT / "material-gpu"
     res.mkdir(parents=True, exist_ok=True)
@@ -422,6 +678,8 @@ def run_visibility():
     check("vertexAlpha: vertex alpha 0.75 stays", survives("thin", 192), 1, 0)
     check("vertexAlpha: vertex alpha 0.25 is cut", survives("thin", 64), 0, 0)
     check("no vertexAlpha: vertex alpha 0.25 changes nothing", survives("cut", 64), 1, 0)
+    check("cutout_layers: alpha cut comes from layer 0 (left survives)", survives("cutout_layers", 64), 1, 0)
+    check("cutout_layers: alpha cut comes from layer 0 (right is cut even with opaque layer 2)", survives("cutout_layers", 192), 0, 0)
 
 
 run_gbuffer()

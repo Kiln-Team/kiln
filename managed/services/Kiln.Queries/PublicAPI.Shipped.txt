@@ -97,6 +97,28 @@ Kiln.CastShape.HalfY.get -> double
 Kiln.CastShape.HalfZ.get -> double
 Kiln.CastShape.IsBox.get -> bool
 Kiln.CastShape.YawDegrees.get -> double
+Kiln.CellBoxReading
+Kiln.CellBoxReading.CellBoxReading() -> void
+Kiln.CellBoxReading.CellBoxReading(bool Ok, string? Reason, Kiln.WorldPosition Origin, double CellSize) -> void
+Kiln.CellBoxReading.CellSize.get -> double
+Kiln.CellBoxReading.CellSize.init -> void
+Kiln.CellBoxReading.Cells.get -> System.ReadOnlyMemory<ushort>
+Kiln.CellBoxReading.Cells.init -> void
+Kiln.CellBoxReading.Deconstruct(out bool Ok, out string? Reason, out Kiln.WorldPosition Origin, out double CellSize) -> void
+Kiln.CellBoxReading.Equals(Kiln.CellBoxReading other) -> bool
+Kiln.CellBoxReading.Ok.get -> bool
+Kiln.CellBoxReading.Ok.init -> void
+Kiln.CellBoxReading.Origin.get -> Kiln.WorldPosition
+Kiln.CellBoxReading.Origin.init -> void
+Kiln.CellBoxReading.Reason.get -> string?
+Kiln.CellBoxReading.Reason.init -> void
+Kiln.CellBoxReading.SizeX.get -> int
+Kiln.CellBoxReading.SizeX.init -> void
+Kiln.CellBoxReading.SizeY.get -> int
+Kiln.CellBoxReading.SizeY.init -> void
+Kiln.CellBoxReading.SizeZ.get -> int
+Kiln.CellBoxReading.SizeZ.init -> void
+Kiln.CellBoxReading.this[int x, int y, int z].get -> ushort
 Kiln.ClientRay
 Kiln.ClientRay.ClientRay() -> void
 Kiln.ClientRay.ClientRay(Kiln.WorldPosition From, Kiln.WorldPosition Direction, double Length) -> void
@@ -573,8 +595,11 @@ const Kiln.Queries.MaxBodyPlacementExclusions = 8 -> int
 const Kiln.Queries.MaxBodyPlacementRays = 10 -> int
 const Kiln.Queries.MaxCastLength = 64 -> double
 const Kiln.Queries.MaxCastSize = 4 -> double
+const Kiln.Queries.MaxCellsPerSide = 128 -> int
 const Kiln.Queries.MaxClientRays = 16 -> int
+const Kiln.Queries.MaxColliderExtent = 256 -> double
 const Kiln.Queries.MaxEntities = 4096 -> int
+const Kiln.Queries.MaxLoadedRadius = 64 -> double
 const Kiln.Queries.MaxPathDistance = 200 -> double
 const Kiln.Queries.MaxRayLength = 256 -> double
 const Kiln.Queries.MaxWaterPoints = 1024 -> int
@@ -589,6 +614,7 @@ override Kiln.BodyPlacementRequest.Equals(object? obj) -> bool
 override Kiln.BodyPlacementRequest.GetHashCode() -> int
 override Kiln.BodyPlacementRequest.ToString() -> string!
 override Kiln.CastShape.GetHashCode() -> int
+override Kiln.CellBoxReading.GetHashCode() -> int
 override Kiln.ClientRay.GetHashCode() -> int
 override Kiln.ClientRayReading.GetHashCode() -> int
 override Kiln.CropResult.Equals(object? obj) -> bool
@@ -659,6 +685,8 @@ static Kiln.CastShape.Ball(double radius) -> Kiln.CastShape
 static Kiln.CastShape.Box(double halfX, double halfY, double halfZ, double yawDegrees = 0) -> Kiln.CastShape
 static Kiln.CastShape.operator !=(Kiln.CastShape left, Kiln.CastShape right) -> bool
 static Kiln.CastShape.operator ==(Kiln.CastShape left, Kiln.CastShape right) -> bool
+static Kiln.CellBoxReading.operator !=(Kiln.CellBoxReading left, Kiln.CellBoxReading right) -> bool
+static Kiln.CellBoxReading.operator ==(Kiln.CellBoxReading left, Kiln.CellBoxReading right) -> bool
 static Kiln.ClientRay.Down(Kiln.WorldPosition from, double length) -> Kiln.ClientRay
 static Kiln.ClientRay.operator !=(Kiln.ClientRay left, Kiln.ClientRay right) -> bool
 static Kiln.ClientRay.operator ==(Kiln.ClientRay left, Kiln.ClientRay right) -> bool
@@ -683,18 +711,24 @@ static Kiln.Queries.CancelPath(ulong request) -> Kiln.QueryCancelResult!
 static Kiln.Queries.CellsAvailable.get -> bool
 static Kiln.Queries.CheckBodyPlacement(Kiln.BodyPlacementRequest! request) -> Kiln.BodyPlacementResult
 static Kiln.Queries.ClientRayAvailable.get -> bool
+static Kiln.Queries.CollidersInBox(Kiln.WorldPosition center, Kiln.WorldPosition halfExtents, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
+static Kiln.Queries.CollidersInSphere(Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.EntitiesInBox(Kiln.WorldPosition center, Kiln.WorldPosition halfExtents, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.EntitiesInSphere(Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.EntitiesInSphereWith(string! component, Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.FindPath(Kiln.QueryPathRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.QueryPathResult!>!
 static Kiln.Queries.GroundBelow(Kiln.WorldPosition from, double maxDown = 100, byte realm = 0) -> Kiln.VoxelRayResult!
 static Kiln.Queries.GroundHeight(Kiln.WorldKind world, Kiln.WorldPosition from, double maxDown = 4) -> Kiln.GroundHeightReading
+static Kiln.Queries.IsAreaLoaded(Kiln.WorldKind world, Kiln.WorldPosition center, double radius = 16) -> bool?
 static Kiln.Queries.LineOfSightBetween(Kiln.WorldPosition from, Kiln.WorldPosition to, Kiln.LineOfSight sight = Kiln.LineOfSight.Voxels, byte realm = 0) -> Kiln.VoxelSightResult!
 static Kiln.Queries.PlayableBounds() -> Kiln.PlayableBoundsReading!
+static Kiln.Queries.PropsInBox(Kiln.WorldPosition center, Kiln.WorldPosition halfExtents, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
+static Kiln.Queries.PropsInSphere(Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.RayUsage() -> Kiln.RayBudgetUsage?
 static Kiln.Queries.RaycastClient(Kiln.WorldPosition from, Kiln.WorldPosition direction, double length, Kiln.ClientRayMask mask = Kiln.ClientRayMask.WorldAndSolid, Kiln.EntityId exclude = default(Kiln.EntityId), bool staticOnly = false) -> Kiln.ClientRayReading
 static Kiln.Queries.RaycastClientBatch(System.ReadOnlySpan<Kiln.ClientRay> rays, System.Span<Kiln.ClientRayReading> results, Kiln.ClientRayMask mask = Kiln.ClientRayMask.WorldAndSolid, Kiln.EntityId exclude = default(Kiln.EntityId), bool staticOnly = false) -> void
 static Kiln.Queries.RaycastVoxels(Kiln.WorldPosition from, Kiln.WorldPosition to, byte realm = 0) -> Kiln.VoxelRayResult!
+static Kiln.Queries.ReadCells(Kiln.WorldKind world, Kiln.WorldPosition from, int sizeX, int sizeY, int sizeZ) -> Kiln.CellBoxReading
 static Kiln.Queries.RequestPath(Kiln.QueryPathRequest! request) -> Kiln.QueryPathTicket!
 static Kiln.Queries.RevalidateBodyPlacement(Kiln.BodyPlacementCandidate! candidate, Kiln.BodyPlacementRequest! request) -> Kiln.BodyPlacementResult
 static Kiln.Queries.ShapeCast(Kiln.WorldKind world, Kiln.WorldPosition from, Kiln.WorldPosition to, Kiln.CastShape shape) -> Kiln.ShapeCastReading
@@ -736,6 +770,8 @@ static Kiln.WaterReading.operator ==(Kiln.WaterReading? left, Kiln.WaterReading?
 static readonly Kiln.BlinkOptions.Default -> Kiln.BlinkOptions!
 ~override Kiln.CastShape.Equals(object obj) -> bool
 ~override Kiln.CastShape.ToString() -> string
+~override Kiln.CellBoxReading.Equals(object obj) -> bool
+~override Kiln.CellBoxReading.ToString() -> string
 ~override Kiln.ClientRay.Equals(object obj) -> bool
 ~override Kiln.ClientRay.ToString() -> string
 ~override Kiln.ClientRayReading.Equals(object obj) -> bool

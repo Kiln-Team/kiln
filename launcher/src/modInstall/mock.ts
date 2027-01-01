@@ -37,6 +37,8 @@ export interface InstallMockMod {
   dataTooBig?: boolean;
   /** Keys that update in one group with this one. */
   together?: string[];
+  /** Mods (keys) its new version needs at least this new: one the target has older is updated in the same group. */
+  needsNewer?: Record<string, string>;
   /** Ids the new version brings that the plan does not show. */
   brings?: string[];
   /** The download fails with this (`failTimes` times; every time without it). A question (`detail.reason`) fails until
@@ -169,8 +171,11 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       if (!isOffer(v)) { if (v) out.blocked.push(v); continue; }
       if (grouped.has(m.key)) continue;
       const together = [m, ...all.filter((x) => mods.get(m.key)?.together?.includes(x.key))];
-      const planned: PlanMod[] = together.flatMap((x) => {
-        const to = verdict(x);
+      const newer = Object.entries(mods.get(m.key)?.needsNewer ?? {}).flatMap(([key, version]) => {
+        const x = all.find((y) => y.key === key && compareVersions(version, y.version) === 1);
+        return x && !together.includes(x) ? [{ x, to: { version, pageUrl: null }, neededBy: nameOf(m.kind, m.id) }] : [];
+      });
+      const planned: PlanMod[] = [...together.map((x) => ({ x, to: verdict(x), neededBy: null })), ...newer].flatMap(({ x, to, neededBy }) => {
         if (!isOffer(to)) return [];
         grouped.add(x.key);
         const over = mods.get(x.key) ?? {};
@@ -178,7 +183,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
         out.downloadBytes += size;
         return [{ kind: x.kind, id: x.id, name: nameOf(x.kind, x.id), from: { kind: x.kind, id: x.id, version: x.version, hash: x.hash }, version: to.version,
           source: { provider: "github" }, fit: over.fit ?? "compatible", side: "both", sharedWithServer: !!over.sharedWithServer,
-          published: "2026-12-18T14:00:00Z", size, dataTooBig: !!over.dataTooBig, confirmed: confirmed.includes(x.key), pageUrl: to.pageUrl, notes: over.notes ?? null }];
+          published: "2026-12-18T14:00:00Z", size, dataTooBig: !!over.dataTooBig, confirmed: confirmed.includes(x.key), pageUrl: to.pageUrl, notes: over.notes ?? null, neededBy }];
       });
       out.groups.push(site.planned({ id: m.key, mods: planned }));
     }
@@ -200,12 +205,13 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       if (at >= 0) list[at] = entry; else list.push(entry);
       if (m.from) changes.push({ kind: m.kind, id: m.id, from: m.from, to: m.to }); else added.push(m.to);
     }
+    for (const l of ready.leaving ?? []) next.mods[l.kind] = (next.mods[l.kind] ?? []).filter((x) => x.id !== l.id);
     handlers.profile_save({ profile: next });
     const history = entries.length + 1;
     const notActivated = ready.mods.flatMap((m) => mods.get(`${m.kind}/${m.id}`)?.note ?? []);
     entries.unshift({ id: history, at: new Date().toISOString(), profile: ready.profile, created: p.created, names: ready.mods.filter((m) => m.from).map((m) => m.name),
-      changes, added, undone: false, notes: [...ready.notes, ...notActivated], auto, told: false });
-    return { state: "updated", profile: ready.profile, group: ready.group, mods: clone(ready.mods), notes: ready.notes, notActivated, history };
+      changes, added, removed: clone(ready.leaving ?? []), undone: false, notes: [...ready.notes, ...notActivated], auto, told: false });
+    return { state: "updated", profile: ready.profile, group: ready.group, mods: clone(ready.mods), leaving: clone(ready.leaving ?? []), notes: ready.notes, notActivated, history };
   };
 
   const update = (p: Plan, groups: string[] | null) => {
@@ -225,7 +231,10 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
         outcomes.push({ state: "failed", group: g.id, names: g.mods.map((m) => m.name), mods: g.mods.map((m) => `${m.kind}/${m.id}`), error, api: null });
         continue;
       }
-      const ready: Ready = { profile: p.profile, created: profileOf(p.profile).created, group: g.id, notes: [],
+      const inside = inProfile(profileOf(p.profile));
+      const leaving = (g.leaves ?? []).flatMap((l) => inside.filter((m) => m.key === `${l.kind}/${l.id}`)
+        .map((m) => ({ ...l, from: { kind: m.kind, id: m.id, version: m.version, hash: m.hash }, enabled: m.enabled })));
+      const ready: Ready = { profile: p.profile, created: profileOf(p.profile).created, group: g.id, notes: [], leaving,
         mods: g.mods.map((m): ReadyMod => ({ kind: m.kind, id: m.id, name: m.name, from: m.from, to: { ...m.from, version: m.version }, switchOn: false })) };
       const brings = g.mods.flatMap((m) => mods.get(`${m.kind}/${m.id}`)?.brings ?? []);
       for (const id of brings)
@@ -252,14 +261,14 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     stay: (key: string) => { choices.mods[key] = "stay"; },
     stays: (key: string) => choices.mods[key] === "stay",
     save: (profile: Profile) => { handlers.profile_save({ profile }); },
-    record: (profile: string, added: LibraryRef[], name: string) => {
+    record: (profile: string, added: LibraryRef[], name: string, changes: HistoryEntry["changes"] = [], removed: HistoryEntry["removed"] = []) => {
       const history = entries.length + 1;
-      entries.unshift({ id: history, at: new Date().toISOString(), profile, created: profileOf(profile).created, names: [name], changes: [], added, undone: false,
+      entries.unshift({ id: history, at: new Date().toISOString(), profile, created: profileOf(profile).created, names: name ? [name] : [], changes, added, removed, undone: false,
         notes: [], auto: false, told: false });
       return history;
     },
   };
-  const link = linkMock(seed.links, emit, { ...profiles, serverInstall: (id, mod) => server.install(id, mod) });
+  const link = linkMock(seed.links, emit, { ...profiles, serverInstall: (id, mods, leaving) => server.install(id, mods, leaving), serverHas: (id, key) => server.has(id, key) });
   const browse = browseMock(emit, profiles);
 
   const server = serverMock({ handlers, choices, verdict: (m) => verdict(m), nameOf, planOf, startTask: deps.startTask, rentedMods: deps.rentedMods, addDownload: deps.addDownload,
@@ -274,6 +283,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       note: (s: string) => notes.push(s),
       slow: (ms: number) => { stepMs = ms; },
       calls: () => clone(calls),
+      downloads: link.downloads,
       server: server.controls,
     };
   }
@@ -301,6 +311,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       const e = entries.find((x) => x.id === a.history) ?? reject("not_found", "This update is not in the list any more.");
       return { possible: !e.undone, whyNot: e.undone ? "This update was already undone." : null,
         leaves: e.added.map((r) => nameOf(r.kind, r.id)),
+        returns: (e.removed ?? []).map((r) => r.name),
         mods: e.changes.map((c) => {
           const over = mods.get(`${c.kind}/${c.id}`) ?? {};
           return { kind: c.kind, id: c.id, name: nameOf(c.kind, c.id), from: c.from.version, to: c.to.version, settings: true, data: over.data ?? "none", dataAlso: over.dataAlso ?? [] };
@@ -316,9 +327,11 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
         if (at >= 0) list[at] = { ...list[at], version: c.from.version, hash: c.from.hash };
       }
       for (const r of e.added) next.mods[r.kind] = (next.mods[r.kind] ?? []).filter((x) => x.id !== r.id);
+      for (const { kind, id, from } of e.removed ?? []) if (from) next.mods[kind] = [...(next.mods[kind] ?? []), { id, version: from.version, hash: from.hash, enabled: true }];
       handlers.profile_save({ profile: next });
       e.undone = true;
-      return { profile: e.profile, history: e.id, notes: [], notActivated: e.changes.flatMap((c) => mods.get(`${c.kind}/${c.id}`)?.undoNote ?? []), mods: e.changes.map((c) => ({ kind: c.kind, id: c.id, name: nameOf(c.kind, c.id), version: c.from.version })) };
+      return { profile: e.profile, history: e.id, notes: [], notActivated: e.changes.flatMap((c) => mods.get(`${c.kind}/${c.id}`)?.undoNote ?? []),
+        mods: [...e.changes, ...(e.removed ?? [])].map((c) => ({ kind: c.kind, id: c.id, name: nameOf(c.kind, c.id), version: c.from?.version ?? null })) };
     },
     mod_updates_settings: () => ({ choices: clone(choices), trouble: null, site: seed.site !== undefined || seed.links !== undefined }),
     ...overReal({ mod_updates_set: (a) => {

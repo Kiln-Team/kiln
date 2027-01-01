@@ -8,7 +8,7 @@
 // the file, already bounded by its size), never handed to a loader that would fetch them.
 
 /** Bounds of one mod model: its file, everything it names, the files it may name, its vertices, its textures' side. */
-export const MOD_LIMITS = Object.freeze({ fileBytes: 64 << 20, totalBytes: 128 << 20, files: 256, vertices: 500_000, indices: 3_000_000, textureSide: 1024 });
+export const MOD_LIMITS = Object.freeze({ fileBytes: 128 << 20, totalBytes: 256 << 20, files: 512, vertices: 1_000_000, indices: 6_000_000, textureSide: 1024 });
 
 /** The folder every mod model is copied to, under the editor art. */
 export const MOD_ROOT = ['modded', 'looks'];
@@ -48,6 +48,18 @@ export function modModelPath(url) {
   if (segs.some((s) => s === '' || s === '.' || s === '..')) return null;
   if (!/\.(glb|gltf)$/i.test(segs[segs.length - 1])) return null;
   return { path: segs, root: segs.slice(0, 3), dir: segs.slice(0, -1) };
+}
+
+/**
+ * A mod material's preview texture url (relative to the editor art, written by kiln-manage gameart::modded_looks into
+ * `modded/looks/<folder>/`) -> {path: its decoded segments, root: the mod's folder}, or null when outside that folder.
+ */
+export function modTexturePath(url) {
+  const segs = plainSegments(url);
+  if (!segs || segs.length < 4 || segs[0] !== MOD_ROOT[0] || segs[1] !== MOD_ROOT[1]) return null;
+  if (segs.some((s) => s === '' || s === '.' || s === '..')) return null;
+  if (!/\.(webp|png)$/i.test(segs[segs.length - 1])) return null;
+  return { path: segs, root: segs.slice(0, 3) };
 }
 
 /**

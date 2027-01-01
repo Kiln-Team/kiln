@@ -16,6 +16,7 @@ One effect. It needs particles, a light or decals.
 | `decals` | array of [decal](#decal) |  | Flat images on the ground, or on whatever lies under them. Each takes one of the 64 entries (warns above 55). max items 64 |
 | `gameSpriteModule` | boolean |  | A diagnostic: draw the particles with one of the game's own sprite modules, to tell a problem in the data from one in Kiln's module. It takes the first colour and size, the texture and the mesh; the rest is baked into that module. |
 | `light` | [light](#light) |  |  |
+| `load` | `"auto"` \| `"start"` \| `"play"` |  | When the effect loads, which matters while the textures of all mods' effects don't fit the game's pool. start: with the game, before all others, for a hit that has to show at once. play: when it plays, a few frames late the first time, for a rare effect with large textures. auto: Kiln decides, those with the smallest textures first. Default auto. An older Kiln refuses the effect. Since 1.1.1. |
 | `particles` | array of [particle](#particle) |  | What spawns and how it looks. At most 32, or 31 with a light: each particle takes two entries and a light or each decal takes one, and an effect with more than 64 ends the game. Warns above 55 entries, the game's largest. The parameter data must fit in 64 KiB. max items 32 |
 | `sound` | string |  | A sound's name. Not played yet: counted in the budget of 10 new sounds in VFX. min length 1 |
 | `was` | string |  | The block's old name: the id stays the old one, so nothing that names this effect notices the rename. min length 1 |
@@ -91,9 +92,10 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `albedo` | [materialPng](#materialpng) |  | Colour, sRGB. Its alpha is what a cutout cuts by. |
-| `alphaTest` | boolean or number |  | Cut where the albedo's alpha is under this. true is 0.5. The game's shaders cut at 0.5, so another value rescales the alpha. |
+| `alphaTest` | boolean or number |  | Cut where the albedo's alpha is under this. true is 0.5. The game's shaders cut at 0.5, so another value rescales the alpha. A shader that cuts holes (KILN_CUT, since 1.1.1) needs it, or the kind cutout, foliage or dithered. |
 | `anisotropy` | [unit](#unit) or [materialPng](#materialpng) or object |  | The shine along the strands, as on the game's hair: a strength (strands along the texture's V), a direction map, or both. A surface that has it can't glow. Default none. Since 0.2.0-dev.33.42. |
 | `contactShadows` | boolean |  | Default true. |
+| `detail` | [materialDetail](#materialdetail) |  | Fine repeating detail normal and/or ambient occlusion layered over the surface. Pbr kinds only. Since 1.1.0. |
 | `dissolve` | boolean or object |  | The game can fade it in and out with an edge glow, as it does to creatures and placed objects. |
 | `doubleSided` | boolean |  | Draw both faces, with the normal turned on the back. |
 | `edits` | string |  | Add subsurface lighting to a game material by GUID. Keeps its textures and settings. Only subsurface and comment go with edits. |
@@ -108,11 +110,13 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 | `normal` | [materialPng](#materialpng) or object |  | A tangent-space normal map, green up as in glTF and Blender. |
 | `occlusion` | [materialPng](#materialpng) |  | Linear, in R. |
 | `params` | [materialPng](#materialpng) |  | The game's own layout, linear: R metallic, G roughness, B occlusion, A reflectance if reflectance says "params". |
+| `pictures` | array of [materialPng](#materialpng) or object |  | Up to 4 PNGs of the mod's that the shader reads itself, in order, with kiln_picture(slot, uv) (requires shader on the same material). Solid kinds only, and not with secondLayer. Default none. Since 1.1.1. max items 4 |
 | `reflectance` | number or `"params"` |  | Non-metal specular, a number (warns above 1). "params" reads it from the alpha of the params map. Default 0.503, what nearly all of the game's materials use. |
 | `replaces` | string |  | The GUID of one of the game's materials: this block draws in its place on every model that uses it (items, props, creatures). Keep its kind: the models carry the original's cutout and double-sided flags. Client-side only; a mod that only replaces may be side client. It belongs to this mod: unloading the mod takes it off (the game draws its own again from the next start); with two mods replacing one material the first in the load order draws. |
 | `roughness` | [unit](#unit) |  | The value without a map, a factor with one. Default by kind, 0.7 for opaque. |
-| `shader` | string |  | Kind transparent only, and required there: the compiled surface hook (SPIR-V) relative to your mod's folder. Every other kind draws with the game's own shaders and refuses it. Pattern `\.[sS][pP][vV]$`. A file that must exist. |
-| `shaderConstants` | array of number |  | Kind transparent only: numbers the surface hook reads, in order. Default none. max items 16 |
+| `secondLayer` | [materialLayer](#materiallayer) |  | A second surface layer blended over the first by a mask or vertex colour channel, with optional height blending. Pbr kinds only. Since 1.1.0. |
+| `shader` | string |  | Compiled surface hook (SPIR-V) relative to your mod's folder. Required for kind transparent (since 1.0); optional on solid kinds (since 1.1.0). Not allowed with edits. Pattern `\.[sS][pP][vV]$`. A file that must exist. |
+| `shaderConstants` | array of number |  | Up to 16 numbers the surface hook reads, in order (requires shader on the same material). Default none. Since 1.0 for transparent; since 1.1.0 for solid kinds. max items 16 |
 | `shadows` | boolean |  | Casts a shadow. Default true. |
 | `snow` | boolean |  | Takes snow. Default true. |
 | `subsurface` | [subsurface](#subsurface) |  |  |
@@ -124,6 +128,40 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 | `vertexColor` | boolean |  | Multiply the albedo by the model's vertex colour. |
 | `was` | string |  | The block's old name: the id stays the old one, so a model that names it doesn't notice the rename. min length 1 |
 | `wetness` | boolean |  | Darkens in the rain. Default true. |
+
+## materialBlend
+
+How the second layer blends over the first: a PNG mask (linear, in R: 0 first layer, 1 second), a vertex colour channel ("r", "g", "b" or "a"), or an object with heightRange and uvScale. Since 1.1.0.
+
+Type: [vertexChannel](#vertexchannel) or [materialPng](#materialpng) or object
+
+## materialDetail
+
+Fine repeating detail layered over the surface (scratches, weave, pores): a normal-map PNG, or an object with normal, occlusion, uvScale and vertexChannel. Since 1.1.0.
+
+Type: [materialPng](#materialpng) or object
+
+## materialLayer
+
+A second surface layer blended over the first layer. Starts from plain solid defaults (roughness 0.7, metallic 0, reflectance 0.503, uvScale 1) regardless of kind; plain values work without pictures. Cutout and dithered alpha still come from the first layer's albedo. Since 1.1.0.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `albedo` | [materialPng](#materialpng) |  | Colour, sRGB. |
+| `anisotropy` | [unit](#unit) or [materialPng](#materialpng) or object |  | The shine along the strands on the second layer: a strength, a direction map, or both. |
+| `blend` | [materialBlend](#materialblend) | yes | How this layer blends over the first: a PNG mask, a vertex colour channel (r, g, b, a), or an object with heightRange and uvScale. |
+| `emissive` | [materialPng](#materialpng) or [colour](#colour) or object |  | What glows on the second layer: a PNG, a colour, or both with a strength. |
+| `height` | [materialPng](#materialpng) |  | Linear, in R: used with blend.heightRange below 1 and blended for rain wetness. Without one, height counts as 1. |
+| `metallic` | [unit](#unit) |  | The value without a map, a factor with one. Default 0. |
+| `metallicRoughness` | [materialPng](#materialpng) |  | glTF's layout, linear: G roughness, B metallic. |
+| `normal` | [materialPng](#materialpng) or object |  | A tangent-space normal map, green up as in glTF and Blender. |
+| `occlusion` | [materialPng](#materialpng) |  | Linear, in R. |
+| `params` | [materialPng](#materialpng) |  | The game's own layout, linear: R metallic, G roughness, B occlusion, A reflectance if reflectance says "params". |
+| `reflectance` | number or `"params"` |  | Non-metal specular, a number (warns above 1), or "params". Default 0.503. |
+| `roughness` | [unit](#unit) |  | The value without a map, a factor with one. Default 0.7. |
+| `tint` | [colour](#colour) |  | sRGB. Multiplies the albedo; without one it is the colour. |
+| `tintMask` | [materialPng](#materialpng) |  | Linear. R, G and B: where the colours 0, 1 and 2 of who wears it multiply the second layer's albedo. |
+| `uvScale` | number or array of number |  | Repeats of the second layer's maps: a number, or [u, v]. Default 1. |
 
 ## materialPng
 
@@ -239,4 +277,10 @@ Type: number or array of number
 min items 3 max items 3
 
 Type: array of number
+
+## vertexChannel
+
+A channel of the model's vertex colour: r, g, b or a. Since 1.1.0.
+
+Type: `"r"` \| `"g"` \| `"b"` \| `"a"`
 

@@ -30,6 +30,70 @@ test("everything a player looks for is on the page: makers, numbers, what it nee
   expect(left).toEqual([]);
 });
 
+test("a mod's optional files stand on its page, and Install opens the window to pick them", async ({ page }) => {
+  await open(page, { path: "/browse/mod/cozy-camp" });
+  const files = page.getByTestId("browse-files");
+  await expect(files.getByRole("heading")).toHaveText("Optional files");
+  await expect(files.getByRole("listitem")).toHaveCount(6);
+  await expect(files.getByRole("listitem").first()).toContainText(/More cats.*Three more, and none of them listens\..*8\.0 MB/);
+  await expect(files.getByRole("listitem").first()).not.toContainText("Get it by hand");
+  await expect(files.getByRole("listitem").last()).toContainText(/Rug patterns.*Get it by hand/);
+  await doOf(page.getByTestId("browse-mod")).click();
+  const picker = page.getByTestId("install-window");
+  await expect(picker.getByTestId("mi-file")).toHaveCount(5);
+  await expect(picker.getByTestId("mi-by-hand")).toBeVisible();
+  await picker.getByTestId("mi-file").filter({ hasText: "Cat baskets" }).click();
+  await page.getByTestId("mi-go").click();
+  await expect(picker).toHaveCount(0);
+  expect(await inProfile(page, "cozy-camp-baskets")).toBeTruthy();
+  expect(await inProfile(page, "cozy-camp-cats")).toBeTruthy();
+});
+
+test("a mod's add-ons are on its page: what each is, whose, and its own Install; each leads back to its main mod", async ({ page }) => {
+  await open(page, { path: "/browse/mod/weather-plus", seed: { addonOf: { "velvet-wardrobe": "weather-plus" } } });
+  await page.getByRole("tab", { name: /^Add-ons/ }).click();
+  const tab = page.getByTestId("browse-tab-addons");
+  await expect(tab).toContainText("Extras for Weather Plus. Each is a mod of its own and works only with it.");
+  const row = (slug: string) => tab.locator(`[data-testid="browse-addon"][data-mod="${slug}"]`);
+  await expect(tab.getByTestId("browse-addon")).toHaveCount(3);
+  await expect(row("deep-winter")).toContainText("Snow that settles on roofs");
+  await expect(row("deep-winter").locator(".k-bw-version-facts > span")).toHaveText(["1.0.0", /MB$/, "by Wren"]);
+  await expect(row("whispering-shroud")).toContainText("Beta");
+  await expect(row("velvet-wardrobe").getByTestId("adult-chip")).toHaveText("Adult");
+  // the same button as on a card: it goes to the place named at the top, and stays on this page
+  await expect(says(row("deep-winter"))).toHaveText("Install");
+  await doOf(row("deep-winter")).click();
+  await expect(doOf(row("deep-winter"))).toHaveAttribute("data-state", "installed");
+  await expect(says(row("deep-winter"))).toHaveText("Installed");
+  expect(await inProfile(page, "deep-winter")).toBe("1.0.0");
+  await expect(page.getByTestId("browse-mod")).toHaveAttribute("data-mod", "weather-plus");
+
+  await row("deep-winter").getByRole("link", { name: "Deep Winter" }).click();
+  await expect(page.getByTestId("browse-mod")).toHaveAttribute("data-mod", "deep-winter");
+  await expect(page.getByRole("tab", { name: /^Add-ons/ })).toHaveCount(0);
+  await expect(page.getByTestId("browse-main")).toHaveText("Add-on for Weather Plus");
+  await page.getByTestId("browse-main").click();
+  await expect(page.getByTestId("browse-mod")).toHaveAttribute("data-mod", "weather-plus");
+  await expect(page.getByTestId("browse-main")).toHaveCount(0);
+});
+
+test("Adult add-ons follow the list's switch", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("kiln.browse", JSON.stringify({ shape: "grid", hideAdult: true })));
+  await open(page, { path: "/browse/mod/weather-plus?tab=addons", seed: { addonOf: { "velvet-wardrobe": "weather-plus" } } });
+  await expect(page.getByTestId("browse-addon")).toHaveCount(2);
+  await expect(page.getByRole("tab", { name: /^Add-ons/ })).toContainText("2");
+  await expect(page.getByTestId("adult-chip")).toHaveCount(0);
+});
+
+test("a site that knows no add-ons: neither page says anything of them", async ({ page }) => {
+  await open(page, { path: "/browse/mod/weather-plus?tab=addons", seed: { addonOf: null } });
+  await expect(page.getByTestId("browse-tab-about")).toBeVisible();
+  await expect(page.getByRole("tab")).toHaveText([/^Description/, /^Pictures/, /^Versions/, /^Changelog/]);
+  await page.goto("/?look=new#/browse/mod/deep-winter");
+  await expect(page.getByTestId("browse-mod")).toHaveAttribute("data-mod", "deep-winter");
+  await expect(page.getByTestId("browse-main")).toHaveCount(0);
+});
+
 test("the maker's text is shown, never run: tags, scripts, pictures from elsewhere and odd links stay words", async ({ page }) => {
   const evil = "# Hello <img src=x onerror=\"window.__ran = 1\">\n\n<script>window.__ran = 2</script>\n\n![pixel](https://tracker.example/p.png) and [go](javascript:window.__ran=3) and [file](file:///etc/passwd) and [web](https://example.com/a)\n\n<!-- hidden **note** -->Seen.\n";
   const left = await open(page, { path: "/browse/mod/map-pins", seed: { body: { "map-pins": evil } } });
@@ -132,7 +196,7 @@ test("the install window keeps an older version on the chosen server only after 
   await page.getByTestId("browse-place-list").getByText("Lab server").click();
   await expect(page.getByTestId("browse-version").first()).toHaveAttribute("data-here", "");
   await page.getByTestId("browse-version").nth(1).getByTestId("browse-version-do").click();
-  await expect(page.getByTestId("mi-into-server-lab")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("mi-into-server-lab")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("mi-row")).toHaveAttribute("data-row", "newer");
   await page.getByTestId("mi-stay").getByText("Stay on this version").click();
   await page.getByTestId("mi-use").click();

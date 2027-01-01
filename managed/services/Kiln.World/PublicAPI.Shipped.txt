@@ -579,19 +579,86 @@ Kiln.Scale3.Y.init -> void
 Kiln.Scale3.Z.get -> float
 Kiln.Scale3.Z.init -> void
 Kiln.Teleport
+Kiln.TeleportCast
+Kiln.TeleportCast.Cancel() -> bool
+Kiln.TeleportCast.Completion.get -> System.Threading.Tasks.Task<Kiln.TeleportCast!>!
+Kiln.TeleportCast.End.get -> Kiln.TeleportCastEnd
+Kiln.TeleportCast.From.get -> Kiln.WorldPosition?
+Kiln.TeleportCast.FromGame.get -> bool
+Kiln.TeleportCast.Player.get -> Kiln.EntityId
+Kiln.TeleportCast.Reason.get -> string!
+Kiln.TeleportCast.Refused.get -> Kiln.TravelRefusals
+Kiln.TeleportCast.Running.get -> bool
+Kiln.TeleportCast.SetTarget(Kiln.WorldPosition target) -> bool
+Kiln.TeleportCast.State.get -> Kiln.TeleportCastState
+Kiln.TeleportCast.Target.get -> Kiln.WorldPosition?
+Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Busy = 10 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.ByMod = 2 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Died = 6 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Hit = 3 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Interrupted = 5 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Left = 7 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Mounted = 8 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Moved = 4 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.None = 0 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.NotLoaded = 11 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Refused = 1 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Stopped = 9 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEvent
+Kiln.TeleportCastEvent.Cast.get -> Kiln.TeleportCast!
+Kiln.TeleportCastEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.TeleportCastEvent.Player.get -> Kiln.EntityId
+Kiln.TeleportCastEvent.State.get -> Kiln.TeleportCastState
+Kiln.TeleportCastOptions
+Kiln.TeleportCastOptions.<Clone>$() -> Kiln.TeleportCastOptions!
+Kiln.TeleportCastOptions.Equals(Kiln.TeleportCastOptions? other) -> bool
+Kiln.TeleportCastOptions.FindGround.get -> bool
+Kiln.TeleportCastOptions.FindGround.init -> void
+Kiln.TeleportCastOptions.GroundWait.get -> System.TimeSpan?
+Kiln.TeleportCastOptions.GroundWait.init -> void
+Kiln.TeleportCastOptions.OnGroundTimeout.get -> Kiln.TeleportGroundTimeout
+Kiln.TeleportCastOptions.OnGroundTimeout.init -> void
+Kiln.TeleportCastOptions.Replace.get -> bool
+Kiln.TeleportCastOptions.Replace.init -> void
+Kiln.TeleportCastOptions.RespectTravelRules.get -> bool
+Kiln.TeleportCastOptions.RespectTravelRules.init -> void
+Kiln.TeleportCastOptions.TeleportCastOptions() -> void
+Kiln.TeleportCastOptions.WaitForGround.get -> bool
+Kiln.TeleportCastOptions.WaitForGround.init -> void
+Kiln.TeleportCastOptions.YawDegrees.get -> double?
+Kiln.TeleportCastOptions.YawDegrees.init -> void
+Kiln.TeleportCastState
+Kiln.TeleportCastState.Arrived = 4 -> Kiln.TeleportCastState
+Kiln.TeleportCastState.Canceled = 5 -> Kiln.TeleportCastState
+Kiln.TeleportCastState.Casting = 2 -> Kiln.TeleportCastState
+Kiln.TeleportCastState.Landing = 3 -> Kiln.TeleportCastState
+Kiln.TeleportCastState.Waiting = 1 -> Kiln.TeleportCastState
 Kiln.TeleportFlags
 Kiln.TeleportFlags.None = 0 -> Kiln.TeleportFlags
+Kiln.TeleportFlags.NotLoaded = 8 -> Kiln.TeleportFlags
 Kiln.TeleportFlags.OffTarget = 1 -> Kiln.TeleportFlags
 Kiln.TeleportFlags.RawTarget = 2 -> Kiln.TeleportFlags
 Kiln.TeleportFlags.TimedOut = 4 -> Kiln.TeleportFlags
+Kiln.TeleportGroundTimeout
+Kiln.TeleportGroundTimeout.Land = 1 -> Kiln.TeleportGroundTimeout
+Kiln.TeleportGroundTimeout.Stay = 0 -> Kiln.TeleportGroundTimeout
 Kiln.TeleportOptions
 Kiln.TeleportOptions.<Clone>$() -> Kiln.TeleportOptions!
 Kiln.TeleportOptions.Checkpoint.get -> bool
 Kiln.TeleportOptions.Checkpoint.init -> void
 Kiln.TeleportOptions.Equals(Kiln.TeleportOptions? other) -> bool
+Kiln.TeleportOptions.Exact.get -> bool
+Kiln.TeleportOptions.Exact.init -> void
 Kiln.TeleportOptions.FindGround.get -> bool
 Kiln.TeleportOptions.FindGround.init -> void
+Kiln.TeleportOptions.GroundWait.get -> System.TimeSpan?
+Kiln.TeleportOptions.GroundWait.init -> void
+Kiln.TeleportOptions.OnGroundTimeout.get -> Kiln.TeleportGroundTimeout
+Kiln.TeleportOptions.OnGroundTimeout.init -> void
 Kiln.TeleportOptions.TeleportOptions() -> void
+Kiln.TeleportOptions.WaitForGround.get -> bool
+Kiln.TeleportOptions.WaitForGround.init -> void
 Kiln.TeleportOptions.YawDegrees.get -> double?
 Kiln.TeleportOptions.YawDegrees.init -> void
 Kiln.TeleportResult
@@ -620,6 +687,27 @@ Kiln.TeleportResult.TeleportResult(Kiln.TeleportStatus Status, Kiln.EntityId Ent
 Kiln.TeleportStatus
 Kiln.TeleportStatus.Failed = 0 -> Kiln.TeleportStatus
 Kiln.TeleportStatus.Moved = 1 -> Kiln.TeleportStatus
+Kiln.TravelCheck
+Kiln.TravelCheck.<Clone>$() -> Kiln.TravelCheck!
+Kiln.TravelCheck.Allowed.get -> bool
+Kiln.TravelCheck.Deconstruct(out bool Known, out Kiln.TravelRefusals Refused, out Kiln.TravelRefusals GameRefused, out bool Mounted) -> void
+Kiln.TravelCheck.Equals(Kiln.TravelCheck? other) -> bool
+Kiln.TravelCheck.GameRefused.get -> Kiln.TravelRefusals
+Kiln.TravelCheck.GameRefused.init -> void
+Kiln.TravelCheck.Known.get -> bool
+Kiln.TravelCheck.Known.init -> void
+Kiln.TravelCheck.Mounted.get -> bool
+Kiln.TravelCheck.Mounted.init -> void
+Kiln.TravelCheck.Refused.get -> Kiln.TravelRefusals
+Kiln.TravelCheck.Refused.init -> void
+Kiln.TravelCheck.TravelCheck(bool Known, Kiln.TravelRefusals Refused, Kiln.TravelRefusals GameRefused, bool Mounted) -> void
+Kiln.TravelRefusals
+Kiln.TravelRefusals.Dead = 16 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.Falling = 2 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.Gliding = 8 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.InShroud = 1 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.None = 0 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.UnderWater = 4 -> Kiln.TravelRefusals
 Kiln.VisibilityRangeSource
 Kiln.VisibilityRangeSource.AlwaysRelevant = 2 -> Kiln.VisibilityRangeSource
 Kiln.VisibilityRangeSource.Custom = 3 -> Kiln.VisibilityRangeSource
@@ -814,12 +902,20 @@ override Kiln.ProgramBudgetResult.ToString() -> string!
 override Kiln.RelevanceRangeStatus.GetHashCode() -> int
 override Kiln.Scale3.GetHashCode() -> int
 override Kiln.Scale3.ToString() -> string!
+override Kiln.TeleportCast.ToString() -> string!
+override Kiln.TeleportCastEvent.ToString() -> string!
+override Kiln.TeleportCastOptions.Equals(object? obj) -> bool
+override Kiln.TeleportCastOptions.GetHashCode() -> int
+override Kiln.TeleportCastOptions.ToString() -> string!
 override Kiln.TeleportOptions.Equals(object? obj) -> bool
 override Kiln.TeleportOptions.GetHashCode() -> int
 override Kiln.TeleportOptions.ToString() -> string!
 override Kiln.TeleportResult.Equals(object? obj) -> bool
 override Kiln.TeleportResult.GetHashCode() -> int
 override Kiln.TeleportResult.ToString() -> string!
+override Kiln.TravelCheck.Equals(object? obj) -> bool
+override Kiln.TravelCheck.GetHashCode() -> int
+override Kiln.TravelCheck.ToString() -> string!
 override Kiln.WaitingTransformScale.Equals(object? obj) -> bool
 override Kiln.WaitingTransformScale.GetHashCode() -> int
 override Kiln.WaitingTransformScale.ToString() -> string!
@@ -884,13 +980,22 @@ static Kiln.Scale3.Uniform(float factor) -> Kiln.Scale3
 static Kiln.Scale3.operator !=(Kiln.Scale3 left, Kiln.Scale3 right) -> bool
 static Kiln.Scale3.operator ==(Kiln.Scale3 left, Kiln.Scale3 right) -> bool
 static Kiln.Teleport.Available.get -> bool
+static Kiln.Teleport.CanCast.get -> bool
+static Kiln.Teleport.CanTravel(Kiln.EntityId player) -> Kiln.TravelCheck!
+static Kiln.Teleport.CanWaitForGround.get -> bool
+static Kiln.Teleport.Cast(Kiln.EntityId player, Kiln.WorldPosition target, Kiln.TeleportCastOptions? options = null) -> Kiln.TeleportCast!
+static Kiln.Teleport.CurrentCast(Kiln.EntityId player) -> Kiln.TeleportCast?
 static Kiln.Teleport.To(Kiln.EntityId entity, Kiln.WorldPosition target, Kiln.TeleportOptions? options = null) -> System.Threading.Tasks.Task<Kiln.TeleportResult!>!
 static Kiln.Teleport.ToEntity(Kiln.EntityId entity, Kiln.EntityId target, double offset = 1.5, Kiln.TeleportOptions? options = null) -> System.Threading.Tasks.Task<Kiln.TeleportResult!>!
 static Kiln.Teleport.ToSpawnPoint(Kiln.EntityId entity, Kiln.EntityId spawnPoint, Kiln.TeleportOptions? options = null) -> System.Threading.Tasks.Task<Kiln.TeleportResult!>!
+static Kiln.TeleportCastOptions.operator !=(Kiln.TeleportCastOptions? left, Kiln.TeleportCastOptions? right) -> bool
+static Kiln.TeleportCastOptions.operator ==(Kiln.TeleportCastOptions? left, Kiln.TeleportCastOptions? right) -> bool
 static Kiln.TeleportOptions.operator !=(Kiln.TeleportOptions? left, Kiln.TeleportOptions? right) -> bool
 static Kiln.TeleportOptions.operator ==(Kiln.TeleportOptions? left, Kiln.TeleportOptions? right) -> bool
 static Kiln.TeleportResult.operator !=(Kiln.TeleportResult? left, Kiln.TeleportResult? right) -> bool
 static Kiln.TeleportResult.operator ==(Kiln.TeleportResult? left, Kiln.TeleportResult? right) -> bool
+static Kiln.TravelCheck.operator !=(Kiln.TravelCheck? left, Kiln.TravelCheck? right) -> bool
+static Kiln.TravelCheck.operator ==(Kiln.TravelCheck? left, Kiln.TravelCheck? right) -> bool
 static Kiln.WaitingTransformScale.operator !=(Kiln.WaitingTransformScale? left, Kiln.WaitingTransformScale? right) -> bool
 static Kiln.WaitingTransformScale.operator ==(Kiln.WaitingTransformScale? left, Kiln.WaitingTransformScale? right) -> bool
 static Kiln.World.Available.get -> bool
@@ -950,6 +1055,7 @@ static Kiln.WorldWriteInfo.operator !=(Kiln.WorldWriteInfo? left, Kiln.WorldWrit
 static Kiln.WorldWriteInfo.operator ==(Kiln.WorldWriteInfo? left, Kiln.WorldWriteInfo? right) -> bool
 static Kiln.WorldWriteResult.operator !=(Kiln.WorldWriteResult? left, Kiln.WorldWriteResult? right) -> bool
 static Kiln.WorldWriteResult.operator ==(Kiln.WorldWriteResult? left, Kiln.WorldWriteResult? right) -> bool
+static readonly Kiln.TeleportCastOptions.Default -> Kiln.TeleportCastOptions!
 static readonly Kiln.TeleportOptions.Default -> Kiln.TeleportOptions!
 static readonly Kiln.World.KeepAreaDefaultDuration -> System.TimeSpan
 static readonly Kiln.World.KeepAreaMaxDuration -> System.TimeSpan

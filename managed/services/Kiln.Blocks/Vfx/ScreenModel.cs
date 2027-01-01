@@ -16,7 +16,8 @@ namespace Kiln;
 /// ScreenEffects.Play(cold.Block);
 /// </code>
 /// Players' games need nothing for it: the server sends the whole effect to each Kiln client that should see it, and a vanilla client sees nothing.
-/// It is drawn over the frame the game presents, so it covers the game's UI too.
+/// It is drawn over the frame the game presents, so it covers the game's UI too, unless its <see cref="ScreenEffect.Place"/> is the world (or it
+/// has a <see cref="ScreenEffect.Distance"/>): then it is on the world alone. Since 1.1.1; a client whose Kiln is older doesn't show such an effect.
 /// </summary>
 [BlockClients(ClientsLevel.None)]
 public sealed record ScreenEffectBlock : ScreenEffect, IBlock

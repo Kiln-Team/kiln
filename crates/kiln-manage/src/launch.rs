@@ -779,7 +779,7 @@ fn hold_folders(install: &GameInstall, file: &crate::profile::ProfileFile) -> Re
             continue;
         }
         held.push(crate::state::lock_cook_folder(&folder, std::time::Duration::from_secs(5), &|| false,
-            &format!("Kiln is cooking {} (for another game that loads the same folder): wait until that is done, then start again.", m.id))?);
+            &format!("Kiln is preparing {} (for another game that loads the same folder): wait until that is done, then start again.", m.id))?);
     }
     Ok(held)
 }

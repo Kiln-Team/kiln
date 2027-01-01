@@ -14,6 +14,7 @@ import * as api from "../api/commands";
 import type { DoctorChange, DoctorFinding, DoctorRecord, DoctorScan, GameInstall } from "../api/commands";
 import { useGame, usePoll } from "../api/hooks";
 import { useT, hasKey, type TFunction } from "../i18n";
+import { cookFailedAgain } from "../shell/cook";
 import { SHARE_AUTHOR_URL } from "../shell/outsideMods";
 import { RestoreDataSection } from "./doctor/RestoreDataSection";
 import { doctorAdminKey, WindowsSection } from "./doctor/WindowsSection";
@@ -107,6 +108,19 @@ function DoctorFor({ game }: { game: GameInstall }) {
     }
   };
 
+  // the mods whose last cook failed, as "Prepare again" in their menus
+  const cookFailed = async (f: DoctorFinding) => {
+    setBusy(f.id);
+    try {
+      await cookFailedAgain(game.id, (await api.cookPlan(game.id)).filter((j) => j.reason === "lastFailed"));
+    } catch (e) {
+      toast.error(api.toKilnError(e));
+    } finally {
+      setBusy(null);
+      await recheck();
+    }
+  };
+
   const undo = async (r: DoctorRecord) => {
     setBusy(r.id);
     try {
@@ -135,6 +149,12 @@ function DoctorFor({ game }: { game: GameInstall }) {
     // nothing to repair: the way out is the mod's author (kiln_manage::outside_mods)
     if (f.id === "outside-mods")
       return <Button data-menu-action="" onClick={() => void api.appOpenUrl(SHARE_AUTHOR_URL).catch((e) => toast.error(api.toKilnError(e)))}>{t("shell.outside.ask")}</Button>;
+    if (f.id === "mod-cook")
+      return (
+        <Button data-menu-action="" title={data?.gameRunning ? t("mods.list.closeGameFirst") : undefined} disabled={!!data?.gameRunning || busy !== null} onClick={() => void cookFailed(f)}>
+          {busy === f.id ? <Spinner /> : t("mods.list.cookAgain")}
+        </Button>
+      );
     const fix = f.fix;
     if (!fix) return null;
     if (fix.kind === "advice") {

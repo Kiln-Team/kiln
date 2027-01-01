@@ -30,6 +30,16 @@ internal static class VfxCaps
     /// without a renderer, and the row is off there.</summary>
     public const string SurfaceRow = "vfx.surface_transparent";
 
+    /// <summary>kiln.vfx's row of solid materials' own shaders (<c>MaterialBlock.Shader</c> on solid kinds, since 1.1.0): whether the game's
+    /// Model_GBuffer passes run them this start; until they do, and wherever they can't, solid materials draw with the game's own shaders.
+    /// kiln.vfx reports it from its start (native/services/vfx/solid_surface.cpp). A dedicated server draws nothing and reports it off.</summary>
+    public const string SolidSurfaceRow = "vfx.surface_solid";
+
+    /// <summary>kiln.vfx's row of what solid materials' shaders cut (<c>KILN_CUT</c>, since 1.1.1): whether the game's depth and shadow passes
+    /// leave those pixels out this start; until they do, and wherever they can't, those materials are drawn whole. It says nothing about
+    /// <see cref="SolidSurfaceRow"/>: one can be off while the other runs. A dedicated server draws nothing and reports it off.</summary>
+    public const string SurfaceCutRow = "vfx.surface_cut";
+
     /// <summary>Available after the client made the lighting pipeline with light under the skin.</summary>
     public const string SubsurfaceRow = "vfx.subsurface";
 
@@ -61,9 +71,11 @@ internal static class VfxCaps
         var registration = (VfxNative.Has(VfxNative.Member.DefineVfxResult) == null || VfxNative.Has(VfxNative.Member.VfxRegistration) == null) &&
                            Capabilities.Get(RegistrationRow).Reason == CapabilityReason.Unknown;
         var surface = Capabilities.Get(SurfaceRow).Reason == CapabilityReason.Unknown;  // a kiln.vfx that has it reports it before any tick
+        var solidSurface = Capabilities.Get(SolidSurfaceRow).Reason == CapabilityReason.Unknown;
+        var surfaceCut = Capabilities.Get(SurfaceCutRow).Reason == CapabilityReason.Unknown;
         // The client service reports this before managed mods start. Preserve its live pipeline reports.
         var skin = Capabilities.Get(SubsurfaceRow).Reason == CapabilityReason.Unknown;
-        if (!budget && !registration && !surface && !skin) return;
+        if (!budget && !registration && !surface && !solidSurface && !surfaceCut && !skin) return;
         ServiceCaps.Probe(VfxNative.Name);  // kiln.vfx's own row says why it is missing, under this registry binding
         var (reason, text) = VfxNative.T != null
             ? (CapabilityReason.ServiceOlder, "this kiln.vfx has no resource budget or result-bearing VFX definitions (older than 0.2.0-dev.29: update Kiln)")
@@ -81,6 +93,14 @@ internal static class VfxCaps
         if (surface)
             ServiceCaps.Static(SurfaceRow, false, reason, VfxNative.T != null
                 ? "this kiln.vfx does not run transparent materials' shaders (an older kiln-vfx.dll: update Kiln); they draw the game's grid in their tints"
+                : text, VfxNative.Name);
+        if (solidSurface)
+            ServiceCaps.Static(SolidSurfaceRow, false, reason, VfxNative.T != null
+                ? "this kiln.vfx does not run solid materials' shaders (an older kiln-vfx.dll: update Kiln); they draw with the game's own shaders"
+                : text, VfxNative.Name);
+        if (surfaceCut)
+            ServiceCaps.Static(SurfaceCutRow, false, reason, VfxNative.T != null
+                ? "this kiln.vfx cuts no holes for solid materials (an older kiln-vfx.dll: update Kiln); they are drawn whole"
                 : text, VfxNative.Name);
     }
 

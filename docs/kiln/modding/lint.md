@@ -771,6 +771,25 @@ blocks/fox.json:4:72: error KL327: animation fox-moves: models/fox.gltf has no a
 ```
 Fix: use the animation's name as the file has it, or add the animation or the file. A block written in code is not checked.
 
+### KL328 material-kiln
+Warning. A material in `blocks/*.json` has `secondLayer`, `detail` or, on a solid kind, `shader`
+([new in 1.1](materials.md#fine-detail-and-two-blended-layers)), and the manifest still lets an older Kiln load the mod. That Kiln refuses the
+material, so what wears it doesn't look as you made it. A material written in code is not checked. The same for
+[`pictures`](materials.md#pictures-of-its-own) and [holes](materials.md#cutting-holes), which came with 1.1.1: an older Kiln draws a material
+without the holes its shader cuts.
+```text
+kiln.mod.json:6:29: warning KL328: material "frost_blade" in blocks/materials.json has "secondLayer", new in Kiln 1.1.0: an older Kiln loads this mod and refuses that material. Write "kiln": ">=1.1.0" under "dependencies"
+```
+Fix: `"dependencies": { "kiln": ">=1.1.0" }`, or `>=1.1.1` where the line says so.
+
+### KL329 vfx-kiln
+Warning. An effect in `blocks/*.json` has `load` ([new in 1.1.1](vfx.md#when-an-effect-loads)), and the manifest still lets an older Kiln load
+the mod. That Kiln refuses the effect, so nothing of it shows. An effect written in code is not checked.
+```text
+kiln.mod.json:6:29: warning KL329: effect "meteor_hit" in blocks/effects.json has "load", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that effect. Write "kiln": ">=1.1.1" under "dependencies"
+```
+Fix: `"dependencies": { "kiln": ">=1.1.1" }`.
+
 ### KL330 material-budget
 Error. More `buildingMaterials` than the game has ids for: 49 across every mod, counted over the mods checked together (a profile); or more `terrainMaterials` than their
 own 11. A material's id is a byte in a cell, so the room can't grow. At boot, kiln.worldtables gives ids in sorted GUID order and refuses the rest by name, so which block is over depends on the other mods.
@@ -817,6 +836,23 @@ blocks/s.json:3:37: error KL333: tex/odd.png: 6x8 is not a power of two on both 
 blocks/s.json:6:84: warning KL333: tex/normal_grey.png is greyscale: a normal map's red and green are its direction, so this one is flat
 ```
 Fix: resize or re-save the image: colour maps (albedo, emissive) in sRGB, data maps (roughness, metallic, reflectance, height, AO) as greyscale, normal maps as RGB.
+
+### KL335 screen-kiln
+Warning. A screen effect in `blocks/*.json`, in `screenEffects` or written in place, has a `place` or a `distance`
+([new in 1.1.1](screen-effects.md#on-the-world-alone-since-111)), and the manifest still lets an older Kiln load the mod. That Kiln refuses the
+effect and the status, spell or effect that uses it. An effect written in code is not checked.
+```text
+kiln.mod.json:6:29: warning KL335: screen effect "haze" in blocks/screen.json has "distance", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that effect and what uses it. Write "kiln": ">=1.1.1" under "dependencies"
+```
+Fix: `"dependencies": { "kiln": ">=1.1.1" }`.
+
+### KL337 material-cut
+Warning. A material's `shader` cuts holes (`KILN_CUT`, [new in 1.1.1](materials.md#cutting-holes)), and the material doesn't say that it can have any, so the
+game draws it whole. A material written in code is not checked.
+```text
+blocks/materials.json:6:17: warning KL337: surfaces/build/burning_blade.spv cuts holes (KILN_CUT), and the game draws this material whole: give it "alphaTest": true, or the kind cutout, foliage or dithered, and cook its model again
+```
+Fix: `"alphaTest": true` beside `"shader"`. Then run the model's cook once more, because the model carries that mark too.
 
 ### KL340 run-binding
 An effect's `"run": "<modid>.<Name>"` (since 0.2.0-dev.29) whose native, as this mod's `impact/natives.json` declares it, has a

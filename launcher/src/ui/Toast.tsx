@@ -309,9 +309,9 @@ export function openLines(): Set<string> {
 export const toast = {
   ok: (title: ReactNode, detail?: ReactNode, o: ToastOptions = {}) => useToasts.getState().push({ kind: "ok", title, detail, actions: o.actions, onClosed: o.onClosed, lines: o.lines, shared: o.shared }, o.ms),
   info: (title: ReactNode, detail?: ReactNode, o: ToastOptions = {}) => useToasts.getState().push({ kind: "info", title, detail, actions: o.actions, onClosed: o.onClosed, lines: o.lines, shared: o.shared }, o.ms),
-  error: (e: unknown, title?: ReactNode) => {
+  error: (e: unknown, title?: ReactNode, o: Pick<ToastOptions, "actions"> = {}) => {
     const k = inWords(toKilnError(e));
-    return useToasts.getState().push({ kind: "err", title: title ?? k.message, detail: title ? k.message : k.code !== "internal" ? k.code : undefined });
+    return useToasts.getState().push({ kind: "err", title: title ?? k.message, detail: title ? k.message : k.code !== "internal" ? k.code : undefined, actions: o.actions });
   },
   dismiss: (id: number) => useToasts.getState().dismiss(id),
 };

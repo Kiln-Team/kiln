@@ -998,7 +998,7 @@
     },
     "screenEffect": {
       "type": "object",
-      "description": "A full-screen effect. Every field left out changes nothing. Graded in linear light: exposure and temperature, contrast, saturation, gamma, tint, vignette, fill; then mixed in by strength and the fades. Drawn over the frame the game presents, so over the game's UI too.",
+      "description": "A full-screen effect. Every field left out changes nothing. Graded in linear light: exposure and temperature, contrast, saturation, gamma, tint, vignette, fill; then mixed in by strength and the fades. Drawn over the frame the game presents, so over the game's UI too, unless its place is the world.",
       "properties": {
         "comment": {},
         "order": { "type": "integer", "description": "Several playing at once run lower first." },
@@ -1017,10 +1017,23 @@
           "description": "Darker or coloured edges: how much (0.6), or { amount, color, radius, softness }."
         },
         "fill": { "$ref": "#/$defs/screenColor", "description": "The whole picture goes to this colour by its amount: a fade to black, or a flash with a fade out." },
+        "place": { "enum": [ "screen", "world" ], "description": "screen: over all the game shows, its HUD too. world: on the world alone, under the HUD. Default screen; world with a distance. Since 1.1.1; a client whose Kiln is older doesn't show an effect on the world." },
+        "distance": {
+          "oneOf": [
+            { "type": "number", "exclusiveMinimum": 0, "maximum": 10000 },
+            { "type": "object", "properties": {
+              "from": { "type": "number", "minimum": 0, "maximum": 10000, "description": "Metres: none of the effect up to here. Default 0." },
+              "full": { "type": "number", "minimum": 0, "maximum": 10000, "description": "Metres: all of it from here on. Default twice from; needed when from is 0. Below from: all of it on what is nearer than this, none beyond from." },
+              "sky": { "type": "number", "minimum": 0, "maximum": 1, "description": "How much of it the sky gets. Default 1; 0 when full is below from." },
+              "around": { "enum": [ "player", "camera" ], "description": "What it is measured from: each client's own player (1 metre above the feet), or the camera. Default player." } }, "additionalProperties": false,
+              "allOf": [ { "anyOf": [ { "required": [ "full" ] }, { "required": [ "from" ], "properties": { "from": { "exclusiveMinimum": 0 } } } ], "x-kiln-message": "full is needed when the distance begins at 0: how far away all of the effect shows" } ] } ],
+          "description": "Only what is far away, or only what is near: where it begins in metres (20: all of it from 40 on), or { from, full, sky, around }. Only on the world. Since 1.1.1."
+        },
         "range": { "type": "number", "exclusiveMinimum": 0, "description": "Metres: when an effect plays it at a place, the players this near see it. Default 30." },
         "was": { "$ref": "#/$defs/name", "description": "The name this block had before a rename." }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [ { "not": { "required": [ "place", "distance" ], "properties": { "place": { "const": "screen" } } }, "x-kiln-message": "an effect over everything has no distance: leave place out, or say \"world\"" } ]
     },
     "knockback": { "enum": ["none", "small", "normal", "big", "veryBig", "verySmall", "pullSmall", "pullNormal"], "description": "How far the hit pushes the target." },
     "flinch": { "enum": ["none", "veryLight", "light", "medium", "heavy", "boss", "longStun", "trapStun", "throwIntoAir"], "description": "How the target flinches. longStun (0.2.0-dev.32.37+) is the game's stun of a creature; with no damage it stuns and hurts nothing." },

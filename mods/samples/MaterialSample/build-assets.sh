@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Cooks MaterialSample's assets/cook.json into assets/cooked/ (gitignored) and blocks/ember_sword.materials.json. The installed game is only read.
+# Rebuild surfaces/build/*.spv after editing surfaces/*.hlsl with:
+#   kiln-vfxcook surface build --mod mods/samples/MaterialSample
 #   GAME  game folder (default: Steam's Enshrouded)   EXE  its exe (default GAME/enshrouded.exe; a copy is fine)
 #   KILN_OUT  tools' cache (default a folder in the system temp dir)   --sources  regenerate textures/ and assets/src/ first (tools/modelcook/samples/material_sword.py)
 set -euo pipefail

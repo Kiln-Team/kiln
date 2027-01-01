@@ -99,7 +99,9 @@ mod servers;
 
 mod imp {
     use super::*;
-    use kiln_launcher_lib::commands::app::{launcher_log, spawn_task, to_value};
+    use crate::install_progress::InstallProgress;
+    use crate::mod_install::Target;
+    use kiln_launcher_lib::commands::app::{Sink, launcher_log, spawn_task, spawn_task_with_id, to_value};
     use kiln_launcher_lib::state::{blocking, dirs, game};
     use kiln_mod_updates::apply::server::{server_of, SettingsChoice};
     use kiln_manage::crucible::Crucible;
@@ -419,14 +421,24 @@ mod imp {
             [one] => format!("Updating {one}"),
             many => format!("Updating {} mods", many.len()),
         };
-        Ok(start(&app, "mod_updates_update", title, dirs, game_id, groups, None, move |_| Ok(plan)))
+        let target = match server_of(&plan.profile) {
+            Some(id) => Target::Server { id: id.to_owned() },
+            None => Target::Profile { id: plan.profile.clone() },
+        };
+        let total = plan.download_bytes;
+        Ok(start(&app, "mod_updates_update", title, dirs, game_id, groups, None, String::new(), Some(target), total, move |_| Ok(plan)))
     }
 
     /// A plan's downloads go in, as a task; its result is `{outcomes, asks}`.
-    fn start(app: &AppHandle, task: &str, title: String, dirs: DataDirs, game_id: Option<String>, groups: Option<Vec<String>>, stay: Option<String>,
+    #[allow(clippy::too_many_arguments)]
+    fn start(app: &AppHandle, task: &'static str, title: String, dirs: DataDirs, game_id: Option<String>, groups: Option<Vec<String>>, stay: Option<String>,
+             project: String, target: Option<Target>, total_hint: u64,
              plan: impl FnOnce(&Ctx) -> Result<Plan, Error> + Send + 'static) -> TaskId {
-        spawn_task(app, task, title, move |p| {
-            with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| bring(ctx, &plan(ctx)?, groups.as_deref(), stay.as_deref(), p))
+        let sink = Sink::from(app);
+        let progress_sink = sink.clone();
+        spawn_task_with_id(&sink, task, title, move |task_id, p| {
+            let mut p = InstallProgress::new(p, progress_sink, task, task_id, project, target, total_hint);
+            with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| bring(ctx, &plan(ctx)?, groups.as_deref(), stay.as_deref(), &mut p))
         })
     }
 
@@ -447,10 +459,12 @@ mod imp {
     }
 
     /// The install a mod's link asked for: the same way in as an update (commands/mod_install.rs), planned in the task.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn install_linked(app: AppHandle, game_id: Option<String>, title: String, stay: Option<String>,
-                                                    plan: impl FnOnce(&Ctx) -> Result<Plan, Error> + Send + 'static) -> Result<TaskId, Error> {
+                                       project: String, target: Target, total_hint: u64,
+                                       plan: impl FnOnce(&Ctx) -> Result<Plan, Error> + Send + 'static) -> Result<TaskId, Error> {
         let dirs = blocking(dirs).await?;
-        Ok(start(&app, "mod_install", title, dirs, game_id, None, stay, plan))
+        Ok(start(&app, "mod_install", title, dirs, game_id, None, stay, project, Some(target), total_hint, plan))
     }
 
     /// The player said yes to what a new version brings along (an entry of `asks`).
@@ -727,7 +741,7 @@ mod imp {
             let planned = |id: &str| apply::PlanMod {
                 kind: ModKind::Kiln, id: id.into(), name: id.into(), from: of(id), version: "1.2.0".into(), source: apply::Source::Library { hash: String::new() },
                 fit: kiln_manage::updates::status::Compatibility::Compatible, side: None, shared_with_server: false, published: None, notes: None, size: None,
-                data_too_big: false, confirmed: false, page_url: None,
+                data_too_big: false, confirmed: false, page_url: None, needed_by: None,
             };
             let plan = Plan {
                 profile: "main".into(), blocked: Vec::new(), running: None, server_bound: false, keeps_none: false, download_bytes: 0,

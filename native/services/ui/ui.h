@@ -683,6 +683,13 @@ void ready();  // all service tables are now published
 bool hooks();  // install alongside fog and glow until demand is known
 }
 
+// ---- solid_shader.cpp (solid surface shaders in Model_GBuffer passes; Vulkan helpers in solid_shader.h) ----
+namespace solid {
+void start();  // switches and overlay mode
+void ready();  // all service tables are now published
+bool hooks();  // install alongside glow until demand is known
+}
+
 // ---- fog_shader.cpp (kiln#203: the fog shader patch; its Vulkan hooks are declared in fog_shader.h, which needs the Vulkan headers) ----
 void fog_shader_start();  // plugin main, right after overlay_guard_start: kiln.json ui.fogPatch, KILN_FOG_PATCH, the state files
 bool fog_shader_on();     // ui.fogPatch and the overlay's hooks are on

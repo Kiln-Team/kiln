@@ -8,6 +8,7 @@
     MOD_FOLDER/textures/steel_n.png       normal: scratches along the blade, green up
     MOD_FOLDER/textures/steel_mr.png      metallicRoughness, glTF's channels: G roughness, B metallic
     MOD_FOLDER/textures/runes.png         emissive: a line of angular runes
+    MOD_FOLDER/textures/burn_noise.png    noise that repeats without a seam, for the ragged edge of the burning blade
     MOD_FOLDER/assets/src/frost_sword.gltf  materials "blade" and "grip": the recipe maps them to blocks by name
     MOD_FOLDER/assets/src/ember_sword.gltf  full glTF PBR materials with embedded PNGs: the recipe makes blocks of them
 
@@ -71,9 +72,45 @@ def steel_mr(u, v):
     return (0, 60 + 70 * scratch(u, v), 255, 255)
 
 
+def steel_height(u, v):
+    h = int(round(80 + 160 * scratch(u, v)))
+    return (h, h, h, 255)
+
+
+def frost_mask(u, v):
+    m = max(0.0, min(1.0, (v - 0.25) * 1.4 + (scratch(u, v) - 0.5) * 0.35))
+    b = int(round(255 * m))
+    return (b, b, b, 255)
+
+
+def weave_normal(u, v):
+    # Fine repeating cloth weave: alternating horizontal/vertical ridges, green up.
+    gx = math.sin(u * 2 * math.pi * 4) * math.cos(v * 2 * math.pi * 4)
+    gy = math.cos(u * 2 * math.pi * 4) * math.sin(v * 2 * math.pi * 4)
+    return (128 + 48 * gx, 128 + 48 * gy, 255, 255)
+
+
+def weave_ao(u, v):
+    c = 0.65 + 0.35 * (0.5 + 0.5 * math.cos(u * 2 * math.pi * 4) * math.cos(v * 2 * math.pi * 4))
+    b = int(round(255 * c))
+    return (b, b, b, 255)
+
+
 def runes(u, v):
     g = rune(u, v)
     return (255 * g, 255 * g, 255 * g, 255)
+
+
+def burn_noise(u, v):
+    """Soft noise in two sizes. Its grid wraps, so the picture repeats without a seam."""
+    def one(cells, seed):
+        x, y = u * cells, v * cells
+        i, j = math.floor(x), math.floor(y)
+        fx, fy = (t * t * (3 - 2 * t) for t in (x - i, y - j))
+        at = lambda a, b: noise(a % cells + (b % cells) * 57 + seed)  # noqa: E731
+        return (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy
+    b = int(round(255 * (0.65 * one(8, 1) + 0.35 * one(24, 9))))
+    return (b, b, b, 255)
 
 
 def ember(u, v):
@@ -153,7 +190,12 @@ def write(mod):
     (mod / "textures" / "steel.png").write_bytes(png(steel))
     (mod / "textures" / "steel_n.png").write_bytes(png(steel_normal))
     (mod / "textures" / "steel_mr.png").write_bytes(png(steel_mr))
+    (mod / "textures" / "steel_h.png").write_bytes(png(steel_height, 64))
+    (mod / "textures" / "frost_mask.png").write_bytes(png(frost_mask, 64))
+    (mod / "textures" / "weave_n.png").write_bytes(png(weave_normal, 64))
+    (mod / "textures" / "weave_ao.png").write_bytes(png(weave_ao, 64))
     (mod / "textures" / "runes.png").write_bytes(png(runes))
+    (mod / "textures" / "burn_noise.png").write_bytes(png(burn_noise, 128))
     (mod / "assets" / "src" / "frost_sword.gltf").write_text(gltf([{"name": "blade"}, {"name": "grip"}]))
     images = [("ember_albedo", png(ember, 64)), ("ember_glow", png(ember_glow, 64))]
     (mod / "assets" / "src" / "ember_sword.gltf").write_text(gltf([

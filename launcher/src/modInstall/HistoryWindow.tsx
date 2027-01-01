@@ -10,6 +10,7 @@ import { Frame } from "./Frame";
 import { takeBack } from "./onServer";
 import { NotLoaded } from "./Server";
 import { offWords, pulledWords } from "./site/server";
+import { siteT } from "./site/words";
 
 export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> }) {
   const t = useT();
@@ -37,7 +38,7 @@ export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> 
 
   const nameOf = (r: { kind: string; id: string }) => library.data?.find((l) => l.kind === r.kind && l.id === r.id)?.name ?? r.id;
   /** The mods of an entry, for its button's name. */
-  const about = (e: api.HistoryEntry) => [...e.names, ...e.added.map(nameOf), ...(e.server?.removed ?? [])].join(", ");
+  const about = (e: api.HistoryEntry) => [...e.names, ...e.added.map(nameOf), ...(e.server ? e.server.removed : (e.removed ?? []).map((r) => r.name))].join(", ");
 
   return (
     <Frame onClose={closeWindow} title={t("modInstall.history.title")} width={600}
@@ -55,8 +56,9 @@ export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> 
                   <p key={`${c.kind}/${c.id}`}>{e.names[i] ?? c.id} <code className="k-mono">{c.from.version === c.to.version ? c.to.version : `${c.from.version} → ${c.to.version}`}</code></p>
                 ))}
                 {e.added.map((a) => <p key={`${a.kind}/${a.id}`}>{t("modInstall.history.added", { name: nameOf(a) })} <code className="k-mono">{a.version}</code></p>)}
+                {!e.server && e.removed?.map((r) => <p key={`${r.kind}/${r.id}`}>{siteT("undo.removed", { name: r.name })}</p>)}
                 {!e.undone && e.notes.map((n) => <p key={n} className="k-mi-note" data-testid="history-note">{n}</p>)}
-                {!e.undone && !!e.server?.removed.length && <p>{offWords(t, e.server, e.server.removed.join(", "))}</p>}
+                {!e.undone && !!e.server?.removed.length && <p>{offWords(t, e.server, e.removed ?? e.server.removed.map((name) => ({ name })))}</p>}
                 {e.server?.pulled && <p className="k-mi-note warn">{pulledWords(e.server)}</p>}
                 {e.server?.state === "waiting" && !e.server.pulled && <p className={e.server.part ? "k-mi-note warn" : "k-mi-note"}>{t(e.server.part ? "modInstall.server.partWaiting" : "modInstall.server.live")}</p>}
                 {e.server?.state === "half" && <NotLoaded problems={e.server.problems} of={e.changes.length + e.added.length + e.server.removed.length} />}

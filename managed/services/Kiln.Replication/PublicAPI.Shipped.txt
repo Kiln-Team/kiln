@@ -446,6 +446,7 @@ static Kiln.Replication.OnMessage(Kiln.GameChannel channel, Kiln.MessageDirectio
 static Kiln.Replication.ReceivedStats() -> System.Collections.Generic.IReadOnlyList<Kiln.ReplPeerStats!>!
 static Kiln.Replication.RemapItems(Kiln.PeerSelector! peers) -> System.IDisposable!
 static Kiln.Replication.RemapStats() -> Kiln.ReplRemapStats!
+static Kiln.Replication.Remaps() -> System.Collections.Generic.IReadOnlyList<Kiln.PeerSelector!>!
 static Kiln.Replication.Schema(string! name) -> Kiln.MessageSchema?
 static Kiln.Replication.Stats() -> System.Collections.Generic.IReadOnlyList<Kiln.ReplPeerStats!>!
 static Kiln.Replication.Touch(Kiln.EntityId entity) -> Kiln.TouchResult!

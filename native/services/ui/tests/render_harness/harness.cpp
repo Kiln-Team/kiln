@@ -150,6 +150,10 @@ KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderStages*) { return KIL
 void retire(KilnOwner) {}
 void invalidate(uint32_t) {}
 }  // namespace stages
+namespace finished_frame {  // finished_frame.cpp (1.1.1): nothing draws on the finished picture
+bool wants_camera() { return false; }
+void camera(const int64_t (&)[3], const float (&)[4], float, float) {}
+}
 namespace work_time { KilnResult KILN_CALL read(KilnHandle, KilnRenderWork*) { return KILN_ERR_UNAVAILABLE; } }  // work_time.cpp (1.0): the same
 namespace wview { KilnResult KILN_CALL query(KilnRenderViews*) { return KILN_ERR_UNAVAILABLE; } }  // view_room.cpp (1.0): the same
 namespace wview {  // second_view.cpp (1.0): the same

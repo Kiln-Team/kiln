@@ -26,6 +26,7 @@
 #include "services/kiln_ui.h"
 #include "nlohmann/json.hpp"
 #include "services/kiln_caps.h"
+#include "solid_surface.h"
 #include "surface.h"
 #include "texture_pool_hook.h"
 
@@ -224,8 +225,8 @@ static_assert(offsetof(KilnVfxApi, bind_guid) == 104 && offsetof(KilnVfxApi, res
                   offsetof(KilnVfxApi, define_vfx_result) == 120 && offsetof(KilnVfxApi, vfx_registration) == 128 &&
                   offsetof(KilnVfxApi, move) == 136 && offsetof(KilnVfxApi, get_param) == 144 &&
                   offsetof(KilnVfxApi, get_block) == 152 && offsetof(KilnVfxApi, usage) == 160 && offsetof(KilnVfxApi, get_culling) == 168 &&
-                  sizeof(KilnVfxApi) == 192 && sizeof(KilnVfxCullingInfo) == 44 &&
-                  sizeof(KilnVfxUsage) == 40,
+                  offsetof(KilnVfxApi, prepare) == 192 && sizeof(KilnVfxApi) == 216 && sizeof(KilnVfxCullingInfo) == 44 &&
+                  sizeof(KilnVfxUsage) == 40 && sizeof(KilnVfxLoadInfo) == 32 && sizeof(KilnVfxPictureUse) == 48,
               "kiln.vfx's table grows at its end only");
 
 const KilnVfxApi kTable = {
@@ -253,6 +254,9 @@ const KilnVfxApi kTable = {
     &core_get_culling,
     &core_set_culling,
     &core_clear_culling,
+    &core_prepare,
+    &core_load_info,
+    &core_picture_use,
 };
 
 }  // namespace
@@ -277,7 +281,7 @@ uint64_t now_ms() { return GetTickCount64(); }
 // say wrong-side instead of service-missing. Keep "services" in step with the register_service calls below
 // (native/core/tests/test-caps.sh checks it).
 extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
-    return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_VFX_SERVICE "\",\"kiln.internal.vfx.surface\",\"kiln.internal.vfx.subsurface\"]}";
+    return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_VFX_SERVICE "\",\"kiln.internal.vfx.surface\",\"kiln.internal.vfx.solid\",\"kiln.internal.vfx.subsurface\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -329,6 +333,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         if (api->register_service(owner, KilnStr{"kiln.internal.vfx.surface", sizeof("kiln.internal.vfx.surface") - 1}, kvx::surface::table()) != KILN_OK) {
             KV_W("vfx: registering kiln.internal.vfx.surface failed: transparent materials draw the game's grid in their tints");
             kvx::surface::unpublished();
+        }
+        static_assert(std::string_view{"kiln.internal.vfx.solid"} == KILN_VFX_SOLID_INTERNAL_SERVICE);
+        kvx::solid_surface::start(api, owner);
+        if (api->register_service(owner, KilnStr{"kiln.internal.vfx.solid", sizeof("kiln.internal.vfx.solid") - 1}, kvx::solid_surface::table()) != KILN_OK) {
+            KV_W("vfx: registering kiln.internal.vfx.solid failed: solid materials draw with the game's own shaders");
+            kvx::solid_surface::unpublished();
         }
         if (api->side() == KILN_SIDE_CLIENT) {
             static_assert(std::string_view{"kiln.internal.vfx.subsurface"} == KILN_VFX_SUBSURFACE_INTERNAL_SERVICE);

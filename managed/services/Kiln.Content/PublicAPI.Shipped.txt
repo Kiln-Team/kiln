@@ -145,6 +145,7 @@ Kiln.ContentDefinition.Problem.get -> string?
 Kiln.ContentDefinition.Problem.init -> void
 Kiln.ContentDefinition.State.get -> string!
 Kiln.ContentDefinition.State.init -> void
+Kiln.ContentDefinition.UnlockedBy.get -> string?
 Kiln.ContentDefinition.Warnings.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.ContentDefinition.Warnings.init -> void
 Kiln.ContentDefinition.Worlds.get -> System.Collections.Generic.IReadOnlyList<string!>!
@@ -522,6 +523,8 @@ Kiln.GameDataClone.Name.get -> string!
 Kiln.GameDataClone.Name.init -> void
 Kiln.GameDataClone.RemoveComponents.get -> System.Collections.Generic.List<string!>!
 Kiln.GameDataClone.RemoveComponents.init -> void
+Kiln.GameDataClone.StartsOnGround.get -> bool
+Kiln.GameDataClone.StartsOnGround.init -> void
 Kiln.GameDataClone.Texts.get -> System.Collections.Generic.Dictionary<string!, Kiln.GameDataTexts!>!
 Kiln.GameDataClone.Texts.init -> void
 Kiln.GameDataClone.ToJson() -> System.Text.Json.Nodes.JsonObject!
@@ -916,6 +919,8 @@ Kiln.RecipeDefinition.MenuGroup.get -> Kiln.CraftingGroupRef?
 Kiln.RecipeDefinition.MenuGroup.init -> void
 Kiln.RecipeDefinition.Name.get -> string!
 Kiln.RecipeDefinition.Name.init -> void
+Kiln.RecipeDefinition.NpcWorkshop.get -> bool
+Kiln.RecipeDefinition.NpcWorkshop.init -> void
 Kiln.RecipeDefinition.Outputs.get -> System.Collections.Generic.IReadOnlyList<Kiln.RecipeIngredient>!
 Kiln.RecipeDefinition.Outputs.init -> void
 Kiln.RecipeDefinition.Props.get -> System.Collections.Generic.IReadOnlyList<Kiln.RecipeProp>?
@@ -929,8 +934,12 @@ Kiln.RecipeDefinition.TrackCrafted.get -> bool
 Kiln.RecipeDefinition.TrackCrafted.init -> void
 Kiln.RecipeDefinition.Unlock.get -> Kiln.RecipeUnlock
 Kiln.RecipeDefinition.Unlock.init -> void
+Kiln.RecipeDefinition.UnlockedBy.get -> string?
+Kiln.RecipeDefinition.UnlockedBy.init -> void
 Kiln.RecipeDefinition.Water.get -> int?
 Kiln.RecipeDefinition.Water.init -> void
+Kiln.RecipeDefinition.WorkshopNameTag.get -> uint?
+Kiln.RecipeDefinition.WorkshopNameTag.init -> void
 Kiln.RecipeIngredient
 Kiln.RecipeIngredient.Category.get -> uint
 Kiln.RecipeIngredient.Category.init -> void
@@ -1072,8 +1081,6 @@ Kiln.VoxelMaterialLabelSource
 Kiln.VoxelMaterialLabelSource.LootItem = 2 -> Kiln.VoxelMaterialLabelSource
 Kiln.VoxelMaterialLabelSource.None = 0 -> Kiln.VoxelMaterialLabelSource
 Kiln.VoxelMaterialLabelSource.PlacingItem = 1 -> Kiln.VoxelMaterialLabelSource
-[KILNX038]Kiln.GameDataClone.StartsOnGround.get -> bool
-[KILNX038]Kiln.GameDataClone.StartsOnGround.init -> void
 const Kiln.Content.GameTextsCapability = "content.game_texts" -> string!
 const Kiln.Content.GearCapability = "content.gear" -> string!
 const Kiln.Content.ItemLabelsCapability = "content.item_labels" -> string!

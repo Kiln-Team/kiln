@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 namespace Kiln;
 
-/// <summary>One server-world sim step.</summary>
+/// <summary>One sim step of the world that runs the mod's ticks: the server world, or on a joined client the client world.</summary>
 /// <remarks>
 /// A world steps up to 60 times a second, less on a slow machine; an empty dedicated server about 24.5 times. Use
 /// <see cref="ClockDelta"/> or <see cref="WallDelta"/> for time, never the number of steps.
@@ -48,7 +48,12 @@ public readonly struct TickInfo
 /// <see cref="TickInfo"/>.</summary>
 public delegate void TickHandler(in TickInfo tick);
 
-/// <summary>Server-world tick events of one mod.</summary>
+/// <summary>Tick events of one mod: the steps of the server world, on a dedicated server and in a game that hosts.</summary>
+/// <remarks>
+/// A mod that also runs on players' PCs gets them on a joined client too, where no server world runs: there they are the
+/// client world's steps. This goes for a player who hosted a world first and then joined another as well. A handler that needs
+/// the server world starts with <c>if (Mods.Side != ModSide.Server &amp;&amp; !Game.IsHost) return;</c>.
+/// </remarks>
 public sealed class TickEvents
 {
     private TickHandler? _pre, _post;

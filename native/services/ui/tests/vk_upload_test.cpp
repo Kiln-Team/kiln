@@ -883,6 +883,11 @@ bool hooks() { return false; }
 void after_present() {}
 void forget_device(VkDevice) {}
 }  // namespace subsurface
+namespace solid {  // solid_shader.cpp: off
+bool hooks() { return false; }
+void incomplete_hooks() {}
+void after_present() {}
+}  // namespace solid
 void mesh_glow_shader_after_present() {}
 bool mesh_glow_shader_on() { return false; }
 bool mesh_glow_swap_on() { return false; }

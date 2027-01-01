@@ -46,6 +46,9 @@ pub struct FeedEntry {
     /// `stale`: it failed a later check against a newer Kiln.
     #[serde(default)]
     pub c: Option<String>,
+    /// The `rev` of the version's record: a kept record with a lower one is out of date.
+    #[serde(default, deserialize_with = "super::record::revision")]
+    pub rev: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -56,6 +59,10 @@ pub struct FeedProject {
     pub o: Option<String>,
     /// Every identity the project holds, as (kind, mod id), its parts' too.
     pub ids: Vec<(String, String)>,
+    /// The mods of its optional files, in the same form: the project's, but no part of its download, so never in `ids`.
+    /// An older list has none, and an entry that cannot be read is left out.
+    #[serde(default, deserialize_with = "pairs")]
+    pub opt: Vec<(String, String)>,
     /// Its author asks modpacks to leave it out (`"packs": "none"`). Without the word, or with any other value, nobody
     /// knows: an older list has none, and a value that cannot be read never makes the list unreadable.
     #[serde(rename = "packs", default, deserialize_with = "no_packs")]
@@ -73,6 +80,11 @@ fn no_packs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(serde_json::Value::deserialize(d).is_ok_and(|v| v.as_str() == Some("none")))
 }
 
+fn pairs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<(String, String)>, D::Error> {
+    let said = serde_json::Value::deserialize(d)?;
+    Ok(said.as_array().into_iter().flatten().filter_map(|p| Some((p.get(0)?.as_str()?.to_string(), p.get(1)?.as_str()?.to_string()))).collect())
+}
+
 fn is_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(serde_json::Value::deserialize(d).is_ok_and(|v| v == true))
 }
@@ -83,9 +95,20 @@ fn mark<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Err
 }
 
 impl FeedProject {
-    /// Whether the project holds the mod `kind`/`id` (ids are compared ignoring ASCII case, as the Library does).
+    /// Whether the project's own download holds the mod `kind`/`id` (ids are compared ignoring ASCII case, as the Library
+    /// does).
     pub fn holds(&self, kind: &str, id: &str) -> bool {
         self.ids.iter().any(|(k, m)| k == kind && m.eq_ignore_ascii_case(id))
+    }
+
+    /// Whether the mod is the project's through one of its optional files.
+    pub fn holds_optional(&self, kind: &str, id: &str) -> bool {
+        self.opt.iter().any(|(k, m)| k == kind && m.eq_ignore_ascii_case(id))
+    }
+
+    /// [`FeedProject::holds`] or [`FeedProject::holds_optional`].
+    pub fn has(&self, kind: &str, id: &str) -> bool {
+        self.holds(kind, id) || self.holds_optional(kind, id)
     }
 }
 
@@ -308,6 +331,29 @@ impl Feed {
         let Some(p) = self.project(project)? else { return Ok(None) };
         let fine = |e: &&FeedEntry| !self.revoked.iter().any(|r| r.mv == e.mv);
         Ok(p.release.as_ref().filter(fine).or_else(|| p.beta.as_ref().filter(fine)))
+    }
+
+    /// The `rev` the list gives the record of a version; 0: none, or the list does not name the version.
+    pub(super) fn rev(&self, mv: &str) -> u64 {
+        self.entry(mv).map_or(0, |e| e.rev)
+    }
+
+    /// Whether the version is what a project offers now, as its release or its beta.
+    pub(super) fn names(&self, mv: &str) -> bool {
+        self.entry(mv).is_some()
+    }
+
+    fn entry(&self, mv: &str) -> Option<&FeedEntry> {
+        self.projects.iter().flat_map(|p| p.release.iter().chain(&p.beta)).find(|e| e.mv == mv)
+    }
+
+    /// The one project that has the mod `kind`/`id` in an optional file, when one of its current version's optional files
+    /// has this sha256.
+    pub fn by_optional_file(&self, kind: &str, id: &str, sha256: &str) -> Result<Option<(&FeedProject, &FeedEntry)>, Failure> {
+        self.has_every_shard()?;
+        let mut found = self.projects.iter().filter(|p| p.holds_optional(kind, id))
+            .filter_map(|p| p.release.iter().chain(&p.beta).find(|e| e.sha.iter().skip(1).any(|s| s == sha256)).map(|e| (p, e)));
+        Ok(found.next().filter(|_| found.next().is_none()))
     }
 
     /// The projects that hold the mod `kind`/`id` (ids are compared ignoring ASCII case, as the Library does).

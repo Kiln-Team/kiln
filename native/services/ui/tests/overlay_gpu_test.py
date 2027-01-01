@@ -74,7 +74,7 @@ def harness(out, device):
     """tools/vfxcook/tests/material_gpu.py up to its runs, as a namespace; its helper built with a repeating sampler."""
     path = ROOT / "tools/vfxcook/tests/material_gpu.py"
     source = path.read_text().split("\nrun_gbuffer()\nrun_visibility()")[0]
-    build = 'subprocess.run([str(SHADERS / "gpu" / "build.sh")], check=True, capture_output=True, env={**os.environ, "KILN_OUT": str(KILN_OUT)})'
+    build = 'hosts.build("vfxgpu", KILN_OUT)'
     if source.count(build) != 1:
         sys.exit("FAIL material_gpu.py no longer builds its helper the way this test expects")
     source = source.replace(build, '''gs = (SHADERS / "gpu" / "vfxgpu.cpp").read_text()

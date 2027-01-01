@@ -248,19 +248,52 @@ internal static partial class Compiler
             if (!float.IsFinite(uv.U) || !float.IsFinite(uv.V) || uv.U < 0 || uv.V < 0) Fail("uvScale", "must be 0 or more");
             if (uv.U > VfxHuge || uv.V > VfxHuge) ctx.Warn("uvScale", $"[{uv.U}, {uv.V}] is outside 0..{VfxHuge}{Untried}");
         }
-        if (m.Shader != null) Fail("shader", "a surface shader draws a material of kind \"transparent\": this one draws with the game's own shaders. Take it out, or make the kind transparent");
-        if (m.ShaderConstants != null) Fail("shaderConstants", "goes with a surface shader, which only kind \"transparent\" takes");
+        CheckMaterialLayers(ctx, m, Fail, Unit, WarnRange, Colour, Png);
+        CheckShaderFields(ctx, m, required: false, Fail);
+        if (m.Pictures is { } pictures)
+        {
+            if (pictures.Count > MaxPictures) Fail("pictures", $"{pictures.Count} pictures: a surface shader reads {MaxPictures} at most");
+            if (m.Shader == null) Fail("pictures", "goes with a surface shader, which reads them: set shader on the same material");
+            if (m.SecondLayer != null) Fail("pictures", "can't go with \"secondLayer\": the pictures lie where the second layer's maps would. Take \"pictures\" or \"secondLayer\" out");
+            for (var i = 0; i < pictures.Count; i++)
+                if (pictures[i]?.Map is { } picture) Png($"pictures[{i}]", picture);
+                else Fail($"pictures[{i}]", "expected a path to a PNG in your mod");
+        }
         if (m.Replaces != null && !Guid.TryParse(m.Replaces, out _)) Fail("replaces", $"\"{m.Replaces}\" is not the GUID of one of the game's materials");
         if (m.Replaces != null && m.Was != null) Fail("replaces", "a material that replaces one of the game's has that one's id: \"was\" has no meaning here");
     }
 
-    /// <summary>The most numbers a transparent material's surface hook reads (the builder's kSurfaceMaxConstants).</summary>
+    /// <summary>The most numbers a material's surface hook reads (the builder's kSurfaceMaxConstants).</summary>
     internal const int SurfaceMaxConstants = 16;
+    /// <summary>The most pictures of its own a solid material's shader reads (the builder's kMaxPictures).</summary>
+    internal const int MaxPictures = 4;
 
     private static void WarnConstant(BlockContext ctx, int at, float value) =>
         SoftLimits.WarnOnce($"Blocks.Materials.ShaderConstants.{ctx.Block}",
             () => $"blocks: {ctx.Mod.Id}: {ctx.Block}: shaderConstants[{at}] = {value:G} is outside the tested -1e30..1e30; used as it is",
             scope: ctx.Mod, sink: msg => BlocksBridge.Log(LogLevel.Warn, msg));
+
+    private static void CheckShaderFields(BlockContext ctx, MaterialBlock m, bool required, Action<string, string> fail)
+    {
+        if (m.Shader == null)
+        {
+            if (required) fail("shader", "a transparent material needs one: the path of its compiled surface hook (.spv) in your mod");
+            if (m.ShaderConstants != null) fail("shaderConstants", "goes with a surface shader: set shader on the same material");
+            return;
+        }
+        if (m.Shader.Length < 5 || !m.Shader.EndsWith(".spv", StringComparison.OrdinalIgnoreCase))
+            fail("shader", $"expected the path of a compiled .spv in your mod, got \"{m.Shader}\"");
+        // The client cook checks containment before reading and warns with fallback on rejection.
+        // A server only needs the same material identity, and never opens a shader file.
+        if (m.ShaderConstants is { } k)
+        {
+            if (k.Count > SurfaceMaxConstants) fail("shaderConstants", $"{k.Count} numbers: a surface hook reads {SurfaceMaxConstants} at most");
+            for (var i = 0; i < k.Count; i++)
+                if (!float.IsFinite(k[i])) fail($"shaderConstants[{i}]", $"{k[i]} is not a finite float32 number");
+                else if (MathF.Abs(k[i]) > 1e30f)
+                    WarnConstant(ctx, i, k[i]);
+        }
+    }
 
     // A transparent surface: what it takes is tint, shader and shaderConstants, as the builder's kSurfaceFields. A field of the game's shaders on one is an error, never ignored.
     private static void CheckSurface(BlockContext ctx, MaterialBlock m, Action<string, string> fail, Action<string, string?> colour)
@@ -274,23 +307,13 @@ internal static partial class Compiler
                      ("emissive", m.Emissive != null), ("alphaTest", m.AlphaTest != null), ("doubleSided", m.DoubleSided != null), ("shadows", m.Shadows != null),
                      ("contactShadows", m.ContactShadows != null), ("frost", m.Frost != null), ("snow", m.Snow != null), ("wetness", m.Wetness != null),
                      ("vertexColor", m.VertexColor != null), ("translucent", m.Translucent != null), ("dissolve", m.Dissolve != null), ("uvScale", m.UvScale != null),
+                     ("secondLayer", m.SecondLayer != null), ("detail", m.Detail != null), ("pictures", m.Pictures != null),
                  })
             if (set) fail(field, Other);
         if (m.Replaces != null)
             fail("replaces", "a transparent material can't replace one of the game's: it draws on another effect, and the game's models carry meshes for the one they have");
         if (m.Was == "") fail("was", "expected the block's old name");
         colour("tint", m.Tint);
-        if (m.Shader == null) fail("shader", "a transparent material needs one: the path of its compiled surface hook (.spv) in your mod");
-        else if (m.Shader.Length < 5 || !m.Shader.EndsWith(".spv", StringComparison.OrdinalIgnoreCase)) fail("shader", $"expected the path of a compiled .spv in your mod, got \"{m.Shader}\"");
-        // The client cook checks containment before reading and warns with a tinted grid on rejection.
-        // A server only needs the same material identity, and never opens a shader file.
-        if (m.ShaderConstants is { } k)
-        {
-            if (k.Count > SurfaceMaxConstants) fail("shaderConstants", $"{k.Count} numbers: a surface hook reads {SurfaceMaxConstants} at most");
-            for (var i = 0; i < k.Count; i++)
-                if (!float.IsFinite(k[i])) fail($"shaderConstants[{i}]", $"{k[i]} is not a finite float32 number");
-                else if (MathF.Abs(k[i]) > 1e30f)
-                    WarnConstant(ctx, i, k[i]);
-        }
+        CheckShaderFields(ctx, m, required: true, fail);
     }
 }

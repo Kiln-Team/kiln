@@ -289,6 +289,47 @@ Kiln.EntitySelector.Y.get -> double?
 Kiln.EntitySelector.Z.get -> double?
 Kiln.GreedyAttribute
 Kiln.GreedyAttribute.GreedyAttribute() -> void
+Kiln.HiddenLine
+Kiln.HiddenLine.AccountId.get -> ulong
+Kiln.HiddenLine.Channel.get -> string!
+Kiln.HiddenLine.Connection.get -> uint
+Kiln.HiddenLine.Data.get -> System.ReadOnlyMemory<byte>
+Kiln.HiddenLine.OnServer.get -> bool
+Kiln.HiddenLine.Origin.get -> Kiln.HiddenLineOrigin
+Kiln.HiddenLine.Sender.get -> Kiln.EntityId
+Kiln.HiddenLine.SenderName.get -> string!
+Kiln.HiddenLine.Text.get -> string!
+Kiln.HiddenLineOrigin
+Kiln.HiddenLineOrigin.Echo = 1 -> Kiln.HiddenLineOrigin
+Kiln.HiddenLineOrigin.Player = 0 -> Kiln.HiddenLineOrigin
+Kiln.HiddenLineOrigin.Server = 2 -> Kiln.HiddenLineOrigin
+Kiln.HiddenLines
+Kiln.HiddenLinesState
+Kiln.HiddenLinesState.NotInGame = 1 -> Kiln.HiddenLinesState
+Kiln.HiddenLinesState.Refused = 2 -> Kiln.HiddenLinesState
+Kiln.HiddenLinesState.Unsupported = 3 -> Kiln.HiddenLinesState
+Kiln.HiddenLinesState.Works = 0 -> Kiln.HiddenLinesState
+Kiln.HiddenLinesStatus
+Kiln.HiddenLinesStatus.<Clone>$() -> Kiln.HiddenLinesStatus!
+Kiln.HiddenLinesStatus.Client.get -> Kiln.HiddenLinesState
+Kiln.HiddenLinesStatus.Client.init -> void
+Kiln.HiddenLinesStatus.ClientReason.get -> string!
+Kiln.HiddenLinesStatus.ClientReason.init -> void
+Kiln.HiddenLinesStatus.Deconstruct(out Kiln.HiddenLinesState Client, out string! ClientReason, out Kiln.HiddenLinesState Server, out string! ServerReason, out int Waiting, out long Sent, out long Received, out long Dropped) -> void
+Kiln.HiddenLinesStatus.Dropped.get -> long
+Kiln.HiddenLinesStatus.Dropped.init -> void
+Kiln.HiddenLinesStatus.Equals(Kiln.HiddenLinesStatus? other) -> bool
+Kiln.HiddenLinesStatus.HiddenLinesStatus(Kiln.HiddenLinesState Client, string! ClientReason, Kiln.HiddenLinesState Server, string! ServerReason, int Waiting, long Sent, long Received, long Dropped) -> void
+Kiln.HiddenLinesStatus.Received.get -> long
+Kiln.HiddenLinesStatus.Received.init -> void
+Kiln.HiddenLinesStatus.Sent.get -> long
+Kiln.HiddenLinesStatus.Sent.init -> void
+Kiln.HiddenLinesStatus.Server.get -> Kiln.HiddenLinesState
+Kiln.HiddenLinesStatus.Server.init -> void
+Kiln.HiddenLinesStatus.ServerReason.get -> string!
+Kiln.HiddenLinesStatus.ServerReason.init -> void
+Kiln.HiddenLinesStatus.Waiting.get -> int
+Kiln.HiddenLinesStatus.Waiting.init -> void
 Kiln.LiteralNode
 Kiln.LiteralNode.Alias(params string![]! names) -> Kiln.LiteralNode!
 Kiln.LiteralNode.Aliases.get -> System.Collections.Generic.IReadOnlyList<string!>!
@@ -348,6 +389,8 @@ abstract Kiln.ArgumentType.Describe() -> string!
 abstract Kiln.ArgumentType.Name.get -> string!
 abstract Kiln.ArgumentType.ValueType.get -> System.Type!
 abstract Kiln.CommandNode.Display.get -> string!
+const Kiln.HiddenLines.MaxBytes = 4096 -> int
+const Kiln.HiddenLines.MaxChannelLength = 32 -> int
 override Kiln.ArgumentNode.Display.get -> string!
 override Kiln.ArgumentType.ToString() -> string!
 override Kiln.ChatLine.GetHashCode() -> int
@@ -366,6 +409,9 @@ override Kiln.CommandInfo.ToString() -> string!
 override Kiln.CommandResult.ToString() -> string!
 override Kiln.CommandSource.ToString() -> string!
 override Kiln.EntitySelector.ToString() -> string!
+override Kiln.HiddenLinesStatus.Equals(object? obj) -> bool
+override Kiln.HiddenLinesStatus.GetHashCode() -> int
+override Kiln.HiddenLinesStatus.ToString() -> string!
 override Kiln.LiteralNode.Display.get -> string!
 override Kiln.SelectedEntity.GetHashCode() -> int
 override Kiln.SelectedEntity.ToString() -> string!
@@ -408,6 +454,7 @@ static Kiln.Chat.Status.get -> Kiln.ChatStatus
 static Kiln.Chat.Styles.NameColor(Kiln.PlayerRef player, Kiln.TextColor color) -> void
 static Kiln.Chat.Styles.NameColorOf(Kiln.PlayerRef player) -> Kiln.TextColor
 static Kiln.Chat.Styles.Prefix(Kiln.ChatText? prefix) -> void
+static Kiln.Chat.Styles.PrefixOf() -> Kiln.ChatText?
 static Kiln.Chat.Tell(Kiln.EntityId player, string! text) -> bool
 static Kiln.Chat.TellIfOnline(Kiln.PlayerRef player, string! text) -> bool
 static Kiln.Chat.TellRich(Kiln.EntityId player, Kiln.ChatText! text) -> bool
@@ -465,6 +512,17 @@ static Kiln.Commands.UnknownCommands.set -> void
 static Kiln.Commands.Unregister(string! name) -> bool
 static Kiln.EntitySelector.IsSelector(string? text) -> bool
 static Kiln.EntitySelector.TryParse(string! text, out Kiln.EntitySelector? selector, out string! error) -> bool
+static Kiln.HiddenLines.Broadcast(string! channel, System.ReadOnlySpan<byte> data) -> bool
+static Kiln.HiddenLines.Broadcast(string! channel, string! text) -> bool
+static Kiln.HiddenLines.On(string! channel, System.Action<Kiln.HiddenLine!>! handler) -> System.IDisposable!
+static Kiln.HiddenLines.OnServer(string! channel, System.Action<Kiln.HiddenLine!>! handler, bool keep = false) -> System.IDisposable!
+static Kiln.HiddenLines.Send(string! channel, System.ReadOnlySpan<byte> data) -> bool
+static Kiln.HiddenLines.Send(string! channel, string! text) -> bool
+static Kiln.HiddenLines.SendTo(Kiln.EntityId player, string! channel, System.ReadOnlySpan<byte> data) -> bool
+static Kiln.HiddenLines.SendTo(Kiln.EntityId player, string! channel, string! text) -> bool
+static Kiln.HiddenLines.Status.get -> Kiln.HiddenLinesStatus!
+static Kiln.HiddenLinesStatus.operator !=(Kiln.HiddenLinesStatus? left, Kiln.HiddenLinesStatus? right) -> bool
+static Kiln.HiddenLinesStatus.operator ==(Kiln.HiddenLinesStatus? left, Kiln.HiddenLinesStatus? right) -> bool
 static Kiln.SelectedEntity.operator !=(Kiln.SelectedEntity left, Kiln.SelectedEntity right) -> bool
 static Kiln.SelectedEntity.operator ==(Kiln.SelectedEntity left, Kiln.SelectedEntity right) -> bool
 static Kiln.Selectors.Entities(Kiln.CommandSource! source, string! selector) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!

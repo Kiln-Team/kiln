@@ -1,0 +1,21 @@
+schema   = 1
+version  = "1.1.1-beta.1"
+api      = "1.1.1"
+channels = ["beta"]
+sdk_site = true
+headline = "The second test build of Kiln 1.1: things with real holes, screen effects under the HUD, and optional files in the launcher. Back up your worlds before testing."
+summary  = "The second beta of Kiln 1.1. Mod API 1.1.1, everything in it is added."
+hold     = "Not before 1.1.0-beta.1 is out: Tuesday, January 5, 2027."
+
+[nexus]
+banner = ""
+files  = []
+
+[build]
+nexus = "off"
+after = "1.0.4"
+
+[[sign_off]]
+name     = "the server labs and the one full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]

@@ -7,13 +7,15 @@
 //! install; for a server the download only, which the server's add flow then takes). The start looks at everything once
 //! more: what would not happen as the window said it is refused with the reason `changed`, and the window shows it anew.
 
+use super::install_progress::InstallProgress;
 use kiln_launcher_lib::commands::TaskId;
-use kiln_launcher_lib::commands::app::{launcher_log, spawn_task, to_value};
+use kiln_launcher_lib::commands::app::{Sink, launcher_log, spawn_task_with_id, to_value};
 use super::mod_updates::{for_preview, install_linked, running_or_starting, say_kiln, with_ctx};
-use super::site::Connections;
+use super::site::{Connections, chosen_with};
 use kiln_launcher_lib::state::{blocking, dirs};
 use kiln_manage::Error;
 use kiln_manage::crucible::links;
+use kiln_mod_updates::choice::{self, Choice};
 use kiln_mod_updates::crucible::site::install::{self, Found, Looked, Pulled};
 use kiln_mod_updates::crucible::site::updates::Site;
 use kiln_mod_updates::crucible::site::{ModLink, server};
@@ -183,9 +185,10 @@ fn site_of<'a>(connections: &'a Option<Connections>, dirs: &'a kiln_manage::path
     connections.as_ref().map(|c| c.site(dirs)).ok_or_else(|| Error::new(kiln_manage::ErrorCode::Unsupported, "kiln.nexus is not open."))
 }
 
-/// What the window says about `target`, kept for its button. Reads only.
+/// What the window says about `target`, kept for its button. Reads only. `optional`: the optional files that are ticked
+/// (`id`), those that are there already too; None: as they are there now.
 #[tauri::command]
-pub async fn mod_install_view(token: u64, target: Target, game_id: Option<String>) -> Result<Value, Error> {
+pub async fn mod_install_view(token: u64, target: Target, game_id: Option<String>, optional: Option<Vec<String>>) -> Result<Value, Error> {
     blocking(move || {
         let found = found_of(token)?;
         let dirs = dirs()?;
@@ -194,14 +197,14 @@ pub async fn mod_install_view(token: u64, target: Target, game_id: Option<String
         with_ctx(&dirs, game_id.as_deref(), &for_preview, |ctx| {
             let mut view = match &target {
                 Target::Profile { id } => {
-                    let (view, _) = install::view(ctx, &site, &found, id)?;
+                    let (view, _) = install::view_with(ctx, &site, &found, id, optional.as_deref())?;
                     if let Some(open) = OPEN.lock().unwrap().get_mut(&token) {
                         open.profiles.insert(id.clone(), view.clone());
                     }
                     to_value(view)?
                 }
                 Target::Server { id } => {
-                    let (view, _) = server::view(ctx, &site, &found, &instance::get(id)?)?;
+                    let (view, _) = server::view_with(ctx, &site, &found, &instance::get(id)?, optional.as_deref())?;
                     if let Some(open) = OPEN.lock().unwrap().get_mut(&token) {
                         open.servers.insert(id.clone(), view.clone());
                     }
@@ -223,15 +226,57 @@ pub async fn mod_install_view(token: u64, target: Target, game_id: Option<String
 pub async fn mod_install_start(app: AppHandle, token: u64, target: Target, confirmed: bool, game_id: Option<String>, stay: Option<bool>) -> Result<TaskId, Error> {
     let found = found_of(token)?;
     let name = found.about().title;
+    let project = found.project.id.clone();
     match target {
         Target::Profile { id } => {
-            install_linked(app, game_id, format!("Installing {name}"), stay_version(token, stay)?, profile_plan(token, id, confirmed)?).await
+            let said = of(token, |o| o.profiles.get(&id).cloned())?;
+            let target_meta = Target::Profile { id: id.clone() };
+            if matches!(said.row, install::Row::Same { from: Some(_), .. }) {
+                let dirs = blocking(dirs).await?;
+                let sink = Sink::from(&app);
+                let progress_sink = sink.clone();
+                return Ok(spawn_task_with_id(&sink, "mod_install_link", format!("Linking {name}"), move |task_id, p| {
+                    let mut p = InstallProgress::new(p, progress_sink, "mod_install_link", task_id, project, Some(target_meta), 0);
+                    p.stage("link");
+                    let connections = Connections::new(false);
+                    let site = site_of(&connections, &dirs)?;
+                    with_ctx(&dirs, game_id.as_deref(), &for_preview, |ctx| {
+                        install::take_over_as_shown(ctx, &site, &found, &id, &said, confirmed)?;
+                        if stay == Some(true) {
+                            stay_for(&dirs, &found);
+                        }
+                        Ok(serde_json::json!({ "linked": true }))
+                    })
+                }));
+            }
+            let total = said.download_bytes;
+            install_linked(app, game_id, format!("Installing {name}"), stay_version(token, stay)?, project, target_meta, total, profile_plan(token, id, confirmed)?).await
         }
         Target::Server { id } => {
             let said = of(token, |o| o.servers.get(&id).cloned())?;
+            let target_meta = Target::Server { id: id.clone() };
+            if matches!(said.row, install::Row::Same { from: Some(_), .. }) {
+                let dirs = blocking(dirs).await?;
+                let sink = Sink::from(&app);
+                let progress_sink = sink.clone();
+                return Ok(spawn_task_with_id(&sink, "mod_install_link", format!("Linking {name}"), move |task_id, p| {
+                    let mut p = InstallProgress::new(p, progress_sink, "mod_install_link", task_id, project, Some(target_meta), 0);
+                    p.stage("link");
+                    let connections = Connections::new(false);
+                    let site = site_of(&connections, &dirs)?;
+                    with_ctx(&dirs, game_id.as_deref(), &for_preview, |ctx| {
+                        server::take_over_as_shown(ctx, &site, &found, &instance::get(&id)?, &said, confirmed)?;
+                        if stay == Some(true) {
+                            stay_for(&dirs, &found);
+                        }
+                        Ok(serde_json::json!({ "linked": true }))
+                    })
+                }));
+            }
+            let total = said.download_bytes;
             // (an older copy there, or a server on another computer: the update's own way, its task and its questions)
             if said.update {
-                return install_linked(app, game_id, format!("Installing {name}"), None, move |ctx| {
+                return install_linked(app, game_id, format!("Installing {name}"), None, project, target_meta, total, move |ctx| {
                     let connections = Connections::new(false);
                     let plan = server::as_shown(ctx, &site_of(&connections, ctx.dirs)?, &found, &instance::get(&id)?, &said, confirmed)?;
                     plan.update.ok_or_else(|| Error::new(kiln_manage::ErrorCode::Conflict, "Something changed meanwhile. Nothing was installed.")
@@ -239,10 +284,20 @@ pub async fn mod_install_start(app: AppHandle, token: u64, target: Target, confi
                 }).await;
             }
             let dirs = blocking(dirs).await?;
-            Ok(spawn_task(&app, "mod_install_fetch", format!("Downloading {name}"), move |p| {
-                server_download(&dirs, game_id.as_deref(), token, id, confirmed, p)
+            let sink = Sink::from(&app);
+            let progress_sink = sink.clone();
+            Ok(spawn_task_with_id(&sink, "mod_install_fetch", format!("Downloading {name}"), move |task_id, p| {
+                let mut p = InstallProgress::new(p, progress_sink, "mod_install_fetch", task_id, project, Some(target_meta), total);
+                server_download(&dirs, game_id.as_deref(), token, id, confirmed, &mut p)
             }))
         }
+    }
+}
+
+fn stay_for(dirs: &DataDirs, found: &Found) {
+    if let Some((kind, id)) = found.mods().into_iter().next() {
+        let _ = choice::set_mods(dirs, &chosen_with(dirs, kind, &id), Choice::Stay)
+            .inspect_err(|e| launcher_log("updates", &format!("{id}: \"stay on this version\" was not kept: {}", e.message)));
     }
 }
 

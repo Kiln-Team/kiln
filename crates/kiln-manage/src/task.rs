@@ -6,6 +6,10 @@ pub trait Progress {
     fn report(&mut self, fraction: Option<f32>, message: &str);
     /// Marks a named stage independently of progress messages and fractions.
     fn stage(&mut self, _id: &str) {}
+    /// Download bytes transferred so far (`done` of `total`), with `resumed` bytes already on disk before this transfer started.
+    fn transfer(&mut self, _done: u64, _total: u64, _resumed: u64) {}
+    /// Which mod in a multi-mod install or update is being fetched (`index` is 1-based, `total` >= 1).
+    fn item(&mut self, _index: u32, _total: u32, _name: &str) {}
     /// Polled between steps; an operation that sees true stops and returns `ErrorCode::Canceled`.
     fn canceled(&self) -> bool {
         false
@@ -70,6 +74,14 @@ impl Progress for Share<'_> {
 
     fn stage(&mut self, id: &str) {
         self.inner.stage(id);
+    }
+
+    fn transfer(&mut self, done: u64, total: u64, resumed: u64) {
+        self.inner.transfer(done, total, resumed);
+    }
+
+    fn item(&mut self, index: u32, total: u32, name: &str) {
+        self.inner.item(index, total, name);
     }
 
     fn canceled(&self) -> bool {

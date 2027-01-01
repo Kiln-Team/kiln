@@ -107,7 +107,7 @@ fn a_pack_is_built_deterministically_from_a_profile_and_verifies() {
     assert_eq!(a.file.file_name().unwrap(), "ember-run-1.0.0.kilnpack");
     let ix = pack::verify(&a.file, Some(&a.sha256)).unwrap();
     assert_eq!(ix, a.index);
-    assert_eq!(ix.kiln.as_deref(), Some(">=1.0.0-beta"));
+    assert_eq!(ix.kiln, Some(this_line()), "its layer is written for this Kiln");
     assert_eq!((ix.format, ix.kind.as_str(), ix.id.as_str()), (2, "pack", "ember-run"));
     // beta was switched off in the profile: optional, off by default
     let beta = ix.mods.iter().find(|m| m.id == "beta").unwrap();
@@ -133,6 +133,12 @@ fn a_pack_is_built_deterministically_from_a_profile_and_verifies() {
     assert_eq!(e.code, ErrorCode::Unsupported);
     assert!(e.message.contains("Crucible pack"), "{}", e.message);
     assert_eq!(pack::peek_format(&a.file).unwrap(), 2);
+}
+
+/// What a pack that needs this Kiln's own line asks for: X.Y.0 and its betas.
+fn this_line() -> String {
+    let tree = env!("CARGO_PKG_VERSION");
+    format!(">={}.0-beta", tree.strip_suffix("-dev").unwrap_or(tree).rsplit_once('.').unwrap().0)
 }
 
 /// A pack with no linked mod is written as format 2, as before there were linked mods: this index, byte for byte.
@@ -1968,6 +1974,7 @@ fn a_pack_asks_only_for_the_kiln_that_its_mods_need() {
     put(&t.0, "layer/content/recipes.json", br#"{ "format": 1, "recipes": [] }"#);
     // what goes in beside the old mod, whether there is a layer, then what the pack asks of Kiln and of the mod API
     let (zero, one) = (">=0.2.0-dev", (">=1.0.0-beta", ">=1.0.0"));
+    let (line, api) = (this_line(), format!(">={}", profile::KILN_API));
     let cases: [(&str, Option<PathBuf>, bool, (&str, &str)); 11] = [
         ("only-old", None, false, (zero, ">=0.2.0")),
         ("a-later-0.2-api", Some(kiln("later", r#""apiVersion": "0.2.71""#)), false, (zero, ">=0.2.71")),
@@ -1979,7 +1986,7 @@ fn a_pack_asks_only_for_the_kiln_that_its_mods_need() {
         ("a-1.0-beta", Some(kiln("beta", r#""apiVersion": "0.2", "dependencies": { "kiln": ">=1.0.0-beta.1" }"#)), false, one),
         ("a-native-1.0-kiln", Some(native("late", r#", "kiln": ">=1.0.0-beta.1""#)), false, one),
         ("a-native-host", Some(native("host", r#", "hosts": ["greeneye"]"#)), false, one),
-        ("its-own-layer", None, true, one),
+        ("its-own-layer", None, true, (&line, &api)),
     ];
     for (what, more, layer, (asks_kiln, asks_api)) in cases {
         let dirs = DataDirs::at(t.0.join("data").join(what));

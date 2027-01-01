@@ -34,9 +34,11 @@ Vfx.Preload(Boom);                                                              
 ```
 - **Preload** keeps the VFX loaded for the session while there is room for it; else it loads when it first plays. The effect blocks Kiln preloads itself
   follow the same rule. Room is two things the game limits, both counted since 0.2.0-dev.33.28: its effect texture pool (while the mods' effect textures
-  do not all fit it, Kiln holds no reference, so that textures can take turns; [effect textures](../modding/vfx.md#effect-textures)), and its store for
+  do not all fit it, Kiln holds the effect blocks that fit beside a room in which the others take turns, since 1.1.1, and none of the game's own effects;
+  [when not everything fits](../modding/vfx.md#when-not-everything-fits)), and its store for
   effect data, which Kiln makes bigger by what the mods' effects bring ([effect data](../modding/vfx.md#effect-data)). Preloads of the game's own
   effects count the same. Without mod effects the store stays as the game made it, and Kiln holds at most 128 KiB of it.
+- **Prepare** (since 1.1.1) loads an effect for a while, for one that is not kept: [Is it loaded?](#is-it-loaded-since-111)
 - **Names.** VFX have none of their own. `VfxId.Game` takes a template that carries one (`VfxComponentResource.vfx`), a sequence that plays one (its first
   `VfxNotifierEvent`), or a GUID's text.
 - **Client:** any thread. The call returns a handle at once, and the game is called inside its next FxController update. With no world there is no controller:
@@ -444,6 +446,34 @@ if (Vfx.Usage is { } now)
 Where the numbers are was read from the game's code, on every client build Kiln knows. Up to 0.2.0-dev.33.36 `Usage` could stay
 null in a running world: Kiln also read the game's own peak of `Effects`, which the game never gives a start value. Kiln counts
 that peak itself now. Nobody has reported these numbers from a running game yet.
+
+## Is it loaded? (since 1.1.1)
+
+An effect that is not in graphics memory starts a few frames late, by the time its textures take to read. While the textures of
+all mods' effects fit, Kiln keeps every effect block loaded and you need none of this. When they don't, some load when they first
+play ([when not everything fits](../modding/vfx.md#when-not-everything-fits)). For those, ask early:
+
+```csharp
+Vfx.Prepare(storm, seconds: 60);                                    // the boss wakes up: its big spell comes within a minute
+if (Vfx.LoadInfo(storm) is { } info)
+    Log.Info($"storm: {info.State}, kept for the session: {info.Held}, {info.Pictures} textures of {info.PictureBytes / 1024} KB");
+if (Vfx.Usage?.Pictures is { TakesTurns: true } pool)
+    Log.Info($"effect textures: {pool.FreeBytes / 1048576} of {pool.PoolBytes / 1048576} MB free, mods bring {pool.ModBytes / 1048576} MB");
+```
+
+- **`Prepare(vfx, seconds)`** loads the effect now and keeps it for 0 to 600 seconds (30 without a number). When they are over it
+  stays until another effect needs the room. Calling again starts the time again, and 0 takes it back. It ends when your mod unloads
+  or the world closes. It answers true when the request was taken. Up to 1,024 effects can be prepared at once, for all mods together. Kiln does it by playing
+  the effect far out of sight, so it counts in `Vfx.Usage` but not among your effects: `Vfx.StopAll` leaves it.
+- **`LoadInfo(vfx)`** says where the effect is now (`Unloaded`, `Loading`, `Loaded`), whether Kiln keeps it for the session (`Held`), how long
+  your own `Prepare` still lasts, and what its textures take on this card. The two texture numbers are null for an effect Kiln did not build.
+- **`Vfx.Usage.Pictures`** is the pool all effects share: its size, what is free, what the mods bring, what is held, and whether the
+  effects take turns. Little free room is normal, since effects nobody plays stay in the pool until another needs the room.
+
+All three are about this game client: on a server `Prepare` is false and the other two are null. On a game build where Kiln can't read the
+pool they are null too, and `Capabilities.Why("vfx.texture_turns")` says why. Native mods have the same in `kiln_vfx.h`: `prepare`,
+`load_info` and `picture_use`. If an effect must always show at once, write [`"load": "start"`](../modding/vfx.md#when-an-effect-loads) in
+its block instead. Nobody has seen `Prepare` in a running game yet.
 
 ## Draw distance on this client (since 1.0)
 

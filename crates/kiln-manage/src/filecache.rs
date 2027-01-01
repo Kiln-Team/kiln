@@ -137,16 +137,28 @@ fn hashes() -> &'static Mutex<Hashes> {
 
 /// The sha256 (hex) of `path`, hashed only when its [`FileKey`] changed since the last time.
 pub fn sha256(path: &Path) -> crate::Result<String> {
-    let key = FileKey::of(path);
-    if let Some(k) = key
-        && let Ok(h) = hashes().lock()
-        && let Some((have, sha)) = h.map.get(path)
-        && *have == k
-    {
-        return Ok(sha.clone());
+    sha256_of(path, FileKey::of(path))
+}
+
+/// [`sha256`] for a caller that has the file's key already.
+pub(crate) fn sha256_of(path: &Path, key: Option<FileKey>) -> crate::Result<String> {
+    if let Some(sha) = key.and_then(|k| known(path, k)) {
+        return Ok(sha);
     }
     let (sha, _) = crate::hash::sha256_file(path)?;
-    // remembered only when the file did not change while it was read
+    remember(path, key, &sha);
+    Ok(sha)
+}
+
+/// The sha256 remembered for `path` when `key` is still its key. Reads nothing.
+pub(crate) fn known(path: &Path, key: FileKey) -> Option<String> {
+    let h = hashes().lock().ok()?;
+    h.map.get(path).filter(|(have, _)| *have == key).map(|(_, sha)| sha.clone())
+}
+
+/// Remembers the sha256 of what was read of `path`, whose key was `key` before: only when the file did not change while it
+/// was read.
+pub(crate) fn remember(path: &Path, key: Option<FileKey>, sha: &str) {
     if let Some(k) = key
         && FileKey::of(path) == Some(k)
         && let Ok(mut h) = hashes().lock()
@@ -154,10 +166,9 @@ pub fn sha256(path: &Path) -> crate::Result<String> {
         if h.map.len() >= MAX_ENTRIES {
             h.map.clear();
         }
-        h.map.insert(path.to_path_buf(), (k, sha.clone()));
+        h.map.insert(path.to_path_buf(), (k, sha.to_string()));
         h.dirty = true;
     }
-    Ok(sha)
 }
 
 /// Keeps the sha256s in `file` across runs: loads what it holds now (entries whose file changed are simply never hit),

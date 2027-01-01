@@ -71,6 +71,14 @@
     "removeSameNameMany": {
       "one": "Outro mod com o mesmo nome usa outro motor e continua na sua lista: {others}. Somente os mods listados serão removidos.",
       "other": "Outros mods com o mesmo nome usam outro motor e continuam na sua lista: {others}. Somente os mods listados serão removidos."
+    },
+    "removeNeeded": {
+      "one": "{mods} precisa de {target} e não funcionará sem esse mod.",
+      "other": "{mods} precisam de {target} e não funcionarão sem esse mod."
+    },
+    "removeNeededMany": {
+      "one": "{mods} precisa de alguns destes mods e não funcionará sem eles.",
+      "other": "{mods} precisam de alguns destes mods e não funcionarão sem eles."
     }
   },
   "updates": {
@@ -2515,9 +2523,9 @@
       },
       "unselect": "Desmarcar",
       "selected": "{count} selecionados",
-      "cooking": "Processando",
-      "cookAgain": "Processar de novo",
-      "notCooked": "Não processado",
+      "cooking": "Preparando",
+      "cookAgain": "Preparar de novo",
+      "notCooked": "Não preparado",
       "noProfile": "Nenhum perfil carregado: os mods da pasta do jogo carregam como estão.",
       "notReadable": "Não dá para ler seus mods: {error}",
       "reading": "Lendo seus mods.",
@@ -2901,9 +2909,9 @@
       "replaceDllMenu": "Substituir DLL…",
       "settings": "Configurações",
       "configs": "Configurações de mods",
-      "cookAgain": "Processar de novo",
-      "cooking": "Processando",
-      "notCooked": "Não processado",
+      "cookAgain": "Preparar de novo",
+      "cooking": "Preparando",
+      "notCooked": "Não preparado",
       "useVersion": "Usar {version}",
       "rollBack": "Voltar para {version}",
       "rollBackEarlier": "Voltar para {version} (build anterior)",
@@ -7020,42 +7028,42 @@
       "empty": "Os dados do jogo para mods OnBoot não têm {kinds} (o arquivo do jogo não conseguiu fornecê-los): uma leitura deles no OnBoot não encontra nada."
     },
     "cook": {
-      "reasonNotCooked": "ele ainda não foi processado para este jogo",
-      "reasonModChanged": "o mod mudou desde o último processamento",
-      "reasonGameChanged": "o jogo foi atualizado desde o último processamento",
-      "reasonLastFailed": "o último processamento falhou",
-      "reasonNewerKiln": "ele precisa de um Kiln mais novo do que o usado para processá-lo",
-      "reasonFilesGone": "os arquivos processados sumiram ou foram alterados",
+      "reasonNotCooked": "ele ainda não foi preparado para este jogo",
+      "reasonModChanged": "o mod mudou desde a última preparação",
+      "reasonGameChanged": "o jogo foi atualizado desde a última preparação",
+      "reasonLastFailed": "a última preparação falhou",
+      "reasonNewerKiln": "ele precisa de um Kiln mais novo do que o usado para prepará-lo",
+      "reasonFilesGone": "os arquivos preparados sumiram ou foram alterados",
       "reasonAsked": "você pediu",
       "notCookedText": "{name}:\n{error}",
-      "noWord": "o processamento falhou sem dizer nada",
-      "oneCooked": "{name} processado",
-      "manyCooked": "{count} mods processados",
+      "noWord": "a preparação falhou sem dizer nada",
+      "oneCooked": "{name} preparado",
+      "manyCooked": "{count} mods preparados",
       "cookedDetail": "Os modelos, animações e sons deles foram feitos para este jogo.",
-      "oneNotCooked": "{name} não foi processado",
-      "manyNotCooked": "{count} mods não foram processados",
-      "failedRestOthers.one": "{count} outro mod foi processado. O jogo inicia mesmo assim, e um mod que não pôde ser processado continua rodando com os arquivos que tem: os do último processamento, ou nenhum se nunca foi processado aqui. \"Processar de novo\" no menu do mod tenta outra vez.",
-      "failedRestOthers.other": "{count} outros mods foram processados. O jogo inicia mesmo assim, e um mod que não pôde ser processado continua rodando com os arquivos que tem: os do último processamento, ou nenhum se nunca foi processado aqui. \"Processar de novo\" no menu do mod tenta outra vez.",
-      "failedRest": "O jogo inicia mesmo assim, e um mod que não pôde ser processado continua rodando com os arquivos que tem: os do último processamento, ou nenhum se nunca foi processado aqui. \"Processar de novo\" no menu do mod tenta outra vez.",
-      "cookingOne": "Processando {name}",
-      "cookingMany": "Processando {count} mods",
+      "oneNotCooked": "{name} não foi preparado",
+      "manyNotCooked": "{count} mods não foram preparados",
+      "failedRestOthers.one": "{count} outro mod foi preparado. Ao preparar um mod, o Kiln adapta os arquivos dele a esta versão do jogo. O jogo inicia mesmo assim, e um mod que não pôde ser preparado continua rodando com os arquivos que tem: os da última vez, ou nenhum se nunca foi preparado aqui. “Preparar de novo” também está no menu do mod.",
+      "failedRestOthers.other": "{count} outros mods foram preparados. Ao preparar um mod, o Kiln adapta os arquivos dele a esta versão do jogo. O jogo inicia mesmo assim, e um mod que não pôde ser preparado continua rodando com os arquivos que tem: os da última vez, ou nenhum se nunca foi preparado aqui. “Preparar de novo” também está no menu do mod.",
+      "failedRest": "Ao preparar um mod, o Kiln adapta os arquivos dele a esta versão do jogo. O jogo inicia mesmo assim, e um mod que não pôde ser preparado continua rodando com os arquivos que tem: os da última vez, ou nenhum se nunca foi preparado aqui. “Preparar de novo” também está no menu do mod.",
+      "cookingOne": "Preparando {name}",
+      "cookingMany": "Preparando {count} mods",
       "cookingDetail": "Criando os modelos, animações e sons deles a partir do seu jogo; depois o jogo inicia.",
       "bootData": "Dados do jogo para mods OnBoot",
-      "notCookedTitle": "Mods não foram processados",
+      "notCookedTitle": "Mods não foram preparados",
       "startsAnyway": "{error} O jogo inicia mesmo assim.",
-      "currentTitle": "{name} já foi processado",
-      "currentDetail": "Os arquivos foram feitos para este jogo e esta versão do mod, então não há nada a processar.",
-      "cookAnyway": "Processar mesmo assim",
+      "currentTitle": "{name} já foi preparado",
+      "currentDetail": "Os arquivos foram feitos para este jogo e esta versão do mod, então não há nada a preparar.",
+      "cookAnyway": "Preparar mesmo assim",
       "bootDataNotMade": "Os dados do jogo para mods OnBoot não foram criados",
-      "taskMulti": "Processando {active} mods ({done} de {total} prontos)",
-      "taskMultiFailed": "Processando {active} mods ({done} de {total} prontos, {failed} com erro)",
-      "taskOneOf": "Processando {name} ({n} de {total})",
+      "taskMulti": "Preparando {active} mods ({done} de {total} prontos)",
+      "taskMultiFailed": "Preparando {active} mods ({done} de {total} prontos, {failed} com erro)",
+      "taskOneOf": "Preparando {name} ({n} de {total})",
       "taskWaiting": "Aguardando outras tarefas do launcher",
       "taskPausedRunning": "Pausado enquanto o jogo está aberto",
       "taskPausedStarting": "Pausado enquanto o jogo está iniciando",
       "taskPausedSteam": "Pausado enquanto o Steam atualiza o jogo",
-      "taskDone": "Processados: {count}",
-      "taskDoneFailed": "Processados: {done}, com erro: {failed} ({names})",
+      "taskDone": "Preparados: {count}",
+      "taskDoneFailed": "Preparados: {done}, com erro: {failed} ({names})",
       "prepNextStartCount": "Preparando mods para o próximo início: {done} de {total}",
       "prepNextStart": "Preparando mods para o próximo início",
       "prepNextStartDone": "Mods preparados para o próximo início"
@@ -7550,7 +7558,7 @@
     "startPanel": {
       "barAria": "Iniciando o jogo",
       "stepsAria": "Etapas do início",
-      "cookingMods": "Processando mods"
+      "cookingMods": "Preparando mods"
     },
     "stoppedStart": {
       "rosterNames": "Estes mods adicionam à lista de Sobreviventes mais NPCs do que o jogo comporta: {names}",
@@ -7770,9 +7778,9 @@
       "extractingMapArt": "Extraindo a arte do mapa",
       "importingEditorArt": "Importando a arte do editor",
       "importingMapAssets": "Importando recursos do mapa",
-      "cookingMods": "Processando mods",
-      "cookingModsBackground": "Processando mods em segundo plano",
-      "cookingMod": "Processando {name}",
+      "cookingMods": "Preparando mods",
+      "cookingModsBackground": "Preparando mods em segundo plano",
+      "cookingMod": "Preparando {name}",
       "bootSnapshot": "Preparando dados do jogo para mods OnBoot",
       "updatingLauncher": "Atualizando o launcher",
       "switchingToBeta": "Mudando para a beta",
@@ -9759,6 +9767,8 @@
         "undrawable": "Esta aparência ainda não pode ser desenhada em 3D.",
         "loadFailed": "A visualização 3D não pôde iniciar.",
         "modPart": "Algumas aparências de mods ainda não aparecem em 3D; a aparência do jogo fica no lugar.",
+        "modTooLarge": "Alguns modelos ou texturas de {mods} são grandes demais para a prévia em 3D.",
+        "modPartTooLarge": "Um modelo de mod é grande demais para a prévia em 3D; a aparência do jogo fica no lugar.",
         "restoring": "Recuperando a visualização 3D…",
         "noStatus": "O launcher não conseguiu verificar os arquivos do personagem 3D.",
         "actions": {
@@ -10855,7 +10865,7 @@
       },
       "mod-cook": {
         "title": "O Kiln não conseguiu preparar os recursos dos mods",
-        "text": "Pode haver modelos, animações ou sons ausentes ou desatualizados em {mods}. Em Mods, abra o menu do mod e escolha “Processar de novo”. O Kiln também tenta de novo ao iniciar o jogo."
+        "text": "Pode haver modelos, animações ou sons ausentes ou desatualizados em {mods}. Escolha “Preparar de novo” aqui ou no menu do mod, em Mods. O Kiln também tenta de novo ao iniciar o jogo."
       },
       "game-data": {
         "title": "O jogo pode precisar de uma cópia limpa dos dados",
@@ -11008,7 +11018,7 @@
       },
       "effect-textures": {
         "title": "Efeitos invisíveis: não há espaço para as texturas",
-        "text": "O jogo guarda as texturas de todos os efeitos em um único bloco de memória de vídeo, e nem todas couberam. Alguns efeitos, do jogo ou de um mod, ficam invisíveis.",
+        "text": "Foram mostrados ao mesmo tempo mais efeitos do que cabem na sua memória de vídeo. Alguns, do jogo ou de um mod, ficaram invisíveis naquele momento.",
         "texture": "A primeira que ficou de fora: {texture}.",
         "mods": "Mods com mais texturas de efeitos: {mods}."
       },
@@ -11105,7 +11115,7 @@
       "creature-room": "Para ver quanto cada mod usa, um administrador digita /kiln.templates no chat.\nSe criaturas de um mod estiverem faltando ou não reagirem, atualize o Kiln e seus mods e inicie de novo. Se continuar, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "model-room": "Feche o jogo e abra de novo: o bloco começa vazio.\nPode ajudar ter menos montarias, criaturas e peças de construção diferentes por perto ao mesmo tempo.\nAtualize seus mods: uma versão mais nova pode usar modelos menores.\nSe os modelos continuarem faltando, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "program-room": "Se kiln/config/content.json tiver \"expandedRoom\": false, mude para true.\nAtualize o Kiln e seus mods e abra o jogo de novo.\nSe feitiços ou bônus continuarem sem fazer nada, envie um relatório de suporte pelo Kiln para vermos o motivo.",
-      "effect-textures": "Feche o jogo e abra de novo. O que não coube é carregado outra vez.\nAtualize seus mods: uma versão mais nova pode usar texturas menores.\nSe os efeitos continuarem invisíveis, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
+      "effect-textures": "Você não precisa fazer nada: um efeito que ficou de fora pode aparecer na próxima vez em que for reproduzido.\nAtualize seus mods: uma versão mais nova pode usar texturas menores.\nSe os efeitos continuarem invisíveis, reinicie o jogo. Se não ajudar, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "effect-data": "Feche o jogo e abra de novo.\nAtualize o Kiln e seus mods.\nSe os efeitos continuarem invisíveis, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "missing-content": {
         "copied": "Feche o jogo ou pare o servidor. Não continue jogando neste mundo antes disso: a cópia não tem nada do que acontecer depois.\nInstale de novo o mod que falta. Se ele está instalado mas teve erros, atualize ou repare.\nNa página de saves (em um servidor: na página Backups dele), restaure a cópia marcada como \"cópia de segurança do conteúdo de mods\". Ela repõe só este mundo.\nInicie de novo pelo Kiln.",
@@ -11369,6 +11379,7 @@
       "gone": "Não dá para desfazer.",
       "profileMods": "A lista de mods dele some; os mods ficam na Biblioteca.",
       "usedBy": "Usado por: {users}",
+      "neededBy": "Necessário para: {mods}",
       "settings": "As configurações dele também saem (uma cópia fica nos backups do launcher).",
       "packProfile": "O perfil do pacote e os arquivos próprios dele somem; mods que outros perfis usam ficam na Biblioteca.",
       "serverMods": "Removidos: {names}",
@@ -11852,7 +11863,7 @@
       "oldData": "Usar os dados de antes",
       "alsoFor": "Isso também muda para {profiles}.",
       "noCopy": "Não há cópia dos dados de antes, então ficam os atuais.",
-      "leaves": "Removido, porque a atualização tinha adicionado: {names}"
+      "leaves": "Removido: {names}"
     },
     "history": {
       "open": "O que mudou",

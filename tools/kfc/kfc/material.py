@@ -6,6 +6,7 @@ rule holds for all 3,458 materials of client 26430625 (docs/re/vfx.md section 5)
 mod loader patched the installed archive (a mod's material, written by another tool, can break a rule here and still load: an EML body
 texture mod's four player materials have another sort key on their mip tails). check_material(strict=True) adds what the builder promises on top.
 """
+import math
 import struct
 
 from .adding import sum  # match Python 3.14 float rounding across 3.10+
@@ -20,10 +21,20 @@ MAX_MIP_RANGES = 16       # the texture system aborts beyond it
 # keen::PbrRfxRenderMaterial's texture and feedback slots
 PBR_TEXTURES = {0x04, 0x14, 0x18, 0x1c, 0x20, 0x24, 0x28, 0x2c, 0x30, 0x34, 0x38, 0x4c, 0x50, 0x70, 0x74, 0x78, 0x80, 0x84, 0x88, 0xa4, 0xb8, 0xbc}
 PBR_FEEDBACKS = {0x08, 0x64, 0x68, 0xcc}
+BLEND = 0x04
 ALBEDO, NORMAL, EMISSIVE, PARAMS, HEIGHT, ANISOTROPY = 0x14, 0x1c, 0x24, 0x2c, 0x34, 0x4c
-ANISOTROPY_STRENGTH = 0x54
-TINT_BITS, TINT_MASKS = 0x6c, (0x70, 0x74, 0x78)  # the first layer's: bit i goes with mask i
+ALBEDO1, NORMAL1, EMISSIVE1, PARAMS1, HEIGHT1, ANISOTROPY1 = 0x18, 0x20, 0x28, 0x30, 0x38, 0x50
+PICTURES = (ALBEDO1, NORMAL1, EMISSIVE1, PARAMS1)  # with kiln-vfxcook, on a material of one layer: its shader's own pictures, in order
+ANISOTROPY_STRENGTH, ANISOTROPY_STRENGTH1 = 0x54, 0x58
+TINT_BITS, TINT_MASKS = 0x6c, (0x70, 0x74, 0x78)  # layer 0: bit i goes with mask i
+TINT_BITS1, TINT_MASKS1 = 0x7c, (0x80, 0x84, 0x88)  # layer 1: bit i goes with mask i
+HEIGHT_BLENDING_RANGE1 = 0x90
 TRANSLUCENCY = 0xa4  # with kiln-vfxcook: the map of subsurface
+OVERLAY_NORMAL, OVERLAY_AO, OVERLAY_SWIZZLE = 0xb8, 0xbc, 0xc0
+FB_LAYER0, FB_LAYER1, FB_BLEND, FB_OVERLAY = 0x64, 0x68, 0x08, 0xcc
+LAYER0_SLOTS = {EMISSIVE, ALBEDO, NORMAL, PARAMS, HEIGHT, *TINT_MASKS, ANISOTROPY}
+LAYER1_SLOTS = {EMISSIVE1, ALBEDO1, NORMAL1, PARAMS1, HEIGHT1, *TINT_MASKS1, ANISOTROPY1}
+OVERLAY_SLOTS = {OVERLAY_NORMAL, OVERLAY_AO}
 FLAG = {"EnableDissolve": 1 << 0, "EnableHashedAlpha": 1 << 1, "EnableGradientMap": 1 << 2, "SampleAo": 1 << 3, "SampleOpacity": 1 << 4, "EnableContactShadows": 1 << 5,
         "EnableAnisotropicSpecular": 1 << 6, "FlipBackfaceNormals": 1 << 7, "MultiplyAlphaByVertexAlpha": 1 << 8, "DisableFrostShader": 1 << 9, "DisableSnowShader": 1 << 10,
         "DisableWetnessShader": 1 << 11, "EnableFrostShaderGlitter": 1 << 12, "LegacyTranslucency": 1 << 13, "FoliageTranslucency": 1 << 14}
@@ -140,6 +151,20 @@ def check_material(guid, v, strict=False):
             bad.append("FlipBackfaceNormals on a one-sided material")
         if struct.unpack_from("<I", data, TINT_BITS)[0] != sum(1 << i for i, o in enumerate(TINT_MASKS) if o in offsets):
             bad.append("the tint bits and the tint masks disagree")
+        layer_params = struct.unpack_from("<I", data, 0)[0]
+        if layer_params & 1:
+            for slot, name in ((ALBEDO1, "layer 1 albedo"), (NORMAL1, "layer 1 normal"), (PARAMS1, "layer 1 params")):
+                if slot not in offsets:
+                    bad.append(f"no {name} map: the G-buffer shader reads it unconditionally on two-layer materials")
+            if (layer_params >> 1) & 1 and BLEND not in offsets:
+                bad.append("blend map mode set without a blendMap at +0x04")
+            if struct.unpack_from("<I", data, TINT_BITS1)[0] != sum(1 << i for i, o in enumerate(TINT_MASKS1) if o in offsets):
+                bad.append("layer 1 tint bits and tint masks disagree")
+            fb_offsets = {f["dataOffset"] for f in v["textureFeedbacks"]}
+            if FB_LAYER1 not in fb_offsets:
+                bad.append("two-layer material without layer 1 feedback at +0x68")
+        if OVERLAY_AO in offsets and OVERLAY_NORMAL not in offsets:
+            bad.append("overlayAoMap without overlayNormalMap: the shader skips overlayAoMap when overlayNormalMap is 0")
         strength = struct.unpack_from("<f", data, 0xa0)[0]
         if ("Translucent" in v["flags"]) != (strength > 0):
             bad.append("Translucent and translucencyStrength disagree")
@@ -153,17 +178,31 @@ def _check_kiln(v, data):
     bad = []
     if v["effectId"] != "Pbr":
         return ["not on the Pbr effect"]
-    if struct.unpack_from("<I", data, 0)[0] != 0:
-        bad.append("more than one layer")
-    if len(v["textureFeedbacks"]) != 1 or v["textureFeedbacks"][0]["dataOffset"] != 0x64:
-        bad.append("not the first layer's feedback")
-    elif v["textureFeedbacks"][0]["renderMaterialImageIndices"] != [i for i, x in enumerate(v["images"]) if x["dataOffset"] != TRANSLUCENCY][:MAX_FEEDBACK_IMAGES]:
-        bad.append("the feedback doesn't list every image there is room for")
+    layer_params = struct.unpack_from("<I", data, 0)[0]
+    two_layers = bool(layer_params & 1)
+    blend_map = two_layers and bool((layer_params >> 1) & 1)
+    if layer_params not in (0, 1, 3, 5, 9, 13):
+        bad.append(f"unexpected layerParameters {layer_params:#x}")
     for i in v["images"]:
         t = i["texture"]
         if t["width"] & (t["width"] - 1) or t["height"] & (t["height"] - 1):
             bad.append(f"+{i['dataOffset']:#x}: {t['width']}x{t['height']} is not a power of two")
     formats = {i["dataOffset"]: i["texture"]["format"] for i in v["images"]}
+    has_overlay = OVERLAY_NORMAL in formats
+    expected_fbs = [(FB_LAYER0, [i for i, x in enumerate(v["images"]) if x["dataOffset"] in LAYER0_SLOTS][:MAX_FEEDBACK_IMAGES])]
+    # the shader's own pictures (since 1.1.1) lie in four of the second layer's places, the first in the first
+    pictures = [] if two_layers else [o for o in PICTURES if o in formats]
+    if pictures != list(PICTURES[:len(pictures)]):
+        bad.append(f"pictures in {[hex(o) for o in pictures]}: one before the last is missing")
+    if two_layers or pictures:
+        expected_fbs.append((FB_LAYER1, [i for i, x in enumerate(v["images"]) if x["dataOffset"] in LAYER1_SLOTS][:MAX_FEEDBACK_IMAGES]))
+    if blend_map:
+        expected_fbs.append((FB_BLEND, [i for i, x in enumerate(v["images"]) if x["dataOffset"] == BLEND]))
+    if has_overlay:
+        expected_fbs.append((FB_OVERLAY, [i for i, x in enumerate(v["images"]) if x["dataOffset"] in OVERLAY_SLOTS]))
+    actual_fbs = [(f["dataOffset"], f["renderMaterialImageIndices"]) for f in v["textureFeedbacks"]]
+    if actual_fbs != expected_fbs:
+        bad.append(f"feedback lists {actual_fbs} do not match expected {expected_fbs}")
     if formats.get(ALBEDO) != "BC7_srgb_block":
         bad.append(f"albedo is {formats.get(ALBEDO)}")
     if formats.get(NORMAL) != "BC5_unorm_block":
@@ -172,21 +211,55 @@ def _check_kiln(v, data):
         bad.append(f"params is {formats.get(PARAMS)}")
     if EMISSIVE in formats and [i["dataOffset"] for i in v["images"]][0] != EMISSIVE:
         bad.append("the emissive map isn't first")
-    for o in TINT_MASKS:
+    if two_layers:
+        if formats.get(ALBEDO1) != "BC7_srgb_block":
+            bad.append(f"layer 1 albedo is {formats.get(ALBEDO1)}")
+        if formats.get(NORMAL1) != "BC5_unorm_block":
+            bad.append(f"layer 1 normal is {formats.get(NORMAL1)}")
+        if formats.get(PARAMS1) not in ("BC1_RGB_unorm_block", "BC7_unorm_block"):
+            bad.append(f"layer 1 params is {formats.get(PARAMS1)}")
+        hr = struct.unpack_from("<f", data, HEIGHT_BLENDING_RANGE1)[0]
+        if not math.isfinite(hr) or hr <= 0:
+            bad.append(f"heightBlendingRange[1] {hr}: must be finite and above 0")
+    else:
+        for o in LAYER1_SLOTS | {BLEND}:
+            if o in formats and o not in pictures:
+                bad.append(f"single-layer material carries slot +{o:#x}")
+        for o in pictures:
+            if formats[o] not in ("BC7_srgb_block", "BC7_unorm_block"):
+                bad.append(f"the picture at +{o:#x} is {formats[o]}")
+    if blend_map and formats.get(BLEND) != "BC4_unorm_block":
+        bad.append(f"blend map is {formats.get(BLEND)}")
+    if not blend_map and BLEND in formats:
+        bad.append("blend map present without blend-map mode")
+    if two_layers and EMISSIVE1 in formats and formats[EMISSIVE1] != "BC7_srgb_block":
+        bad.append(f"layer 1 emissive is {formats[EMISSIVE1]}")
+    for o in (*TINT_MASKS, *TINT_MASKS1):
         if formats.get(o, "BC4_unorm_block") != "BC4_unorm_block":
             bad.append(f"the tint mask at +{o:#x} is {formats[o]}")
-    if formats.get(HEIGHT, "BC4_unorm_block") != "BC4_unorm_block":
-        bad.append(f"height is {formats[HEIGHT]}")
-    if formats.get(ANISOTROPY, "BC7_unorm_block") != "BC7_unorm_block":
-        bad.append(f"the direction map is {formats[ANISOTROPY]}")
-    if formats.get(TRANSLUCENCY, "BC4_unorm_block") != "BC4_unorm_block":
-        bad.append(f"the subsurface map is {formats[TRANSLUCENCY]}")
-    strength = struct.unpack_from("<f", data, ANISOTROPY_STRENGTH)[0]
-    if bool(pbr_flags(v) & FLAG["EnableAnisotropicSpecular"]) != (ANISOTROPY in formats) or (ANISOTROPY in formats) != (strength > 0):
+    for o, name in ((HEIGHT, "height"), (HEIGHT1, "layer 1 height"), (OVERLAY_AO, "overlay AO"), (TRANSLUCENCY, "the subsurface map")):
+        if formats.get(o, "BC4_unorm_block") != "BC4_unorm_block":
+            bad.append(f"{name} is {formats[o]}")
+    if formats.get(OVERLAY_NORMAL, "BC5_unorm_block") != "BC5_unorm_block":
+        bad.append(f"overlay normal is {formats[OVERLAY_NORMAL]}")
+    ov_swz = struct.unpack_from("<I", data, OVERLAY_SWIZZLE)[0]
+    if has_overlay and ov_swz not in (0, 1, 2, 3, 255):
+        bad.append(f"overlay vertex channel swizzle {ov_swz}")
+    if not has_overlay and ov_swz != 0:
+        bad.append(f"overlay swizzle {ov_swz} without overlay maps")
+    for o, name in ((ANISOTROPY, "the direction map"), (ANISOTROPY1, "layer 1 direction map")):
+        if formats.get(o, "BC7_unorm_block") != "BC7_unorm_block":
+            bad.append(f"{name} is {formats[o]}")
+    s0 = struct.unpack_from("<f", data, ANISOTROPY_STRENGTH)[0]
+    s1 = struct.unpack_from("<f", data, ANISOTROPY_STRENGTH1)[0]
+    has_a0, has_a1 = ANISOTROPY in formats, ANISOTROPY1 in formats
+    if bool(pbr_flags(v) & FLAG["EnableAnisotropicSpecular"]) != (has_a0 or has_a1) or has_a0 != (s0 > 0) or has_a1 != (s1 > 0):
         bad.append("the anisotropy flag, its map and its strength disagree")
-    if not 0 <= strength <= 1:
-        bad.append(f"anisotropy strength {strength}: the G-buffer holds 0..1")
+    if not (0 <= s0 <= 1 and 0 <= s1 <= 1):
+        bad.append(f"anisotropy strength ({s0}, {s1}): the G-buffer holds 0..1")
     order = [i["dataOffset"] for i in v["images"]]
-    if order != [o for o in (EMISSIVE, ALBEDO, NORMAL, PARAMS, HEIGHT, *TINT_MASKS, ANISOTROPY, TRANSLUCENCY) if o in order]:
+    canonical = (EMISSIVE, ALBEDO, NORMAL, PARAMS, HEIGHT, EMISSIVE1, ALBEDO1, NORMAL1, PARAMS1, HEIGHT1, BLEND,
+                 *TINT_MASKS, *TINT_MASKS1, ANISOTROPY, ANISOTROPY1, OVERLAY_NORMAL, OVERLAY_AO, TRANSLUCENCY)
+    if order != [o for o in canonical if o in order]:
         bad.append("the images aren't in the order of the game's own")
     return bad

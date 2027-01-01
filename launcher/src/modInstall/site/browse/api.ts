@@ -52,6 +52,14 @@ export interface Person { id: string; name: string }
 /** Exactly one of a project's `owner` and `team` is set. */
 export interface TeamRef { slug: string; name: string; icon: string | null }
 export interface ProjectRef { id: string; slug: string; title: string }
+/** The mod an add-on belongs to. */
+export interface MainMod extends ProjectRef { icon: string | null }
+/** A mod of its own that works only with the mod whose page lists it. `version`: its latest release, or the latest beta
+ *  when there is none; `size` and `api` null: the site does not say. */
+export interface Addon extends MainMod {
+  summary: string; adult: boolean; owner: Person | null; team: TeamRef | null;
+  version: { id: string; version: string; channel: Channel; size: number | null; side: SideId | "both" | (string & {}); api: string | null };
+}
 /** `needs`: what a mod of this kind needs, in plain words. Both extras only where the site gives them. */
 export interface KindLabel { id: KindId; label: string; needs?: string | null; kilnMin?: string | null }
 export interface Compat { state: "verified" | "failed" | "stale" | (string & {}); kiln?: string | null; api?: string | null; at?: string | null; reason?: string | null }
@@ -69,6 +77,8 @@ export interface ModCard {
   kinds: KindLabel[]; sides: SideId[]; categories: string[];
   adult: boolean; downloads: number; upvotes: number; comments: number;
   published: string | null; updated: string; latest: LatestShort | null;
+  /** Null or missing: it is no add-on, or the site does not say. */
+  addonOf?: MainMod | null;
 }
 
 /** `works`: what "Works with my Kiln" was asked with, the target's own Kiln. Null: it was not asked for, or that Kiln
@@ -124,6 +134,8 @@ export interface Project extends ModCard {
   created: string;
   /** Its page on kiln.nexus: "Open on kiln.nexus", and where Report is. */
   page: string;
+  /** Its add-ons, at most 50. Missing: a site that does not know them. */
+  addons?: Addon[];
 }
 
 /** A line of the Versions tab, for the target asked about. */
@@ -143,11 +155,18 @@ export interface Dependency {
   external: { name: string; url: string } | null;
   note: string | null;
 }
+export interface FileLine {
+  role: "primary" | "optional" | (string & {}); name: string; size: number;
+  /** An optional file's, in its author's words. */
+  title?: string | null; about?: string | null;
+  /** An optional file: Kiln can install it, in the install window. Else it is a download by hand. */
+  installs?: boolean;
+}
 export interface ModVersion extends VersionShort {
   project: ProjectRef; state: string;
   /** Markdown. */
   changelog: string;
-  files: { role: "primary" | "optional" | (string & {}); name: string; size: number }[];
+  files: FileLine[];
   parts: { kind: KindId; mod: string; name: string; version: string; side: string }[];
   deps: Dependency[]; downloads: number;
   checks: { ok: boolean; complete: boolean; noCode: boolean; summary: { passed: number; failed: number; unknown: number } };
@@ -248,16 +267,18 @@ export function buttonOf(m: Mark | undefined): CardButton {
 
 /** Why the install window has to open first (it words the case itself; this is for a hint or a test). */
 export type AskWhy = "also" | "kiln" | "elsewhere" | "newer" | "pack" | "players" | "adult" | "withdrawn" | "pulled" | "new-owner" | "parts" | "unknown-fit"
-  | "server-bound" | "no-way-back" | "stopped" | "game-only";
-/** What a press on Install or Update came to. Nothing was written unless it says `going`.
+  | "server-bound" | "no-way-back" | "stopped" | "game-only" | "files";
+/** What a press on Install or Update came to. Nothing was written unless it says `going` or `linked`.
  *  - `going`: the task installs it. It goes on when the page closes; a second press for the same project and target answers
  *    with the same task. Cancel: `taskCancel(task)`.
  *  - `ask`: open the install window: `useInstallStore.getState().open(link)`, with this target picked.
+ *  - `linked`: the target already had this exact file from elsewhere, and its updates now come from kiln.nexus.
  *  - `have`: the target has this version already (the marks were old).
  *  - `failed`: the site could not be asked. */
 export type Going =
   | { state: "going"; task: TaskId }
   | { state: "ask"; link: string; why: AskWhy }
+  | { state: "linked" }
   | { state: "have" }
   | { state: "failed"; trouble: Trouble };
 
@@ -274,8 +295,19 @@ export type InstallResult =
  *  bytes while they come. */
 export const INSTALL_TASK = "mod_browse_install";
 export const BYTES_EVENT = "kiln://mod-browse-bytes";
-/** At most ten a second. `project` is the one the player pressed. */
-export interface Bytes { task: TaskId; project: string; target: Target; done: number; total: number }
+/** At most ten a second. Shared across every mod install / update task kind. */
+export interface Bytes {
+  task: TaskId;
+  project: string;
+  target: Target;
+  done: number;
+  total: number;
+  resumed?: number;
+  stage?: string;
+  item?: number;
+  items?: number;
+  itemName?: string;
+}
 
 // ---------------------------------------------------------------- the commands
 

@@ -216,6 +216,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/overlay_sigdb_test.py"
 # fake driver and a fake kiln.internal.vfx.surface: the graft's verdicts, the driver's refusals, the crash marker and the switch
 bash "$here/surface_shader_test.sh"
 bash "$here/subsurface_shader_test.sh"
+bash "$here/solid_shader_test.sh"
 # model colours (0.2.0-dev.33.28; model_colors_core.h): the instance words, owners, easing, the beat, the table the upload
 # tap reads (also under TSan); then its signatures on the static client copies (model_colors_sigdb_test.py)
 bash "$here/model_colors_test.sh"

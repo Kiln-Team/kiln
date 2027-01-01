@@ -40,11 +40,10 @@ export function parsePrepCount(message: string | null | undefined): PrepCount | 
   if (!message) return null;
   let m = message.match(/^Preparing mods for the next start: (\d+) of (\d+)$/);
   if (m) return { done: Number(m[1]), total: Number(m[2]) };
-  m = message.match(/^Cooking \d+ mods \((\d+) of (\d+) done(?:, \d+ failed)?\)$/);
+  m = message.match(/^Preparing \d+ mods \((\d+) of (\d+) done(?:, \d+ failed)?\)$/);
   if (m) return { done: Number(m[1]), total: Number(m[2]) };
-  m = message.match(/^Cooking .+ \((\d+) of (\d+)\)$/);
-  if (m) return { done: Number(m[1]), total: Number(m[2]) };
-  m = message.match(/^Preparing ShroudForge mods: .+ \((\d+) of (\d+)\)$/);
+  // "Preparing <mod> (2 of 5)", and the ShroudForge pass's "Preparing ShroudForge mods: <mod> (3 of 14)"
+  m = message.match(/^Preparing .+ \((\d+) of (\d+)\)$/);
   if (m) return { done: Number(m[1]), total: Number(m[2]) };
   return null;
 }
@@ -155,8 +154,16 @@ export function useCookAheadFeed() {
     const look = () => {
       const { tasks, order } = useTasks.getState();
       for (const task of Object.values(tasks)) {
+        if (task.kind === "cook_run") {
+          // "Prepare again" on a notice, Play: what the rows say is read again when it ended
+          if ((task.state === "done" || task.state === "failed") && seen.get(task.id) !== task.state) {
+            seen.set(task.id, task.state);
+            void qc.invalidateQueries({ queryKey: ["cook_plan"] });
+          }
+          continue;
+        }
         if (task.kind !== COOK_AHEAD) continue;
-        const run = task.state === "done" ? (task.result as (CookRun & { joined?: boolean }) | undefined) : undefined;
+        const run = task.state === "done" ? (task.result as (CookRun & { gameId: GameId; joined?: boolean }) | undefined) : undefined;
         // Revisit the failure if the Play that was going to report it is canceled or fails.
         const report = run?.mods?.some((m) => !m.ok) && (!run.joined || shownTasks(tasks, order).includes(task.id));
         const now = `${task.state} ${task.stage ?? ""} ${report}`;
@@ -164,7 +171,7 @@ export function useCookAheadFeed() {
         seen.set(task.id, now);
         // a mod's cook ended: the task went on to the next one, or ended
         void qc.invalidateQueries({ queryKey: ["cook_plan"] });
-        if (run && report && sayOnce(task.id)) notifyCook(run, { quietOk: true });
+        if (run && report && sayOnce(task.id)) notifyCook(run.gameId, run, { quietOk: true });
       }
     };
     const off = useTasks.subscribe(look);

@@ -115,10 +115,13 @@ struct Key {
 // A candidate the patch looked at (kept for the process: an Entry* stays valid).
 struct Entry {
     Key key;
-    // Optional second variant with its own crash guard. Its unmodified parent is the first retry.
+    // Optional outer variant chain (base -> subsurface mark -> solid surface graft), each with its own crash guard.
     std::unique_ptr<Entry> extra;
     Entry* base = nullptr;
-    bool allowed() const { return usable.load() && (!base || base->patched.empty() || base->usable.load()); }
+    uint8_t layer = 0;  // 0: base swap, 1+: outer variants handled by Extra
+    bool allowed() const {
+        return usable.load() && (!base || (base->patched.empty() && !base->base) || base->allowed());
+    }
     std::vector<uint32_t> original;
     std::vector<uint32_t> patched;
     std::atomic<bool> usable{false};
@@ -257,16 +260,15 @@ public:
             auto e = std::make_unique<Entry>();
             e->key = key;
             e->original = std::move(code);
-            if (!c_.record_result && is_off_locked(e->key)) {
-                got.off_listed = true;
-            } else {
-                const Verdict v = patch(*e);
-                if (v == Verdict::skip || (v == Verdict::leave && !e->extra && cache_.size() >= c_.miss_cache_max)) return got;
-                if (v == Verdict::patched) {
-                    if (c_.record_result) e->key.result = fnv64(e->patched.data(), e->patched.size() * 4);
-                    got.off_listed = is_off_locked(e->key);
-                    e->usable.store(!got.off_listed, std::memory_order_release);
-                }
+            const bool base_off = !c_.record_result && is_off_locked(e->key);
+            if (base_off) got.off_listed = true;
+            const Verdict v = patch(*e);
+            if (!base_off && (v == Verdict::skip || (v == Verdict::leave && !e->extra && cache_.size() >= c_.miss_cache_max))) return got;
+            if (v == Verdict::patched) {
+                if (c_.record_result) e->key.result = fnv64(e->patched.data(), e->patched.size() * 4);
+                const bool off = base_off || is_off_locked(e->key);
+                got.off_listed = off;
+                e->usable.store(!off, std::memory_order_release);
             }
             if (got.off_listed)
                 say(KILN_LOG_WARN, "a %s (%llu B) was left as the game made it: it is on kiln/state/%s (delete the file to try again)",
@@ -377,16 +379,21 @@ public:
             return real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
         }
 
-        // Try the optional outer patch in isolation. A refusal must not disable the base patch.
+        // Try the outermost optional patch layer in isolation. A refusal must not disable inner layers or the base patch.
         if constexpr (!std::is_same_v<Extra, std::nullptr_t>) {
-            if (std::any_of(matched.begin(), matched.end(), [](const Match& m) { return m.entry->base; })) {
+            uint8_t top = 0;
+            for (const Match& m : matched) top = std::max(top, m.entry->layer);
+            if (top > 0) {
                 std::fill_n(pipelines, count, VK_NULL_HANDLE);
-                const auto result = extra.try_batch(matched);
+                const auto result = extra.try_batch(matched, top);
                 if (result && (*result >= VK_SUCCESS || *result == VK_ERROR_DEVICE_LOST)) {
                     attempt.submitted = true;
                     return *result;
                 }
-                std::erase_if(matched, [](const Match& m) { return !m.entry->base; });
+                // What was turned down, when that is known: the batch's other variants keep their layer and are tried again.
+                const auto turned_down = [&](const Match& m) { return m.entry->layer == top && !extra.allowed(*m.entry); };
+                const bool known = std::any_of(matched.begin(), matched.end(), turned_down);
+                std::erase_if(matched, [&](const Match& m) { return known ? !turned_down(m) : m.entry->layer != top; });
                 return remake_with_game_modules(real, device, cache, count, infos, allocator, pipelines, result.has_value(),
                                                 matched, attempt.submitted, &extra);
             }
@@ -604,8 +611,10 @@ private:
                 VkShaderModuleCreateInfo create{};
                 create.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
                 Entry* base = entry->base ? entry->base : entry;
-                create.codeSize = base->original.size() * 4;
-                create.pCode = base->original.data();
+                Entry* root = base;
+                while (root->base) root = root->base;
+                create.codeSize = root->original.size() * 4;
+                create.pCode = root->original.data();
                 VkResult created;
                 if constexpr (std::is_same_v<Extra, std::nullptr_t>)
                     created = real.create_shader_module(device, &create, allocator, &own);

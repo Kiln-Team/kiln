@@ -17,6 +17,8 @@ Kiln.AIBlock.Fights.get -> bool?
 Kiln.AIBlock.Fights.init -> void
 Kiln.AIBlock.Flee.get -> Kiln.FleeBlock?
 Kiln.AIBlock.Flee.init -> void
+Kiln.AIBlock.Flight.get -> Kiln.FlightBlock?
+Kiln.AIBlock.Flight.init -> void
 Kiln.AIBlock.Hearing.get -> double?
 Kiln.AIBlock.Hearing.init -> void
 Kiln.AIBlock.Hears.get -> bool?
@@ -294,6 +296,7 @@ Kiln.AnimState.Name.get -> string!
 Kiln.AnimatedModel
 Kiln.AnimatedModel.<Clone>$() -> Kiln.AnimatedModel!
 Kiln.AnimatedModel.AnimatedModel() -> void
+Kiln.AnimatedModel.DisplayName.get -> string!
 Kiln.AnimatedModel.Equals(Kiln.AnimatedModel? other) -> bool
 Kiln.AnimatedModel.Graph.get -> string?
 Kiln.AnimatedModel.Graph.init -> void
@@ -386,6 +389,8 @@ Kiln.AreaBlock.AreaBlock() -> void
 Kiln.AreaBlock.Effects.get -> System.Collections.Generic.IReadOnlyList<Kiln.EffectRef!>!
 Kiln.AreaBlock.Effects.init -> void
 Kiln.AreaBlock.Equals(Kiln.AreaBlock? other) -> bool
+Kiln.AreaBlock.HitProps.get -> Kiln.PropTargets
+Kiln.AreaBlock.HitProps.init -> void
 Kiln.AreaBlock.Radius.get -> float
 Kiln.AreaBlock.Radius.init -> void
 Kiln.AreaBlock.Vfx.get -> Kiln.VfxRef?
@@ -400,6 +405,8 @@ Kiln.ArmorBlock.ArmorBlock() -> void
 Kiln.ArmorBlock.Description.get -> string?
 Kiln.ArmorBlock.Description.init -> void
 Kiln.ArmorBlock.Equals(Kiln.ArmorBlock? other) -> bool
+Kiln.ArmorBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.ArmorBlock.ItemClass.init -> void
 Kiln.ArmorBlock.Look.get -> Kiln.PartRef<Kiln.WornLook!>?
 Kiln.ArmorBlock.Look.init -> void
 Kiln.ArmorBlock.Loot.get -> Kiln.LootBlock?
@@ -455,6 +462,8 @@ Kiln.ArmorSet.Arms.get -> Kiln.ArmorLook?
 Kiln.ArmorSet.Arms.init -> void
 Kiln.ArmorSet.Chest.get -> Kiln.ArmorLook?
 Kiln.ArmorSet.Chest.init -> void
+Kiln.ArmorSet.Cloak.get -> Kiln.ArmorLook?
+Kiln.ArmorSet.Cloak.init -> void
 Kiln.ArmorSet.Equals(Kiln.ArmorSet? other) -> bool
 Kiln.ArmorSet.Feet.get -> Kiln.ArmorLook?
 Kiln.ArmorSet.Feet.init -> void
@@ -499,6 +508,8 @@ Kiln.AroundBlock.AroundBlock() -> void
 Kiln.AroundBlock.Effects.get -> System.Collections.Generic.IReadOnlyList<Kiln.EffectRef!>!
 Kiln.AroundBlock.Effects.init -> void
 Kiln.AroundBlock.Equals(Kiln.AroundBlock? other) -> bool
+Kiln.AroundBlock.HitProps.get -> Kiln.PropTargets
+Kiln.AroundBlock.HitProps.init -> void
 Kiln.AroundBlock.Radius.get -> float
 Kiln.AroundBlock.Radius.init -> void
 Kiln.AttackBlock
@@ -676,6 +687,8 @@ Kiln.BeamBlock.BeamBlock() -> void
 Kiln.BeamBlock.Effects.get -> System.Collections.Generic.IReadOnlyList<Kiln.EffectRef!>!
 Kiln.BeamBlock.Effects.init -> void
 Kiln.BeamBlock.Equals(Kiln.BeamBlock? other) -> bool
+Kiln.BeamBlock.HitProps.get -> Kiln.PropTargets
+Kiln.BeamBlock.HitProps.init -> void
 Kiln.BeamBlock.Range.get -> float
 Kiln.BeamBlock.Range.init -> void
 Kiln.BeamBlock.Seconds.get -> double
@@ -687,6 +700,8 @@ Kiln.BeamBlock.Width.init -> void
 Kiln.BeardBlock
 Kiln.BeardBlock.<Clone>$() -> Kiln.BeardBlock!
 Kiln.BeardBlock.BeardBlock() -> void
+Kiln.BeardBlock.Colors.get -> System.Collections.Generic.IReadOnlyList<Kiln.LookRef>!
+Kiln.BeardBlock.Colors.init -> void
 Kiln.BeardBlock.Description.get -> string?
 Kiln.BeardBlock.Description.init -> void
 Kiln.BeardBlock.Equals(Kiln.BeardBlock? other) -> bool
@@ -694,8 +709,12 @@ Kiln.BeardBlock.Look.get -> Kiln.PartRef<Kiln.WornLook!>!
 Kiln.BeardBlock.Look.init -> void
 Kiln.BeardBlock.Name.get -> string!
 Kiln.BeardBlock.Name.init -> void
+Kiln.BeardBlock.Preview.get -> string?
+Kiln.BeardBlock.Preview.init -> void
 Kiln.BeardBlock.Tweak.get -> Kiln.FieldValues!
 Kiln.BeardBlock.Tweak.init -> void
+Kiln.BeardBlock.Unlock.get -> Kiln.LookUnlock?
+Kiln.BeardBlock.Unlock.init -> void
 Kiln.BeardBlock.Was.get -> string?
 Kiln.BeardBlock.Was.init -> void
 Kiln.BedBlock
@@ -817,6 +836,7 @@ Kiln.BlockHandle.Mod.get -> string!
 Kiln.BlockHandle.Name.get -> string!
 Kiln.BlockHandle<T>
 Kiln.BlockHandle<T>.Block.get -> T!
+Kiln.BlockHandle<T>.PlacedTemplate.get -> System.Guid
 Kiln.BlockIdentity
 Kiln.BlockIdentity.<Clone>$() -> Kiln.BlockIdentity!
 Kiln.BlockIdentity.Equals(Kiln.BlockIdentity? other) -> bool
@@ -983,6 +1003,47 @@ Kiln.BodyPart.Shield = 22 -> Kiln.BodyPart
 Kiln.BodyPart.UpperArms = 9 -> Kiln.BodyPart
 Kiln.BodyPart.UpperLegs = 12 -> Kiln.BodyPart
 Kiln.BodyPart.Waist = 7 -> Kiln.BodyPart
+Kiln.BodyPartBlock
+Kiln.BodyPartBlock.<Clone>$() -> Kiln.BodyPartBlock!
+Kiln.BodyPartBlock.BodyPartBlock() -> void
+Kiln.BodyPartBlock.Description.get -> string?
+Kiln.BodyPartBlock.Description.init -> void
+Kiln.BodyPartBlock.Equals(Kiln.BodyPartBlock? other) -> bool
+Kiln.BodyPartBlock.Gradient.get -> Kiln.PartGradient
+Kiln.BodyPartBlock.Gradient.init -> void
+Kiln.BodyPartBlock.HiddenBy.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPart>?
+Kiln.BodyPartBlock.HiddenBy.init -> void
+Kiln.BodyPartBlock.HiddenFor.get -> Kiln.Fit?
+Kiln.BodyPartBlock.HiddenFor.init -> void
+Kiln.BodyPartBlock.HiddenWith.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPart>?
+Kiln.BodyPartBlock.HiddenWith.init -> void
+Kiln.BodyPartBlock.HideInFirstPerson.get -> bool
+Kiln.BodyPartBlock.HideInFirstPerson.init -> void
+Kiln.BodyPartBlock.Look.get -> Kiln.PartRef<Kiln.WornLook!>!
+Kiln.BodyPartBlock.Look.init -> void
+Kiln.BodyPartBlock.Name.get -> string!
+Kiln.BodyPartBlock.Name.init -> void
+Kiln.BodyPartBlock.Part.get -> Kiln.BodyPartSlot
+Kiln.BodyPartBlock.Part.init -> void
+Kiln.BodyPartBlock.Place.get -> Kiln.BodyPlaceRef?
+Kiln.BodyPartBlock.Place.init -> void
+Kiln.BodyPartBlock.Tweak.get -> Kiln.FieldValues!
+Kiln.BodyPartBlock.Tweak.init -> void
+Kiln.BodyPartBlock.Was.get -> string?
+Kiln.BodyPartBlock.Was.init -> void
+Kiln.BodyParts
+Kiln.BodyPlaceBlock
+Kiln.BodyPlaceBlock.<Clone>$() -> Kiln.BodyPlaceBlock!
+Kiln.BodyPlaceBlock.BodyPlaceBlock() -> void
+Kiln.BodyPlaceBlock.Description.get -> string?
+Kiln.BodyPlaceBlock.Description.init -> void
+Kiln.BodyPlaceBlock.Equals(Kiln.BodyPlaceBlock? other) -> bool
+Kiln.BodyPlaceBlock.Name.get -> string!
+Kiln.BodyPlaceBlock.Name.init -> void
+Kiln.BodyPlaceBlock.Unlock.get -> Kiln.LookUnlock?
+Kiln.BodyPlaceBlock.Unlock.init -> void
+Kiln.BodyPlaceBlock.Was.get -> string?
+Kiln.BodyPlaceBlock.Was.init -> void
 Kiln.BodyPointBlock
 Kiln.BodyPointBlock.<Clone>$() -> Kiln.BodyPointBlock!
 Kiln.BodyPointBlock.BodyPointBlock() -> void
@@ -996,6 +1057,22 @@ Kiln.BodyPointBlock.Seat.init -> void
 Kiln.BodyPointBlock.Slot.get -> Kiln.Slot
 Kiln.BodyPointBlock.Slot.init -> void
 Kiln.BodyPointEffects
+Kiln.BodyRegionBlock
+Kiln.BodyRegionBlock.<Clone>$() -> Kiln.BodyRegionBlock!
+Kiln.BodyRegionBlock.BodyRegionBlock() -> void
+Kiln.BodyRegionBlock.Bone.get -> string?
+Kiln.BodyRegionBlock.Bone.init -> void
+Kiln.BodyRegionBlock.Equals(Kiln.BodyRegionBlock? other) -> bool
+Kiln.BodyRegionBlock.Model.get -> string?
+Kiln.BodyRegionBlock.Model.init -> void
+Kiln.BodyRegionBlock.Name.get -> string!
+Kiln.BodyRegionBlock.Name.init -> void
+Kiln.BodyRegionBlock.Of.get -> Kiln.BodyPartSlot
+Kiln.BodyRegionBlock.Of.init -> void
+Kiln.BodyRegionBlock.Volumes.get -> System.Collections.Generic.IReadOnlyList<Kiln.RegionVolume!>?
+Kiln.BodyRegionBlock.Volumes.init -> void
+Kiln.BodyRegionBlock.Was.get -> string?
+Kiln.BodyRegionBlock.Was.init -> void
 Kiln.BodySeatBlock
 Kiln.BodySeatBlock.<Clone>$() -> Kiln.BodySeatBlock!
 Kiln.BodySeatBlock.BodySeatBlock(float Radius, float Height) -> void
@@ -1023,6 +1100,80 @@ Kiln.BodyVisualBounds.Max.get -> System.Numerics.Vector3
 Kiln.BodyVisualBounds.Max.init -> void
 Kiln.BodyVisualBounds.Min.get -> System.Numerics.Vector3
 Kiln.BodyVisualBounds.Min.init -> void
+Kiln.BoneClipBlock
+Kiln.BoneClipBlock.<Clone>$() -> Kiln.BoneClipBlock!
+Kiln.BoneClipBlock.Animation.get -> string?
+Kiln.BoneClipBlock.Animation.init -> void
+Kiln.BoneClipBlock.BoneClipBlock() -> void
+Kiln.BoneClipBlock.Bones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, float>?
+Kiln.BoneClipBlock.Bones.init -> void
+Kiln.BoneClipBlock.Equals(Kiln.BoneClipBlock? other) -> bool
+Kiln.BoneClipBlock.Fade.get -> float
+Kiln.BoneClipBlock.Fade.init -> void
+Kiln.BoneClipBlock.Gltf.get -> string!
+Kiln.BoneClipBlock.Gltf.init -> void
+Kiln.BoneClipBlock.KeepsDirection.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.BoneClipBlock.KeepsDirection.init -> void
+Kiln.BoneClipBlock.Loop.get -> bool
+Kiln.BoneClipBlock.Loop.init -> void
+Kiln.BoneClipBlock.Name.get -> string?
+Kiln.BoneClipBlock.Name.init -> void
+Kiln.BoneClipBlock.Order.get -> int
+Kiln.BoneClipBlock.Order.init -> void
+Kiln.BoneClipBlock.Set.get -> string?
+Kiln.BoneClipBlock.Set.init -> void
+Kiln.BoneClipBlock.Speed.get -> float
+Kiln.BoneClipBlock.Speed.init -> void
+Kiln.BoneClipBlock.Was.get -> string?
+Kiln.BoneClipBlock.Was.init -> void
+Kiln.BoneClipBlock.Weight.get -> float
+Kiln.BoneClipBlock.Weight.init -> void
+Kiln.BoneClipBlock.While.get -> Kiln.PlayerStateRef?
+Kiln.BoneClipBlock.While.init -> void
+Kiln.BoneRules
+Kiln.BoneRules.<Clone>$() -> Kiln.BoneRules!
+Kiln.BoneRules.Adjustable.get -> bool?
+Kiln.BoneRules.Adjustable.init -> void
+Kiln.BoneRules.BoneRules() -> void
+Kiln.BoneRules.Equals(Kiln.BoneRules? other) -> bool
+Kiln.BoneRules.FollowProportions.get -> bool?
+Kiln.BoneRules.FollowProportions.init -> void
+Kiln.BoneSetBlock
+Kiln.BoneSetBlock.<Clone>$() -> Kiln.BoneSetBlock!
+Kiln.BoneSetBlock.Adjustable.get -> bool
+Kiln.BoneSetBlock.Adjustable.init -> void
+Kiln.BoneSetBlock.BoneSetBlock() -> void
+Kiln.BoneSetBlock.Bones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneRules!>!
+Kiln.BoneSetBlock.Bones.init -> void
+Kiln.BoneSetBlock.Equals(Kiln.BoneSetBlock? other) -> bool
+Kiln.BoneSetBlock.Female.get -> Kiln.BoneSetFemaleBlock?
+Kiln.BoneSetBlock.Female.init -> void
+Kiln.BoneSetBlock.FollowProportions.get -> bool
+Kiln.BoneSetBlock.FollowProportions.init -> void
+Kiln.BoneSetBlock.Model.get -> string!
+Kiln.BoneSetBlock.Model.init -> void
+Kiln.BoneSetBlock.Name.get -> string?
+Kiln.BoneSetBlock.Name.init -> void
+Kiln.BoneSetBlock.Rest.get -> string?
+Kiln.BoneSetBlock.Rest.init -> void
+Kiln.BoneSetBlock.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringBlock!>!
+Kiln.BoneSetBlock.Springs.init -> void
+Kiln.BoneSetBlock.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandBlock!>!
+Kiln.BoneSetBlock.Strands.init -> void
+Kiln.BoneSetBlock.Swing.get -> System.Collections.Generic.IReadOnlyList<Kiln.ModelChainBlock!>!
+Kiln.BoneSetBlock.Swing.init -> void
+Kiln.BoneSetBlock.Was.get -> string?
+Kiln.BoneSetBlock.Was.init -> void
+Kiln.BoneSetFemaleBlock
+Kiln.BoneSetFemaleBlock.<Clone>$() -> Kiln.BoneSetFemaleBlock!
+Kiln.BoneSetFemaleBlock.BoneSetFemaleBlock() -> void
+Kiln.BoneSetFemaleBlock.Equals(Kiln.BoneSetFemaleBlock? other) -> bool
+Kiln.BoneSetFemaleBlock.Rest.get -> string?
+Kiln.BoneSetFemaleBlock.Rest.init -> void
+Kiln.BoneSetFemaleBlock.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringBlock!>?
+Kiln.BoneSetFemaleBlock.Springs.init -> void
+Kiln.BoneSetFemaleBlock.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandBlock!>?
+Kiln.BoneSetFemaleBlock.Strands.init -> void
 Kiln.BootBlockId<T>
 Kiln.BootBlockId<T>.BootBlockId(string! Mod, string! Kind, string! Name) -> void
 Kiln.BootBlockId<T>.Deconstruct(out string! Mod, out string! Kind, out string! Name) -> void
@@ -1242,6 +1393,68 @@ Kiln.ChannelBlock.ChannelBlock() -> void
 Kiln.ChannelBlock.Equals(Kiln.ChannelBlock? other) -> bool
 Kiln.ChannelBlock.ManaPerSecond.get -> int
 Kiln.ChannelBlock.ManaPerSecond.init -> void
+Kiln.ChannelBlock.ShroudFatigue.get -> bool?
+Kiln.ChannelBlock.ShroudFatigue.init -> void
+Kiln.CharacterColorBlock
+Kiln.CharacterColorBlock.<Clone>$() -> Kiln.CharacterColorBlock!
+Kiln.CharacterColorBlock.Base.get -> string?
+Kiln.CharacterColorBlock.Base.init -> void
+Kiln.CharacterColorBlock.CharacterColorBlock() -> void
+Kiln.CharacterColorBlock.Color.get -> string!
+Kiln.CharacterColorBlock.Color.init -> void
+Kiln.CharacterColorBlock.Equals(Kiln.CharacterColorBlock? other) -> bool
+Kiln.CharacterColorBlock.Kind.get -> Kiln.CharacterColorKind
+Kiln.CharacterColorBlock.Kind.init -> void
+Kiln.CharacterColorBlock.Name.get -> string!
+Kiln.CharacterColorBlock.Name.init -> void
+Kiln.CharacterColorBlock.Tips.get -> string?
+Kiln.CharacterColorBlock.Tips.init -> void
+Kiln.CharacterColorBlock.Unlock.get -> Kiln.LookUnlock?
+Kiln.CharacterColorBlock.Unlock.init -> void
+Kiln.CharacterColorBlock.Was.get -> string?
+Kiln.CharacterColorBlock.Was.init -> void
+Kiln.CharacterPresetBlock
+Kiln.CharacterPresetBlock.<Clone>$() -> Kiln.CharacterPresetBlock!
+Kiln.CharacterPresetBlock.Base.get -> string!
+Kiln.CharacterPresetBlock.Base.init -> void
+Kiln.CharacterPresetBlock.Beard.get -> Kiln.LookRef?
+Kiln.CharacterPresetBlock.Beard.init -> void
+Kiln.CharacterPresetBlock.BeardColor.get -> Kiln.LookRef?
+Kiln.CharacterPresetBlock.BeardColor.init -> void
+Kiln.CharacterPresetBlock.Body.get -> Kiln.BodyType?
+Kiln.CharacterPresetBlock.Body.init -> void
+Kiln.CharacterPresetBlock.CharacterPresetBlock() -> void
+Kiln.CharacterPresetBlock.Data.get -> object?
+Kiln.CharacterPresetBlock.Data.init -> void
+Kiln.CharacterPresetBlock.Equals(Kiln.CharacterPresetBlock? other) -> bool
+Kiln.CharacterPresetBlock.EyeBrows.get -> Kiln.LookRef?
+Kiln.CharacterPresetBlock.EyeBrows.init -> void
+Kiln.CharacterPresetBlock.Eyes.get -> Kiln.LookRef?
+Kiln.CharacterPresetBlock.Eyes.init -> void
+Kiln.CharacterPresetBlock.Group.get -> string?
+Kiln.CharacterPresetBlock.Group.init -> void
+Kiln.CharacterPresetBlock.Hair.get -> Kiln.LookRef?
+Kiln.CharacterPresetBlock.Hair.init -> void
+Kiln.CharacterPresetBlock.HairColor.get -> Kiln.LookRef?
+Kiln.CharacterPresetBlock.HairColor.init -> void
+Kiln.CharacterPresetBlock.InCreator.get -> bool
+Kiln.CharacterPresetBlock.InCreator.init -> void
+Kiln.CharacterPresetBlock.Name.get -> string!
+Kiln.CharacterPresetBlock.Name.init -> void
+Kiln.CharacterPresetBlock.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPart, Kiln.ItemRef>!
+Kiln.CharacterPresetBlock.Parts.init -> void
+Kiln.CharacterPresetBlock.Places.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, string!>!
+Kiln.CharacterPresetBlock.Places.init -> void
+Kiln.CharacterPresetBlock.Preview.get -> string?
+Kiln.CharacterPresetBlock.Preview.init -> void
+Kiln.CharacterPresetBlock.Skin.get -> Kiln.LookRef?
+Kiln.CharacterPresetBlock.Skin.init -> void
+Kiln.CharacterPresetBlock.Unlock.get -> Kiln.LookUnlock?
+Kiln.CharacterPresetBlock.Unlock.init -> void
+Kiln.CharacterPresetBlock.Voice.get -> string?
+Kiln.CharacterPresetBlock.Voice.init -> void
+Kiln.CharacterPresetBlock.Was.get -> string?
+Kiln.CharacterPresetBlock.Was.init -> void
 Kiln.ChoiceRow
 Kiln.ChoiceRow.Bind.get -> string!
 Kiln.ChoiceRow.Bind.init -> void
@@ -1249,6 +1462,41 @@ Kiln.ChoiceRow.ChoiceRow() -> void
 Kiln.ChoiceRow.Equals(Kiln.ChoiceRow? other) -> bool
 Kiln.ChoiceRow.Label.get -> Kiln.UiText!
 Kiln.ChoiceRow.Label.init -> void
+Kiln.ClientAltar
+Kiln.ClientAltar.<Clone>$() -> Kiln.ClientAltar!
+Kiln.ClientAltar.ClientAltar(Kiln.EntityId Entity, Kiln.WorldPosition Position, bool IsPreferredSpawn, string? Name) -> void
+Kiln.ClientAltar.Deconstruct(out Kiln.EntityId Entity, out Kiln.WorldPosition Position, out bool IsPreferredSpawn, out string? Name) -> void
+Kiln.ClientAltar.DisplayName.get -> string!
+Kiln.ClientAltar.Entity.get -> Kiln.EntityId
+Kiln.ClientAltar.Entity.init -> void
+Kiln.ClientAltar.Equals(Kiln.ClientAltar? other) -> bool
+Kiln.ClientAltar.IsPreferredSpawn.get -> bool
+Kiln.ClientAltar.IsPreferredSpawn.init -> void
+Kiln.ClientAltar.Name.get -> string?
+Kiln.ClientAltar.Name.init -> void
+Kiln.ClientAltar.Position.get -> Kiln.WorldPosition
+Kiln.ClientAltar.Position.init -> void
+Kiln.ClientBase
+Kiln.ClientBase.<Clone>$() -> Kiln.ClientBase!
+Kiln.ClientBase.ClientBase(Kiln.WorldPosition Min, Kiln.WorldPosition Max, System.Collections.Generic.IReadOnlyList<Kiln.EntityId>! CraftingStorage, bool PlayerInside) -> void
+Kiln.ClientBase.CraftingStorage.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
+Kiln.ClientBase.CraftingStorage.init -> void
+Kiln.ClientBase.Deconstruct(out Kiln.WorldPosition Min, out Kiln.WorldPosition Max, out System.Collections.Generic.IReadOnlyList<Kiln.EntityId>! CraftingStorage, out bool PlayerInside) -> void
+Kiln.ClientBase.DisplayName.get -> string!
+Kiln.ClientBase.Equals(Kiln.ClientBase? other) -> bool
+Kiln.ClientBase.InBox(Kiln.WorldPosition p) -> bool
+Kiln.ClientBase.Max.get -> Kiln.WorldPosition
+Kiln.ClientBase.Max.init -> void
+Kiln.ClientBase.Min.get -> Kiln.WorldPosition
+Kiln.ClientBase.Min.init -> void
+Kiln.ClientBase.PlayerInside.get -> bool
+Kiln.ClientBase.PlayerInside.init -> void
+Kiln.ClientBaseState
+Kiln.ClientBaseState.Inside = 2 -> Kiln.ClientBaseState
+Kiln.ClientBaseState.Outside = 1 -> Kiln.ClientBaseState
+Kiln.ClientBaseState.Unknown = 0 -> Kiln.ClientBaseState
+Kiln.ClientBases
+Kiln.ClientPlaces
 Kiln.ClientStationInfo
 Kiln.ClientStationInfo.<Clone>$() -> Kiln.ClientStationInfo!
 Kiln.ClientStationInfo.Base.get -> Kiln.BaseId
@@ -1464,11 +1712,15 @@ Kiln.ConeBlock.ConeBlock() -> void
 Kiln.ConeBlock.Effects.get -> System.Collections.Generic.IReadOnlyList<Kiln.EffectRef!>!
 Kiln.ConeBlock.Effects.init -> void
 Kiln.ConeBlock.Equals(Kiln.ConeBlock? other) -> bool
+Kiln.ConeBlock.HitProps.get -> Kiln.PropTargets
+Kiln.ConeBlock.HitProps.init -> void
 Kiln.ConeBlock.Range.get -> float
 Kiln.ConeBlock.Range.init -> void
 Kiln.ConeBlock.VfxAhead.get -> float?
 Kiln.ConeBlock.VfxAhead.init -> void
 Kiln.ContainerBlock
+Kiln.ContainerBlock.Accepts.get -> Kiln.ItemSelector?
+Kiln.ContainerBlock.Accepts.init -> void
 Kiln.ContainerBlock.AreaDeposit.get -> bool?
 Kiln.ContainerBlock.AreaDeposit.init -> void
 Kiln.ContainerBlock.ContainerBlock() -> void
@@ -1479,10 +1731,92 @@ Kiln.ContainerBlock.DefaultLoot.init -> void
 Kiln.ContainerBlock.Equals(Kiln.ContainerBlock? other) -> bool
 Kiln.ContainerBlock.Lid.get -> Kiln.LidBlock?
 Kiln.ContainerBlock.Lid.init -> void
+Kiln.ContainerBlock.Looks.get -> System.Collections.Generic.IReadOnlyList<Kiln.ContainerLook!>?
+Kiln.ContainerBlock.Looks.init -> void
 Kiln.ContainerBlock.Slots.get -> int?
 Kiln.ContainerBlock.Slots.init -> void
+Kiln.ContainerBlock.StockUpgrade.get -> Kiln.ContainerUpgrade?
+Kiln.ContainerBlock.StockUpgrade.init -> void
+Kiln.ContainerBlock.Upgrade.get -> Kiln.ContainerUpgrade?
+Kiln.ContainerBlock.Upgrade.init -> void
 Kiln.ContainerBlock.WindowTitle.get -> string?
 Kiln.ContainerBlock.WindowTitle.init -> void
+Kiln.ContainerChange
+Kiln.ContainerChange.<Clone>$() -> Kiln.ContainerChange!
+Kiln.ContainerChange.ContainerChange(bool Ok, bool Kept, string! Message) -> void
+Kiln.ContainerChange.Deconstruct(out bool Ok, out bool Kept, out string! Message) -> void
+Kiln.ContainerChange.Equals(Kiln.ContainerChange? other) -> bool
+Kiln.ContainerChange.Kept.get -> bool
+Kiln.ContainerChange.Kept.init -> void
+Kiln.ContainerChange.Message.get -> string!
+Kiln.ContainerChange.Message.init -> void
+Kiln.ContainerChange.Ok.get -> bool
+Kiln.ContainerChange.Ok.init -> void
+Kiln.ContainerLook
+Kiln.ContainerLook.<Clone>$() -> Kiln.ContainerLook!
+Kiln.ContainerLook.ContainerLook() -> void
+Kiln.ContainerLook.Equals(Kiln.ContainerLook? other) -> bool
+Kiln.ContainerLook.FullAtLeast.get -> double?
+Kiln.ContainerLook.FullAtLeast.init -> void
+Kiln.ContainerLook.FullAtMost.get -> double?
+Kiln.ContainerLook.FullAtMost.init -> void
+Kiln.ContainerLook.Holds.get -> Kiln.ItemSelector?
+Kiln.ContainerLook.Holds.init -> void
+Kiln.ContainerLook.Model.get -> string!
+Kiln.ContainerLook.Model.init -> void
+Kiln.ContainerRefusedEvent
+Kiln.ContainerRefusedEvent.Container.get -> Kiln.EntityId
+Kiln.ContainerRefusedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.ContainerRefusedEvent.Item.get -> Kiln.ItemId
+Kiln.ContainerRefusedEvent.Kinds.get -> int
+Kiln.ContainerRefusedEvent.Player.get -> Kiln.EntityId
+Kiln.ContainerSettings
+Kiln.ContainerSettings.<Clone>$() -> Kiln.ContainerSettings!
+Kiln.ContainerSettings.Accepts.get -> Kiln.ItemSelector?
+Kiln.ContainerSettings.Accepts.init -> void
+Kiln.ContainerSettings.AreaDeposit.get -> bool?
+Kiln.ContainerSettings.AreaDeposit.init -> void
+Kiln.ContainerSettings.Container.get -> Kiln.EntityId
+Kiln.ContainerSettings.Container.init -> void
+Kiln.ContainerSettings.ContainerSettings(Kiln.EntityId Container, Kiln.ItemSelector? Accepts, bool OwnAccepts, bool? CraftingStock, bool? AreaDeposit, Kiln.ContainerUpgrade? Upgrade, Kiln.ContainerUpgrade? StockUpgrade) -> void
+Kiln.ContainerSettings.CraftingStock.get -> bool?
+Kiln.ContainerSettings.CraftingStock.init -> void
+Kiln.ContainerSettings.Deconstruct(out Kiln.EntityId Container, out Kiln.ItemSelector? Accepts, out bool OwnAccepts, out bool? CraftingStock, out bool? AreaDeposit, out Kiln.ContainerUpgrade? Upgrade, out Kiln.ContainerUpgrade? StockUpgrade) -> void
+Kiln.ContainerSettings.Equals(Kiln.ContainerSettings? other) -> bool
+Kiln.ContainerSettings.OwnAccepts.get -> bool
+Kiln.ContainerSettings.OwnAccepts.init -> void
+Kiln.ContainerSettings.StockUpgrade.get -> Kiln.ContainerUpgrade?
+Kiln.ContainerSettings.StockUpgrade.init -> void
+Kiln.ContainerSettings.Upgrade.get -> Kiln.ContainerUpgrade?
+Kiln.ContainerSettings.Upgrade.init -> void
+Kiln.ContainerUpgrade
+Kiln.ContainerUpgrade.<Clone>$() -> Kiln.ContainerUpgrade!
+Kiln.ContainerUpgrade.ContainerUpgrade() -> void
+Kiln.ContainerUpgrade.Equals(Kiln.ContainerUpgrade? other) -> bool
+Kiln.ContainerUpgrade.Needs.get -> System.Collections.Generic.IDictionary<Kiln.ItemRef, int>!
+Kiln.ContainerUpgrade.Needs.init -> void
+Kiln.ContainerUpgrade.To.get -> Kiln.ItemRef?
+Kiln.ContainerUpgrade.To.init -> void
+Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.AlreadyStock = 3 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.Busy = 6 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.NoBase = 2 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.NotOffered = 1 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.Unavailable = 4 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.Unknown = 0 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusal.UnsafePages = 5 -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradeRefusedEvent
+Kiln.ContainerUpgradeRefusedEvent.Container.get -> Kiln.EntityId
+Kiln.ContainerUpgradeRefusedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.ContainerUpgradeRefusedEvent.Player.get -> Kiln.EntityId
+Kiln.ContainerUpgradeRefusedEvent.Reason.get -> Kiln.ContainerUpgradeRefusal
+Kiln.ContainerUpgradedEvent
+Kiln.ContainerUpgradedEvent.Before.get -> Kiln.EntityId
+Kiln.ContainerUpgradedEvent.Container.get -> Kiln.EntityId
+Kiln.ContainerUpgradedEvent.CraftingStock.get -> bool
+Kiln.ContainerUpgradedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.ContainerUpgradedEvent.Player.get -> Kiln.EntityId
+Kiln.Containers
 Kiln.CosmeticBlock
 Kiln.CosmeticBlock.<Clone>$() -> Kiln.CosmeticBlock!
 Kiln.CosmeticBlock.CosmeticBlock() -> void
@@ -1491,6 +1825,8 @@ Kiln.CosmeticBlock.Description.init -> void
 Kiln.CosmeticBlock.Dyes.get -> bool
 Kiln.CosmeticBlock.Dyes.init -> void
 Kiln.CosmeticBlock.Equals(Kiln.CosmeticBlock? other) -> bool
+Kiln.CosmeticBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.CosmeticBlock.ItemClass.init -> void
 Kiln.CosmeticBlock.Look.get -> Kiln.PartRef<Kiln.WornLook!>!
 Kiln.CosmeticBlock.Look.init -> void
 Kiln.CosmeticBlock.Loot.get -> Kiln.LootBlock?
@@ -1507,7 +1843,9 @@ Kiln.CosmeticBlock.Was.get -> string?
 Kiln.CosmeticBlock.Was.init -> void
 Kiln.CosmeticSlot
 Kiln.CosmeticSlot.Arms = 2 -> Kiln.CosmeticSlot
+Kiln.CosmeticSlot.Cloak = 6 -> Kiln.CosmeticSlot
 Kiln.CosmeticSlot.Feet = 4 -> Kiln.CosmeticSlot
+Kiln.CosmeticSlot.Glider = 5 -> Kiln.CosmeticSlot
 Kiln.CosmeticSlot.Head = 0 -> Kiln.CosmeticSlot
 Kiln.CosmeticSlot.LowerBody = 3 -> Kiln.CosmeticSlot
 Kiln.CosmeticSlot.UpperBody = 1 -> Kiln.CosmeticSlot
@@ -1740,6 +2078,54 @@ Kiln.DamageShares.Total.get -> float
 Kiln.DayPart
 Kiln.DayPart.Day = 0 -> Kiln.DayPart
 Kiln.DayPart.Night = 1 -> Kiln.DayPart
+Kiln.DecalBlock
+Kiln.DecalBlock.<Clone>$() -> Kiln.DecalBlock!
+Kiln.DecalBlock.Alpha.get -> float?
+Kiln.DecalBlock.Alpha.init -> void
+Kiln.DecalBlock.Color.get -> string?
+Kiln.DecalBlock.Color.init -> void
+Kiln.DecalBlock.Comment.init -> void
+Kiln.DecalBlock.DecalBlock() -> void
+Kiln.DecalBlock.Depth.get -> float?
+Kiln.DecalBlock.Depth.init -> void
+Kiln.DecalBlock.Equals(Kiln.DecalBlock? other) -> bool
+Kiln.DecalBlock.FadeIn.get -> float?
+Kiln.DecalBlock.FadeIn.init -> void
+Kiln.DecalBlock.FadeOut.get -> float?
+Kiln.DecalBlock.FadeOut.init -> void
+Kiln.DecalBlock.FlattenGrass.get -> float?
+Kiln.DecalBlock.FlattenGrass.init -> void
+Kiln.DecalBlock.Length.get -> float?
+Kiln.DecalBlock.Length.init -> void
+Kiln.DecalBlock.Lifetime.get -> float?
+Kiln.DecalBlock.Lifetime.init -> void
+Kiln.DecalBlock.MaxSlope.get -> float?
+Kiln.DecalBlock.MaxSlope.init -> void
+Kiln.DecalBlock.Metallic.get -> float?
+Kiln.DecalBlock.Metallic.init -> void
+Kiln.DecalBlock.Normal.get -> Kiln.VfxTexture?
+Kiln.DecalBlock.Normal.init -> void
+Kiln.DecalBlock.Offset.get -> System.Numerics.Vector3?
+Kiln.DecalBlock.Offset.init -> void
+Kiln.DecalBlock.Rotation.get -> Kiln.VfxRange?
+Kiln.DecalBlock.Rotation.init -> void
+Kiln.DecalBlock.Roughness.get -> float?
+Kiln.DecalBlock.Roughness.init -> void
+Kiln.DecalBlock.Size.get -> float?
+Kiln.DecalBlock.Size.init -> void
+Kiln.DecalBlock.Surfaces.get -> Kiln.DecalSurfaces?
+Kiln.DecalBlock.Surfaces.init -> void
+Kiln.DecalBlock.Texture.get -> Kiln.VfxTexture?
+Kiln.DecalBlock.Texture.init -> void
+Kiln.DecalSurfaces
+Kiln.DecalSurfaces.All = Kiln.DecalSurfaces.Terrain | Kiln.DecalSurfaces.Buildings | Kiln.DecalSurfaces.Roofs | Kiln.DecalSurfaces.Props | Kiln.DecalSurfaces.Characters | Kiln.DecalSurfaces.BuildingDecorations | Kiln.DecalSurfaces.ScatterDecorations -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.BuildingDecorations = 32 -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.Buildings = 2 -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.Characters = 16 -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.Props = 8 -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.Roofs = 4 -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.ScatterDecorations = 64 -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.Terrain = 1 -> Kiln.DecalSurfaces
 Kiln.DeliverGoal
 Kiln.DeliverGoal.<Clone>$() -> Kiln.DeliverGoal!
 Kiln.DeliverGoal.Count.get -> int
@@ -1961,6 +2347,12 @@ Kiln.EmissiveBlock.Map.get -> string?
 Kiln.EmissiveBlock.Map.init -> void
 Kiln.EmissiveBlock.Strength.get -> float?
 Kiln.EmissiveBlock.Strength.init -> void
+Kiln.EntitySpeechCapabilities
+Kiln.EntitySpeechCapabilities.CreatureBubble = 4 -> Kiln.EntitySpeechCapabilities
+Kiln.EntitySpeechCapabilities.CreatureTalkMenu = 8 -> Kiln.EntitySpeechCapabilities
+Kiln.EntitySpeechCapabilities.NativeNpcBubble = 1 -> Kiln.EntitySpeechCapabilities
+Kiln.EntitySpeechCapabilities.NativeNpcMenu = 2 -> Kiln.EntitySpeechCapabilities
+Kiln.EntitySpeechCapabilities.None = 0 -> Kiln.EntitySpeechCapabilities
 Kiln.EquipBonus
 Kiln.EquipBonus.<Clone>$() -> Kiln.EquipBonus!
 Kiln.EquipBonus.Attribute.get -> System.Guid
@@ -1987,6 +2379,7 @@ Kiln.EquipBonus.Signed.get -> bool
 Kiln.EquipBonus.Signed.init -> void
 Kiln.EquipBonus.Whole.get -> bool
 Kiln.EquipBonus.Whole.init -> void
+Kiln.EquipBonusRegistry
 Kiln.EternalCast
 Kiln.EternalCast.<Clone>$() -> Kiln.EternalCast!
 Kiln.EternalCast.ChargeSeconds.get -> Kiln.EternalValue?
@@ -2113,8 +2506,12 @@ Kiln.FeetBlock.LeadSecondsByFoot.get -> System.Collections.Generic.IReadOnlyDict
 Kiln.FeetBlock.LeadSecondsByFoot.init -> void
 Kiln.FeetBlock.Legs.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<string!>!>!
 Kiln.FeetBlock.Legs.init -> void
+Kiln.FeetBlock.Mode.get -> string?
+Kiln.FeetBlock.Mode.init -> void
 Kiln.FeetBlock.Off.get -> System.Collections.Generic.IReadOnlyList<string!>?
 Kiln.FeetBlock.Off.init -> void
+Kiln.FeetBlock.Plans.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.LegPlanBlock!>?
+Kiln.FeetBlock.Plans.init -> void
 Kiln.FeetBlock.Settings.get -> System.Text.Json.Nodes.JsonObject?
 Kiln.FeetBlock.Settings.init -> void
 Kiln.FeetBlock.Strength.get -> string?
@@ -2280,6 +2677,19 @@ Kiln.FleeBlock.Min.get -> double?
 Kiln.FleeBlock.Min.init -> void
 Kiln.FleeBlock.Seconds.get -> double?
 Kiln.FleeBlock.Seconds.init -> void
+Kiln.FlightBlock
+Kiln.FlightBlock.<Clone>$() -> Kiln.FlightBlock!
+Kiln.FlightBlock.Acceleration.get -> double?
+Kiln.FlightBlock.Acceleration.init -> void
+Kiln.FlightBlock.Equals(Kiln.FlightBlock? other) -> bool
+Kiln.FlightBlock.FallsWhenHit.get -> bool?
+Kiln.FlightBlock.FallsWhenHit.init -> void
+Kiln.FlightBlock.FlightBlock() -> void
+Kiln.FlightBlock.StartsFlying.get -> bool?
+Kiln.FlightBlock.StartsFlying.init -> void
+Kiln.FlightLooks
+Kiln.FlightLooks.Game = 0 -> Kiln.FlightLooks
+Kiln.FlightLooks.Mod = 1 -> Kiln.FlightLooks
 Kiln.FlightRolesBlock
 Kiln.FlightRolesBlock.<Clone>$() -> Kiln.FlightRolesBlock!
 Kiln.FlightRolesBlock.Equals(Kiln.FlightRolesBlock? other) -> bool
@@ -2290,6 +2700,8 @@ Kiln.FlightRolesBlock.Grounded.get -> string?
 Kiln.FlightRolesBlock.Grounded.init -> void
 Kiln.FlightRolesBlock.Hover.get -> string?
 Kiln.FlightRolesBlock.Hover.init -> void
+Kiln.FlightRolesBlock.Looks.get -> Kiln.FlightLooks
+Kiln.FlightRolesBlock.Looks.init -> void
 Kiln.FlightRolesBlock.Takeoff.get -> string?
 Kiln.FlightRolesBlock.Takeoff.init -> void
 Kiln.FlightRolesBlock.Touchdown.get -> string?
@@ -2327,10 +2739,89 @@ Kiln.FoeSightFactor.MineSeconds.get -> double?
 Kiln.FoeSightFactor.MineSeconds.init -> void
 Kiln.FoeSightFactor.Seconds.get -> double?
 Kiln.FoeSightFactor.Seconds.init -> void
+Kiln.FootLanding
+Kiln.FootLanding.BlendWeight.get -> float
+Kiln.FootLanding.FootLanding() -> void
+Kiln.FootLanding.Height.get -> double?
+Kiln.FootLanding.Normal.get -> System.Numerics.Vector3?
+Kiln.FootLanding.Point.get -> Kiln.WorldPosition?
+Kiln.FootLanding.Settings.get -> Kiln.LegPlanBlock?
+Kiln.FootLanding.State.get -> Kiln.FootPlanState
+Kiln.FootLanding.SwingPhase.get -> float
+Kiln.FootPlanState
+Kiln.FootPlanState.Fallback = 0 -> Kiln.FootPlanState
+Kiln.FootPlanState.Stance = 1 -> Kiln.FootPlanState
+Kiln.FootPlanState.Swing = 2 -> Kiln.FootPlanState
+Kiln.FurnitureStorage
+Kiln.FurnitureStorage.<Clone>$() -> Kiln.FurnitureStorage!
+Kiln.FurnitureStorage.Accepts.get -> Kiln.ItemSelector?
+Kiln.FurnitureStorage.Accepts.init -> void
+Kiln.FurnitureStorage.AreaDeposit.get -> bool
+Kiln.FurnitureStorage.AreaDeposit.init -> void
+Kiln.FurnitureStorage.CraftingStock.get -> bool
+Kiln.FurnitureStorage.CraftingStock.init -> void
+Kiln.FurnitureStorage.Equals(Kiln.FurnitureStorage? other) -> bool
+Kiln.FurnitureStorage.FurnitureStorage() -> void
+Kiln.FurnitureStorage.Looks.get -> System.Collections.Generic.IReadOnlyList<Kiln.ContainerLook!>?
+Kiln.FurnitureStorage.Looks.init -> void
+Kiln.FurnitureStorage.Slots.get -> int
+Kiln.FurnitureStorage.Slots.init -> void
+Kiln.FurnitureStorage.WindowTitle.get -> string?
+Kiln.FurnitureStorage.WindowTitle.init -> void
 Kiln.GameDelivery
 Kiln.GameDelivery.<Clone>$() -> Kiln.GameDelivery!
 Kiln.GameDelivery.Equals(Kiln.GameDelivery? other) -> bool
 Kiln.GameDelivery.GameDelivery() -> void
+Kiln.GameFurniture
+Kiln.GameFurnitureBlock
+Kiln.GameFurnitureBlock.<Clone>$() -> Kiln.GameFurnitureBlock!
+Kiln.GameFurnitureBlock.Equals(Kiln.GameFurnitureBlock? other) -> bool
+Kiln.GameFurnitureBlock.GameFurnitureBlock() -> void
+Kiln.GameFurnitureBlock.Holds.get -> Kiln.FurnitureStorage?
+Kiln.GameFurnitureBlock.Holds.init -> void
+Kiln.GameFurnitureBlock.OnInteract.get -> Kiln.PartRef<Kiln.InteractBlock!>?
+Kiln.GameFurnitureBlock.OnInteract.init -> void
+Kiln.GameFurnitureBlock.Pieces.get -> System.Collections.Generic.IReadOnlyList<Kiln.ItemRef>!
+Kiln.GameFurnitureBlock.Pieces.init -> void
+Kiln.GameFurnitureBlock.Sits.get -> Kiln.SpotBlock?
+Kiln.GameFurnitureBlock.Sits.init -> void
+Kiln.GameFurnitureInfo
+Kiln.GameFurnitureInfo.<Clone>$() -> Kiln.GameFurnitureInfo!
+Kiln.GameFurnitureInfo.Block.get -> string!
+Kiln.GameFurnitureInfo.Block.init -> void
+Kiln.GameFurnitureInfo.Deconstruct(out Kiln.EntityId Entity, out string! Block, out Kiln.ItemId Item, out Kiln.GameFurnitureBlock! Settings, out Kiln.InteractBlock? Interaction, out Kiln.GameFurnitureStatus Status, out string? Reason) -> void
+Kiln.GameFurnitureInfo.DisplayName.get -> string!
+Kiln.GameFurnitureInfo.Entity.get -> Kiln.EntityId
+Kiln.GameFurnitureInfo.Entity.init -> void
+Kiln.GameFurnitureInfo.Equals(Kiln.GameFurnitureInfo? other) -> bool
+Kiln.GameFurnitureInfo.GameFurnitureInfo(Kiln.EntityId Entity, string! Block, Kiln.ItemId Item, Kiln.GameFurnitureBlock! Settings, Kiln.InteractBlock? Interaction, Kiln.GameFurnitureStatus Status, string? Reason) -> void
+Kiln.GameFurnitureInfo.Interaction.get -> Kiln.InteractBlock?
+Kiln.GameFurnitureInfo.Interaction.init -> void
+Kiln.GameFurnitureInfo.Item.get -> Kiln.ItemId
+Kiln.GameFurnitureInfo.Item.init -> void
+Kiln.GameFurnitureInfo.Reason.get -> string?
+Kiln.GameFurnitureInfo.Reason.init -> void
+Kiln.GameFurnitureInfo.Settings.get -> Kiln.GameFurnitureBlock!
+Kiln.GameFurnitureInfo.Settings.init -> void
+Kiln.GameFurnitureInfo.Status.get -> Kiln.GameFurnitureStatus
+Kiln.GameFurnitureInfo.Status.init -> void
+Kiln.GameFurnitureStatus
+Kiln.GameFurnitureStatus.Ready = 1 -> Kiln.GameFurnitureStatus
+Kiln.GameFurnitureStatus.Refused = 2 -> Kiln.GameFurnitureStatus
+Kiln.GameFurnitureStatus.Waiting = 0 -> Kiln.GameFurnitureStatus
+Kiln.GameFurnitureUse
+Kiln.GameFurnitureUse.Block.get -> string!
+Kiln.GameFurnitureUse.Block.init -> void
+Kiln.GameFurnitureUse.Deconstruct(out Kiln.EntityId Player, out Kiln.EntityId Entity, out string! Block, out Kiln.ItemId Item) -> void
+Kiln.GameFurnitureUse.Entity.get -> Kiln.EntityId
+Kiln.GameFurnitureUse.Entity.init -> void
+Kiln.GameFurnitureUse.Equals(Kiln.GameFurnitureUse other) -> bool
+Kiln.GameFurnitureUse.GameFurnitureUse() -> void
+Kiln.GameFurnitureUse.GameFurnitureUse(Kiln.EntityId Player, Kiln.EntityId Entity, string! Block, Kiln.ItemId Item) -> void
+Kiln.GameFurnitureUse.Item.get -> Kiln.ItemId
+Kiln.GameFurnitureUse.Item.init -> void
+Kiln.GameFurnitureUse.Player.get -> Kiln.EntityId
+Kiln.GameFurnitureUse.Player.init -> void
 Kiln.GameShape
 Kiln.GameShape.<Clone>$() -> Kiln.GameShape!
 Kiln.GameShape.Cells.get -> int
@@ -2357,6 +2848,18 @@ Kiln.GameShape.SizeZ.init -> void
 Kiln.GameShape.Terrain.get -> bool
 Kiln.GameShape.Terrain.init -> void
 Kiln.GameShape.WhyNotScale(int scale) -> string?
+Kiln.GameTreeBlock
+Kiln.GameTreeBlock.<Clone>$() -> Kiln.GameTreeBlock!
+Kiln.GameTreeBlock.Comment.get -> string?
+Kiln.GameTreeBlock.Comment.init -> void
+Kiln.GameTreeBlock.Edits.get -> System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject!>?
+Kiln.GameTreeBlock.Edits.init -> void
+Kiln.GameTreeBlock.Equals(Kiln.GameTreeBlock? other) -> bool
+Kiln.GameTreeBlock.GameTreeBlock() -> void
+Kiln.GameTreeBlock.Labels.get -> System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject!>?
+Kiln.GameTreeBlock.Labels.init -> void
+Kiln.GameTreeBlock.Nodes.get -> System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject!>?
+Kiln.GameTreeBlock.Nodes.init -> void
 Kiln.GameTreePlace
 Kiln.GameTreePlace.<Clone>$() -> Kiln.GameTreePlace!
 Kiln.GameTreePlace.Class.get -> string!
@@ -2379,6 +2882,16 @@ Kiln.GiveBlock.Equals(Kiln.GiveBlock? other) -> bool
 Kiln.GiveBlock.GiveBlock() -> void
 Kiln.GiveBlock.Item.get -> string!
 Kiln.GiveBlock.Item.init -> void
+Kiln.GoToTask
+Kiln.GoToTask.DisplayName.get -> string!
+Kiln.GoToTask.Equals(Kiln.GoToTask? other) -> bool
+Kiln.GoToTask.GoToTask() -> void
+Kiln.GoToTask.Height.get -> double
+Kiln.GoToTask.Height.init -> void
+Kiln.GoToTask.Place.get -> string!
+Kiln.GoToTask.Place.init -> void
+Kiln.GoToTask.Radius.get -> double
+Kiln.GoToTask.Radius.init -> void
 Kiln.Goal
 Kiln.Gradient
 Kiln.Gradient.<Clone>$() -> Kiln.Gradient!
@@ -2396,8 +2909,67 @@ Kiln.GreetingBlock.Text.get -> Kiln.UiText!
 Kiln.GreetingBlock.Text.init -> void
 Kiln.GreetingBlock.Voice.get -> string?
 Kiln.GreetingBlock.Voice.init -> void
+Kiln.GuideBlock
+Kiln.GuideBlock.<Clone>$() -> Kiln.GuideBlock!
+Kiln.GuideBlock.Category.get -> Kiln.GuideCategoryBlock?
+Kiln.GuideBlock.Category.init -> void
+Kiln.GuideBlock.Equals(Kiln.GuideBlock? other) -> bool
+Kiln.GuideBlock.GuideBlock() -> void
+Kiln.GuideBlock.Kind.get -> Kiln.GuideKind
+Kiln.GuideBlock.Kind.init -> void
+Kiln.GuideBlock.Knowledge.get -> string?
+Kiln.GuideBlock.Knowledge.init -> void
+Kiln.GuideBlock.Pages.get -> System.Collections.Generic.IReadOnlyList<Kiln.GuidePageBlock!>!
+Kiln.GuideBlock.Pages.init -> void
+Kiln.GuideBlock.Priority.get -> int
+Kiln.GuideBlock.Priority.init -> void
+Kiln.GuideBlock.Scope.get -> Kiln.GuideScope
+Kiln.GuideBlock.Scope.init -> void
+Kiln.GuideBlock.Title.get -> Kiln.UiText!
+Kiln.GuideBlock.Title.init -> void
+Kiln.GuideBlock.Unlock.get -> Kiln.GuideUnlock
+Kiln.GuideBlock.Unlock.init -> void
+Kiln.GuideCategoryBlock
+Kiln.GuideCategoryBlock.<Clone>$() -> Kiln.GuideCategoryBlock!
+Kiln.GuideCategoryBlock.Art.get -> string?
+Kiln.GuideCategoryBlock.Art.init -> void
+Kiln.GuideCategoryBlock.Equals(Kiln.GuideCategoryBlock? other) -> bool
+Kiln.GuideCategoryBlock.GuideCategoryBlock() -> void
+Kiln.GuideCategoryBlock.Id.get -> string!
+Kiln.GuideCategoryBlock.Id.init -> void
+Kiln.GuideCategoryBlock.Pivot.get -> float[]?
+Kiln.GuideCategoryBlock.Pivot.init -> void
+Kiln.GuideCategoryBlock.Scale.get -> float?
+Kiln.GuideCategoryBlock.Scale.init -> void
+Kiln.GuideCategoryBlock.Title.get -> Kiln.UiText?
+Kiln.GuideCategoryBlock.Title.init -> void
+Kiln.GuideHandle
+Kiln.GuideHandle.Definition.get -> Kiln.GuideDefinition!
+Kiln.GuideHandle.DisplayName.get -> string!
+Kiln.GuideHandle.EntryId.get -> uint
+Kiln.GuideHandle.FullId.get -> string!
+Kiln.GuidePageBlock
+Kiln.GuidePageBlock.<Clone>$() -> Kiln.GuidePageBlock!
+Kiln.GuidePageBlock.Equals(Kiln.GuidePageBlock? other) -> bool
+Kiln.GuidePageBlock.GuidePageBlock() -> void
+Kiln.GuidePageBlock.Id.get -> string!
+Kiln.GuidePageBlock.Id.init -> void
+Kiln.GuidePageBlock.ItemIcon.get -> Kiln.ItemRef?
+Kiln.GuidePageBlock.ItemIcon.init -> void
+Kiln.GuidePageBlock.Knowledge.get -> string?
+Kiln.GuidePageBlock.Knowledge.init -> void
+Kiln.GuidePageBlock.Text.get -> Kiln.UiText!
+Kiln.GuidePageBlock.Text.init -> void
+Kiln.GuidePageBlock.Title.get -> Kiln.UiText?
+Kiln.GuidePageBlock.Title.init -> void
+Kiln.GuidePageBlock.Unlock.get -> Kiln.GuidePageUnlock
+Kiln.GuidePageBlock.Unlock.init -> void
+Kiln.GuidePageBlock.Voice.get -> string?
+Kiln.GuidePageBlock.Voice.init -> void
 Kiln.HairBlock
 Kiln.HairBlock.<Clone>$() -> Kiln.HairBlock!
+Kiln.HairBlock.Colors.get -> System.Collections.Generic.IReadOnlyList<Kiln.LookRef>!
+Kiln.HairBlock.Colors.init -> void
 Kiln.HairBlock.Description.get -> string?
 Kiln.HairBlock.Description.init -> void
 Kiln.HairBlock.Equals(Kiln.HairBlock? other) -> bool
@@ -2406,8 +2978,12 @@ Kiln.HairBlock.Look.get -> Kiln.PartRef<Kiln.WornLook!>!
 Kiln.HairBlock.Look.init -> void
 Kiln.HairBlock.Name.get -> string!
 Kiln.HairBlock.Name.init -> void
+Kiln.HairBlock.Preview.get -> string?
+Kiln.HairBlock.Preview.init -> void
 Kiln.HairBlock.Tweak.get -> Kiln.FieldValues!
 Kiln.HairBlock.Tweak.init -> void
+Kiln.HairBlock.Unlock.get -> Kiln.LookUnlock?
+Kiln.HairBlock.Unlock.init -> void
 Kiln.HairBlock.Was.get -> string?
 Kiln.HairBlock.Was.init -> void
 Kiln.Hardness
@@ -2460,6 +3036,8 @@ Kiln.HitsDealtBlock.Equals(Kiln.HitsDealtBlock? other) -> bool
 Kiln.HitsDealtBlock.Hits.get -> int?
 Kiln.HitsDealtBlock.Hits.init -> void
 Kiln.HitsDealtBlock.HitsDealtBlock() -> void
+Kiln.HitsDealtBlock.Targets.get -> Kiln.TriggerTargets
+Kiln.HitsDealtBlock.Targets.init -> void
 Kiln.HitsRef
 Kiln.HitsRef.Add(Kiln.EffectRef! effect) -> void
 Kiln.HitsRef.Count.get -> int
@@ -2580,6 +3158,8 @@ Kiln.InteractBlock.Upgrade.get -> Kiln.UpgradeAction?
 Kiln.InteractBlock.Upgrade.init -> void
 Kiln.InteractBlock.Verb.get -> Kiln.InteractVerb?
 Kiln.InteractBlock.Verb.init -> void
+Kiln.InteractBlock.Write.get -> string?
+Kiln.InteractBlock.Write.init -> void
 Kiln.InteractPlay
 Kiln.InteractPlay.<Clone>$() -> Kiln.InteractPlay!
 Kiln.InteractPlay.Deconstruct(out string! Key, out System.Guid Sequence) -> void
@@ -2686,6 +3266,18 @@ Kiln.ItemSource.Craft = 1 -> Kiln.ItemSource
 Kiln.ItemSource.Give = 4 -> Kiln.ItemSource
 Kiln.ItemSource.Loot = 2 -> Kiln.ItemSource
 Kiln.ItemSource.None = 0 -> Kiln.ItemSource
+Kiln.JobTask
+Kiln.JobTask.DisplayName.get -> string!
+Kiln.JobTask.Equals(Kiln.JobTask? other) -> bool
+Kiln.JobTask.Height.get -> double
+Kiln.JobTask.Height.init -> void
+Kiln.JobTask.JobTask() -> void
+Kiln.JobTask.Minutes.get -> int
+Kiln.JobTask.Minutes.init -> void
+Kiln.JobTask.Radius.get -> double
+Kiln.JobTask.Radius.init -> void
+Kiln.JobTask.Station.get -> string!
+Kiln.JobTask.Station.init -> void
 Kiln.KeyBindingBlock
 Kiln.KeyBindingBlock.<Clone>$() -> Kiln.KeyBindingBlock!
 Kiln.KeyBindingBlock.AdditionalKeys.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
@@ -2693,6 +3285,10 @@ Kiln.KeyBindingBlock.AdditionalKeys.init -> void
 Kiln.KeyBindingBlock.Category.get -> string?
 Kiln.KeyBindingBlock.Category.init -> void
 Kiln.KeyBindingBlock.Comment.init -> void
+Kiln.KeyBindingBlock.Context.get -> Kiln.UiKeyContext?
+Kiln.KeyBindingBlock.Context.init -> void
+Kiln.KeyBindingBlock.ContextLabel.get -> Kiln.UiText?
+Kiln.KeyBindingBlock.ContextLabel.init -> void
 Kiln.KeyBindingBlock.Description.get -> Kiln.UiText?
 Kiln.KeyBindingBlock.Description.init -> void
 Kiln.KeyBindingBlock.Does.get -> Kiln.UiAction!
@@ -2791,6 +3387,106 @@ Kiln.LeechBlock.Mana.get -> float
 Kiln.LeechBlock.Mana.init -> void
 Kiln.LeechBlock.Stamina.get -> float
 Kiln.LeechBlock.Stamina.init -> void
+Kiln.LegHingeBlock
+Kiln.LegHingeBlock.<Clone>$() -> Kiln.LegHingeBlock!
+Kiln.LegHingeBlock.Axis.get -> System.Numerics.Vector3?
+Kiln.LegHingeBlock.Axis.init -> void
+Kiln.LegHingeBlock.Equals(Kiln.LegHingeBlock? other) -> bool
+Kiln.LegHingeBlock.FoldWeight.get -> double?
+Kiln.LegHingeBlock.FoldWeight.init -> void
+Kiln.LegHingeBlock.LegHingeBlock() -> void
+Kiln.LegHingeBlock.MaxDegrees.get -> double?
+Kiln.LegHingeBlock.MaxDegrees.init -> void
+Kiln.LegHingeBlock.MinDegrees.get -> double?
+Kiln.LegHingeBlock.MinDegrees.init -> void
+Kiln.LegPlanBlock
+Kiln.LegPlanBlock.<Clone>$() -> Kiln.LegPlanBlock!
+Kiln.LegPlanBlock.AnkleIndex.get -> int?
+Kiln.LegPlanBlock.AnkleIndex.init -> void
+Kiln.LegPlanBlock.BlendInSeconds.get -> double
+Kiln.LegPlanBlock.BlendInSeconds.init -> void
+Kiln.LegPlanBlock.BlendOutSeconds.get -> double
+Kiln.LegPlanBlock.BlendOutSeconds.init -> void
+Kiln.LegPlanBlock.ClipFoldSpeedShare.get -> double?
+Kiln.LegPlanBlock.ClipFoldSpeedShare.init -> void
+Kiln.LegPlanBlock.CrestLiftTaper.get -> double?
+Kiln.LegPlanBlock.CrestLiftTaper.init -> void
+Kiln.LegPlanBlock.Equals(Kiln.LegPlanBlock? other) -> bool
+Kiln.LegPlanBlock.FootAlignPhase.get -> double?
+Kiln.LegPlanBlock.FootAlignPhase.init -> void
+Kiln.LegPlanBlock.FootSlopeWeight.get -> double?
+Kiln.LegPlanBlock.FootSlopeWeight.init -> void
+Kiln.LegPlanBlock.FootSmoothingPerSecond.get -> double?
+Kiln.LegPlanBlock.FootSmoothingPerSecond.init -> void
+Kiln.LegPlanBlock.Hinges.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.LegHingeBlock!>?
+Kiln.LegPlanBlock.Hinges.init -> void
+Kiln.LegPlanBlock.LandThresholdMetres.get -> double?
+Kiln.LegPlanBlock.LandThresholdMetres.init -> void
+Kiln.LegPlanBlock.LegPlanBlock() -> void
+Kiln.LegPlanBlock.LevelDeadZoneMetres.get -> double?
+Kiln.LegPlanBlock.LevelDeadZoneMetres.init -> void
+Kiln.LegPlanBlock.LiftThresholdMetres.get -> double?
+Kiln.LegPlanBlock.LiftThresholdMetres.init -> void
+Kiln.LegPlanBlock.LockPhase.get -> double?
+Kiln.LegPlanBlock.LockPhase.init -> void
+Kiln.LegPlanBlock.MaxAimDegreesPerSecond.get -> double
+Kiln.LegPlanBlock.MaxAimDegreesPerSecond.init -> void
+Kiln.LegPlanBlock.MaxFoldDegreesPerSecond.get -> double?
+Kiln.LegPlanBlock.MaxFoldDegreesPerSecond.init -> void
+Kiln.LegPlanBlock.MaxFoldDeltaDegrees.get -> double?
+Kiln.LegPlanBlock.MaxFoldDeltaDegrees.init -> void
+Kiln.LegPlanBlock.MaxFootDegreesPerSecond.get -> double?
+Kiln.LegPlanBlock.MaxFootDegreesPerSecond.init -> void
+Kiln.LegPlanBlock.MaxFootPitchDegrees.get -> double
+Kiln.LegPlanBlock.MaxFootPitchDegrees.init -> void
+Kiln.LegPlanBlock.MaxFootRollDegrees.get -> double
+Kiln.LegPlanBlock.MaxFootRollDegrees.init -> void
+Kiln.LegPlanBlock.MaxGroundDeltaMetres.get -> double?
+Kiln.LegPlanBlock.MaxGroundDeltaMetres.init -> void
+Kiln.LegPlanBlock.MaxHipSwingDegrees.get -> double
+Kiln.LegPlanBlock.MaxHipSwingDegrees.init -> void
+Kiln.LegPlanBlock.MaxLiftMetres.get -> double?
+Kiln.LegPlanBlock.MaxLiftMetres.init -> void
+Kiln.LegPlanBlock.MaxPlantPullMetres.get -> double?
+Kiln.LegPlanBlock.MaxPlantPullMetres.init -> void
+Kiln.LegPlanBlock.MaxReachMetres.get -> double?
+Kiln.LegPlanBlock.MaxReachMetres.init -> void
+Kiln.LegPlanBlock.MaxStepDownMetres.get -> double?
+Kiln.LegPlanBlock.MaxStepDownMetres.init -> void
+Kiln.LegPlanBlock.MaxStepUpMetres.get -> double?
+Kiln.LegPlanBlock.MaxStepUpMetres.init -> void
+Kiln.LegPlanBlock.MinFoldDegreesPerSecond.get -> double?
+Kiln.LegPlanBlock.MinFoldDegreesPerSecond.init -> void
+Kiln.LegPlanBlock.MinReachMetres.get -> double?
+Kiln.LegPlanBlock.MinReachMetres.init -> void
+Kiln.LegPlanBlock.PairGroup.get -> int?
+Kiln.LegPlanBlock.PairGroup.init -> void
+Kiln.LegPlanBlock.PlanAheadSeconds.get -> double
+Kiln.LegPlanBlock.PlanAheadSeconds.init -> void
+Kiln.LegPlanBlock.PlantLock.get -> double?
+Kiln.LegPlanBlock.PlantLock.init -> void
+Kiln.LegPlanBlock.RayMaxDownMetres.get -> double?
+Kiln.LegPlanBlock.RayMaxDownMetres.init -> void
+Kiln.LegPlanBlock.RayStartAboveMetres.get -> double?
+Kiln.LegPlanBlock.RayStartAboveMetres.init -> void
+Kiln.LegPlanBlock.RestFootHeightMetres.get -> double?
+Kiln.LegPlanBlock.RestFootHeightMetres.init -> void
+Kiln.LegPlanBlock.Side.get -> int?
+Kiln.LegPlanBlock.Side.init -> void
+Kiln.LegPlanBlock.Sprawling.get -> bool
+Kiln.LegPlanBlock.Sprawling.init -> void
+Kiln.LegPlanBlock.StanceDistalFoldScale.get -> double
+Kiln.LegPlanBlock.StanceDistalFoldScale.init -> void
+Kiln.LegPlanBlock.StanceGroundRatePerSecond.get -> double?
+Kiln.LegPlanBlock.StanceGroundRatePerSecond.init -> void
+Kiln.LegPlanBlock.StanceReleasePhase.get -> double?
+Kiln.LegPlanBlock.StanceReleasePhase.init -> void
+Kiln.LegPlanBlock.SwingArcSmooth.get -> double?
+Kiln.LegPlanBlock.SwingArcSmooth.init -> void
+Kiln.LegPlanBlock.SwingHeightMetres.get -> double
+Kiln.LegPlanBlock.SwingHeightMetres.init -> void
+Kiln.LegPlanBlock.TargetSmoothingPerSecond.get -> double?
+Kiln.LegPlanBlock.TargetSmoothingPerSecond.init -> void
 Kiln.LidBlock
 Kiln.LidBlock.<Clone>$() -> Kiln.LidBlock!
 Kiln.LidBlock.Equals(Kiln.LidBlock? other) -> bool
@@ -2835,6 +3531,13 @@ Kiln.LiveHitShape.Joint.get -> string?
 Kiln.LiveHitShape.JointIndex.get -> int
 Kiln.LiveHitShape.Name.get -> string?
 Kiln.LiveHitShape.PartEntity.get -> Kiln.EntityId
+Kiln.LookRef
+Kiln.LookRef.Deconstruct(out string! Value) -> void
+Kiln.LookRef.Equals(Kiln.LookRef other) -> bool
+Kiln.LookRef.LookRef() -> void
+Kiln.LookRef.LookRef(string! Value) -> void
+Kiln.LookRef.Value.get -> string!
+Kiln.LookRef.Value.init -> void
 Kiln.LootBlock
 Kiln.LootBlock.<Clone>$() -> Kiln.LootBlock!
 Kiln.LootBlock.Equals(Kiln.LootBlock? other) -> bool
@@ -3013,6 +3716,18 @@ Kiln.MarkerBlock.Waypoint.init -> void
 Kiln.MaterialAlphaTest
 Kiln.MaterialAlphaTest.Equals(Kiln.MaterialAlphaTest other) -> bool
 Kiln.MaterialAlphaTest.MaterialAlphaTest() -> void
+Kiln.MaterialBlendBlock
+Kiln.MaterialBlendBlock.<Clone>$() -> Kiln.MaterialBlendBlock!
+Kiln.MaterialBlendBlock.Equals(Kiln.MaterialBlendBlock? other) -> bool
+Kiln.MaterialBlendBlock.HeightRange.get -> float?
+Kiln.MaterialBlendBlock.HeightRange.init -> void
+Kiln.MaterialBlendBlock.Map.get -> string?
+Kiln.MaterialBlendBlock.Map.init -> void
+Kiln.MaterialBlendBlock.MaterialBlendBlock() -> void
+Kiln.MaterialBlendBlock.UvScale.get -> Kiln.MaterialUvScale?
+Kiln.MaterialBlendBlock.UvScale.init -> void
+Kiln.MaterialBlendBlock.VertexChannel.get -> Kiln.VertexChannel?
+Kiln.MaterialBlendBlock.VertexChannel.init -> void
 Kiln.MaterialBlock
 Kiln.MaterialBlock.<Clone>$() -> Kiln.MaterialBlock!
 Kiln.MaterialBlock.Albedo.get -> string?
@@ -3024,6 +3739,8 @@ Kiln.MaterialBlock.Anisotropy.init -> void
 Kiln.MaterialBlock.Comment.init -> void
 Kiln.MaterialBlock.ContactShadows.get -> bool?
 Kiln.MaterialBlock.ContactShadows.init -> void
+Kiln.MaterialBlock.Detail.get -> Kiln.MaterialDetailBlock?
+Kiln.MaterialBlock.Detail.init -> void
 Kiln.MaterialBlock.Dissolve.get -> Kiln.DissolveBlock?
 Kiln.MaterialBlock.Dissolve.init -> void
 Kiln.MaterialBlock.DoubleSided.get -> bool?
@@ -3060,8 +3777,12 @@ Kiln.MaterialBlock.Replaces.get -> string?
 Kiln.MaterialBlock.Replaces.init -> void
 Kiln.MaterialBlock.Roughness.get -> float?
 Kiln.MaterialBlock.Roughness.init -> void
+Kiln.MaterialBlock.SecondLayer.get -> Kiln.MaterialLayerBlock?
+Kiln.MaterialBlock.SecondLayer.init -> void
 Kiln.MaterialBlock.Shader.get -> string?
 Kiln.MaterialBlock.Shader.init -> void
+Kiln.MaterialBlock.ShaderConstants.get -> System.Collections.Generic.IReadOnlyList<float>?
+Kiln.MaterialBlock.ShaderConstants.init -> void
 Kiln.MaterialBlock.Shadows.get -> bool?
 Kiln.MaterialBlock.Shadows.init -> void
 Kiln.MaterialBlock.Snow.get -> bool?
@@ -3086,6 +3807,18 @@ Kiln.MaterialBlock.Wetness.get -> bool?
 Kiln.MaterialBlock.Wetness.init -> void
 Kiln.MaterialBlockHandle
 Kiln.MaterialBlockHandle.Status.get -> Kiln.VfxBlockStatus
+Kiln.MaterialDetailBlock
+Kiln.MaterialDetailBlock.<Clone>$() -> Kiln.MaterialDetailBlock!
+Kiln.MaterialDetailBlock.Equals(Kiln.MaterialDetailBlock? other) -> bool
+Kiln.MaterialDetailBlock.MaterialDetailBlock() -> void
+Kiln.MaterialDetailBlock.Normal.get -> Kiln.NormalMap?
+Kiln.MaterialDetailBlock.Normal.init -> void
+Kiln.MaterialDetailBlock.Occlusion.get -> string?
+Kiln.MaterialDetailBlock.Occlusion.init -> void
+Kiln.MaterialDetailBlock.UvScale.get -> Kiln.MaterialUvScale?
+Kiln.MaterialDetailBlock.UvScale.init -> void
+Kiln.MaterialDetailBlock.VertexChannel.get -> Kiln.VertexChannel?
+Kiln.MaterialDetailBlock.VertexChannel.init -> void
 Kiln.MaterialKind
 Kiln.MaterialKind.Cloth = 4 -> Kiln.MaterialKind
 Kiln.MaterialKind.Cutout = 2 -> Kiln.MaterialKind
@@ -3094,6 +3827,42 @@ Kiln.MaterialKind.Emissive = 5 -> Kiln.MaterialKind
 Kiln.MaterialKind.Foliage = 3 -> Kiln.MaterialKind
 Kiln.MaterialKind.Metal = 1 -> Kiln.MaterialKind
 Kiln.MaterialKind.Opaque = 0 -> Kiln.MaterialKind
+Kiln.MaterialKind.Transparent = 7 -> Kiln.MaterialKind
+Kiln.MaterialLayerBlock
+Kiln.MaterialLayerBlock.<Clone>$() -> Kiln.MaterialLayerBlock!
+Kiln.MaterialLayerBlock.Albedo.get -> string?
+Kiln.MaterialLayerBlock.Albedo.init -> void
+Kiln.MaterialLayerBlock.Anisotropy.get -> Kiln.AnisotropyBlock?
+Kiln.MaterialLayerBlock.Anisotropy.init -> void
+Kiln.MaterialLayerBlock.Blend.get -> Kiln.MaterialBlendBlock?
+Kiln.MaterialLayerBlock.Blend.init -> void
+Kiln.MaterialLayerBlock.Comment.init -> void
+Kiln.MaterialLayerBlock.Emissive.get -> Kiln.EmissiveBlock?
+Kiln.MaterialLayerBlock.Emissive.init -> void
+Kiln.MaterialLayerBlock.Equals(Kiln.MaterialLayerBlock? other) -> bool
+Kiln.MaterialLayerBlock.Height.get -> string?
+Kiln.MaterialLayerBlock.Height.init -> void
+Kiln.MaterialLayerBlock.MaterialLayerBlock() -> void
+Kiln.MaterialLayerBlock.Metallic.get -> float?
+Kiln.MaterialLayerBlock.Metallic.init -> void
+Kiln.MaterialLayerBlock.MetallicRoughness.get -> string?
+Kiln.MaterialLayerBlock.MetallicRoughness.init -> void
+Kiln.MaterialLayerBlock.Normal.get -> Kiln.NormalMap?
+Kiln.MaterialLayerBlock.Normal.init -> void
+Kiln.MaterialLayerBlock.Occlusion.get -> string?
+Kiln.MaterialLayerBlock.Occlusion.init -> void
+Kiln.MaterialLayerBlock.Params.get -> string?
+Kiln.MaterialLayerBlock.Params.init -> void
+Kiln.MaterialLayerBlock.Reflectance.get -> Kiln.MaterialReflectance?
+Kiln.MaterialLayerBlock.Reflectance.init -> void
+Kiln.MaterialLayerBlock.Roughness.get -> float?
+Kiln.MaterialLayerBlock.Roughness.init -> void
+Kiln.MaterialLayerBlock.Tint.get -> string?
+Kiln.MaterialLayerBlock.Tint.init -> void
+Kiln.MaterialLayerBlock.TintMask.get -> string?
+Kiln.MaterialLayerBlock.TintMask.init -> void
+Kiln.MaterialLayerBlock.UvScale.get -> Kiln.MaterialUvScale?
+Kiln.MaterialLayerBlock.UvScale.init -> void
 Kiln.MaterialRef
 Kiln.MaterialRef.Deconstruct(out string! Name) -> void
 Kiln.MaterialRef.Equals(Kiln.MaterialRef other) -> bool
@@ -3145,6 +3914,8 @@ Kiln.MenuBlock.Like.init -> void
 Kiln.MenuBlock.MenuBlock() -> void
 Kiln.MenuBlock.Tabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.StationMenuTabBlock!>?
 Kiln.MenuBlock.Tabs.init -> void
+Kiln.MenuBlock.Workshop.get -> string?
+Kiln.MenuBlock.Workshop.init -> void
 Kiln.MenuDefinitionResult
 Kiln.MenuDefinitionResult.<Clone>$() -> Kiln.MenuDefinitionResult!
 Kiln.MenuDefinitionResult.Equals(Kiln.MenuDefinitionResult? other) -> bool
@@ -3159,6 +3930,8 @@ Kiln.MenuDefinitionResult.Registration.get -> Kiln.StationMenuRegistration?
 Kiln.MenuDefinitionResult.Registration.init -> void
 Kiln.ModelChainBlock
 Kiln.ModelChainBlock.<Clone>$() -> Kiln.ModelChainBlock!
+Kiln.ModelChainBlock.AngleLimit.get -> double?
+Kiln.ModelChainBlock.AngleLimit.init -> void
 Kiln.ModelChainBlock.AngleLimits.get -> System.Collections.Generic.IReadOnlyList<double>?
 Kiln.ModelChainBlock.AngleLimits.init -> void
 Kiln.ModelChainBlock.AngularInertia.get -> double?
@@ -3178,6 +3951,10 @@ Kiln.ModelChainBlock.Damping.init -> void
 Kiln.ModelChainBlock.Equals(Kiln.ModelChainBlock? other) -> bool
 Kiln.ModelChainBlock.Friction.get -> double?
 Kiln.ModelChainBlock.Friction.init -> void
+Kiln.ModelChainBlock.GravityScale.get -> double?
+Kiln.ModelChainBlock.GravityScale.init -> void
+Kiln.ModelChainBlock.Inertia.get -> double?
+Kiln.ModelChainBlock.Inertia.init -> void
 Kiln.ModelChainBlock.InertiaVertical.get -> double?
 Kiln.ModelChainBlock.InertiaVertical.init -> void
 Kiln.ModelChainBlock.ModelChainBlock() -> void
@@ -3185,6 +3962,8 @@ Kiln.ModelChainBlock.ParticleMassKg.get -> double
 Kiln.ModelChainBlock.ParticleMassKg.init -> void
 Kiln.ModelChainBlock.ParticleRadius.get -> double
 Kiln.ModelChainBlock.ParticleRadius.init -> void
+Kiln.ModelChainBlock.Reach.get -> System.Collections.Generic.IReadOnlyList<double>?
+Kiln.ModelChainBlock.Reach.init -> void
 Kiln.ModelChainBlock.RestCurvatureScale.get -> double?
 Kiln.ModelChainBlock.RestCurvatureScale.init -> void
 Kiln.ModelChainBlock.RootJoint.get -> string!
@@ -3416,6 +4195,7 @@ Kiln.NpcControl.PerceptionStats.get -> Kiln.NpcPerceptionStats!
 Kiln.NpcControl.Pet.get -> Kiln.PetSnapshot?
 Kiln.NpcControl.PetOwner.get -> Kiln.EntityId
 Kiln.NpcControl.Pose(Kiln.AnimState! state) -> void
+Kiln.NpcControl.PoseState.get -> Kiln.AnimState?
 Kiln.NpcControl.Position.get -> Kiln.WorldPosition?
 Kiln.NpcControl.Seen.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
 Kiln.NpcControl.Stop() -> void
@@ -3430,7 +4210,15 @@ Kiln.NpcEffectOn.Target = 0 -> Kiln.NpcEffectOn
 Kiln.NpcHandle
 Kiln.NpcHandle.AttachmentPoints.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>!
 Kiln.NpcHandle.DisplayName.get -> string!
+Kiln.NpcHandle.HasOwnWorkshop.get -> bool
+Kiln.NpcHandle.PreviewModel.get -> string?
+Kiln.NpcHandle.Profession.get -> Kiln.UiText?
+Kiln.NpcHandle.ProfessionDisplayName.get -> string!
+Kiln.NpcHandle.ProfessionDisplayNameIn(string? language) -> string!
 Kiln.NpcHandle.VisualBounds.get -> Kiln.BodyVisualBounds?
+Kiln.NpcHandle.WorkshopGuid.get -> System.Guid?
+Kiln.NpcHandle.WorkshopId.get -> uint
+Kiln.NpcHandle.WorkshopLabelTag.get -> uint
 Kiln.NpcLineContext
 Kiln.NpcLineContext.<Clone>$() -> Kiln.NpcLineContext!
 Kiln.NpcLineContext.Deconstruct(out Kiln.EntityId Npc, out Kiln.EntityId Player, out Kiln.NpcLineKind Kind, out int Opens, out int Last, out int Lines) -> void
@@ -3591,6 +4379,10 @@ Kiln.NpcTopic.NpcTopic(string! id, Kiln.UiText! label) -> void
 Kiln.NpcTopic.NpcTopic(string! id, string! label) -> void
 Kiln.NpcTopic.OnPick.get -> System.Action<Kiln.NpcTopicContext!>?
 Kiln.NpcTopic.OnPick.init -> void
+Kiln.NpcTopic.OpenScreen.get -> Kiln.EntityScreenKind?
+Kiln.NpcTopic.OpenScreen.init -> void
+Kiln.NpcTopic.OpenScreenTarget.get -> Kiln.EntityId
+Kiln.NpcTopic.OpenScreenTarget.init -> void
 Kiln.NpcTopic.Reply.get -> Kiln.UiText?
 Kiln.NpcTopic.Reply.init -> void
 Kiln.NpcTopicContext
@@ -3644,6 +4436,8 @@ Kiln.OnHitBlock.Effects.get -> System.Collections.Generic.IReadOnlyList<Kiln.Eff
 Kiln.OnHitBlock.Effects.init -> void
 Kiln.OnHitBlock.Equals(Kiln.OnHitBlock? other) -> bool
 Kiln.OnHitBlock.OnHitBlock() -> void
+Kiln.OnHitBlock.Targets.get -> Kiln.TriggerTargets
+Kiln.OnHitBlock.Targets.init -> void
 Kiln.OnHitBlock.Vfx.get -> Kiln.VfxRef?
 Kiln.OnHitBlock.Vfx.init -> void
 Kiln.OptionBlock
@@ -3668,6 +4462,10 @@ Kiln.OptionBlock.Text.get -> Kiln.UiText!
 Kiln.OptionBlock.Text.init -> void
 Kiln.OptionBlock.Voice.get -> string?
 Kiln.OptionBlock.Voice.init -> void
+Kiln.PartGradient
+Kiln.PartGradient.Beard = 2 -> Kiln.PartGradient
+Kiln.PartGradient.Hair = 1 -> Kiln.PartGradient
+Kiln.PartGradient.None = 0 -> Kiln.PartGradient
 Kiln.PartRef<T>
 Kiln.PartRef<T>.Inline.get -> T?
 Kiln.PartRef<T>.Name.get -> string?
@@ -3743,6 +4541,8 @@ Kiln.ParticleBlock.Shape.get -> Kiln.SpawnShape?
 Kiln.ParticleBlock.Shape.init -> void
 Kiln.ParticleBlock.Size.get -> Kiln.Curve?
 Kiln.ParticleBlock.Size.init -> void
+Kiln.ParticleBlock.Space.get -> Kiln.ParticleSpace?
+Kiln.ParticleBlock.Space.init -> void
 Kiln.ParticleBlock.SpawnRadius.get -> float?
 Kiln.ParticleBlock.SpawnRadius.init -> void
 Kiln.ParticleBlock.Speed.get -> Kiln.VfxRange?
@@ -3757,6 +4557,8 @@ Kiln.ParticleBlock.Stretch.get -> float?
 Kiln.ParticleBlock.Stretch.init -> void
 Kiln.ParticleBlock.Texture.get -> Kiln.VfxTexture?
 Kiln.ParticleBlock.Texture.init -> void
+Kiln.ParticleBlock.Time.get -> Kiln.ParticleTime?
+Kiln.ParticleBlock.Time.init -> void
 Kiln.ParticleMesh
 Kiln.ParticleMesh.Quad = 0 -> Kiln.ParticleMesh
 Kiln.ParticleMesh.QuadXz = 1 -> Kiln.ParticleMesh
@@ -3784,6 +4586,12 @@ Kiln.ParticleShader.Equals(Kiln.ParticleShader? other) -> bool
 Kiln.ParticleShader.File.get -> string!
 Kiln.ParticleShader.File.init -> void
 Kiln.ParticleShader.ParticleShader(string! File, System.Collections.Generic.IReadOnlyList<float>? Constants = null) -> void
+Kiln.ParticleSpace
+Kiln.ParticleSpace.Local = 1 -> Kiln.ParticleSpace
+Kiln.ParticleSpace.World = 0 -> Kiln.ParticleSpace
+Kiln.ParticleTime
+Kiln.ParticleTime.Real = 0 -> Kiln.ParticleTime
+Kiln.ParticleTime.Speed = 1 -> Kiln.ParticleTime
 Kiln.PerkBlock
 Kiln.PerkBlock.<Clone>$() -> Kiln.PerkBlock!
 Kiln.PerkBlock.Description.get -> string?
@@ -3891,6 +4699,78 @@ Kiln.PlacedDelivery.Tweak.get -> Kiln.FieldValues!
 Kiln.PlacedDelivery.Tweak.init -> void
 Kiln.PlacedDelivery.Vfx.get -> Kiln.VfxRef?
 Kiln.PlacedDelivery.Vfx.init -> void
+Kiln.PlacedText
+Kiln.PlacedText.<Clone>$() -> Kiln.PlacedText!
+Kiln.PlacedText.Deconstruct(out Kiln.EntityId Entity, out string! Place, out string! Text, out string! Plain) -> void
+Kiln.PlacedText.Entity.get -> Kiln.EntityId
+Kiln.PlacedText.Entity.init -> void
+Kiln.PlacedText.Equals(Kiln.PlacedText? other) -> bool
+Kiln.PlacedText.Place.get -> string!
+Kiln.PlacedText.Place.init -> void
+Kiln.PlacedText.PlacedText(Kiln.EntityId Entity, string! Place, string! Text, string! Plain) -> void
+Kiln.PlacedText.Plain.get -> string!
+Kiln.PlacedText.Plain.init -> void
+Kiln.PlacedText.Text.get -> string!
+Kiln.PlacedText.Text.init -> void
+Kiln.PlacedTextChange
+Kiln.PlacedTextChange.<Clone>$() -> Kiln.PlacedTextChange!
+Kiln.PlacedTextChange.Deconstruct(out Kiln.PlacedTextOutcome Outcome, out string? Text, out bool Kept, out string! Message) -> void
+Kiln.PlacedTextChange.Equals(Kiln.PlacedTextChange? other) -> bool
+Kiln.PlacedTextChange.Kept.get -> bool
+Kiln.PlacedTextChange.Kept.init -> void
+Kiln.PlacedTextChange.Message.get -> string!
+Kiln.PlacedTextChange.Message.init -> void
+Kiln.PlacedTextChange.Ok.get -> bool
+Kiln.PlacedTextChange.Outcome.get -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextChange.Outcome.init -> void
+Kiln.PlacedTextChange.PlacedTextChange(Kiln.PlacedTextOutcome Outcome, string? Text, bool Kept, string! Message) -> void
+Kiln.PlacedTextChange.Text.get -> string?
+Kiln.PlacedTextChange.Text.init -> void
+Kiln.PlacedTextChangedEvent
+Kiln.PlacedTextChangedEvent.Entity.get -> Kiln.EntityId
+Kiln.PlacedTextChangedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PlacedTextChangedEvent.Old.get -> string!
+Kiln.PlacedTextChangedEvent.Place.get -> string!
+Kiln.PlacedTextChangedEvent.Plain.get -> string!
+Kiln.PlacedTextChangedEvent.Player.get -> Kiln.EntityId
+Kiln.PlacedTextChangedEvent.Text.get -> string!
+Kiln.PlacedTextChangingEvent
+Kiln.PlacedTextChangingEvent.Entity.get -> Kiln.EntityId
+Kiln.PlacedTextChangingEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PlacedTextChangingEvent.Old.get -> string!
+Kiln.PlacedTextChangingEvent.Place.get -> string!
+Kiln.PlacedTextChangingEvent.Plain.get -> string!
+Kiln.PlacedTextChangingEvent.Player.get -> Kiln.EntityId
+Kiln.PlacedTextChangingEvent.Reason.get -> string?
+Kiln.PlacedTextChangingEvent.Reason.set -> void
+Kiln.PlacedTextChangingEvent.Text.get -> string!
+Kiln.PlacedTextChangingEvent.Text.set -> void
+Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome.Canceled = 4 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome.Done = 0 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome.Gone = 2 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome.NoPlace = 3 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome.NoWindow = 7 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome.NoWorld = 1 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome.NotAllowed = 5 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome.TooFar = 6 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcomes
+Kiln.PlacedTextStats
+Kiln.PlacedTextStats.Bytes.get -> long
+Kiln.PlacedTextStats.Bytes.init -> void
+Kiln.PlacedTextStats.Deconstruct(out int Known, out int Drawn, out int Pictures, out int Sheets, out long Bytes) -> void
+Kiln.PlacedTextStats.Drawn.get -> int
+Kiln.PlacedTextStats.Drawn.init -> void
+Kiln.PlacedTextStats.Equals(Kiln.PlacedTextStats other) -> bool
+Kiln.PlacedTextStats.Known.get -> int
+Kiln.PlacedTextStats.Known.init -> void
+Kiln.PlacedTextStats.Pictures.get -> int
+Kiln.PlacedTextStats.Pictures.init -> void
+Kiln.PlacedTextStats.PlacedTextStats() -> void
+Kiln.PlacedTextStats.PlacedTextStats(int Known, int Drawn, int Pictures, int Sheets, long Bytes) -> void
+Kiln.PlacedTextStats.Sheets.get -> int
+Kiln.PlacedTextStats.Sheets.init -> void
+Kiln.PlacedTexts
 Kiln.PlacementBlock
 Kiln.PlacementBlock.<Clone>$() -> Kiln.PlacementBlock!
 Kiln.PlacementBlock.Consumed.get -> bool?
@@ -4009,6 +4889,8 @@ Kiln.PropBlock.Provides.get -> bool
 Kiln.PropBlock.Provides.init -> void
 Kiln.PropBlock.Recipe.get -> Kiln.RecipeBlock?
 Kiln.PropBlock.Recipe.init -> void
+Kiln.PropBlock.TextPlaces.get -> System.Collections.Generic.IReadOnlyList<Kiln.TextPlace!>?
+Kiln.PropBlock.TextPlaces.init -> void
 Kiln.PropBlock.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
 Kiln.PropBlock.Texts.init -> void
 Kiln.PropBlock.Tweak.get -> Kiln.FieldValues!
@@ -4026,6 +4908,11 @@ Kiln.PropRef.PropRef() -> void
 Kiln.PropRef.PropRef(string! Value) -> void
 Kiln.PropRef.Value.get -> string!
 Kiln.PropRef.Value.init -> void
+Kiln.PropTargetNames
+Kiln.PropTargets
+Kiln.PropTargets.None = 0 -> Kiln.PropTargets
+Kiln.PropTargets.Props = 1 -> Kiln.PropTargets
+Kiln.PropTargets.PropsAndPlants = 2 -> Kiln.PropTargets
 Kiln.QuestBlock
 Kiln.QuestBlock.<Clone>$() -> Kiln.QuestBlock!
 Kiln.QuestBlock.Abandonable.get -> bool
@@ -4147,6 +5034,16 @@ Kiln.RecipeBlock.TrackCrafted.get -> bool
 Kiln.RecipeBlock.TrackCrafted.init -> void
 Kiln.RecipeBlock.Unlock.get -> string?
 Kiln.RecipeBlock.Unlock.init -> void
+Kiln.RegionVolume
+Kiln.RegionVolume.<Clone>$() -> Kiln.RegionVolume!
+Kiln.RegionVolume.Center.get -> System.Collections.Generic.IReadOnlyList<double>!
+Kiln.RegionVolume.Center.init -> void
+Kiln.RegionVolume.Equals(Kiln.RegionVolume? other) -> bool
+Kiln.RegionVolume.Mirror.get -> bool
+Kiln.RegionVolume.Mirror.init -> void
+Kiln.RegionVolume.Radii.get -> System.Collections.Generic.IReadOnlyList<double>!
+Kiln.RegionVolume.Radii.init -> void
+Kiln.RegionVolume.RegionVolume() -> void
 Kiln.Relation
 Kiln.Relation.Friendly = 2 -> Kiln.Relation
 Kiln.Relation.Game = 0 -> Kiln.Relation
@@ -4434,6 +5331,14 @@ Kiln.RosterBlock.<Clone>$() -> Kiln.RosterBlock!
 Kiln.RosterBlock.Description.get -> string?
 Kiln.RosterBlock.Description.init -> void
 Kiln.RosterBlock.Equals(Kiln.RosterBlock? other) -> bool
+Kiln.RosterBlock.Menu.get -> Kiln.PartRef<Kiln.MenuBlock!>?
+Kiln.RosterBlock.Menu.init -> void
+Kiln.RosterBlock.OwnWorkshop.get -> bool?
+Kiln.RosterBlock.OwnWorkshop.init -> void
+Kiln.RosterBlock.PreviewModel.get -> string?
+Kiln.RosterBlock.PreviewModel.init -> void
+Kiln.RosterBlock.Profession.get -> Kiln.UiText?
+Kiln.RosterBlock.Profession.init -> void
 Kiln.RosterBlock.RoamingRange.get -> double?
 Kiln.RosterBlock.RoamingRange.init -> void
 Kiln.RosterBlock.RosterBlock() -> void
@@ -4441,6 +5346,8 @@ Kiln.RosterBlock.SummonTool.get -> string?
 Kiln.RosterBlock.SummonTool.init -> void
 Kiln.RosterBlock.UnlockedBy.get -> string?
 Kiln.RosterBlock.UnlockedBy.init -> void
+Kiln.RosterBlock.Workshop.get -> string?
+Kiln.RosterBlock.Workshop.init -> void
 Kiln.RoutineAssignmentChangedEvent
 Kiln.RoutineAssignmentChangedEvent.After.get -> Kiln.RoutineSnapshot!
 Kiln.RoutineAssignmentChangedEvent.Before.get -> Kiln.RoutineSnapshot?
@@ -4464,6 +5371,37 @@ Kiln.RoutineBlock.Was.get -> string?
 Kiln.RoutineBlock.Was.init -> void
 Kiln.RoutineBlock.Windows.get -> System.Collections.Generic.IReadOnlyList<Kiln.RoutineWindow!>!
 Kiln.RoutineBlock.Windows.init -> void
+Kiln.RoutineJob
+Kiln.RoutineJob.<Clone>$() -> Kiln.RoutineJob!
+Kiln.RoutineJob.DisplayName.get -> string!
+Kiln.RoutineJob.Equals(Kiln.RoutineJob? other) -> bool
+Kiln.RoutineJob.Id.get -> System.Guid
+Kiln.RoutineJob.Id.init -> void
+Kiln.RoutineJob.Invocation.get -> ulong
+Kiln.RoutineJob.Invocation.init -> void
+Kiln.RoutineJob.NpcId.get -> uint
+Kiln.RoutineJob.NpcId.init -> void
+Kiln.RoutineJob.Replay.get -> bool
+Kiln.RoutineJob.Replay.init -> void
+Kiln.RoutineJob.RoutineJob() -> void
+Kiln.RoutineJob.Spot.get -> int
+Kiln.RoutineJob.Spot.init -> void
+Kiln.RoutineJob.Station.get -> string!
+Kiln.RoutineJob.Station.init -> void
+Kiln.RoutineJobOutcome
+Kiln.RoutineJobOutcome.Done = 0 -> Kiln.RoutineJobOutcome
+Kiln.RoutineJobOutcome.Failed = 1 -> Kiln.RoutineJobOutcome
+Kiln.RoutineJobOutcome.NoIngredients = 2 -> Kiln.RoutineJobOutcome
+Kiln.RoutineJobOutcome.NoOutputSpace = 3 -> Kiln.RoutineJobOutcome
+Kiln.RoutinePlace
+Kiln.RoutinePlace.<Clone>$() -> Kiln.RoutinePlace!
+Kiln.RoutinePlace.At.get -> Kiln.WorldPosition?
+Kiln.RoutinePlace.At.init -> void
+Kiln.RoutinePlace.DisplayName.get -> string!
+Kiln.RoutinePlace.Equals(Kiln.RoutinePlace? other) -> bool
+Kiln.RoutinePlace.RoutinePlace() -> void
+Kiln.RoutinePlace.Target.get -> Kiln.EntityId
+Kiln.RoutinePlace.Target.init -> void
 Kiln.RoutineResult
 Kiln.RoutineResult.<Clone>$() -> Kiln.RoutineResult!
 Kiln.RoutineResult.Deconstruct(out bool Ok, out string? Reason, out uint NpcId, out ulong Revision) -> void
@@ -4477,6 +5415,18 @@ Kiln.RoutineResult.Reason.init -> void
 Kiln.RoutineResult.Revision.get -> ulong
 Kiln.RoutineResult.Revision.init -> void
 Kiln.RoutineResult.RoutineResult(bool Ok, string? Reason, uint NpcId, ulong Revision) -> void
+Kiln.RoutineRoom
+Kiln.RoutineRoom.Category.get -> Kiln.InventoryCategory
+Kiln.RoutineRoom.Category.init -> void
+Kiln.RoutineRoom.Deconstruct(out Kiln.EntityId Inventory, out int Slots, out Kiln.InventoryCategory Category) -> void
+Kiln.RoutineRoom.DisplayName.get -> string!
+Kiln.RoutineRoom.Equals(Kiln.RoutineRoom other) -> bool
+Kiln.RoutineRoom.Inventory.get -> Kiln.EntityId
+Kiln.RoutineRoom.Inventory.init -> void
+Kiln.RoutineRoom.RoutineRoom() -> void
+Kiln.RoutineRoom.RoutineRoom(Kiln.EntityId Inventory, int Slots, Kiln.InventoryCategory Category = Kiln.InventoryCategory.Generic) -> void
+Kiln.RoutineRoom.Slots.get -> int
+Kiln.RoutineRoom.Slots.init -> void
 Kiln.RoutineSnapshot
 Kiln.RoutineSnapshot.<Clone>$() -> Kiln.RoutineSnapshot!
 Kiln.RoutineSnapshot.Assignment.get -> Kiln.RoutineAssignmentState
@@ -4506,6 +5456,31 @@ Kiln.RoutineSnapshot.TaskState.get -> Kiln.RoutineTaskState
 Kiln.RoutineSnapshot.TaskState.init -> void
 Kiln.RoutineSnapshot.WindowIndex.get -> int
 Kiln.RoutineSnapshot.WindowIndex.init -> void
+Kiln.RoutineStation
+Kiln.RoutineStation.<Clone>$() -> Kiln.RoutineStation!
+Kiln.RoutineStation.DisplayName.get -> string!
+Kiln.RoutineStation.Equals(Kiln.RoutineStation? other) -> bool
+Kiln.RoutineStation.Needs.get -> System.Collections.Generic.IReadOnlyList<Kiln.RoutineStock>!
+Kiln.RoutineStation.Needs.init -> void
+Kiln.RoutineStation.Room.get -> System.Collections.Generic.IReadOnlyList<Kiln.RoutineRoom>!
+Kiln.RoutineStation.Room.init -> void
+Kiln.RoutineStation.RoutineStation() -> void
+Kiln.RoutineStation.Spots.get -> System.Collections.Generic.IReadOnlyList<Kiln.WorldPosition>!
+Kiln.RoutineStation.Spots.init -> void
+Kiln.RoutineStation.Work.get -> System.Func<Kiln.RoutineJob!, System.Threading.Tasks.Task<Kiln.RoutineJobOutcome>!>!
+Kiln.RoutineStation.Work.init -> void
+Kiln.RoutineStock
+Kiln.RoutineStock.Count.get -> int
+Kiln.RoutineStock.Count.init -> void
+Kiln.RoutineStock.Deconstruct(out Kiln.EntityId Inventory, out Kiln.ItemId Item, out int Count) -> void
+Kiln.RoutineStock.DisplayName.get -> string!
+Kiln.RoutineStock.Equals(Kiln.RoutineStock other) -> bool
+Kiln.RoutineStock.Inventory.get -> Kiln.EntityId
+Kiln.RoutineStock.Inventory.init -> void
+Kiln.RoutineStock.Item.get -> Kiln.ItemId
+Kiln.RoutineStock.Item.init -> void
+Kiln.RoutineStock.RoutineStock() -> void
+Kiln.RoutineStock.RoutineStock(Kiln.EntityId Inventory, Kiln.ItemId Item, int Count) -> void
 Kiln.RoutineTask
 Kiln.RoutineTask.RoutineTask(Kiln.RoutineTask! original) -> void
 Kiln.RoutineTaskChangedEvent
@@ -4526,6 +5501,7 @@ Kiln.RoutineTaskState.None = 0 -> Kiln.RoutineTaskState
 Kiln.RoutineTaskState.Refused = 4 -> Kiln.RoutineTaskState
 Kiln.RoutineTaskState.Started = 2 -> Kiln.RoutineTaskState
 Kiln.RoutineTaskState.Suspended = 5 -> Kiln.RoutineTaskState
+Kiln.RoutineTaskState.Working = 6 -> Kiln.RoutineTaskState
 Kiln.RoutineWindow
 Kiln.RoutineWindow.<Clone>$() -> Kiln.RoutineWindow!
 Kiln.RoutineWindow.AllDay.get -> bool
@@ -4986,6 +5962,38 @@ Kiln.SpotBlock.Equals(Kiln.SpotBlock? other) -> bool
 Kiln.SpotBlock.Facing.get -> double
 Kiln.SpotBlock.Facing.init -> void
 Kiln.SpotBlock.SpotBlock() -> void
+Kiln.SpringBlock
+Kiln.SpringBlock.<Clone>$() -> Kiln.SpringBlock!
+Kiln.SpringBlock.Bone.get -> string!
+Kiln.SpringBlock.Bone.init -> void
+Kiln.SpringBlock.Damping.get -> double
+Kiln.SpringBlock.Damping.init -> void
+Kiln.SpringBlock.Drag.get -> double
+Kiln.SpringBlock.Drag.init -> void
+Kiln.SpringBlock.Equals(Kiln.SpringBlock? other) -> bool
+Kiln.SpringBlock.GravityScale.get -> double
+Kiln.SpringBlock.GravityScale.init -> void
+Kiln.SpringBlock.Inertia.get -> Kiln.SpringInertia
+Kiln.SpringBlock.Inertia.init -> void
+Kiln.SpringBlock.MaxOffset.get -> System.Numerics.Vector3
+Kiln.SpringBlock.MaxOffset.init -> void
+Kiln.SpringBlock.MaxSquash.get -> double
+Kiln.SpringBlock.MaxSquash.init -> void
+Kiln.SpringBlock.MaxTilt.get -> double
+Kiln.SpringBlock.MaxTilt.init -> void
+Kiln.SpringBlock.MinOffset.get -> System.Numerics.Vector3
+Kiln.SpringBlock.MinOffset.init -> void
+Kiln.SpringBlock.ScaleWithBoneSize.get -> bool
+Kiln.SpringBlock.ScaleWithBoneSize.init -> void
+Kiln.SpringBlock.SpringBlock() -> void
+Kiln.SpringBlock.Squash.get -> double
+Kiln.SpringBlock.Squash.init -> void
+Kiln.SpringBlock.Stiffness.get -> double
+Kiln.SpringBlock.Stiffness.init -> void
+Kiln.SpringBlock.Tilt.get -> double
+Kiln.SpringBlock.Tilt.init -> void
+Kiln.SpringBlock.Wind.get -> double
+Kiln.SpringBlock.Wind.init -> void
 Kiln.Stat
 Kiln.Stat.<Clone>$() -> Kiln.Stat!
 Kiln.Stat.Attribute.get -> System.Guid
@@ -5158,6 +6166,14 @@ Kiln.StationMenuDefinition.Key.init -> void
 Kiln.StationMenuDefinition.StationMenuDefinition() -> void
 Kiln.StationMenuDefinition.Tabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.StationMenuTabBlock!>!
 Kiln.StationMenuDefinition.Tabs.init -> void
+Kiln.StationMenuLayer
+Kiln.StationMenuLayer.Definition.get -> Kiln.StationMenuDefinition!
+Kiln.StationMenuLayer.DefinitionId.get -> System.Guid
+Kiln.StationMenuLayer.DisplayName.get -> string!
+Kiln.StationMenuLayer.Generation.get -> ulong
+Kiln.StationMenuLayer.Mod.get -> string!
+Kiln.StationMenuLayer.Npc.get -> Kiln.BlockHandle<Kiln.NpcBlock!>?
+Kiln.StationMenuLayer.Station.get -> Kiln.BlockHandle<Kiln.StationBlock!>?
 Kiln.StationMenuRegistration
 Kiln.StationMenuRegistration.DefinitionId.get -> System.Guid
 Kiln.StationMenuRegistration.Dispose() -> void
@@ -5390,6 +6406,8 @@ Kiln.StatusBlock.Icon.get -> string?
 Kiln.StatusBlock.Icon.init -> void
 Kiln.StatusBlock.Invisible.get -> bool
 Kiln.StatusBlock.Invisible.init -> void
+Kiln.StatusBlock.InvisibleOutline.get -> string?
+Kiln.StatusBlock.InvisibleOutline.init -> void
 Kiln.StatusBlock.Kind.get -> Kiln.StatusKind
 Kiln.StatusBlock.Kind.init -> void
 Kiln.StatusBlock.Look.get -> Kiln.StatusLook?
@@ -5419,6 +6437,8 @@ Kiln.StatusBlock.StunDiminish.get -> Kiln.StunDiminish?
 Kiln.StatusBlock.StunDiminish.init -> void
 Kiln.StatusBlock.StunImmune.get -> Kiln.StunImmunity
 Kiln.StatusBlock.StunImmune.init -> void
+Kiln.StatusBlock.StunPlayers.get -> bool?
+Kiln.StatusBlock.StunPlayers.init -> void
 Kiln.StatusBlock.Tags.get -> System.Collections.Generic.IReadOnlyList<Kiln.BuffTag>?
 Kiln.StatusBlock.Tags.init -> void
 Kiln.StatusBlock.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
@@ -5511,6 +6531,51 @@ Kiln.StepSpawnBlock.Template.init -> void
 Kiln.StopWhen
 Kiln.StopWhen.AfterCurrentCraft = 1 -> Kiln.StopWhen
 Kiln.StopWhen.Now = 0 -> Kiln.StopWhen
+Kiln.StrandBlock
+Kiln.StrandBlock.<Clone>$() -> Kiln.StrandBlock!
+Kiln.StrandBlock.BendStiffness.get -> Kiln.StrandCurve?
+Kiln.StrandBlock.BendStiffness.init -> void
+Kiln.StrandBlock.Cohesion.get -> Kiln.StrandCurve?
+Kiln.StrandBlock.Cohesion.init -> void
+Kiln.StrandBlock.Colliders.get -> Kiln.StrandColliders?
+Kiln.StrandBlock.Colliders.init -> void
+Kiln.StrandBlock.Damping.get -> Kiln.StrandCurve?
+Kiln.StrandBlock.Damping.init -> void
+Kiln.StrandBlock.Equals(Kiln.StrandBlock? other) -> bool
+Kiln.StrandBlock.GravityScale.get -> Kiln.StrandCurve?
+Kiln.StrandBlock.GravityScale.init -> void
+Kiln.StrandBlock.Inertia.get -> Kiln.StrandCurve?
+Kiln.StrandBlock.Inertia.init -> void
+Kiln.StrandBlock.Lag.get -> Kiln.StrandCurve?
+Kiln.StrandBlock.Lag.init -> void
+Kiln.StrandBlock.Preset.get -> string?
+Kiln.StrandBlock.Preset.init -> void
+Kiln.StrandBlock.Radius.get -> Kiln.StrandCurve?
+Kiln.StrandBlock.Radius.init -> void
+Kiln.StrandBlock.RootJoint.get -> string!
+Kiln.StrandBlock.RootJoint.init -> void
+Kiln.StrandBlock.StrandBlock() -> void
+Kiln.StrandBlock.TipJoint.get -> string!
+Kiln.StrandBlock.TipJoint.init -> void
+Kiln.StrandBlock.Wind.get -> Kiln.StrandCurve?
+Kiln.StrandBlock.Wind.init -> void
+Kiln.StrandColliders
+Kiln.StrandColliders.<Clone>$() -> Kiln.StrandColliders!
+Kiln.StrandColliders.Custom.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClothColliderBlock!>!
+Kiln.StrandColliders.Equals(Kiln.StrandColliders? other) -> bool
+Kiln.StrandColliders.UsesBody.get -> bool
+Kiln.StrandCurve
+Kiln.StrandCurve.Deconstruct(out double Root, out double Middle, out double Tip) -> void
+Kiln.StrandCurve.Equals(Kiln.StrandCurve other) -> bool
+Kiln.StrandCurve.Middle.get -> double
+Kiln.StrandCurve.Middle.init -> void
+Kiln.StrandCurve.Root.get -> double
+Kiln.StrandCurve.Root.init -> void
+Kiln.StrandCurve.StrandCurve() -> void
+Kiln.StrandCurve.StrandCurve(double Root, double Middle, double Tip) -> void
+Kiln.StrandCurve.StrandCurve(double all) -> void
+Kiln.StrandCurve.Tip.get -> double
+Kiln.StrandCurve.Tip.init -> void
 Kiln.StrengthBlock
 Kiln.StrengthBlock.<Clone>$() -> Kiln.StrengthBlock!
 Kiln.StrengthBlock.Breaks.get -> Kiln.Breaks?
@@ -5941,6 +7006,53 @@ Kiln.TerrainMaterialBlock.Strength.init -> void
 Kiln.TerrainMaterialBlock.TerrainMaterialBlock() -> void
 Kiln.TerrainMaterialBlock.Was.get -> string?
 Kiln.TerrainMaterialBlock.Was.init -> void
+Kiln.TextPlace
+Kiln.TextPlace.<Clone>$() -> Kiln.TextPlace!
+Kiln.TextPlace.Align.get -> Kiln.TextAlign
+Kiln.TextPlace.Align.init -> void
+Kiln.TextPlace.At.get -> System.Numerics.Vector3
+Kiln.TextPlace.At.init -> void
+Kiln.TextPlace.Color.get -> string?
+Kiln.TextPlace.Color.init -> void
+Kiln.TextPlace.DepthBias.get -> float
+Kiln.TextPlace.DepthBias.init -> void
+Kiln.TextPlace.Equals(Kiln.TextPlace? other) -> bool
+Kiln.TextPlace.Facing.get -> System.Numerics.Vector3
+Kiln.TextPlace.Facing.init -> void
+Kiln.TextPlace.Font.get -> Kiln.UiFont
+Kiln.TextPlace.Font.init -> void
+Kiln.TextPlace.Formatting.get -> bool
+Kiln.TextPlace.Formatting.init -> void
+Kiln.TextPlace.Glows.get -> bool
+Kiln.TextPlace.Glows.init -> void
+Kiln.TextPlace.Height.get -> float
+Kiln.TextPlace.Height.init -> void
+Kiln.TextPlace.LetterSize.get -> float?
+Kiln.TextPlace.LetterSize.init -> void
+Kiln.TextPlace.Lines.get -> int
+Kiln.TextPlace.Lines.init -> void
+Kiln.TextPlace.MaxLetters.get -> int
+Kiln.TextPlace.MaxLetters.init -> void
+Kiln.TextPlace.Name.get -> string!
+Kiln.TextPlace.Name.init -> void
+Kiln.TextPlace.NightBrightness.get -> float
+Kiln.TextPlace.NightBrightness.init -> void
+Kiln.TextPlace.Paint.get -> string!
+Kiln.TextPlace.SeenFrom.get -> float
+Kiln.TextPlace.SeenFrom.init -> void
+Kiln.TextPlace.SmallestLetters.get -> float
+Kiln.TextPlace.SmallestLetters.init -> void
+Kiln.TextPlace.SurfaceBrightness.get -> float
+Kiln.TextPlace.SurfaceBrightness.init -> void
+Kiln.TextPlace.TextPlace() -> void
+Kiln.TextPlace.Up.get -> System.Numerics.Vector3
+Kiln.TextPlace.Up.init -> void
+Kiln.TextPlace.Width.get -> float
+Kiln.TextPlace.Width.init -> void
+Kiln.TextPlace.Wrap.get -> bool
+Kiln.TextPlace.Wrap.init -> void
+Kiln.TextPlace.Writers.get -> Kiln.TextWriters
+Kiln.TextPlace.Writers.init -> void
 Kiln.TextRow
 Kiln.TextRow.Color.get -> string?
 Kiln.TextRow.Color.init -> void
@@ -5950,6 +7062,19 @@ Kiln.TextRow.Text.init -> void
 Kiln.TextRow.TextRow() -> void
 Kiln.TextRow.Wrap.get -> bool
 Kiln.TextRow.Wrap.init -> void
+Kiln.TextWriteOptions
+Kiln.TextWriteOptions.<Clone>$() -> Kiln.TextWriteOptions!
+Kiln.TextWriteOptions.Equals(Kiln.TextWriteOptions? other) -> bool
+Kiln.TextWriteOptions.MayWrite.get -> System.Func<Kiln.Player!, bool>?
+Kiln.TextWriteOptions.MayWrite.init -> void
+Kiln.TextWriteOptions.Range.get -> double
+Kiln.TextWriteOptions.Range.init -> void
+Kiln.TextWriteOptions.TextWriteOptions() -> void
+Kiln.TextWriteOptions.Title.get -> string?
+Kiln.TextWriteOptions.Title.init -> void
+Kiln.TextWriters
+Kiln.TextWriters.Builders = 0 -> Kiln.TextWriters
+Kiln.TextWriters.Everyone = 1 -> Kiln.TextWriters
 Kiln.ToggleBlock
 Kiln.ToggleBlock.<Clone>$() -> Kiln.ToggleBlock!
 Kiln.ToggleBlock.Equals(Kiln.ToggleBlock? other) -> bool
@@ -6213,6 +7338,15 @@ Kiln.UiControlStateChangedEvent.RowId.get -> string!
 Kiln.UiControlStateChangedEvent.UiControlStateChangedEvent(Kiln.WindowRef window, string! rowId, Kiln.UiControlState? before, Kiln.UiControlState! after, Kiln.UiStateVersion version, Kiln.UiStateChangeCause cause) -> void
 Kiln.UiControlStateChangedEvent.Version.get -> Kiln.UiStateVersion
 Kiln.UiControlStateChangedEvent.Window.get -> Kiln.WindowRef
+Kiln.UiDataPublication
+Kiln.UiDataPublication.<Clone>$() -> Kiln.UiDataPublication!
+Kiln.UiDataPublication.DisplayName.get -> string!
+Kiln.UiDataPublication.Equals(Kiln.UiDataPublication? other) -> bool
+Kiln.UiDataPublication.Snapshot.get -> Kiln.UiDataSnapshot!
+Kiln.UiDataPublication.Snapshot.init -> void
+Kiln.UiDataPublication.UiDataPublication() -> void
+Kiln.UiDataPublication.Version.get -> ulong
+Kiln.UiDataPublication.Version.init -> void
 Kiln.UiDataPublishResult
 Kiln.UiDataPublishResult.<Clone>$() -> Kiln.UiDataPublishResult!
 Kiln.UiDataPublishResult.Deconstruct(out bool Ok, out string? Reason, out ulong Version) -> void
@@ -6287,6 +7421,7 @@ Kiln.UiDecimalState.Scale.init -> void
 Kiln.UiDecimalState.UiDecimalState(decimal Initial, decimal Min = -79228162514264337593543950335, decimal Max = 79228162514264337593543950335, int Scale = 6) -> void
 Kiln.UiDemandRegistration
 Kiln.UiDemandRegistration.Dispose() -> void
+Kiln.UiDemandRegistration.Fields.get -> Kiln.UiWorldFields
 Kiln.UiDemandRegistration.Handle.get -> ulong
 Kiln.UiDemandRegistration.Ok.get -> bool
 Kiln.UiDemandRegistration.Reason.get -> string?
@@ -6331,6 +7466,14 @@ Kiln.UiInventoryValue.Pide.init -> void
 Kiln.UiInventoryValue.SlotIndex.get -> byte
 Kiln.UiInventoryValue.SlotIndex.init -> void
 Kiln.UiInventoryValue.UiInventoryValue(string! Key, uint Holder, uint InventoryPage, byte SlotIndex, uint Item, uint Count, uint Pide) -> void
+Kiln.UiKeyContext
+Kiln.UiKeyContext.<Clone>$() -> Kiln.UiKeyContext!
+Kiln.UiKeyContext.Equals(Kiln.UiKeyContext? other) -> bool
+Kiln.UiKeyContext.Is.get -> object!
+Kiln.UiKeyContext.Is.init -> void
+Kiln.UiKeyContext.Of.get -> string!
+Kiln.UiKeyContext.Of.init -> void
+Kiln.UiKeyContext.UiKeyContext() -> void
 Kiln.UiMenu
 Kiln.UiMenu.<Clone>$() -> Kiln.UiMenu!
 Kiln.UiMenu.Equals(Kiln.UiMenu? other) -> bool
@@ -6675,11 +7818,18 @@ Kiln.VendorBlock.Sells.init -> void
 Kiln.VendorBlock.VendorBlock() -> void
 Kiln.VendorBlock.Workshop.get -> string?
 Kiln.VendorBlock.Workshop.init -> void
+Kiln.VertexChannel
+Kiln.VertexChannel.A = 3 -> Kiln.VertexChannel
+Kiln.VertexChannel.B = 2 -> Kiln.VertexChannel
+Kiln.VertexChannel.G = 1 -> Kiln.VertexChannel
+Kiln.VertexChannel.R = 0 -> Kiln.VertexChannel
 Kiln.VfxBlock
 Kiln.VfxBlock.<Clone>$() -> Kiln.VfxBlock!
 Kiln.VfxBlock.Comment.init -> void
 Kiln.VfxBlock.CullDistance.get -> Kiln.VfxRange?
 Kiln.VfxBlock.CullDistance.init -> void
+Kiln.VfxBlock.Decals.get -> System.Collections.Generic.IReadOnlyList<Kiln.DecalBlock!>?
+Kiln.VfxBlock.Decals.init -> void
 Kiln.VfxBlock.Equals(Kiln.VfxBlock? other) -> bool
 Kiln.VfxBlock.GameSpriteModule.init -> void
 Kiln.VfxBlock.Light.get -> Kiln.LightBlock?
@@ -6800,6 +7950,8 @@ Kiln.WandBlock.Description.init -> void
 Kiln.WandBlock.Equals(Kiln.WandBlock? other) -> bool
 Kiln.WandBlock.Heavy.get -> Kiln.WandAttack?
 Kiln.WandBlock.Heavy.init -> void
+Kiln.WandBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.WandBlock.ItemClass.init -> void
 Kiln.WandBlock.Loot.get -> Kiln.LootBlock?
 Kiln.WandBlock.Loot.init -> void
 Kiln.WandBlock.Name.get -> string!
@@ -6856,6 +8008,8 @@ Kiln.WeaponBlock.Class.init -> void
 Kiln.WeaponBlock.Description.get -> string?
 Kiln.WeaponBlock.Description.init -> void
 Kiln.WeaponBlock.Equals(Kiln.WeaponBlock? other) -> bool
+Kiln.WeaponBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.WeaponBlock.ItemClass.init -> void
 Kiln.WeaponBlock.Loot.get -> Kiln.LootBlock?
 Kiln.WeaponBlock.Loot.init -> void
 Kiln.WeaponBlock.Moves.get -> Kiln.WeaponMoves?
@@ -7059,8 +8213,12 @@ Kiln.WorldTables
 Kiln.WornAttach
 Kiln.WornLook
 Kiln.WornLook.<Clone>$() -> Kiln.WornLook!
+Kiln.WornLook.Animated.get -> Kiln.AnimatedModel?
+Kiln.WornLook.Animated.init -> void
 Kiln.WornLook.Attach.get -> string?
 Kiln.WornLook.Attach.init -> void
+Kiln.WornLook.Bones.get -> string?
+Kiln.WornLook.Bones.init -> void
 Kiln.WornLook.Equals(Kiln.WornLook? other) -> bool
 Kiln.WornLook.Female.get -> string?
 Kiln.WornLook.Female.init -> void
@@ -7068,6 +8226,8 @@ Kiln.WornLook.Fits.get -> Kiln.Fit?
 Kiln.WornLook.Fits.init -> void
 Kiln.WornLook.Hides.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPart>?
 Kiln.WornLook.Hides.init -> void
+Kiln.WornLook.HidesRegions.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Kiln.WornLook.HidesRegions.init -> void
 Kiln.WornLook.Icon.get -> string?
 Kiln.WornLook.Icon.init -> void
 Kiln.WornLook.Like.get -> Kiln.ItemRef?
@@ -7107,6 +8267,8 @@ Kiln.ZoneBlock.FollowsGround.get -> bool
 Kiln.ZoneBlock.FollowsGround.init -> void
 Kiln.ZoneBlock.GroundAim.get -> bool
 Kiln.ZoneBlock.GroundAim.init -> void
+Kiln.ZoneBlock.HitProps.get -> Kiln.PropTargets
+Kiln.ZoneBlock.HitProps.init -> void
 Kiln.ZoneBlock.Inner.get -> float
 Kiln.ZoneBlock.Inner.init -> void
 Kiln.ZoneBlock.Length.get -> float
@@ -7156,557 +8318,6 @@ Kiln.ZoneToward.NearestEnemy = 1 -> Kiln.ZoneToward
 [KILNX001]static Kiln.Blocks.LabFailMoveWrites(int count) -> void
 [KILNX001]static Kiln.Blocks.LabRefuseMoveClones(int count) -> void
 [KILNX001]static Kiln.Blocks.LabRetryMoves(Kiln.BlockHandle<Kiln.WeaponBlock!>! weapon) -> bool
-[KILNX031]Kiln.EquipBonusRegistry
-[KILNX031]static Kiln.EquipBonusRegistry.AddBonus(this Kiln.Registry.ItemEntry! item, Kiln.EquipBonus! bonus, double amount) -> void
-[KILNX031]static Kiln.EquipBonusRegistry.Bonus(this Kiln.Registry.ItemEntry! item, Kiln.EquipBonus! bonus) -> double?
-[KILNX031]static Kiln.EquipBonusRegistry.Bonus(this Kiln.Registry.ItemEntry! item, Kiln.EquipBonus! bonus, double value) -> void
-[KILNX031]static Kiln.EquipBonusRegistry.KeyOf(Kiln.EquipBonus! bonus) -> uint
-[KILNX037]Kiln.BeardBlock.Colors.get -> System.Collections.Generic.IReadOnlyList<Kiln.LookRef>!
-[KILNX037]Kiln.BeardBlock.Colors.init -> void
-[KILNX037]Kiln.BeardBlock.Preview.get -> string?
-[KILNX037]Kiln.BeardBlock.Preview.init -> void
-[KILNX037]Kiln.BeardBlock.Unlock.get -> Kiln.LookUnlock?
-[KILNX037]Kiln.BeardBlock.Unlock.init -> void
-[KILNX037]Kiln.BodyPartBlock
-[KILNX037]Kiln.BodyPartBlock.<Clone>$() -> Kiln.BodyPartBlock!
-[KILNX037]Kiln.BodyPartBlock.BodyPartBlock() -> void
-[KILNX037]Kiln.BodyPartBlock.Description.get -> string?
-[KILNX037]Kiln.BodyPartBlock.Description.init -> void
-[KILNX037]Kiln.BodyPartBlock.Equals(Kiln.BodyPartBlock? other) -> bool
-[KILNX037]Kiln.BodyPartBlock.Gradient.get -> Kiln.PartGradient
-[KILNX037]Kiln.BodyPartBlock.Gradient.init -> void
-[KILNX037]Kiln.BodyPartBlock.HiddenBy.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPart>?
-[KILNX037]Kiln.BodyPartBlock.HiddenBy.init -> void
-[KILNX037]Kiln.BodyPartBlock.HiddenFor.get -> Kiln.Fit?
-[KILNX037]Kiln.BodyPartBlock.HiddenFor.init -> void
-[KILNX037]Kiln.BodyPartBlock.HiddenWith.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPart>?
-[KILNX037]Kiln.BodyPartBlock.HiddenWith.init -> void
-[KILNX037]Kiln.BodyPartBlock.HideInFirstPerson.get -> bool
-[KILNX037]Kiln.BodyPartBlock.HideInFirstPerson.init -> void
-[KILNX037]Kiln.BodyPartBlock.Look.get -> Kiln.PartRef<Kiln.WornLook!>!
-[KILNX037]Kiln.BodyPartBlock.Look.init -> void
-[KILNX037]Kiln.BodyPartBlock.Name.get -> string!
-[KILNX037]Kiln.BodyPartBlock.Name.init -> void
-[KILNX037]Kiln.BodyPartBlock.Part.get -> Kiln.BodyPartSlot
-[KILNX037]Kiln.BodyPartBlock.Part.init -> void
-[KILNX037]Kiln.BodyPartBlock.Place.get -> Kiln.BodyPlaceRef?
-[KILNX037]Kiln.BodyPartBlock.Place.init -> void
-[KILNX037]Kiln.BodyPartBlock.Tweak.get -> Kiln.FieldValues!
-[KILNX037]Kiln.BodyPartBlock.Tweak.init -> void
-[KILNX037]Kiln.BodyPartBlock.Was.get -> string?
-[KILNX037]Kiln.BodyPartBlock.Was.init -> void
-[KILNX037]Kiln.BodyParts
-[KILNX037]Kiln.BodyPlaceBlock
-[KILNX037]Kiln.BodyPlaceBlock.<Clone>$() -> Kiln.BodyPlaceBlock!
-[KILNX037]Kiln.BodyPlaceBlock.BodyPlaceBlock() -> void
-[KILNX037]Kiln.BodyPlaceBlock.Description.get -> string?
-[KILNX037]Kiln.BodyPlaceBlock.Description.init -> void
-[KILNX037]Kiln.BodyPlaceBlock.Equals(Kiln.BodyPlaceBlock? other) -> bool
-[KILNX037]Kiln.BodyPlaceBlock.Name.get -> string!
-[KILNX037]Kiln.BodyPlaceBlock.Name.init -> void
-[KILNX037]Kiln.BodyPlaceBlock.Unlock.get -> Kiln.LookUnlock?
-[KILNX037]Kiln.BodyPlaceBlock.Unlock.init -> void
-[KILNX037]Kiln.BodyPlaceBlock.Was.get -> string?
-[KILNX037]Kiln.BodyPlaceBlock.Was.init -> void
-[KILNX037]Kiln.BodyRegionBlock
-[KILNX037]Kiln.BodyRegionBlock.<Clone>$() -> Kiln.BodyRegionBlock!
-[KILNX037]Kiln.BodyRegionBlock.BodyRegionBlock() -> void
-[KILNX037]Kiln.BodyRegionBlock.Bone.get -> string?
-[KILNX037]Kiln.BodyRegionBlock.Bone.init -> void
-[KILNX037]Kiln.BodyRegionBlock.Equals(Kiln.BodyRegionBlock? other) -> bool
-[KILNX037]Kiln.BodyRegionBlock.Model.get -> string?
-[KILNX037]Kiln.BodyRegionBlock.Model.init -> void
-[KILNX037]Kiln.BodyRegionBlock.Name.get -> string!
-[KILNX037]Kiln.BodyRegionBlock.Name.init -> void
-[KILNX037]Kiln.BodyRegionBlock.Of.get -> Kiln.BodyPartSlot
-[KILNX037]Kiln.BodyRegionBlock.Of.init -> void
-[KILNX037]Kiln.BodyRegionBlock.Volumes.get -> System.Collections.Generic.IReadOnlyList<Kiln.RegionVolume!>?
-[KILNX037]Kiln.BodyRegionBlock.Volumes.init -> void
-[KILNX037]Kiln.BodyRegionBlock.Was.get -> string?
-[KILNX037]Kiln.BodyRegionBlock.Was.init -> void
-[KILNX037]Kiln.BoneClipBlock
-[KILNX037]Kiln.BoneClipBlock.<Clone>$() -> Kiln.BoneClipBlock!
-[KILNX037]Kiln.BoneClipBlock.Animation.get -> string?
-[KILNX037]Kiln.BoneClipBlock.Animation.init -> void
-[KILNX037]Kiln.BoneClipBlock.BoneClipBlock() -> void
-[KILNX037]Kiln.BoneClipBlock.Bones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, float>?
-[KILNX037]Kiln.BoneClipBlock.Bones.init -> void
-[KILNX037]Kiln.BoneClipBlock.Equals(Kiln.BoneClipBlock? other) -> bool
-[KILNX037]Kiln.BoneClipBlock.Fade.get -> float
-[KILNX037]Kiln.BoneClipBlock.Fade.init -> void
-[KILNX037]Kiln.BoneClipBlock.Gltf.get -> string!
-[KILNX037]Kiln.BoneClipBlock.Gltf.init -> void
-[KILNX037]Kiln.BoneClipBlock.KeepsDirection.get -> System.Collections.Generic.IReadOnlyList<string!>!
-[KILNX037]Kiln.BoneClipBlock.KeepsDirection.init -> void
-[KILNX037]Kiln.BoneClipBlock.Loop.get -> bool
-[KILNX037]Kiln.BoneClipBlock.Loop.init -> void
-[KILNX037]Kiln.BoneClipBlock.Name.get -> string?
-[KILNX037]Kiln.BoneClipBlock.Name.init -> void
-[KILNX037]Kiln.BoneClipBlock.Order.get -> int
-[KILNX037]Kiln.BoneClipBlock.Order.init -> void
-[KILNX037]Kiln.BoneClipBlock.Set.get -> string?
-[KILNX037]Kiln.BoneClipBlock.Set.init -> void
-[KILNX037]Kiln.BoneClipBlock.Speed.get -> float
-[KILNX037]Kiln.BoneClipBlock.Speed.init -> void
-[KILNX037]Kiln.BoneClipBlock.Was.get -> string?
-[KILNX037]Kiln.BoneClipBlock.Was.init -> void
-[KILNX037]Kiln.BoneClipBlock.Weight.get -> float
-[KILNX037]Kiln.BoneClipBlock.Weight.init -> void
-[KILNX037]Kiln.BoneClipBlock.While.get -> Kiln.PlayerStateRef?
-[KILNX037]Kiln.BoneClipBlock.While.init -> void
-[KILNX037]Kiln.BoneRules
-[KILNX037]Kiln.BoneRules.<Clone>$() -> Kiln.BoneRules!
-[KILNX037]Kiln.BoneRules.Adjustable.get -> bool?
-[KILNX037]Kiln.BoneRules.Adjustable.init -> void
-[KILNX037]Kiln.BoneRules.BoneRules() -> void
-[KILNX037]Kiln.BoneRules.Equals(Kiln.BoneRules? other) -> bool
-[KILNX037]Kiln.BoneRules.FollowProportions.get -> bool?
-[KILNX037]Kiln.BoneRules.FollowProportions.init -> void
-[KILNX037]Kiln.BoneSetBlock
-[KILNX037]Kiln.BoneSetBlock.<Clone>$() -> Kiln.BoneSetBlock!
-[KILNX037]Kiln.BoneSetBlock.Adjustable.get -> bool
-[KILNX037]Kiln.BoneSetBlock.Adjustable.init -> void
-[KILNX037]Kiln.BoneSetBlock.BoneSetBlock() -> void
-[KILNX037]Kiln.BoneSetBlock.Bones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneRules!>!
-[KILNX037]Kiln.BoneSetBlock.Bones.init -> void
-[KILNX037]Kiln.BoneSetBlock.Equals(Kiln.BoneSetBlock? other) -> bool
-[KILNX037]Kiln.BoneSetBlock.Female.get -> Kiln.BoneSetFemaleBlock?
-[KILNX037]Kiln.BoneSetBlock.Female.init -> void
-[KILNX037]Kiln.BoneSetBlock.FollowProportions.get -> bool
-[KILNX037]Kiln.BoneSetBlock.FollowProportions.init -> void
-[KILNX037]Kiln.BoneSetBlock.Model.get -> string!
-[KILNX037]Kiln.BoneSetBlock.Model.init -> void
-[KILNX037]Kiln.BoneSetBlock.Name.get -> string?
-[KILNX037]Kiln.BoneSetBlock.Name.init -> void
-[KILNX037]Kiln.BoneSetBlock.Rest.get -> string?
-[KILNX037]Kiln.BoneSetBlock.Rest.init -> void
-[KILNX037]Kiln.BoneSetBlock.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringBlock!>!
-[KILNX037]Kiln.BoneSetBlock.Springs.init -> void
-[KILNX037]Kiln.BoneSetBlock.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandBlock!>!
-[KILNX037]Kiln.BoneSetBlock.Strands.init -> void
-[KILNX037]Kiln.BoneSetBlock.Swing.get -> System.Collections.Generic.IReadOnlyList<Kiln.ModelChainBlock!>!
-[KILNX037]Kiln.BoneSetBlock.Swing.init -> void
-[KILNX037]Kiln.BoneSetBlock.Was.get -> string?
-[KILNX037]Kiln.BoneSetBlock.Was.init -> void
-[KILNX037]Kiln.BoneSetFemaleBlock
-[KILNX037]Kiln.BoneSetFemaleBlock.<Clone>$() -> Kiln.BoneSetFemaleBlock!
-[KILNX037]Kiln.BoneSetFemaleBlock.BoneSetFemaleBlock() -> void
-[KILNX037]Kiln.BoneSetFemaleBlock.Equals(Kiln.BoneSetFemaleBlock? other) -> bool
-[KILNX037]Kiln.BoneSetFemaleBlock.Rest.get -> string?
-[KILNX037]Kiln.BoneSetFemaleBlock.Rest.init -> void
-[KILNX037]Kiln.BoneSetFemaleBlock.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringBlock!>?
-[KILNX037]Kiln.BoneSetFemaleBlock.Springs.init -> void
-[KILNX037]Kiln.BoneSetFemaleBlock.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandBlock!>?
-[KILNX037]Kiln.BoneSetFemaleBlock.Strands.init -> void
-[KILNX037]Kiln.CharacterColorBlock
-[KILNX037]Kiln.CharacterColorBlock.<Clone>$() -> Kiln.CharacterColorBlock!
-[KILNX037]Kiln.CharacterColorBlock.Base.get -> string?
-[KILNX037]Kiln.CharacterColorBlock.Base.init -> void
-[KILNX037]Kiln.CharacterColorBlock.CharacterColorBlock() -> void
-[KILNX037]Kiln.CharacterColorBlock.Color.get -> string!
-[KILNX037]Kiln.CharacterColorBlock.Color.init -> void
-[KILNX037]Kiln.CharacterColorBlock.Equals(Kiln.CharacterColorBlock? other) -> bool
-[KILNX037]Kiln.CharacterColorBlock.Kind.get -> Kiln.CharacterColorKind
-[KILNX037]Kiln.CharacterColorBlock.Kind.init -> void
-[KILNX037]Kiln.CharacterColorBlock.Name.get -> string!
-[KILNX037]Kiln.CharacterColorBlock.Name.init -> void
-[KILNX037]Kiln.CharacterColorBlock.Tips.get -> string?
-[KILNX037]Kiln.CharacterColorBlock.Tips.init -> void
-[KILNX037]Kiln.CharacterColorBlock.Unlock.get -> Kiln.LookUnlock?
-[KILNX037]Kiln.CharacterColorBlock.Unlock.init -> void
-[KILNX037]Kiln.CharacterColorBlock.Was.get -> string?
-[KILNX037]Kiln.CharacterColorBlock.Was.init -> void
-[KILNX037]Kiln.CharacterPresetBlock
-[KILNX037]Kiln.CharacterPresetBlock.<Clone>$() -> Kiln.CharacterPresetBlock!
-[KILNX037]Kiln.CharacterPresetBlock.Base.get -> string!
-[KILNX037]Kiln.CharacterPresetBlock.Base.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.Beard.get -> Kiln.LookRef?
-[KILNX037]Kiln.CharacterPresetBlock.Beard.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.BeardColor.get -> Kiln.LookRef?
-[KILNX037]Kiln.CharacterPresetBlock.BeardColor.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.Body.get -> Kiln.BodyType?
-[KILNX037]Kiln.CharacterPresetBlock.Body.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.CharacterPresetBlock() -> void
-[KILNX037]Kiln.CharacterPresetBlock.Data.get -> object?
-[KILNX037]Kiln.CharacterPresetBlock.Data.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.Equals(Kiln.CharacterPresetBlock? other) -> bool
-[KILNX037]Kiln.CharacterPresetBlock.EyeBrows.get -> Kiln.LookRef?
-[KILNX037]Kiln.CharacterPresetBlock.EyeBrows.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.Eyes.get -> Kiln.LookRef?
-[KILNX037]Kiln.CharacterPresetBlock.Eyes.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.Group.get -> string?
-[KILNX037]Kiln.CharacterPresetBlock.Group.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.Hair.get -> Kiln.LookRef?
-[KILNX037]Kiln.CharacterPresetBlock.Hair.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.HairColor.get -> Kiln.LookRef?
-[KILNX037]Kiln.CharacterPresetBlock.HairColor.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.InCreator.get -> bool
-[KILNX037]Kiln.CharacterPresetBlock.InCreator.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.Name.get -> string!
-[KILNX037]Kiln.CharacterPresetBlock.Name.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPart, Kiln.ItemRef>!
-[KILNX037]Kiln.CharacterPresetBlock.Parts.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.Places.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, string!>!
-[KILNX037]Kiln.CharacterPresetBlock.Places.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.Preview.get -> string?
-[KILNX037]Kiln.CharacterPresetBlock.Preview.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.Skin.get -> Kiln.LookRef?
-[KILNX037]Kiln.CharacterPresetBlock.Skin.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.Unlock.get -> Kiln.LookUnlock?
-[KILNX037]Kiln.CharacterPresetBlock.Unlock.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.Voice.get -> string?
-[KILNX037]Kiln.CharacterPresetBlock.Voice.init -> void
-[KILNX037]Kiln.CharacterPresetBlock.Was.get -> string?
-[KILNX037]Kiln.CharacterPresetBlock.Was.init -> void
-[KILNX037]Kiln.HairBlock.Colors.get -> System.Collections.Generic.IReadOnlyList<Kiln.LookRef>!
-[KILNX037]Kiln.HairBlock.Colors.init -> void
-[KILNX037]Kiln.HairBlock.Preview.get -> string?
-[KILNX037]Kiln.HairBlock.Preview.init -> void
-[KILNX037]Kiln.HairBlock.Unlock.get -> Kiln.LookUnlock?
-[KILNX037]Kiln.HairBlock.Unlock.init -> void
-[KILNX037]Kiln.LookRef
-[KILNX037]Kiln.LookRef.Deconstruct(out string! Value) -> void
-[KILNX037]Kiln.LookRef.Equals(Kiln.LookRef other) -> bool
-[KILNX037]Kiln.LookRef.LookRef() -> void
-[KILNX037]Kiln.LookRef.LookRef(string! Value) -> void
-[KILNX037]Kiln.LookRef.Value.get -> string!
-[KILNX037]Kiln.LookRef.Value.init -> void
-[KILNX037]Kiln.ModelChainBlock.AngleLimit.get -> double?
-[KILNX037]Kiln.ModelChainBlock.AngleLimit.init -> void
-[KILNX037]Kiln.ModelChainBlock.GravityScale.get -> double?
-[KILNX037]Kiln.ModelChainBlock.GravityScale.init -> void
-[KILNX037]Kiln.ModelChainBlock.Inertia.get -> double?
-[KILNX037]Kiln.ModelChainBlock.Inertia.init -> void
-[KILNX037]Kiln.ModelChainBlock.Reach.get -> System.Collections.Generic.IReadOnlyList<double>?
-[KILNX037]Kiln.ModelChainBlock.Reach.init -> void
-[KILNX037]Kiln.PartGradient
-[KILNX037]Kiln.PartGradient.Beard = 2 -> Kiln.PartGradient
-[KILNX037]Kiln.PartGradient.Hair = 1 -> Kiln.PartGradient
-[KILNX037]Kiln.PartGradient.None = 0 -> Kiln.PartGradient
-[KILNX037]Kiln.RegionVolume
-[KILNX037]Kiln.RegionVolume.<Clone>$() -> Kiln.RegionVolume!
-[KILNX037]Kiln.RegionVolume.Center.get -> System.Collections.Generic.IReadOnlyList<double>!
-[KILNX037]Kiln.RegionVolume.Center.init -> void
-[KILNX037]Kiln.RegionVolume.Equals(Kiln.RegionVolume? other) -> bool
-[KILNX037]Kiln.RegionVolume.Mirror.get -> bool
-[KILNX037]Kiln.RegionVolume.Mirror.init -> void
-[KILNX037]Kiln.RegionVolume.Radii.get -> System.Collections.Generic.IReadOnlyList<double>!
-[KILNX037]Kiln.RegionVolume.Radii.init -> void
-[KILNX037]Kiln.RegionVolume.RegionVolume() -> void
-[KILNX037]Kiln.SpringBlock
-[KILNX037]Kiln.SpringBlock.<Clone>$() -> Kiln.SpringBlock!
-[KILNX037]Kiln.SpringBlock.Bone.get -> string!
-[KILNX037]Kiln.SpringBlock.Bone.init -> void
-[KILNX037]Kiln.SpringBlock.Damping.get -> double
-[KILNX037]Kiln.SpringBlock.Damping.init -> void
-[KILNX037]Kiln.SpringBlock.Drag.get -> double
-[KILNX037]Kiln.SpringBlock.Drag.init -> void
-[KILNX037]Kiln.SpringBlock.Equals(Kiln.SpringBlock? other) -> bool
-[KILNX037]Kiln.SpringBlock.GravityScale.get -> double
-[KILNX037]Kiln.SpringBlock.GravityScale.init -> void
-[KILNX037]Kiln.SpringBlock.Inertia.get -> Kiln.SpringInertia
-[KILNX037]Kiln.SpringBlock.Inertia.init -> void
-[KILNX037]Kiln.SpringBlock.MaxOffset.get -> System.Numerics.Vector3
-[KILNX037]Kiln.SpringBlock.MaxOffset.init -> void
-[KILNX037]Kiln.SpringBlock.MaxSquash.get -> double
-[KILNX037]Kiln.SpringBlock.MaxSquash.init -> void
-[KILNX037]Kiln.SpringBlock.MaxTilt.get -> double
-[KILNX037]Kiln.SpringBlock.MaxTilt.init -> void
-[KILNX037]Kiln.SpringBlock.MinOffset.get -> System.Numerics.Vector3
-[KILNX037]Kiln.SpringBlock.MinOffset.init -> void
-[KILNX037]Kiln.SpringBlock.ScaleWithBoneSize.get -> bool
-[KILNX037]Kiln.SpringBlock.ScaleWithBoneSize.init -> void
-[KILNX037]Kiln.SpringBlock.SpringBlock() -> void
-[KILNX037]Kiln.SpringBlock.Squash.get -> double
-[KILNX037]Kiln.SpringBlock.Squash.init -> void
-[KILNX037]Kiln.SpringBlock.Stiffness.get -> double
-[KILNX037]Kiln.SpringBlock.Stiffness.init -> void
-[KILNX037]Kiln.SpringBlock.Tilt.get -> double
-[KILNX037]Kiln.SpringBlock.Tilt.init -> void
-[KILNX037]Kiln.SpringBlock.Wind.get -> double
-[KILNX037]Kiln.SpringBlock.Wind.init -> void
-[KILNX037]Kiln.StrandBlock
-[KILNX037]Kiln.StrandBlock.<Clone>$() -> Kiln.StrandBlock!
-[KILNX037]Kiln.StrandBlock.BendStiffness.get -> Kiln.StrandCurve?
-[KILNX037]Kiln.StrandBlock.BendStiffness.init -> void
-[KILNX037]Kiln.StrandBlock.Cohesion.get -> Kiln.StrandCurve?
-[KILNX037]Kiln.StrandBlock.Cohesion.init -> void
-[KILNX037]Kiln.StrandBlock.Colliders.get -> Kiln.StrandColliders?
-[KILNX037]Kiln.StrandBlock.Colliders.init -> void
-[KILNX037]Kiln.StrandBlock.Damping.get -> Kiln.StrandCurve?
-[KILNX037]Kiln.StrandBlock.Damping.init -> void
-[KILNX037]Kiln.StrandBlock.Equals(Kiln.StrandBlock? other) -> bool
-[KILNX037]Kiln.StrandBlock.GravityScale.get -> Kiln.StrandCurve?
-[KILNX037]Kiln.StrandBlock.GravityScale.init -> void
-[KILNX037]Kiln.StrandBlock.Inertia.get -> Kiln.StrandCurve?
-[KILNX037]Kiln.StrandBlock.Inertia.init -> void
-[KILNX037]Kiln.StrandBlock.Lag.get -> Kiln.StrandCurve?
-[KILNX037]Kiln.StrandBlock.Lag.init -> void
-[KILNX037]Kiln.StrandBlock.Preset.get -> string?
-[KILNX037]Kiln.StrandBlock.Preset.init -> void
-[KILNX037]Kiln.StrandBlock.Radius.get -> Kiln.StrandCurve?
-[KILNX037]Kiln.StrandBlock.Radius.init -> void
-[KILNX037]Kiln.StrandBlock.RootJoint.get -> string!
-[KILNX037]Kiln.StrandBlock.RootJoint.init -> void
-[KILNX037]Kiln.StrandBlock.StrandBlock() -> void
-[KILNX037]Kiln.StrandBlock.TipJoint.get -> string!
-[KILNX037]Kiln.StrandBlock.TipJoint.init -> void
-[KILNX037]Kiln.StrandBlock.Wind.get -> Kiln.StrandCurve?
-[KILNX037]Kiln.StrandBlock.Wind.init -> void
-[KILNX037]Kiln.StrandColliders
-[KILNX037]Kiln.StrandColliders.<Clone>$() -> Kiln.StrandColliders!
-[KILNX037]Kiln.StrandColliders.Custom.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClothColliderBlock!>!
-[KILNX037]Kiln.StrandColliders.Equals(Kiln.StrandColliders? other) -> bool
-[KILNX037]Kiln.StrandColliders.UsesBody.get -> bool
-[KILNX037]Kiln.StrandCurve
-[KILNX037]Kiln.StrandCurve.Deconstruct(out double Root, out double Middle, out double Tip) -> void
-[KILNX037]Kiln.StrandCurve.Equals(Kiln.StrandCurve other) -> bool
-[KILNX037]Kiln.StrandCurve.Middle.get -> double
-[KILNX037]Kiln.StrandCurve.Middle.init -> void
-[KILNX037]Kiln.StrandCurve.Root.get -> double
-[KILNX037]Kiln.StrandCurve.Root.init -> void
-[KILNX037]Kiln.StrandCurve.StrandCurve() -> void
-[KILNX037]Kiln.StrandCurve.StrandCurve(double Root, double Middle, double Tip) -> void
-[KILNX037]Kiln.StrandCurve.StrandCurve(double all) -> void
-[KILNX037]Kiln.StrandCurve.Tip.get -> double
-[KILNX037]Kiln.StrandCurve.Tip.init -> void
-[KILNX037]Kiln.WornLook.Bones.get -> string?
-[KILNX037]Kiln.WornLook.Bones.init -> void
-[KILNX037]Kiln.WornLook.HidesRegions.get -> System.Collections.Generic.IReadOnlyList<string!>?
-[KILNX037]Kiln.WornLook.HidesRegions.init -> void
-[KILNX037]override Kiln.BodyPartBlock.Equals(object? obj) -> bool
-[KILNX037]override Kiln.BodyPartBlock.GetHashCode() -> int
-[KILNX037]override Kiln.BodyPartBlock.ToString() -> string!
-[KILNX037]override Kiln.BodyPlaceBlock.Equals(object? obj) -> bool
-[KILNX037]override Kiln.BodyPlaceBlock.GetHashCode() -> int
-[KILNX037]override Kiln.BodyPlaceBlock.ToString() -> string!
-[KILNX037]override Kiln.BodyRegionBlock.Equals(object? obj) -> bool
-[KILNX037]override Kiln.BodyRegionBlock.GetHashCode() -> int
-[KILNX037]override Kiln.BodyRegionBlock.ToString() -> string!
-[KILNX037]override Kiln.BoneClipBlock.Equals(object? obj) -> bool
-[KILNX037]override Kiln.BoneClipBlock.GetHashCode() -> int
-[KILNX037]override Kiln.BoneClipBlock.ToString() -> string!
-[KILNX037]override Kiln.BoneRules.Equals(object? obj) -> bool
-[KILNX037]override Kiln.BoneRules.GetHashCode() -> int
-[KILNX037]override Kiln.BoneRules.ToString() -> string!
-[KILNX037]override Kiln.BoneSetBlock.Equals(object? obj) -> bool
-[KILNX037]override Kiln.BoneSetBlock.GetHashCode() -> int
-[KILNX037]override Kiln.BoneSetBlock.ToString() -> string!
-[KILNX037]override Kiln.BoneSetFemaleBlock.Equals(object? obj) -> bool
-[KILNX037]override Kiln.BoneSetFemaleBlock.GetHashCode() -> int
-[KILNX037]override Kiln.BoneSetFemaleBlock.ToString() -> string!
-[KILNX037]override Kiln.CharacterColorBlock.Equals(object? obj) -> bool
-[KILNX037]override Kiln.CharacterColorBlock.GetHashCode() -> int
-[KILNX037]override Kiln.CharacterColorBlock.ToString() -> string!
-[KILNX037]override Kiln.CharacterPresetBlock.Equals(object? obj) -> bool
-[KILNX037]override Kiln.CharacterPresetBlock.GetHashCode() -> int
-[KILNX037]override Kiln.CharacterPresetBlock.ToString() -> string!
-[KILNX037]override Kiln.LookRef.GetHashCode() -> int
-[KILNX037]override Kiln.LookRef.ToString() -> string!
-[KILNX037]override Kiln.RegionVolume.Equals(object? obj) -> bool
-[KILNX037]override Kiln.RegionVolume.GetHashCode() -> int
-[KILNX037]override Kiln.RegionVolume.ToString() -> string!
-[KILNX037]override Kiln.SpringBlock.Equals(object? obj) -> bool
-[KILNX037]override Kiln.SpringBlock.GetHashCode() -> int
-[KILNX037]override Kiln.SpringBlock.ToString() -> string!
-[KILNX037]override Kiln.StrandBlock.Equals(object? obj) -> bool
-[KILNX037]override Kiln.StrandBlock.GetHashCode() -> int
-[KILNX037]override Kiln.StrandBlock.ToString() -> string!
-[KILNX037]override Kiln.StrandColliders.Equals(object? obj) -> bool
-[KILNX037]override Kiln.StrandColliders.GetHashCode() -> int
-[KILNX037]override Kiln.StrandColliders.ToString() -> string!
-[KILNX037]override Kiln.StrandCurve.GetHashCode() -> int
-[KILNX037]static Kiln.BodyPartBlock.operator !=(Kiln.BodyPartBlock? left, Kiln.BodyPartBlock? right) -> bool
-[KILNX037]static Kiln.BodyPartBlock.operator ==(Kiln.BodyPartBlock? left, Kiln.BodyPartBlock? right) -> bool
-[KILNX037]static Kiln.BodyParts.Clear(Kiln.EntityId character, Kiln.BodyPartSlot slot) -> bool
-[KILNX037]static Kiln.BodyParts.Wear(Kiln.EntityId character, Kiln.BlockHandle! part) -> bool
-[KILNX037]static Kiln.BodyParts.Wear(Kiln.EntityId character, Kiln.BodyPartSlot slot, Kiln.LookItemRef item) -> bool
-[KILNX037]static Kiln.BodyPlaceBlock.operator !=(Kiln.BodyPlaceBlock? left, Kiln.BodyPlaceBlock? right) -> bool
-[KILNX037]static Kiln.BodyPlaceBlock.operator ==(Kiln.BodyPlaceBlock? left, Kiln.BodyPlaceBlock? right) -> bool
-[KILNX037]static Kiln.BodyRegionBlock.operator !=(Kiln.BodyRegionBlock? left, Kiln.BodyRegionBlock? right) -> bool
-[KILNX037]static Kiln.BodyRegionBlock.operator ==(Kiln.BodyRegionBlock? left, Kiln.BodyRegionBlock? right) -> bool
-[KILNX037]static Kiln.BoneClipBlock.operator !=(Kiln.BoneClipBlock? left, Kiln.BoneClipBlock? right) -> bool
-[KILNX037]static Kiln.BoneClipBlock.operator ==(Kiln.BoneClipBlock? left, Kiln.BoneClipBlock? right) -> bool
-[KILNX037]static Kiln.BoneRules.operator !=(Kiln.BoneRules? left, Kiln.BoneRules? right) -> bool
-[KILNX037]static Kiln.BoneRules.operator ==(Kiln.BoneRules? left, Kiln.BoneRules? right) -> bool
-[KILNX037]static Kiln.BoneSetBlock.operator !=(Kiln.BoneSetBlock? left, Kiln.BoneSetBlock? right) -> bool
-[KILNX037]static Kiln.BoneSetBlock.operator ==(Kiln.BoneSetBlock? left, Kiln.BoneSetBlock? right) -> bool
-[KILNX037]static Kiln.BoneSetFemaleBlock.operator !=(Kiln.BoneSetFemaleBlock? left, Kiln.BoneSetFemaleBlock? right) -> bool
-[KILNX037]static Kiln.BoneSetFemaleBlock.operator ==(Kiln.BoneSetFemaleBlock? left, Kiln.BoneSetFemaleBlock? right) -> bool
-[KILNX037]static Kiln.CharacterColorBlock.operator !=(Kiln.CharacterColorBlock? left, Kiln.CharacterColorBlock? right) -> bool
-[KILNX037]static Kiln.CharacterColorBlock.operator ==(Kiln.CharacterColorBlock? left, Kiln.CharacterColorBlock? right) -> bool
-[KILNX037]static Kiln.CharacterPresetBlock.operator !=(Kiln.CharacterPresetBlock? left, Kiln.CharacterPresetBlock? right) -> bool
-[KILNX037]static Kiln.CharacterPresetBlock.operator ==(Kiln.CharacterPresetBlock? left, Kiln.CharacterPresetBlock? right) -> bool
-[KILNX037]static Kiln.LookRef.implicit operator Kiln.LookRef(Kiln.BlockHandle! handle) -> Kiln.LookRef
-[KILNX037]static Kiln.LookRef.implicit operator Kiln.LookRef(string! value) -> Kiln.LookRef
-[KILNX037]static Kiln.LookRef.operator !=(Kiln.LookRef left, Kiln.LookRef right) -> bool
-[KILNX037]static Kiln.LookRef.operator ==(Kiln.LookRef left, Kiln.LookRef right) -> bool
-[KILNX037]static Kiln.RegionVolume.operator !=(Kiln.RegionVolume? left, Kiln.RegionVolume? right) -> bool
-[KILNX037]static Kiln.RegionVolume.operator ==(Kiln.RegionVolume? left, Kiln.RegionVolume? right) -> bool
-[KILNX037]static Kiln.SpringBlock.operator !=(Kiln.SpringBlock? left, Kiln.SpringBlock? right) -> bool
-[KILNX037]static Kiln.SpringBlock.operator ==(Kiln.SpringBlock? left, Kiln.SpringBlock? right) -> bool
-[KILNX037]static Kiln.StrandBlock.operator !=(Kiln.StrandBlock? left, Kiln.StrandBlock? right) -> bool
-[KILNX037]static Kiln.StrandBlock.operator ==(Kiln.StrandBlock? left, Kiln.StrandBlock? right) -> bool
-[KILNX037]static Kiln.StrandColliders.Body.get -> Kiln.StrandColliders!
-[KILNX037]static Kiln.StrandColliders.None.get -> Kiln.StrandColliders!
-[KILNX037]static Kiln.StrandColliders.Of(System.Collections.Generic.IReadOnlyList<Kiln.ClothColliderBlock!>! colliders) -> Kiln.StrandColliders!
-[KILNX037]static Kiln.StrandColliders.Of(params Kiln.ClothColliderBlock![]! colliders) -> Kiln.StrandColliders!
-[KILNX037]static Kiln.StrandColliders.operator !=(Kiln.StrandColliders? left, Kiln.StrandColliders? right) -> bool
-[KILNX037]static Kiln.StrandColliders.operator ==(Kiln.StrandColliders? left, Kiln.StrandColliders? right) -> bool
-[KILNX037]static Kiln.StrandCurve.implicit operator Kiln.StrandCurve(double all) -> Kiln.StrandCurve
-[KILNX037]static Kiln.StrandCurve.operator !=(Kiln.StrandCurve left, Kiln.StrandCurve right) -> bool
-[KILNX037]static Kiln.StrandCurve.operator ==(Kiln.StrandCurve left, Kiln.StrandCurve right) -> bool
-[KILNX038]Kiln.AIBlock.Flight.get -> Kiln.FlightBlock?
-[KILNX038]Kiln.AIBlock.Flight.init -> void
-[KILNX038]Kiln.FlightBlock
-[KILNX038]Kiln.FlightBlock.<Clone>$() -> Kiln.FlightBlock!
-[KILNX038]Kiln.FlightBlock.Acceleration.get -> double?
-[KILNX038]Kiln.FlightBlock.Acceleration.init -> void
-[KILNX038]Kiln.FlightBlock.Equals(Kiln.FlightBlock? other) -> bool
-[KILNX038]Kiln.FlightBlock.FallsWhenHit.get -> bool?
-[KILNX038]Kiln.FlightBlock.FallsWhenHit.init -> void
-[KILNX038]Kiln.FlightBlock.FlightBlock() -> void
-[KILNX038]Kiln.FlightBlock.StartsFlying.get -> bool?
-[KILNX038]Kiln.FlightBlock.StartsFlying.init -> void
-[KILNX038]Kiln.FlightLooks
-[KILNX038]Kiln.FlightLooks.Game = 0 -> Kiln.FlightLooks
-[KILNX038]Kiln.FlightLooks.Mod = 1 -> Kiln.FlightLooks
-[KILNX038]Kiln.FlightRolesBlock.Looks.get -> Kiln.FlightLooks
-[KILNX038]Kiln.FlightRolesBlock.Looks.init -> void
-[KILNX038]override Kiln.FlightBlock.Equals(object? obj) -> bool
-[KILNX038]override Kiln.FlightBlock.GetHashCode() -> int
-[KILNX038]override Kiln.FlightBlock.ToString() -> string!
-[KILNX038]static Kiln.FlightBlock.operator !=(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
-[KILNX038]static Kiln.FlightBlock.operator ==(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
-[KILNX039]Kiln.FeetBlock.Mode.get -> string?
-[KILNX039]Kiln.FeetBlock.Mode.init -> void
-[KILNX039]Kiln.FeetBlock.Plans.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.LegPlanBlock!>?
-[KILNX039]Kiln.FeetBlock.Plans.init -> void
-[KILNX039]Kiln.FootLanding
-[KILNX039]Kiln.FootLanding.BlendWeight.get -> float
-[KILNX039]Kiln.FootLanding.FootLanding() -> void
-[KILNX039]Kiln.FootLanding.Height.get -> double?
-[KILNX039]Kiln.FootLanding.Normal.get -> System.Numerics.Vector3?
-[KILNX039]Kiln.FootLanding.Point.get -> Kiln.WorldPosition?
-[KILNX039]Kiln.FootLanding.Settings.get -> Kiln.LegPlanBlock?
-[KILNX039]Kiln.FootLanding.State.get -> Kiln.FootPlanState
-[KILNX039]Kiln.FootLanding.SwingPhase.get -> float
-[KILNX039]Kiln.FootPlanState
-[KILNX039]Kiln.FootPlanState.Fallback = 0 -> Kiln.FootPlanState
-[KILNX039]Kiln.FootPlanState.Stance = 1 -> Kiln.FootPlanState
-[KILNX039]Kiln.FootPlanState.Swing = 2 -> Kiln.FootPlanState
-[KILNX039]Kiln.LegHingeBlock
-[KILNX039]Kiln.LegHingeBlock.<Clone>$() -> Kiln.LegHingeBlock!
-[KILNX039]Kiln.LegHingeBlock.Axis.get -> System.Numerics.Vector3?
-[KILNX039]Kiln.LegHingeBlock.Axis.init -> void
-[KILNX039]Kiln.LegHingeBlock.Equals(Kiln.LegHingeBlock? other) -> bool
-[KILNX039]Kiln.LegHingeBlock.FoldWeight.get -> double?
-[KILNX039]Kiln.LegHingeBlock.FoldWeight.init -> void
-[KILNX039]Kiln.LegHingeBlock.LegHingeBlock() -> void
-[KILNX039]Kiln.LegHingeBlock.MaxDegrees.get -> double?
-[KILNX039]Kiln.LegHingeBlock.MaxDegrees.init -> void
-[KILNX039]Kiln.LegHingeBlock.MinDegrees.get -> double?
-[KILNX039]Kiln.LegHingeBlock.MinDegrees.init -> void
-[KILNX039]Kiln.LegPlanBlock
-[KILNX039]Kiln.LegPlanBlock.<Clone>$() -> Kiln.LegPlanBlock!
-[KILNX039]Kiln.LegPlanBlock.AnkleIndex.get -> int?
-[KILNX039]Kiln.LegPlanBlock.AnkleIndex.init -> void
-[KILNX039]Kiln.LegPlanBlock.BlendInSeconds.get -> double
-[KILNX039]Kiln.LegPlanBlock.BlendInSeconds.init -> void
-[KILNX039]Kiln.LegPlanBlock.BlendOutSeconds.get -> double
-[KILNX039]Kiln.LegPlanBlock.BlendOutSeconds.init -> void
-[KILNX039]Kiln.LegPlanBlock.ClipFoldSpeedShare.get -> double?
-[KILNX039]Kiln.LegPlanBlock.ClipFoldSpeedShare.init -> void
-[KILNX039]Kiln.LegPlanBlock.CrestLiftTaper.get -> double?
-[KILNX039]Kiln.LegPlanBlock.CrestLiftTaper.init -> void
-[KILNX039]Kiln.LegPlanBlock.Equals(Kiln.LegPlanBlock? other) -> bool
-[KILNX039]Kiln.LegPlanBlock.FootAlignPhase.get -> double?
-[KILNX039]Kiln.LegPlanBlock.FootAlignPhase.init -> void
-[KILNX039]Kiln.LegPlanBlock.FootSlopeWeight.get -> double?
-[KILNX039]Kiln.LegPlanBlock.FootSlopeWeight.init -> void
-[KILNX039]Kiln.LegPlanBlock.FootSmoothingPerSecond.get -> double?
-[KILNX039]Kiln.LegPlanBlock.FootSmoothingPerSecond.init -> void
-[KILNX039]Kiln.LegPlanBlock.Hinges.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.LegHingeBlock!>?
-[KILNX039]Kiln.LegPlanBlock.Hinges.init -> void
-[KILNX039]Kiln.LegPlanBlock.LandThresholdMetres.get -> double?
-[KILNX039]Kiln.LegPlanBlock.LandThresholdMetres.init -> void
-[KILNX039]Kiln.LegPlanBlock.LegPlanBlock() -> void
-[KILNX039]Kiln.LegPlanBlock.LevelDeadZoneMetres.get -> double?
-[KILNX039]Kiln.LegPlanBlock.LevelDeadZoneMetres.init -> void
-[KILNX039]Kiln.LegPlanBlock.LiftThresholdMetres.get -> double?
-[KILNX039]Kiln.LegPlanBlock.LiftThresholdMetres.init -> void
-[KILNX039]Kiln.LegPlanBlock.LockPhase.get -> double?
-[KILNX039]Kiln.LegPlanBlock.LockPhase.init -> void
-[KILNX039]Kiln.LegPlanBlock.MaxAimDegreesPerSecond.get -> double
-[KILNX039]Kiln.LegPlanBlock.MaxAimDegreesPerSecond.init -> void
-[KILNX039]Kiln.LegPlanBlock.MaxFoldDegreesPerSecond.get -> double?
-[KILNX039]Kiln.LegPlanBlock.MaxFoldDegreesPerSecond.init -> void
-[KILNX039]Kiln.LegPlanBlock.MaxFoldDeltaDegrees.get -> double?
-[KILNX039]Kiln.LegPlanBlock.MaxFoldDeltaDegrees.init -> void
-[KILNX039]Kiln.LegPlanBlock.MaxFootDegreesPerSecond.get -> double?
-[KILNX039]Kiln.LegPlanBlock.MaxFootDegreesPerSecond.init -> void
-[KILNX039]Kiln.LegPlanBlock.MaxFootPitchDegrees.get -> double
-[KILNX039]Kiln.LegPlanBlock.MaxFootPitchDegrees.init -> void
-[KILNX039]Kiln.LegPlanBlock.MaxFootRollDegrees.get -> double
-[KILNX039]Kiln.LegPlanBlock.MaxFootRollDegrees.init -> void
-[KILNX039]Kiln.LegPlanBlock.MaxGroundDeltaMetres.get -> double?
-[KILNX039]Kiln.LegPlanBlock.MaxGroundDeltaMetres.init -> void
-[KILNX039]Kiln.LegPlanBlock.MaxHipSwingDegrees.get -> double
-[KILNX039]Kiln.LegPlanBlock.MaxHipSwingDegrees.init -> void
-[KILNX039]Kiln.LegPlanBlock.MaxLiftMetres.get -> double?
-[KILNX039]Kiln.LegPlanBlock.MaxLiftMetres.init -> void
-[KILNX039]Kiln.LegPlanBlock.MaxPlantPullMetres.get -> double?
-[KILNX039]Kiln.LegPlanBlock.MaxPlantPullMetres.init -> void
-[KILNX039]Kiln.LegPlanBlock.MaxReachMetres.get -> double?
-[KILNX039]Kiln.LegPlanBlock.MaxReachMetres.init -> void
-[KILNX039]Kiln.LegPlanBlock.MaxStepDownMetres.get -> double?
-[KILNX039]Kiln.LegPlanBlock.MaxStepDownMetres.init -> void
-[KILNX039]Kiln.LegPlanBlock.MaxStepUpMetres.get -> double?
-[KILNX039]Kiln.LegPlanBlock.MaxStepUpMetres.init -> void
-[KILNX039]Kiln.LegPlanBlock.MinFoldDegreesPerSecond.get -> double?
-[KILNX039]Kiln.LegPlanBlock.MinFoldDegreesPerSecond.init -> void
-[KILNX039]Kiln.LegPlanBlock.MinReachMetres.get -> double?
-[KILNX039]Kiln.LegPlanBlock.MinReachMetres.init -> void
-[KILNX039]Kiln.LegPlanBlock.PairGroup.get -> int?
-[KILNX039]Kiln.LegPlanBlock.PairGroup.init -> void
-[KILNX039]Kiln.LegPlanBlock.PlanAheadSeconds.get -> double
-[KILNX039]Kiln.LegPlanBlock.PlanAheadSeconds.init -> void
-[KILNX039]Kiln.LegPlanBlock.PlantLock.get -> double?
-[KILNX039]Kiln.LegPlanBlock.PlantLock.init -> void
-[KILNX039]Kiln.LegPlanBlock.RayMaxDownMetres.get -> double?
-[KILNX039]Kiln.LegPlanBlock.RayMaxDownMetres.init -> void
-[KILNX039]Kiln.LegPlanBlock.RayStartAboveMetres.get -> double?
-[KILNX039]Kiln.LegPlanBlock.RayStartAboveMetres.init -> void
-[KILNX039]Kiln.LegPlanBlock.RestFootHeightMetres.get -> double?
-[KILNX039]Kiln.LegPlanBlock.RestFootHeightMetres.init -> void
-[KILNX039]Kiln.LegPlanBlock.Side.get -> int?
-[KILNX039]Kiln.LegPlanBlock.Side.init -> void
-[KILNX039]Kiln.LegPlanBlock.Sprawling.get -> bool
-[KILNX039]Kiln.LegPlanBlock.Sprawling.init -> void
-[KILNX039]Kiln.LegPlanBlock.StanceDistalFoldScale.get -> double
-[KILNX039]Kiln.LegPlanBlock.StanceDistalFoldScale.init -> void
-[KILNX039]Kiln.LegPlanBlock.StanceGroundRatePerSecond.get -> double?
-[KILNX039]Kiln.LegPlanBlock.StanceGroundRatePerSecond.init -> void
-[KILNX039]Kiln.LegPlanBlock.StanceReleasePhase.get -> double?
-[KILNX039]Kiln.LegPlanBlock.StanceReleasePhase.init -> void
-[KILNX039]Kiln.LegPlanBlock.SwingArcSmooth.get -> double?
-[KILNX039]Kiln.LegPlanBlock.SwingArcSmooth.init -> void
-[KILNX039]Kiln.LegPlanBlock.SwingHeightMetres.get -> double
-[KILNX039]Kiln.LegPlanBlock.SwingHeightMetres.init -> void
-[KILNX039]Kiln.LegPlanBlock.TargetSmoothingPerSecond.get -> double?
-[KILNX039]Kiln.LegPlanBlock.TargetSmoothingPerSecond.init -> void
-[KILNX039]override Kiln.LegHingeBlock.Equals(object? obj) -> bool
-[KILNX039]override Kiln.LegHingeBlock.GetHashCode() -> int
-[KILNX039]override Kiln.LegHingeBlock.ToString() -> string!
-[KILNX039]override Kiln.LegPlanBlock.Equals(object? obj) -> bool
-[KILNX039]override Kiln.LegPlanBlock.GetHashCode() -> int
-[KILNX039]override Kiln.LegPlanBlock.ToString() -> string!
-[KILNX039]static Kiln.CreatureFeet.Landing(Kiln.EntityId creature, int leg) -> Kiln.FootLanding
-[KILNX039]static Kiln.CreatureFeet.Landings(Kiln.EntityId creature, System.Span<Kiln.FootLanding> destination) -> int
-[KILNX039]static Kiln.LegHingeBlock.operator !=(Kiln.LegHingeBlock? left, Kiln.LegHingeBlock? right) -> bool
-[KILNX039]static Kiln.LegHingeBlock.operator ==(Kiln.LegHingeBlock? left, Kiln.LegHingeBlock? right) -> bool
-[KILNX039]static Kiln.LegPlanBlock.operator !=(Kiln.LegPlanBlock? left, Kiln.LegPlanBlock? right) -> bool
-[KILNX039]static Kiln.LegPlanBlock.operator ==(Kiln.LegPlanBlock? left, Kiln.LegPlanBlock? right) -> bool
 abstract Kiln.ClothColliderBlock.<Clone>$() -> Kiln.ClothColliderBlock!
 abstract Kiln.NpcBrain.Tick(Kiln.NpcControl! npc) -> void
 abstract Kiln.PlacedDelivery.<Clone>$() -> Kiln.PlacedDelivery!
@@ -7729,6 +8340,8 @@ const Kiln.Bases.Capability = "stations.read" -> string!
 const Kiln.Bases.MayBuildCapability = "bases.may_build" -> string!
 const Kiln.BlockUi.Bindings.Capability = "ui.blocks.bindings" -> string!
 const Kiln.BlockUi.StateCapability = "ui.blocks.state" -> string!
+const Kiln.ClientBases.Capability = "bases.client" -> string!
+const Kiln.ClientPlaces.Capability = "places.client" -> string!
 const Kiln.ClientStations.Capability = "stations.client_view" -> string!
 const Kiln.Crafting.AltarSourcesCapability = "crafting.altar_sources" -> string!
 const Kiln.Crafting.BuildSourcesCapability = "crafting.build_sources" -> string!
@@ -7741,6 +8354,7 @@ const Kiln.DigBlock.MaxBlasts = 8 -> int
 const Kiln.DigBlock.MaxNaturalRadius = 4 -> float
 const Kiln.EternalSpell.DefaultStarter = "Ammo_T7_Spell_Fire_Ball_lvl45_Eternal" -> string!
 const Kiln.EternalSpell.RecipeCount = 20 -> int
+const Kiln.GameFurniture.Capability = "blocks.game_furniture" -> string!
 const Kiln.LootChests.Capability = "world.loot_chests" -> string!
 const Kiln.LootChests.LocksCapability = "world.loot_chests.locks" -> string!
 const Kiln.Notices.Capability = "ui.notices" -> string!
@@ -7748,6 +8362,8 @@ const Kiln.Notices.MaxTextBytes = 512 -> int
 const Kiln.Notices.PerPlayerBurst = 4 -> int
 const Kiln.NpcTopic.MaxIdLength = 64 -> int
 const Kiln.NpcTopics.MaxTopics = 16 -> int
+const Kiln.PlacedTexts.Capability = "blocks.placed_texts" -> string!
+const Kiln.PlacedTexts.DefaultPlace = "text" -> string!
 const Kiln.Places.Capability = "world.places" -> string!
 const Kiln.ResourceCopies.VfxType = "keen::VfxResource" -> string!
 const Kiln.ScaledShapeBlock.MaxPreviewCells = 4096 -> int
@@ -7758,6 +8374,7 @@ const Kiln.Stations.CraftSourcesCapability = "stations.craft_sources" -> string!
 const Kiln.Stations.CraftUiCapability = "stations.craft_ui" -> string!
 const Kiln.Stations.EventsCapability = "stations.events" -> string!
 const Kiln.Stations.FillCapability = "stations.fill" -> string!
+const Kiln.Stations.GemForge = "gem-forge" -> string!
 const Kiln.Stations.Hand = "hand" -> string!
 const Kiln.Stations.OutputSourcesCapability = "stations.output_sources" -> string!
 const Kiln.Stations.ReadCapability = "stations.read" -> string!
@@ -7927,9 +8544,18 @@ override Kiln.BlueprintBlock.ToString() -> string!
 override Kiln.BodyBlock.Equals(object? obj) -> bool
 override Kiln.BodyBlock.GetHashCode() -> int
 override Kiln.BodyBlock.ToString() -> string!
+override Kiln.BodyPartBlock.Equals(object? obj) -> bool
+override Kiln.BodyPartBlock.GetHashCode() -> int
+override Kiln.BodyPartBlock.ToString() -> string!
+override Kiln.BodyPlaceBlock.Equals(object? obj) -> bool
+override Kiln.BodyPlaceBlock.GetHashCode() -> int
+override Kiln.BodyPlaceBlock.ToString() -> string!
 override Kiln.BodyPointBlock.Equals(object? obj) -> bool
 override Kiln.BodyPointBlock.GetHashCode() -> int
 override Kiln.BodyPointBlock.ToString() -> string!
+override Kiln.BodyRegionBlock.Equals(object? obj) -> bool
+override Kiln.BodyRegionBlock.GetHashCode() -> int
+override Kiln.BodyRegionBlock.ToString() -> string!
 override Kiln.BodySeatBlock.Equals(object? obj) -> bool
 override Kiln.BodySeatBlock.GetHashCode() -> int
 override Kiln.BodySeatBlock.ToString() -> string!
@@ -7939,6 +8565,18 @@ override Kiln.BodySize.ToString() -> string!
 override Kiln.BodyVisualBounds.Equals(object? obj) -> bool
 override Kiln.BodyVisualBounds.GetHashCode() -> int
 override Kiln.BodyVisualBounds.ToString() -> string!
+override Kiln.BoneClipBlock.Equals(object? obj) -> bool
+override Kiln.BoneClipBlock.GetHashCode() -> int
+override Kiln.BoneClipBlock.ToString() -> string!
+override Kiln.BoneRules.Equals(object? obj) -> bool
+override Kiln.BoneRules.GetHashCode() -> int
+override Kiln.BoneRules.ToString() -> string!
+override Kiln.BoneSetBlock.Equals(object? obj) -> bool
+override Kiln.BoneSetBlock.GetHashCode() -> int
+override Kiln.BoneSetBlock.ToString() -> string!
+override Kiln.BoneSetFemaleBlock.Equals(object? obj) -> bool
+override Kiln.BoneSetFemaleBlock.GetHashCode() -> int
+override Kiln.BoneSetFemaleBlock.ToString() -> string!
 override Kiln.BootBlockId<T>.Equals(object? obj) -> bool
 override Kiln.BootBlockId<T>.GetHashCode() -> int
 override Kiln.BootBlockId<T>.ToString() -> string!
@@ -7987,10 +8625,22 @@ override Kiln.ChainBlock.ToString() -> string!
 override Kiln.ChannelBlock.Equals(object? obj) -> bool
 override Kiln.ChannelBlock.GetHashCode() -> int
 override Kiln.ChannelBlock.ToString() -> string!
+override Kiln.CharacterColorBlock.Equals(object? obj) -> bool
+override Kiln.CharacterColorBlock.GetHashCode() -> int
+override Kiln.CharacterColorBlock.ToString() -> string!
+override Kiln.CharacterPresetBlock.Equals(object? obj) -> bool
+override Kiln.CharacterPresetBlock.GetHashCode() -> int
+override Kiln.CharacterPresetBlock.ToString() -> string!
 override Kiln.ChoiceRow.<Clone>$() -> Kiln.ChoiceRow!
 override Kiln.ChoiceRow.Equals(object? obj) -> bool
 override Kiln.ChoiceRow.GetHashCode() -> int
 override Kiln.ChoiceRow.ToString() -> string!
+override Kiln.ClientAltar.Equals(object? obj) -> bool
+override Kiln.ClientAltar.GetHashCode() -> int
+override Kiln.ClientAltar.ToString() -> string!
+override Kiln.ClientBase.Equals(object? obj) -> bool
+override Kiln.ClientBase.GetHashCode() -> int
+override Kiln.ClientBase.ToString() -> string!
 override Kiln.ClientStationInfo.Equals(object? obj) -> bool
 override Kiln.ClientStationInfo.GetHashCode() -> int
 override Kiln.ClientStationInfo.ToString() -> string!
@@ -8029,6 +8679,21 @@ override Kiln.ContainerBlock.<Clone>$() -> Kiln.ContainerBlock!
 override Kiln.ContainerBlock.Equals(object? obj) -> bool
 override Kiln.ContainerBlock.GetHashCode() -> int
 override Kiln.ContainerBlock.ToString() -> string!
+override Kiln.ContainerChange.Equals(object? obj) -> bool
+override Kiln.ContainerChange.GetHashCode() -> int
+override Kiln.ContainerChange.ToString() -> string!
+override Kiln.ContainerLook.Equals(object? obj) -> bool
+override Kiln.ContainerLook.GetHashCode() -> int
+override Kiln.ContainerLook.ToString() -> string!
+override Kiln.ContainerRefusedEvent.ToString() -> string!
+override Kiln.ContainerSettings.Equals(object? obj) -> bool
+override Kiln.ContainerSettings.GetHashCode() -> int
+override Kiln.ContainerSettings.ToString() -> string!
+override Kiln.ContainerUpgrade.Equals(object? obj) -> bool
+override Kiln.ContainerUpgrade.GetHashCode() -> int
+override Kiln.ContainerUpgrade.ToString() -> string!
+override Kiln.ContainerUpgradeRefusedEvent.ToString() -> string!
+override Kiln.ContainerUpgradedEvent.ToString() -> string!
 override Kiln.CosmeticBlock.Equals(object? obj) -> bool
 override Kiln.CosmeticBlock.GetHashCode() -> int
 override Kiln.CosmeticBlock.ToString() -> string!
@@ -8057,6 +8722,9 @@ override Kiln.DamageBlock.ToString() -> string!
 override Kiln.DamageShares.Equals(object? obj) -> bool
 override Kiln.DamageShares.GetHashCode() -> int
 override Kiln.DamageShares.ToString() -> string!
+override Kiln.DecalBlock.Equals(object? obj) -> bool
+override Kiln.DecalBlock.GetHashCode() -> int
+override Kiln.DecalBlock.ToString() -> string!
 override Kiln.DeliverGoal.Equals(object? obj) -> bool
 override Kiln.DeliverGoal.GetHashCode() -> int
 override Kiln.DeliverGoal.ToString() -> string!
@@ -8126,6 +8794,9 @@ override Kiln.FishingBlock.ToString() -> string!
 override Kiln.FleeBlock.Equals(object? obj) -> bool
 override Kiln.FleeBlock.GetHashCode() -> int
 override Kiln.FleeBlock.ToString() -> string!
+override Kiln.FlightBlock.Equals(object? obj) -> bool
+override Kiln.FlightBlock.GetHashCode() -> int
+override Kiln.FlightBlock.ToString() -> string!
 override Kiln.FlightRolesBlock.Equals(object? obj) -> bool
 override Kiln.FlightRolesBlock.GetHashCode() -> int
 override Kiln.FlightRolesBlock.ToString() -> string!
@@ -8135,24 +8806,50 @@ override Kiln.Flipbook.ToString() -> string!
 override Kiln.FoeSightFactor.Equals(object? obj) -> bool
 override Kiln.FoeSightFactor.GetHashCode() -> int
 override Kiln.FoeSightFactor.ToString() -> string!
+override Kiln.FurnitureStorage.Equals(object? obj) -> bool
+override Kiln.FurnitureStorage.GetHashCode() -> int
+override Kiln.FurnitureStorage.ToString() -> string!
 override Kiln.GameDelivery.Equals(object? obj) -> bool
 override Kiln.GameDelivery.GetHashCode() -> int
 override Kiln.GameDelivery.ToString() -> string!
+override Kiln.GameFurnitureBlock.Equals(object? obj) -> bool
+override Kiln.GameFurnitureBlock.GetHashCode() -> int
+override Kiln.GameFurnitureBlock.ToString() -> string!
+override Kiln.GameFurnitureInfo.Equals(object? obj) -> bool
+override Kiln.GameFurnitureInfo.GetHashCode() -> int
+override Kiln.GameFurnitureInfo.ToString() -> string!
+override Kiln.GameFurnitureUse.GetHashCode() -> int
 override Kiln.GameShape.Equals(object? obj) -> bool
 override Kiln.GameShape.GetHashCode() -> int
 override Kiln.GameShape.ToString() -> string!
+override Kiln.GameTreeBlock.Equals(object? obj) -> bool
+override Kiln.GameTreeBlock.GetHashCode() -> int
+override Kiln.GameTreeBlock.ToString() -> string!
 override Kiln.GameTreePlace.Equals(object? obj) -> bool
 override Kiln.GameTreePlace.GetHashCode() -> int
 override Kiln.GameTreePlace.ToString() -> string!
 override Kiln.GiveBlock.Equals(object? obj) -> bool
 override Kiln.GiveBlock.GetHashCode() -> int
 override Kiln.GiveBlock.ToString() -> string!
+override Kiln.GoToTask.<Clone>$() -> Kiln.GoToTask!
+override Kiln.GoToTask.Equals(object? obj) -> bool
+override Kiln.GoToTask.GetHashCode() -> int
+override Kiln.GoToTask.ToString() -> string!
 override Kiln.Gradient.Equals(object? obj) -> bool
 override Kiln.Gradient.GetHashCode() -> int
 override Kiln.Gradient.ToString() -> string!
 override Kiln.GreetingBlock.Equals(object? obj) -> bool
 override Kiln.GreetingBlock.GetHashCode() -> int
 override Kiln.GreetingBlock.ToString() -> string!
+override Kiln.GuideBlock.Equals(object? obj) -> bool
+override Kiln.GuideBlock.GetHashCode() -> int
+override Kiln.GuideBlock.ToString() -> string!
+override Kiln.GuideCategoryBlock.Equals(object? obj) -> bool
+override Kiln.GuideCategoryBlock.GetHashCode() -> int
+override Kiln.GuideCategoryBlock.ToString() -> string!
+override Kiln.GuidePageBlock.Equals(object? obj) -> bool
+override Kiln.GuidePageBlock.GetHashCode() -> int
+override Kiln.GuidePageBlock.ToString() -> string!
 override Kiln.HairBlock.Equals(object? obj) -> bool
 override Kiln.HairBlock.GetHashCode() -> int
 override Kiln.HairBlock.ToString() -> string!
@@ -8205,6 +8902,10 @@ override Kiln.ItemKind.GetHashCode() -> int
 override Kiln.ItemKind.ToString() -> string!
 override Kiln.ItemRef.GetHashCode() -> int
 override Kiln.ItemRef.ToString() -> string!
+override Kiln.JobTask.<Clone>$() -> Kiln.JobTask!
+override Kiln.JobTask.Equals(object? obj) -> bool
+override Kiln.JobTask.GetHashCode() -> int
+override Kiln.JobTask.ToString() -> string!
 override Kiln.KeyBindingBlock.Equals(object? obj) -> bool
 override Kiln.KeyBindingBlock.GetHashCode() -> int
 override Kiln.KeyBindingBlock.ToString() -> string!
@@ -8220,12 +8921,20 @@ override Kiln.LayerBlock.ToString() -> string!
 override Kiln.LeechBlock.Equals(object? obj) -> bool
 override Kiln.LeechBlock.GetHashCode() -> int
 override Kiln.LeechBlock.ToString() -> string!
+override Kiln.LegHingeBlock.Equals(object? obj) -> bool
+override Kiln.LegHingeBlock.GetHashCode() -> int
+override Kiln.LegHingeBlock.ToString() -> string!
+override Kiln.LegPlanBlock.Equals(object? obj) -> bool
+override Kiln.LegPlanBlock.GetHashCode() -> int
+override Kiln.LegPlanBlock.ToString() -> string!
 override Kiln.LidBlock.Equals(object? obj) -> bool
 override Kiln.LidBlock.GetHashCode() -> int
 override Kiln.LidBlock.ToString() -> string!
 override Kiln.LightBlock.Equals(object? obj) -> bool
 override Kiln.LightBlock.GetHashCode() -> int
 override Kiln.LightBlock.ToString() -> string!
+override Kiln.LookRef.GetHashCode() -> int
+override Kiln.LookRef.ToString() -> string!
 override Kiln.LootBlock.Equals(object? obj) -> bool
 override Kiln.LootBlock.GetHashCode() -> int
 override Kiln.LootBlock.ToString() -> string!
@@ -8258,9 +8967,18 @@ override Kiln.MarkerBlock.Equals(object? obj) -> bool
 override Kiln.MarkerBlock.GetHashCode() -> int
 override Kiln.MarkerBlock.ToString() -> string!
 override Kiln.MaterialAlphaTest.GetHashCode() -> int
+override Kiln.MaterialBlendBlock.Equals(object? obj) -> bool
+override Kiln.MaterialBlendBlock.GetHashCode() -> int
+override Kiln.MaterialBlendBlock.ToString() -> string!
 override Kiln.MaterialBlock.Equals(object? obj) -> bool
 override Kiln.MaterialBlock.GetHashCode() -> int
 override Kiln.MaterialBlock.ToString() -> string!
+override Kiln.MaterialDetailBlock.Equals(object? obj) -> bool
+override Kiln.MaterialDetailBlock.GetHashCode() -> int
+override Kiln.MaterialDetailBlock.ToString() -> string!
+override Kiln.MaterialLayerBlock.Equals(object? obj) -> bool
+override Kiln.MaterialLayerBlock.GetHashCode() -> int
+override Kiln.MaterialLayerBlock.ToString() -> string!
 override Kiln.MaterialRef.GetHashCode() -> int
 override Kiln.MaterialReflectance.GetHashCode() -> int
 override Kiln.MaterialTweakBlock.Equals(object? obj) -> bool
@@ -8367,6 +9085,15 @@ override Kiln.PlaceChangedEvent.ToString() -> string!
 override Kiln.PlacedDelivery.Equals(object? obj) -> bool
 override Kiln.PlacedDelivery.GetHashCode() -> int
 override Kiln.PlacedDelivery.ToString() -> string!
+override Kiln.PlacedText.Equals(object? obj) -> bool
+override Kiln.PlacedText.GetHashCode() -> int
+override Kiln.PlacedText.ToString() -> string!
+override Kiln.PlacedTextChange.Equals(object? obj) -> bool
+override Kiln.PlacedTextChange.GetHashCode() -> int
+override Kiln.PlacedTextChange.ToString() -> string!
+override Kiln.PlacedTextChangedEvent.ToString() -> string!
+override Kiln.PlacedTextChangingEvent.ToString() -> string!
+override Kiln.PlacedTextStats.GetHashCode() -> int
 override Kiln.PlacementBlock.Equals(object? obj) -> bool
 override Kiln.PlacementBlock.GetHashCode() -> int
 override Kiln.PlacementBlock.ToString() -> string!
@@ -8407,6 +9134,9 @@ override Kiln.ReachGoal.ToString() -> string!
 override Kiln.RecipeBlock.Equals(object? obj) -> bool
 override Kiln.RecipeBlock.GetHashCode() -> int
 override Kiln.RecipeBlock.ToString() -> string!
+override Kiln.RegionVolume.Equals(object? obj) -> bool
+override Kiln.RegionVolume.GetHashCode() -> int
+override Kiln.RegionVolume.ToString() -> string!
 override Kiln.RequiresBlock.Equals(object? obj) -> bool
 override Kiln.RequiresBlock.GetHashCode() -> int
 override Kiln.RequiresBlock.ToString() -> string!
@@ -8467,12 +9197,23 @@ override Kiln.RoutineAssignmentChangedEvent.ToString() -> string!
 override Kiln.RoutineBlock.Equals(object? obj) -> bool
 override Kiln.RoutineBlock.GetHashCode() -> int
 override Kiln.RoutineBlock.ToString() -> string!
+override Kiln.RoutineJob.Equals(object? obj) -> bool
+override Kiln.RoutineJob.GetHashCode() -> int
+override Kiln.RoutineJob.ToString() -> string!
+override Kiln.RoutinePlace.Equals(object? obj) -> bool
+override Kiln.RoutinePlace.GetHashCode() -> int
+override Kiln.RoutinePlace.ToString() -> string!
 override Kiln.RoutineResult.Equals(object? obj) -> bool
 override Kiln.RoutineResult.GetHashCode() -> int
 override Kiln.RoutineResult.ToString() -> string!
+override Kiln.RoutineRoom.GetHashCode() -> int
 override Kiln.RoutineSnapshot.Equals(object? obj) -> bool
 override Kiln.RoutineSnapshot.GetHashCode() -> int
 override Kiln.RoutineSnapshot.ToString() -> string!
+override Kiln.RoutineStation.Equals(object? obj) -> bool
+override Kiln.RoutineStation.GetHashCode() -> int
+override Kiln.RoutineStation.ToString() -> string!
+override Kiln.RoutineStock.GetHashCode() -> int
 override Kiln.RoutineTask.Equals(object? obj) -> bool
 override Kiln.RoutineTask.GetHashCode() -> int
 override Kiln.RoutineTask.ToString() -> string!
@@ -8605,6 +9346,9 @@ override Kiln.SpellItem.ToString() -> string!
 override Kiln.SpotBlock.Equals(object? obj) -> bool
 override Kiln.SpotBlock.GetHashCode() -> int
 override Kiln.SpotBlock.ToString() -> string!
+override Kiln.SpringBlock.Equals(object? obj) -> bool
+override Kiln.SpringBlock.GetHashCode() -> int
+override Kiln.SpringBlock.ToString() -> string!
 override Kiln.Stat.Equals(object? obj) -> bool
 override Kiln.Stat.GetHashCode() -> int
 override Kiln.Stat.ToString() -> string!
@@ -8669,6 +9413,13 @@ override Kiln.StepSpawnBlock.<Clone>$() -> Kiln.StepSpawnBlock!
 override Kiln.StepSpawnBlock.Equals(object? obj) -> bool
 override Kiln.StepSpawnBlock.GetHashCode() -> int
 override Kiln.StepSpawnBlock.ToString() -> string!
+override Kiln.StrandBlock.Equals(object? obj) -> bool
+override Kiln.StrandBlock.GetHashCode() -> int
+override Kiln.StrandBlock.ToString() -> string!
+override Kiln.StrandColliders.Equals(object? obj) -> bool
+override Kiln.StrandColliders.GetHashCode() -> int
+override Kiln.StrandColliders.ToString() -> string!
+override Kiln.StrandCurve.GetHashCode() -> int
 override Kiln.StrengthBlock.Equals(object? obj) -> bool
 override Kiln.StrengthBlock.GetHashCode() -> int
 override Kiln.StrengthBlock.ToString() -> string!
@@ -8738,10 +9489,16 @@ override Kiln.TerrainBrushBlock.ToString() -> string!
 override Kiln.TerrainMaterialBlock.Equals(object? obj) -> bool
 override Kiln.TerrainMaterialBlock.GetHashCode() -> int
 override Kiln.TerrainMaterialBlock.ToString() -> string!
+override Kiln.TextPlace.Equals(object? obj) -> bool
+override Kiln.TextPlace.GetHashCode() -> int
+override Kiln.TextPlace.ToString() -> string!
 override Kiln.TextRow.<Clone>$() -> Kiln.TextRow!
 override Kiln.TextRow.Equals(object? obj) -> bool
 override Kiln.TextRow.GetHashCode() -> int
 override Kiln.TextRow.ToString() -> string!
+override Kiln.TextWriteOptions.Equals(object? obj) -> bool
+override Kiln.TextWriteOptions.GetHashCode() -> int
+override Kiln.TextWriteOptions.ToString() -> string!
 override Kiln.ToggleBlock.Equals(object? obj) -> bool
 override Kiln.ToggleBlock.GetHashCode() -> int
 override Kiln.ToggleBlock.ToString() -> string!
@@ -8784,6 +9541,9 @@ override Kiln.UiCommandResult.ToString() -> string!
 override Kiln.UiControlState.Equals(object? obj) -> bool
 override Kiln.UiControlState.GetHashCode() -> int
 override Kiln.UiControlState.ToString() -> string!
+override Kiln.UiDataPublication.Equals(object? obj) -> bool
+override Kiln.UiDataPublication.GetHashCode() -> int
+override Kiln.UiDataPublication.ToString() -> string!
 override Kiln.UiDataPublishResult.Equals(object? obj) -> bool
 override Kiln.UiDataPublishResult.GetHashCode() -> int
 override Kiln.UiDataPublishResult.ToString() -> string!
@@ -8822,6 +9582,9 @@ override Kiln.UiInt64State.ToString() -> string!
 override Kiln.UiInventoryValue.Equals(object? obj) -> bool
 override Kiln.UiInventoryValue.GetHashCode() -> int
 override Kiln.UiInventoryValue.ToString() -> string!
+override Kiln.UiKeyContext.Equals(object? obj) -> bool
+override Kiln.UiKeyContext.GetHashCode() -> int
+override Kiln.UiKeyContext.ToString() -> string!
 override Kiln.UiMenu.Equals(object? obj) -> bool
 override Kiln.UiMenu.GetHashCode() -> int
 override Kiln.UiMenu.ToString() -> string!
@@ -9010,10 +9773,12 @@ override sealed Kiln.ClothSphereBlock.Equals(Kiln.ClothColliderBlock? other) -> 
 override sealed Kiln.ConeBlock.Equals(Kiln.PlacedDelivery? other) -> bool
 override sealed Kiln.ContainerBlock.Equals(Kiln.PropBlock? other) -> bool
 override sealed Kiln.DoorBlock.Equals(Kiln.PropBlock? other) -> bool
+override sealed Kiln.GoToTask.Equals(Kiln.RoutineTask? other) -> bool
 override sealed Kiln.IdleTask.Equals(Kiln.RoutineTask? other) -> bool
 override sealed Kiln.ImageRow.Equals(Kiln.UiRow? other) -> bool
 override sealed Kiln.InputRow.Equals(Kiln.UiRow? other) -> bool
 override sealed Kiln.InspectTask.Equals(Kiln.RoutineTask? other) -> bool
+override sealed Kiln.JobTask.Equals(Kiln.RoutineTask? other) -> bool
 override sealed Kiln.RoamTask.Equals(Kiln.RoutineTask? other) -> bool
 override sealed Kiln.ScreenEffectBlock.Equals(Kiln.ScreenEffect? other) -> bool
 override sealed Kiln.SeatBlock.Equals(Kiln.PropBlock? other) -> bool
@@ -9109,6 +9874,7 @@ static Kiln.AiRulesApi.Chance(double chance) -> Kiln.RuleCondition!
 static Kiln.AiRulesApi.DisableFeature(Kiln.EnemyFeatures feature) -> Kiln.RuleAction!
 static Kiln.AiRulesApi.EnableFeature(Kiln.EnemyFeatures feature) -> Kiln.RuleAction!
 static Kiln.AiRulesApi.EnemiesNear(int count, double metres) -> Kiln.RuleCondition!
+static Kiln.AiRulesApi.FindSenseFilter(string! name) -> Kiln.NamedCodeInfo?
 static Kiln.AiRulesApi.Flee() -> Kiln.RuleAction!
 static Kiln.AiRulesApi.Heal(double fraction) -> Kiln.RuleAction!
 static Kiln.AiRulesApi.HitWithin(double seconds) -> Kiln.RuleCondition!
@@ -9132,7 +9898,9 @@ static Kiln.AiRulesApi.extension(Kiln.Act!).Immune(bool immune = true) -> Kiln.R
 static Kiln.AiRulesApi.extension(Kiln.Act!).Pause(double minSeconds, double maxSeconds) -> Kiln.RuleAction!
 static Kiln.AiRulesApi.extension(Kiln.Act!).Play(System.Guid sequence, bool wait = false) -> Kiln.RuleAction!
 static Kiln.AiRulesApi.extension(Kiln.Act!).Summon(string! creature, int count = 1, double radius = 3, double seconds = 0, Kiln.SummonSide side = Kiln.SummonSide.Summoner) -> Kiln.RuleAction!
+static Kiln.AiRulesApi.extension(Kiln.Blocks!).FindSenseFilter(string! name) -> Kiln.NamedCodeInfo?
 static Kiln.AiRulesApi.extension(Kiln.Blocks!).SenseFilter(string! name, System.Func<Kiln.NpcView!, Kiln.EntityId, bool>! filter) -> void
+static Kiln.AiRulesApi.extension(Kiln.Blocks!).SenseFilters.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 static Kiln.AiRulesApi.extension(Kiln.Is!).AlliesNear(int count, double metres) -> Kiln.RuleCondition!
 static Kiln.AiRulesApi.extension(Kiln.Is!).Chance(double chance) -> Kiln.RuleCondition!
 static Kiln.AiRulesApi.extension(Kiln.Is!).EnemiesNear(int count, double metres) -> Kiln.RuleCondition!
@@ -9146,6 +9914,7 @@ static Kiln.AiRulesApi.extension(Kiln.Is!).TargetHealthBelow(double fraction) ->
 static Kiln.AiRulesApi.extension(Kiln.Is!).TargetIsPlayer(bool player = true) -> Kiln.RuleCondition!
 static Kiln.AiRulesApi.get_HasTarget() -> Kiln.RuleCondition!
 static Kiln.AiRulesApi.get_InCombat() -> Kiln.RuleCondition!
+static Kiln.AiRulesApi.get_SenseFilters() -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 static Kiln.AiRulesApi.get_TargetAtHome() -> Kiln.RuleCondition!
 static Kiln.AiStats.Casts.get -> long
 static Kiln.AiStats.FilterCalls.get -> long
@@ -9264,8 +10033,11 @@ static Kiln.BlockKindDescriptor.operator !=(Kiln.BlockKindDescriptor? left, Kiln
 static Kiln.BlockKindDescriptor.operator ==(Kiln.BlockKindDescriptor? left, Kiln.BlockKindDescriptor? right) -> bool
 static Kiln.BlockKindResult.operator !=(Kiln.BlockKindResult? left, Kiln.BlockKindResult? right) -> bool
 static Kiln.BlockKindResult.operator ==(Kiln.BlockKindResult? left, Kiln.BlockKindResult? right) -> bool
+static Kiln.BlockUi.Bindings.Current(string! id) -> Kiln.UiDataPublication?
 static Kiln.BlockUi.Bindings.Define(string! id, Kiln.UiDataSchema! schema) -> Kiln.UiDataRegistration!
+static Kiln.BlockUi.Bindings.Defined.get -> System.Collections.Generic.IReadOnlyList<string!>!
 static Kiln.BlockUi.Bindings.Publish(string! id, Kiln.UiDataSnapshot! snapshot) -> System.Threading.Tasks.Task<Kiln.UiDataPublishResult!>!
+static Kiln.BlockUi.Bindings.Schema(string! id) -> Kiln.UiDataSchema?
 static Kiln.BlockUi.CommandStatus(string! nonce, ulong requestId) -> System.Threading.Tasks.Task<Kiln.UiCommandResult!>!
 static Kiln.BlockUi.DemandWorld(Kiln.UiWorldFields fields) -> Kiln.UiDemandRegistration!
 static Kiln.BlockUi.ExecuteOnServer(string! literalCommand, System.Threading.CancellationToken cancellation = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.UiCommandResult!>!
@@ -9283,6 +10055,7 @@ static Kiln.Blocks.Define(string! name, Kiln.BuildingMaterialBlock! block) -> Ki
 static Kiln.Blocks.Define(string! name, Kiln.BuildingMaterialPoolBlock! block, Kiln.DefinitionRegistrationOptions! options) -> Kiln.DefinitionRegistrationResult!
 static Kiln.Blocks.Define(string! name, Kiln.CreatureVisualBlock! block) -> Kiln.CreatureVisualHandle!
 static Kiln.Blocks.Define(string! name, Kiln.DialogueBlock! block) -> Kiln.DialogueHandle!
+static Kiln.Blocks.Define(string! name, Kiln.GuideBlock! block) -> Kiln.GuideHandle!
 static Kiln.Blocks.Define(string! name, Kiln.LootTableBlock! block) -> Kiln.LootTableHandle!
 static Kiln.Blocks.Define(string! name, Kiln.MaterialBlock! block) -> Kiln.MaterialBlockHandle!
 static Kiln.Blocks.Define(string! name, Kiln.MaterialTweakBlock! block) -> Kiln.TableBlockHandle<Kiln.MaterialTweakBlock!>!
@@ -9310,16 +10083,33 @@ static Kiln.BlueprintBlock.operator ==(Kiln.BlueprintBlock? left, Kiln.Blueprint
 static Kiln.BodyBlock.operator !=(Kiln.BodyBlock? left, Kiln.BodyBlock? right) -> bool
 static Kiln.BodyBlock.operator ==(Kiln.BodyBlock? left, Kiln.BodyBlock? right) -> bool
 static Kiln.BodyFraming.Orbit(Kiln.EntityId target, Kiln.BodyVisualBounds! bounds, float instanceScale, float viewAngleDegrees = 60, float padding = 1.15, float minimumDistance = 1) -> Kiln.CameraProfile!
+static Kiln.BodyPartBlock.operator !=(Kiln.BodyPartBlock? left, Kiln.BodyPartBlock? right) -> bool
+static Kiln.BodyPartBlock.operator ==(Kiln.BodyPartBlock? left, Kiln.BodyPartBlock? right) -> bool
+static Kiln.BodyParts.Clear(Kiln.EntityId character, Kiln.BodyPartSlot slot) -> bool
+static Kiln.BodyParts.Wear(Kiln.EntityId character, Kiln.BlockHandle! part) -> bool
+static Kiln.BodyParts.Wear(Kiln.EntityId character, Kiln.BodyPartSlot slot, Kiln.LookItemRef item) -> bool
+static Kiln.BodyPlaceBlock.operator !=(Kiln.BodyPlaceBlock? left, Kiln.BodyPlaceBlock? right) -> bool
+static Kiln.BodyPlaceBlock.operator ==(Kiln.BodyPlaceBlock? left, Kiln.BodyPlaceBlock? right) -> bool
 static Kiln.BodyPointBlock.operator !=(Kiln.BodyPointBlock? left, Kiln.BodyPointBlock? right) -> bool
 static Kiln.BodyPointBlock.operator ==(Kiln.BodyPointBlock? left, Kiln.BodyPointBlock? right) -> bool
 static Kiln.BodyPointEffects.PlayOn(this System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>! points, string! point, Kiln.VfxId vfx, Kiln.EntityId body, float scale = 1, Kiln.VfxParams? parameters = null, System.TimeSpan? lifetime = null, float radius = 0) -> Kiln.VfxHandle
 static Kiln.BodyPointEffects.ScreenSlotOf(this System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>! points, string! point, Kiln.EntityId body, out Kiln.ScreenSlotState state) -> Kiln.ScreenSlot?
+static Kiln.BodyRegionBlock.operator !=(Kiln.BodyRegionBlock? left, Kiln.BodyRegionBlock? right) -> bool
+static Kiln.BodyRegionBlock.operator ==(Kiln.BodyRegionBlock? left, Kiln.BodyRegionBlock? right) -> bool
 static Kiln.BodySeatBlock.operator !=(Kiln.BodySeatBlock? left, Kiln.BodySeatBlock? right) -> bool
 static Kiln.BodySeatBlock.operator ==(Kiln.BodySeatBlock? left, Kiln.BodySeatBlock? right) -> bool
 static Kiln.BodySize.operator !=(Kiln.BodySize? left, Kiln.BodySize? right) -> bool
 static Kiln.BodySize.operator ==(Kiln.BodySize? left, Kiln.BodySize? right) -> bool
 static Kiln.BodyVisualBounds.operator !=(Kiln.BodyVisualBounds? left, Kiln.BodyVisualBounds? right) -> bool
 static Kiln.BodyVisualBounds.operator ==(Kiln.BodyVisualBounds? left, Kiln.BodyVisualBounds? right) -> bool
+static Kiln.BoneClipBlock.operator !=(Kiln.BoneClipBlock? left, Kiln.BoneClipBlock? right) -> bool
+static Kiln.BoneClipBlock.operator ==(Kiln.BoneClipBlock? left, Kiln.BoneClipBlock? right) -> bool
+static Kiln.BoneRules.operator !=(Kiln.BoneRules? left, Kiln.BoneRules? right) -> bool
+static Kiln.BoneRules.operator ==(Kiln.BoneRules? left, Kiln.BoneRules? right) -> bool
+static Kiln.BoneSetBlock.operator !=(Kiln.BoneSetBlock? left, Kiln.BoneSetBlock? right) -> bool
+static Kiln.BoneSetBlock.operator ==(Kiln.BoneSetBlock? left, Kiln.BoneSetBlock? right) -> bool
+static Kiln.BoneSetFemaleBlock.operator !=(Kiln.BoneSetFemaleBlock? left, Kiln.BoneSetFemaleBlock? right) -> bool
+static Kiln.BoneSetFemaleBlock.operator ==(Kiln.BoneSetFemaleBlock? left, Kiln.BoneSetFemaleBlock? right) -> bool
 static Kiln.BootDefinitions.For(Kiln.BootContext! context) -> Kiln.BootDefinitions!
 static Kiln.BootJsonDefinitionResult.operator !=(Kiln.BootJsonDefinitionResult? left, Kiln.BootJsonDefinitionResult? right) -> bool
 static Kiln.BootJsonDefinitionResult.operator ==(Kiln.BootJsonDefinitionResult? left, Kiln.BootJsonDefinitionResult? right) -> bool
@@ -9350,8 +10140,24 @@ static Kiln.ChainBlock.operator !=(Kiln.ChainBlock? left, Kiln.ChainBlock? right
 static Kiln.ChainBlock.operator ==(Kiln.ChainBlock? left, Kiln.ChainBlock? right) -> bool
 static Kiln.ChannelBlock.operator !=(Kiln.ChannelBlock? left, Kiln.ChannelBlock? right) -> bool
 static Kiln.ChannelBlock.operator ==(Kiln.ChannelBlock? left, Kiln.ChannelBlock? right) -> bool
+static Kiln.CharacterColorBlock.operator !=(Kiln.CharacterColorBlock? left, Kiln.CharacterColorBlock? right) -> bool
+static Kiln.CharacterColorBlock.operator ==(Kiln.CharacterColorBlock? left, Kiln.CharacterColorBlock? right) -> bool
+static Kiln.CharacterPresetBlock.operator !=(Kiln.CharacterPresetBlock? left, Kiln.CharacterPresetBlock? right) -> bool
+static Kiln.CharacterPresetBlock.operator ==(Kiln.CharacterPresetBlock? left, Kiln.CharacterPresetBlock? right) -> bool
 static Kiln.ChoiceRow.operator !=(Kiln.ChoiceRow? left, Kiln.ChoiceRow? right) -> bool
 static Kiln.ChoiceRow.operator ==(Kiln.ChoiceRow? left, Kiln.ChoiceRow? right) -> bool
+static Kiln.ClientAltar.operator !=(Kiln.ClientAltar? left, Kiln.ClientAltar? right) -> bool
+static Kiln.ClientAltar.operator ==(Kiln.ClientAltar? left, Kiln.ClientAltar? right) -> bool
+static Kiln.ClientBase.operator !=(Kiln.ClientBase? left, Kiln.ClientBase? right) -> bool
+static Kiln.ClientBase.operator ==(Kiln.ClientBase? left, Kiln.ClientBase? right) -> bool
+static Kiln.ClientBases.Standing(out Kiln.ClientBase? base) -> Kiln.ClientBaseState
+static Kiln.ClientBases.TryGetAll(out System.Collections.Generic.IReadOnlyList<Kiln.ClientBase!>! bases) -> bool
+static Kiln.ClientPlaces.IsChestLooted(Kiln.EntityId chest) -> bool?
+static Kiln.ClientPlaces.OpenAltarRename(Kiln.EntityId altar) -> bool
+static Kiln.ClientPlaces.RenamingAltar.get -> Kiln.EntityId
+static Kiln.ClientPlaces.TryGetAltars(out System.Collections.Generic.IReadOnlyList<Kiln.ClientAltar!>! altars) -> bool
+static Kiln.ClientPlaces.TryGetGraves(out System.Collections.Generic.IReadOnlyList<Kiln.WorldPosition>! graves) -> bool
+static Kiln.ClientPlaces.TryGetTrackedQuest(out uint questId) -> bool
 static Kiln.ClientStationInfo.operator !=(Kiln.ClientStationInfo? left, Kiln.ClientStationInfo? right) -> bool
 static Kiln.ClientStationInfo.operator ==(Kiln.ClientStationInfo? left, Kiln.ClientStationInfo? right) -> bool
 static Kiln.ClientStations.All() -> System.Collections.Generic.IReadOnlyList<Kiln.ClientStationInfo!>!
@@ -9383,6 +10189,20 @@ static Kiln.ConeBlock.operator !=(Kiln.ConeBlock? left, Kiln.ConeBlock? right) -
 static Kiln.ConeBlock.operator ==(Kiln.ConeBlock? left, Kiln.ConeBlock? right) -> bool
 static Kiln.ContainerBlock.operator !=(Kiln.ContainerBlock? left, Kiln.ContainerBlock? right) -> bool
 static Kiln.ContainerBlock.operator ==(Kiln.ContainerBlock? left, Kiln.ContainerBlock? right) -> bool
+static Kiln.ContainerChange.operator !=(Kiln.ContainerChange? left, Kiln.ContainerChange? right) -> bool
+static Kiln.ContainerChange.operator ==(Kiln.ContainerChange? left, Kiln.ContainerChange? right) -> bool
+static Kiln.ContainerLook.operator !=(Kiln.ContainerLook? left, Kiln.ContainerLook? right) -> bool
+static Kiln.ContainerLook.operator ==(Kiln.ContainerLook? left, Kiln.ContainerLook? right) -> bool
+static Kiln.ContainerSettings.operator !=(Kiln.ContainerSettings? left, Kiln.ContainerSettings? right) -> bool
+static Kiln.ContainerSettings.operator ==(Kiln.ContainerSettings? left, Kiln.ContainerSettings? right) -> bool
+static Kiln.ContainerUpgrade.operator !=(Kiln.ContainerUpgrade? left, Kiln.ContainerUpgrade? right) -> bool
+static Kiln.ContainerUpgrade.operator ==(Kiln.ContainerUpgrade? left, Kiln.ContainerUpgrade? right) -> bool
+static Kiln.Containers.Accepts(Kiln.EntityId container, Kiln.ItemId item) -> bool
+static Kiln.Containers.FiltersAvailable.get -> bool
+static Kiln.Containers.Of(Kiln.EntityId container) -> Kiln.ContainerSettings?
+static Kiln.Containers.SetAccepts(Kiln.EntityId container, Kiln.ItemSelector? accepts) -> Kiln.ContainerChange!
+static Kiln.Containers.SetAreaDeposit(Kiln.EntityId container, bool? on) -> Kiln.ContainerChange!
+static Kiln.Containers.SetCraftingStock(Kiln.EntityId container, bool? on) -> Kiln.ContainerChange!
 static Kiln.CosmeticBlock.operator !=(Kiln.CosmeticBlock? left, Kiln.CosmeticBlock? right) -> bool
 static Kiln.CosmeticBlock.operator ==(Kiln.CosmeticBlock? left, Kiln.CosmeticBlock? right) -> bool
 static Kiln.CraftGoal.operator !=(Kiln.CraftGoal? left, Kiln.CraftGoal? right) -> bool
@@ -9390,6 +10210,8 @@ static Kiln.CraftGoal.operator ==(Kiln.CraftGoal? left, Kiln.CraftGoal? right) -
 static Kiln.Crafting.AddSource(Kiln.EntityId player, Kiln.EntityId container, Kiln.CraftSourceOptions? options = null) -> Kiln.CraftSourceHandle!
 static Kiln.CreatureBlock.operator !=(Kiln.CreatureBlock? left, Kiln.CreatureBlock? right) -> bool
 static Kiln.CreatureBlock.operator ==(Kiln.CreatureBlock? left, Kiln.CreatureBlock? right) -> bool
+static Kiln.CreatureFeet.Landing(Kiln.EntityId creature, int leg) -> Kiln.FootLanding
+static Kiln.CreatureFeet.Landings(Kiln.EntityId creature, System.Span<Kiln.FootLanding> destination) -> int
 static Kiln.CreatureFeet.TargetHeight(Kiln.EntityId creature, int leg) -> float?
 static Kiln.CreatureFlightStates.operator !=(Kiln.CreatureFlightStates left, Kiln.CreatureFlightStates right) -> bool
 static Kiln.CreatureFlightStates.operator ==(Kiln.CreatureFlightStates left, Kiln.CreatureFlightStates right) -> bool
@@ -9427,6 +10249,8 @@ static Kiln.DamageBlock.operator +(Kiln.DamageBlock! a, Kiln.DamageBlock! b) -> 
 static Kiln.DamageBlock.operator ==(Kiln.DamageBlock? left, Kiln.DamageBlock? right) -> bool
 static Kiln.DamageShares.operator !=(Kiln.DamageShares? left, Kiln.DamageShares? right) -> bool
 static Kiln.DamageShares.operator ==(Kiln.DamageShares? left, Kiln.DamageShares? right) -> bool
+static Kiln.DecalBlock.operator !=(Kiln.DecalBlock? left, Kiln.DecalBlock? right) -> bool
+static Kiln.DecalBlock.operator ==(Kiln.DecalBlock? left, Kiln.DecalBlock? right) -> bool
 static Kiln.DeliverGoal.operator !=(Kiln.DeliverGoal? left, Kiln.DeliverGoal? right) -> bool
 static Kiln.DeliverGoal.operator ==(Kiln.DeliverGoal? left, Kiln.DeliverGoal? right) -> bool
 static Kiln.DialogueBlock.operator !=(Kiln.DialogueBlock? left, Kiln.DialogueBlock? right) -> bool
@@ -9473,6 +10297,10 @@ static Kiln.EquipBonus.Of(Kiln.ModAttribute! attribute, Kiln.ModAttributeSlot sl
 static Kiln.EquipBonus.Values.get -> System.Collections.Generic.IReadOnlyList<Kiln.EquipBonus!>!
 static Kiln.EquipBonus.operator !=(Kiln.EquipBonus? left, Kiln.EquipBonus? right) -> bool
 static Kiln.EquipBonus.operator ==(Kiln.EquipBonus? left, Kiln.EquipBonus? right) -> bool
+static Kiln.EquipBonusRegistry.AddBonus(this Kiln.Registry.ItemEntry! item, Kiln.EquipBonus! bonus, double amount) -> void
+static Kiln.EquipBonusRegistry.Bonus(this Kiln.Registry.ItemEntry! item, Kiln.EquipBonus! bonus) -> double?
+static Kiln.EquipBonusRegistry.Bonus(this Kiln.Registry.ItemEntry! item, Kiln.EquipBonus! bonus, double value) -> void
+static Kiln.EquipBonusRegistry.KeyOf(Kiln.EquipBonus! bonus) -> uint
 static Kiln.EternalCast.operator !=(Kiln.EternalCast? left, Kiln.EternalCast? right) -> bool
 static Kiln.EternalCast.operator ==(Kiln.EternalCast? left, Kiln.EternalCast? right) -> bool
 static Kiln.EternalDamage.Times(double factor) -> Kiln.EternalDamage!
@@ -9513,6 +10341,8 @@ static Kiln.FishingBlock.operator !=(Kiln.FishingBlock? left, Kiln.FishingBlock?
 static Kiln.FishingBlock.operator ==(Kiln.FishingBlock? left, Kiln.FishingBlock? right) -> bool
 static Kiln.FleeBlock.operator !=(Kiln.FleeBlock? left, Kiln.FleeBlock? right) -> bool
 static Kiln.FleeBlock.operator ==(Kiln.FleeBlock? left, Kiln.FleeBlock? right) -> bool
+static Kiln.FlightBlock.operator !=(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
+static Kiln.FlightBlock.operator ==(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
 static Kiln.FlightRolesBlock.operator !=(Kiln.FlightRolesBlock? left, Kiln.FlightRolesBlock? right) -> bool
 static Kiln.FlightRolesBlock.operator ==(Kiln.FlightRolesBlock? left, Kiln.FlightRolesBlock? right) -> bool
 static Kiln.Flipbook.operator !=(Kiln.Flipbook? left, Kiln.Flipbook? right) -> bool
@@ -9523,14 +10353,32 @@ static Kiln.FoeSight.Reset(Kiln.EntityId seen) -> void
 static Kiln.FoeSight.Set(Kiln.EntityId seen, double factor, double seconds = 0) -> void
 static Kiln.FoeSightFactor.operator !=(Kiln.FoeSightFactor? left, Kiln.FoeSightFactor? right) -> bool
 static Kiln.FoeSightFactor.operator ==(Kiln.FoeSightFactor? left, Kiln.FoeSightFactor? right) -> bool
+static Kiln.FurnitureStorage.operator !=(Kiln.FurnitureStorage? left, Kiln.FurnitureStorage? right) -> bool
+static Kiln.FurnitureStorage.operator ==(Kiln.FurnitureStorage? left, Kiln.FurnitureStorage? right) -> bool
 static Kiln.GameDelivery.operator !=(Kiln.GameDelivery? left, Kiln.GameDelivery? right) -> bool
 static Kiln.GameDelivery.operator ==(Kiln.GameDelivery? left, Kiln.GameDelivery? right) -> bool
+static Kiln.GameFurniture.Available.get -> bool
+static Kiln.GameFurniture.Of(Kiln.EntityId entity) -> Kiln.GameFurnitureInfo?
+static Kiln.GameFurniture.OnUse(Kiln.BlockHandle<Kiln.GameFurnitureBlock!>! block, System.Action<Kiln.GameFurnitureUse>! handler) -> System.IDisposable!
+static Kiln.GameFurniture.Placed(Kiln.BlockHandle<Kiln.GameFurnitureBlock!>! block) -> System.Collections.Generic.IReadOnlyList<Kiln.GameFurnitureInfo!>!
+static Kiln.GameFurnitureBlock.operator !=(Kiln.GameFurnitureBlock? left, Kiln.GameFurnitureBlock? right) -> bool
+static Kiln.GameFurnitureBlock.operator ==(Kiln.GameFurnitureBlock? left, Kiln.GameFurnitureBlock? right) -> bool
+static Kiln.GameFurnitureInfo.operator !=(Kiln.GameFurnitureInfo? left, Kiln.GameFurnitureInfo? right) -> bool
+static Kiln.GameFurnitureInfo.operator ==(Kiln.GameFurnitureInfo? left, Kiln.GameFurnitureInfo? right) -> bool
+static Kiln.GameFurnitureUse.operator !=(Kiln.GameFurnitureUse left, Kiln.GameFurnitureUse right) -> bool
+static Kiln.GameFurnitureUse.operator ==(Kiln.GameFurnitureUse left, Kiln.GameFurnitureUse right) -> bool
 static Kiln.GameShape.operator !=(Kiln.GameShape? left, Kiln.GameShape? right) -> bool
 static Kiln.GameShape.operator ==(Kiln.GameShape? left, Kiln.GameShape? right) -> bool
+static Kiln.GameTreeBlock.From(System.Collections.Generic.IEnumerable<Kiln.GameNodeDefinition!>? nodes = null, System.Collections.Generic.IEnumerable<Kiln.GameNodeEdit!>? edits = null, System.Collections.Generic.IEnumerable<Kiln.GameTreeLabelEdit!>? labels = null) -> Kiln.GameTreeBlock!
+static Kiln.GameTreeBlock.FromJson(string! json) -> Kiln.GameTreeBlock!
+static Kiln.GameTreeBlock.operator !=(Kiln.GameTreeBlock? left, Kiln.GameTreeBlock? right) -> bool
+static Kiln.GameTreeBlock.operator ==(Kiln.GameTreeBlock? left, Kiln.GameTreeBlock? right) -> bool
 static Kiln.GameTreePlace.operator !=(Kiln.GameTreePlace? left, Kiln.GameTreePlace? right) -> bool
 static Kiln.GameTreePlace.operator ==(Kiln.GameTreePlace? left, Kiln.GameTreePlace? right) -> bool
 static Kiln.GiveBlock.operator !=(Kiln.GiveBlock? left, Kiln.GiveBlock? right) -> bool
 static Kiln.GiveBlock.operator ==(Kiln.GiveBlock? left, Kiln.GiveBlock? right) -> bool
+static Kiln.GoToTask.operator !=(Kiln.GoToTask? left, Kiln.GoToTask? right) -> bool
+static Kiln.GoToTask.operator ==(Kiln.GoToTask? left, Kiln.GoToTask? right) -> bool
 static Kiln.Goal.Build(Kiln.ItemRef prop, int count = 1) -> Kiln.ObjectiveBlock!
 static Kiln.Goal.Collect(Kiln.ItemRef item, int count = 1) -> Kiln.ObjectiveBlock!
 static Kiln.Goal.Craft(Kiln.ItemRef item, int count = 1) -> Kiln.ObjectiveBlock!
@@ -9548,6 +10396,16 @@ static Kiln.Gradient.operator !=(Kiln.Gradient? left, Kiln.Gradient? right) -> b
 static Kiln.Gradient.operator ==(Kiln.Gradient? left, Kiln.Gradient? right) -> bool
 static Kiln.GreetingBlock.operator !=(Kiln.GreetingBlock? left, Kiln.GreetingBlock? right) -> bool
 static Kiln.GreetingBlock.operator ==(Kiln.GreetingBlock? left, Kiln.GreetingBlock? right) -> bool
+static Kiln.GuideBlock.operator !=(Kiln.GuideBlock? left, Kiln.GuideBlock? right) -> bool
+static Kiln.GuideBlock.operator ==(Kiln.GuideBlock? left, Kiln.GuideBlock? right) -> bool
+static Kiln.GuideCategoryBlock.Custom(string! id, Kiln.UiText! title, string? art = null, float[]? pivot = null, float? scale = null) -> Kiln.GuideCategoryBlock!
+static Kiln.GuideCategoryBlock.FromGame(uint tagId) -> Kiln.GuideCategoryBlock!
+static Kiln.GuideCategoryBlock.implicit operator Kiln.GuideCategoryBlock!(string! id) -> Kiln.GuideCategoryBlock!
+static Kiln.GuideCategoryBlock.operator !=(Kiln.GuideCategoryBlock? left, Kiln.GuideCategoryBlock? right) -> bool
+static Kiln.GuideCategoryBlock.operator ==(Kiln.GuideCategoryBlock? left, Kiln.GuideCategoryBlock? right) -> bool
+static Kiln.GuideHandle.implicit operator Kiln.GuideDefinition!(Kiln.GuideHandle! handle) -> Kiln.GuideDefinition!
+static Kiln.GuidePageBlock.operator !=(Kiln.GuidePageBlock? left, Kiln.GuidePageBlock? right) -> bool
+static Kiln.GuidePageBlock.operator ==(Kiln.GuidePageBlock? left, Kiln.GuidePageBlock? right) -> bool
 static Kiln.HairBlock.operator !=(Kiln.HairBlock? left, Kiln.HairBlock? right) -> bool
 static Kiln.HairBlock.operator ==(Kiln.HairBlock? left, Kiln.HairBlock? right) -> bool
 static Kiln.HitShapeBlock.Box(string! joint, System.Numerics.Vector3 halfSize, System.Numerics.Vector3 center = default(System.Numerics.Vector3), string? name = null, float damageFactor = 1, bool enabled = true, System.Numerics.Quaternion? orientation = null) -> Kiln.HitShapeBlock!
@@ -9604,6 +10462,8 @@ static Kiln.ItemRef.implicit operator Kiln.ItemRef(Kiln.BlockHandle! handle) -> 
 static Kiln.ItemRef.implicit operator Kiln.ItemRef(string! value) -> Kiln.ItemRef
 static Kiln.ItemRef.operator !=(Kiln.ItemRef left, Kiln.ItemRef right) -> bool
 static Kiln.ItemRef.operator ==(Kiln.ItemRef left, Kiln.ItemRef right) -> bool
+static Kiln.JobTask.operator !=(Kiln.JobTask? left, Kiln.JobTask? right) -> bool
+static Kiln.JobTask.operator ==(Kiln.JobTask? left, Kiln.JobTask? right) -> bool
 static Kiln.KeyBindingBlock.operator !=(Kiln.KeyBindingBlock? left, Kiln.KeyBindingBlock? right) -> bool
 static Kiln.KeyBindingBlock.operator ==(Kiln.KeyBindingBlock? left, Kiln.KeyBindingBlock? right) -> bool
 static Kiln.KillGoal.operator !=(Kiln.KillGoal? left, Kiln.KillGoal? right) -> bool
@@ -9614,10 +10474,18 @@ static Kiln.LayerBlock.operator !=(Kiln.LayerBlock? left, Kiln.LayerBlock? right
 static Kiln.LayerBlock.operator ==(Kiln.LayerBlock? left, Kiln.LayerBlock? right) -> bool
 static Kiln.LeechBlock.operator !=(Kiln.LeechBlock? left, Kiln.LeechBlock? right) -> bool
 static Kiln.LeechBlock.operator ==(Kiln.LeechBlock? left, Kiln.LeechBlock? right) -> bool
+static Kiln.LegHingeBlock.operator !=(Kiln.LegHingeBlock? left, Kiln.LegHingeBlock? right) -> bool
+static Kiln.LegHingeBlock.operator ==(Kiln.LegHingeBlock? left, Kiln.LegHingeBlock? right) -> bool
+static Kiln.LegPlanBlock.operator !=(Kiln.LegPlanBlock? left, Kiln.LegPlanBlock? right) -> bool
+static Kiln.LegPlanBlock.operator ==(Kiln.LegPlanBlock? left, Kiln.LegPlanBlock? right) -> bool
 static Kiln.LidBlock.operator !=(Kiln.LidBlock? left, Kiln.LidBlock? right) -> bool
 static Kiln.LidBlock.operator ==(Kiln.LidBlock? left, Kiln.LidBlock? right) -> bool
 static Kiln.LightBlock.operator !=(Kiln.LightBlock? left, Kiln.LightBlock? right) -> bool
 static Kiln.LightBlock.operator ==(Kiln.LightBlock? left, Kiln.LightBlock? right) -> bool
+static Kiln.LookRef.implicit operator Kiln.LookRef(Kiln.BlockHandle! handle) -> Kiln.LookRef
+static Kiln.LookRef.implicit operator Kiln.LookRef(string! value) -> Kiln.LookRef
+static Kiln.LookRef.operator !=(Kiln.LookRef left, Kiln.LookRef right) -> bool
+static Kiln.LookRef.operator ==(Kiln.LookRef left, Kiln.LookRef right) -> bool
 static Kiln.LootBlock.operator !=(Kiln.LootBlock? left, Kiln.LootBlock? right) -> bool
 static Kiln.LootBlock.operator ==(Kiln.LootBlock? left, Kiln.LootBlock? right) -> bool
 static Kiln.LootChestEntry.operator !=(Kiln.LootChestEntry? left, Kiln.LootChestEntry? right) -> bool
@@ -9654,8 +10522,17 @@ static Kiln.MaterialAlphaTest.implicit operator Kiln.MaterialAlphaTest(bool on) 
 static Kiln.MaterialAlphaTest.implicit operator Kiln.MaterialAlphaTest(float cutoff) -> Kiln.MaterialAlphaTest
 static Kiln.MaterialAlphaTest.operator !=(Kiln.MaterialAlphaTest left, Kiln.MaterialAlphaTest right) -> bool
 static Kiln.MaterialAlphaTest.operator ==(Kiln.MaterialAlphaTest left, Kiln.MaterialAlphaTest right) -> bool
+static Kiln.MaterialBlendBlock.implicit operator Kiln.MaterialBlendBlock!(Kiln.VertexChannel vertexChannel) -> Kiln.MaterialBlendBlock!
+static Kiln.MaterialBlendBlock.implicit operator Kiln.MaterialBlendBlock!(string! mapOrChannel) -> Kiln.MaterialBlendBlock!
+static Kiln.MaterialBlendBlock.operator !=(Kiln.MaterialBlendBlock? left, Kiln.MaterialBlendBlock? right) -> bool
+static Kiln.MaterialBlendBlock.operator ==(Kiln.MaterialBlendBlock? left, Kiln.MaterialBlendBlock? right) -> bool
 static Kiln.MaterialBlock.operator !=(Kiln.MaterialBlock? left, Kiln.MaterialBlock? right) -> bool
 static Kiln.MaterialBlock.operator ==(Kiln.MaterialBlock? left, Kiln.MaterialBlock? right) -> bool
+static Kiln.MaterialDetailBlock.implicit operator Kiln.MaterialDetailBlock!(string! normalMap) -> Kiln.MaterialDetailBlock!
+static Kiln.MaterialDetailBlock.operator !=(Kiln.MaterialDetailBlock? left, Kiln.MaterialDetailBlock? right) -> bool
+static Kiln.MaterialDetailBlock.operator ==(Kiln.MaterialDetailBlock? left, Kiln.MaterialDetailBlock? right) -> bool
+static Kiln.MaterialLayerBlock.operator !=(Kiln.MaterialLayerBlock? left, Kiln.MaterialLayerBlock? right) -> bool
+static Kiln.MaterialLayerBlock.operator ==(Kiln.MaterialLayerBlock? left, Kiln.MaterialLayerBlock? right) -> bool
 static Kiln.MaterialRef.implicit operator Kiln.MaterialRef(Kiln.BlockHandle<Kiln.MaterialBlock!>! handle) -> Kiln.MaterialRef
 static Kiln.MaterialRef.implicit operator Kiln.MaterialRef(string! name) -> Kiln.MaterialRef
 static Kiln.MaterialRef.operator !=(Kiln.MaterialRef left, Kiln.MaterialRef right) -> bool
@@ -9706,15 +10583,27 @@ static Kiln.NpcBlocksApi.AttackPicker(string! name, System.Func<Kiln.NpcView!, s
 static Kiln.NpcBlocksApi.Brain(string! name, System.Func<Kiln.NpcBrain!>! make) -> void
 static Kiln.NpcBlocksApi.Condition(string! name, System.Func<Kiln.NpcView!, bool>! check, double every = 1) -> void
 static Kiln.NpcBlocksApi.Effect(Kiln.EffectRef! effect, Kiln.NpcEffectOn on = Kiln.NpcEffectOn.Target) -> Kiln.RuleAction!
+static Kiln.NpcBlocksApi.FindAttackPicker(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.NpcBlocksApi.FindBrain(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.NpcBlocksApi.FindTarget(string! name) -> Kiln.NamedCodeInfo?
 static Kiln.NpcBlocksApi.Spawn(string! creature, Kiln.WorldPosition at, float yawDegrees = 0, Kiln.CreatureSpawnOptions? options = null) -> System.Threading.Tasks.Task<Kiln.EntityId>!
 static Kiln.NpcBlocksApi.Target(string! name, System.Func<Kiln.NpcView!, Kiln.EntityId>! pick) -> void
 static Kiln.NpcBlocksApi.extension(Kiln.Act!).Effect(Kiln.EffectRef! effect, Kiln.NpcEffectOn on = Kiln.NpcEffectOn.Target) -> Kiln.RuleAction!
 static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).Action(string! name, System.Action<Kiln.NpcView!>! run) -> void
 static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).AttackPicker(string! name, System.Func<Kiln.NpcView!, string?>! pick) -> void
+static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).AttackPickers.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).Brain(string! name, System.Func<Kiln.NpcBrain!>! make) -> void
+static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).Brains.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).Condition(string! name, System.Func<Kiln.NpcView!, bool>! check, double every = 1) -> void
+static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).FindAttackPicker(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).FindBrain(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).FindTarget(string! name) -> Kiln.NamedCodeInfo?
 static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).Spawn(string! creature, Kiln.WorldPosition at, float yawDegrees = 0, Kiln.CreatureSpawnOptions? options = null) -> System.Threading.Tasks.Task<Kiln.EntityId>!
 static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).Target(string! name, System.Func<Kiln.NpcView!, Kiln.EntityId>! pick) -> void
+static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).Targets.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+static Kiln.NpcBlocksApi.get_AttackPickers() -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+static Kiln.NpcBlocksApi.get_Brains() -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+static Kiln.NpcBlocksApi.get_Targets() -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 static Kiln.NpcBodies.Status(Kiln.BlockHandle<Kiln.NpcBlock!>! npc) -> Kiln.NpcBodyBuildResult!
 static Kiln.NpcBodies.Status(string! qualifiedBlockKey) -> Kiln.NpcBodyBuildResult!
 static Kiln.NpcBodyBuildResult.operator !=(Kiln.NpcBodyBuildResult? left, Kiln.NpcBodyBuildResult? right) -> bool
@@ -9745,6 +10634,7 @@ static Kiln.Npcs.MenuSay(Kiln.EntityId npc, Kiln.EntityId player, string! text) 
 static Kiln.Npcs.Say(Kiln.EntityId npc, Kiln.UiText! text, System.TimeSpan duration, Kiln.SayOptions? options = null) -> Kiln.SpeechResult!
 static Kiln.Npcs.Say(Kiln.EntityId npc, string! text, System.TimeSpan duration, Kiln.SayOptions? options = null) -> Kiln.SpeechResult!
 static Kiln.Npcs.Speech(Kiln.EntityId npc) -> Kiln.NpcSpeech!
+static Kiln.Npcs.SpeechCapabilitiesOf(Kiln.EntityId entity) -> Kiln.EntitySpeechCapabilities
 static Kiln.Npcs.SpeechOf(Kiln.EntityId npc) -> Kiln.SpeechMode
 static Kiln.Npcs.StopSaying(Kiln.EntityId npc) -> void
 static Kiln.Npcs.Topics(Kiln.EntityId npc) -> Kiln.NpcTopics!
@@ -9776,6 +10666,24 @@ static Kiln.PlaceBlock.operator !=(Kiln.PlaceBlock? left, Kiln.PlaceBlock? right
 static Kiln.PlaceBlock.operator ==(Kiln.PlaceBlock? left, Kiln.PlaceBlock? right) -> bool
 static Kiln.PlacedDelivery.operator !=(Kiln.PlacedDelivery? left, Kiln.PlacedDelivery? right) -> bool
 static Kiln.PlacedDelivery.operator ==(Kiln.PlacedDelivery? left, Kiln.PlacedDelivery? right) -> bool
+static Kiln.PlacedText.operator !=(Kiln.PlacedText? left, Kiln.PlacedText? right) -> bool
+static Kiln.PlacedText.operator ==(Kiln.PlacedText? left, Kiln.PlacedText? right) -> bool
+static Kiln.PlacedTextChange.operator !=(Kiln.PlacedTextChange? left, Kiln.PlacedTextChange? right) -> bool
+static Kiln.PlacedTextChange.operator ==(Kiln.PlacedTextChange? left, Kiln.PlacedTextChange? right) -> bool
+static Kiln.PlacedTextOutcomes.DisplayName(this Kiln.PlacedTextOutcome outcome) -> string!
+static Kiln.PlacedTextStats.operator !=(Kiln.PlacedTextStats left, Kiln.PlacedTextStats right) -> bool
+static Kiln.PlacedTextStats.operator ==(Kiln.PlacedTextStats left, Kiln.PlacedTextStats right) -> bool
+static Kiln.PlacedTexts.All() -> System.Collections.Generic.IReadOnlyList<Kiln.PlacedText!>!
+static Kiln.PlacedTexts.Ask(Kiln.EntityId player, Kiln.EntityId entity, string! place = "text", Kiln.TextWriteOptions? options = null) -> Kiln.PlacedTextChange!
+static Kiln.PlacedTexts.Available.get -> bool
+static Kiln.PlacedTexts.CanWrite(Kiln.EntityId player, Kiln.EntityId entity, string! place = "text", Kiln.TextWriteOptions? options = null) -> Kiln.PlacedTextChange!
+static Kiln.PlacedTexts.Clear(Kiln.EntityId entity, string! place = "text", Kiln.EntityId player = default(Kiln.EntityId)) -> Kiln.PlacedTextChange!
+static Kiln.PlacedTexts.CopyTo(Kiln.EntityId from, Kiln.EntityId to, Kiln.EntityId player = default(Kiln.EntityId)) -> Kiln.PlacedTextChange!
+static Kiln.PlacedTexts.Drawn.get -> Kiln.PlacedTextStats
+static Kiln.PlacedTexts.Get(Kiln.EntityId entity, string! place = "text") -> string?
+static Kiln.PlacedTexts.GetPlain(Kiln.EntityId entity, string! place = "text") -> string?
+static Kiln.PlacedTexts.PlacesOf(Kiln.EntityId entity) -> System.Collections.Generic.IReadOnlyList<Kiln.TextPlace!>!
+static Kiln.PlacedTexts.Set(Kiln.EntityId entity, string! text, string! place = "text", Kiln.EntityId player = default(Kiln.EntityId)) -> Kiln.PlacedTextChange!
 static Kiln.PlacementBlock.operator !=(Kiln.PlacementBlock? left, Kiln.PlacementBlock? right) -> bool
 static Kiln.PlacementBlock.operator ==(Kiln.PlacementBlock? left, Kiln.PlacementBlock? right) -> bool
 static Kiln.Places.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.Place!>!
@@ -9806,6 +10714,7 @@ static Kiln.PropRef.implicit operator Kiln.PropRef(Kiln.BlockHandle! handle) -> 
 static Kiln.PropRef.implicit operator Kiln.PropRef(string! value) -> Kiln.PropRef
 static Kiln.PropRef.operator !=(Kiln.PropRef left, Kiln.PropRef right) -> bool
 static Kiln.PropRef.operator ==(Kiln.PropRef left, Kiln.PropRef right) -> bool
+static Kiln.PropTargetNames.DisplayName(this Kiln.PropTargets targets) -> string!
 static Kiln.QuestBlock.operator !=(Kiln.QuestBlock? left, Kiln.QuestBlock? right) -> bool
 static Kiln.QuestBlock.operator ==(Kiln.QuestBlock? left, Kiln.QuestBlock? right) -> bool
 static Kiln.RarityRollBlock.operator !=(Kiln.RarityRollBlock? left, Kiln.RarityRollBlock? right) -> bool
@@ -9816,6 +10725,8 @@ static Kiln.ReachGoal.operator !=(Kiln.ReachGoal? left, Kiln.ReachGoal? right) -
 static Kiln.ReachGoal.operator ==(Kiln.ReachGoal? left, Kiln.ReachGoal? right) -> bool
 static Kiln.RecipeBlock.operator !=(Kiln.RecipeBlock? left, Kiln.RecipeBlock? right) -> bool
 static Kiln.RecipeBlock.operator ==(Kiln.RecipeBlock? left, Kiln.RecipeBlock? right) -> bool
+static Kiln.RegionVolume.operator !=(Kiln.RegionVolume? left, Kiln.RegionVolume? right) -> bool
+static Kiln.RegionVolume.operator ==(Kiln.RegionVolume? left, Kiln.RegionVolume? right) -> bool
 static Kiln.Req.All(params Kiln.ConditionBlock![]! all) -> Kiln.ConditionBlock!
 static Kiln.Req.Any(params Kiln.ConditionBlock![]! any) -> Kiln.ConditionBlock!
 static Kiln.Req.Item(Kiln.ItemRef item, int count = 1) -> Kiln.ConditionBlock!
@@ -9883,18 +10794,38 @@ static Kiln.RosterBlock.operator !=(Kiln.RosterBlock? left, Kiln.RosterBlock? ri
 static Kiln.RosterBlock.operator ==(Kiln.RosterBlock? left, Kiln.RosterBlock? right) -> bool
 static Kiln.RoutineBlock.operator !=(Kiln.RoutineBlock? left, Kiln.RoutineBlock? right) -> bool
 static Kiln.RoutineBlock.operator ==(Kiln.RoutineBlock? left, Kiln.RoutineBlock? right) -> bool
+static Kiln.RoutineJob.operator !=(Kiln.RoutineJob? left, Kiln.RoutineJob? right) -> bool
+static Kiln.RoutineJob.operator ==(Kiln.RoutineJob? left, Kiln.RoutineJob? right) -> bool
+static Kiln.RoutinePlace.operator !=(Kiln.RoutinePlace? left, Kiln.RoutinePlace? right) -> bool
+static Kiln.RoutinePlace.operator ==(Kiln.RoutinePlace? left, Kiln.RoutinePlace? right) -> bool
 static Kiln.RoutineResult.operator !=(Kiln.RoutineResult? left, Kiln.RoutineResult? right) -> bool
 static Kiln.RoutineResult.operator ==(Kiln.RoutineResult? left, Kiln.RoutineResult? right) -> bool
+static Kiln.RoutineRoom.operator !=(Kiln.RoutineRoom left, Kiln.RoutineRoom right) -> bool
+static Kiln.RoutineRoom.operator ==(Kiln.RoutineRoom left, Kiln.RoutineRoom right) -> bool
 static Kiln.RoutineSnapshot.operator !=(Kiln.RoutineSnapshot? left, Kiln.RoutineSnapshot? right) -> bool
 static Kiln.RoutineSnapshot.operator ==(Kiln.RoutineSnapshot? left, Kiln.RoutineSnapshot? right) -> bool
+static Kiln.RoutineStation.operator !=(Kiln.RoutineStation? left, Kiln.RoutineStation? right) -> bool
+static Kiln.RoutineStation.operator ==(Kiln.RoutineStation? left, Kiln.RoutineStation? right) -> bool
+static Kiln.RoutineStock.operator !=(Kiln.RoutineStock left, Kiln.RoutineStock right) -> bool
+static Kiln.RoutineStock.operator ==(Kiln.RoutineStock left, Kiln.RoutineStock right) -> bool
 static Kiln.RoutineTask.operator !=(Kiln.RoutineTask? left, Kiln.RoutineTask? right) -> bool
 static Kiln.RoutineTask.operator ==(Kiln.RoutineTask? left, Kiln.RoutineTask? right) -> bool
 static Kiln.RoutineWindow.operator !=(Kiln.RoutineWindow? left, Kiln.RoutineWindow? right) -> bool
 static Kiln.RoutineWindow.operator ==(Kiln.RoutineWindow? left, Kiln.RoutineWindow? right) -> bool
 static Kiln.Routines.Assign(Kiln.Villager! npc, Kiln.BlockHandle<Kiln.RoutineBlock!>! plan) -> System.Threading.Tasks.Task<Kiln.RoutineResult!>!
+static Kiln.Routines.ClearPlace(Kiln.Villager! npc, string! name) -> void
+static Kiln.Routines.DefineStation(string! name, Kiln.RoutineStation! station) -> void
 static Kiln.Routines.Inspect(Kiln.Villager! npc) -> Kiln.RoutineSnapshot?
+static Kiln.Routines.PlaceOf(Kiln.Villager! npc, string! name) -> Kiln.RoutinePlace?
+static Kiln.Routines.Places(Kiln.Villager! npc) -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.RoutinePlace!>!
 static Kiln.Routines.Remove(Kiln.Villager! npc) -> System.Threading.Tasks.Task<Kiln.RoutineResult!>!
+static Kiln.Routines.RemoveStation(string! name) -> bool
 static Kiln.Routines.Resume(Kiln.Villager! npc) -> System.Threading.Tasks.Task<Kiln.RoutineResult!>!
+static Kiln.Routines.SetPlace(Kiln.Villager! npc, string! name, Kiln.EntityId target) -> void
+static Kiln.Routines.SetPlace(Kiln.Villager! npc, string! name, Kiln.WorldPosition at) -> void
+static Kiln.Routines.SettleJob(Kiln.Villager! npc, ulong invocation, Kiln.RoutineJobOutcome outcome) -> bool
+static Kiln.Routines.Station(string! name) -> Kiln.RoutineStation?
+static Kiln.Routines.Stations.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.RoutineStation!>!
 static Kiln.RuleBlock.operator !=(Kiln.RuleBlock? left, Kiln.RuleBlock? right) -> bool
 static Kiln.RuleBlock.operator ==(Kiln.RuleBlock? left, Kiln.RuleBlock? right) -> bool
 static Kiln.RunningBlock.operator !=(Kiln.RunningBlock? left, Kiln.RunningBlock? right) -> bool
@@ -9999,6 +10930,8 @@ static Kiln.Spells.Define(string! name, Kiln.SpellBlock! spell) -> Kiln.SpellHan
 static Kiln.Sphere.Of(double radius) -> Kiln.ColliderBlock!
 static Kiln.SpotBlock.operator !=(Kiln.SpotBlock? left, Kiln.SpotBlock? right) -> bool
 static Kiln.SpotBlock.operator ==(Kiln.SpotBlock? left, Kiln.SpotBlock? right) -> bool
+static Kiln.SpringBlock.operator !=(Kiln.SpringBlock? left, Kiln.SpringBlock? right) -> bool
+static Kiln.SpringBlock.operator ==(Kiln.SpringBlock? left, Kiln.SpringBlock? right) -> bool
 static Kiln.Stat.HealingReceived.get -> Kiln.Stat!
 static Kiln.Stat.Of(Kiln.AttributeId attribute) -> Kiln.Stat!
 static Kiln.Stat.Of(Kiln.AttributeId attribute, Kiln.StatKind kind) -> Kiln.Stat!
@@ -10020,11 +10953,16 @@ static Kiln.StationMenuSetBlock.operator ==(Kiln.StationMenuSetBlock? left, Kiln
 static Kiln.StationMenuTabBlock.operator !=(Kiln.StationMenuTabBlock? left, Kiln.StationMenuTabBlock? right) -> bool
 static Kiln.StationMenuTabBlock.operator ==(Kiln.StationMenuTabBlock? left, Kiln.StationMenuTabBlock? right) -> bool
 static Kiln.StationMenus.Define(Kiln.BlockHandle<Kiln.StationBlock!>! station, Kiln.StationMenuDefinition! definition) -> Kiln.MenuDefinitionResult!
+static Kiln.StationMenus.DefineForNpc(Kiln.BlockHandle<Kiln.NpcBlock!>! npc, Kiln.StationMenuDefinition! definition) -> Kiln.MenuDefinitionResult!
+static Kiln.StationMenus.Find(string! key) -> Kiln.StationMenuLayer?
+static Kiln.StationMenus.Layers(Kiln.BlockHandle<Kiln.StationBlock!>! station) -> System.Collections.Generic.IReadOnlyList<Kiln.StationMenuLayer!>!
+static Kiln.StationMenus.LayersForNpc(Kiln.BlockHandle<Kiln.NpcBlock!>! npc) -> System.Collections.Generic.IReadOnlyList<Kiln.StationMenuLayer!>!
 static Kiln.StationRecipe.operator !=(Kiln.StationRecipe? left, Kiln.StationRecipe? right) -> bool
 static Kiln.StationRecipe.operator ==(Kiln.StationRecipe? left, Kiln.StationRecipe? right) -> bool
 static Kiln.StationRecipeRef.implicit operator Kiln.StationRecipeRef(string! value) -> Kiln.StationRecipeRef
 static Kiln.StationRecipeRef.operator !=(Kiln.StationRecipeRef left, Kiln.StationRecipeRef right) -> bool
 static Kiln.StationRecipeRef.operator ==(Kiln.StationRecipeRef left, Kiln.StationRecipeRef right) -> bool
+static Kiln.StationRef.implicit operator Kiln.StationRef(Kiln.BlockHandle<Kiln.NpcBlock!>! handle) -> Kiln.StationRef
 static Kiln.StationRef.implicit operator Kiln.StationRef(Kiln.BlockHandle<Kiln.StationBlock!>! handle) -> Kiln.StationRef
 static Kiln.StationRef.implicit operator Kiln.StationRef(string! value) -> Kiln.StationRef
 static Kiln.StationRef.operator !=(Kiln.StationRef left, Kiln.StationRef right) -> bool
@@ -10081,6 +11019,17 @@ static Kiln.StepBlock.operator !=(Kiln.StepBlock? left, Kiln.StepBlock? right) -
 static Kiln.StepBlock.operator ==(Kiln.StepBlock? left, Kiln.StepBlock? right) -> bool
 static Kiln.StepSpawnBlock.operator !=(Kiln.StepSpawnBlock? left, Kiln.StepSpawnBlock? right) -> bool
 static Kiln.StepSpawnBlock.operator ==(Kiln.StepSpawnBlock? left, Kiln.StepSpawnBlock? right) -> bool
+static Kiln.StrandBlock.operator !=(Kiln.StrandBlock? left, Kiln.StrandBlock? right) -> bool
+static Kiln.StrandBlock.operator ==(Kiln.StrandBlock? left, Kiln.StrandBlock? right) -> bool
+static Kiln.StrandColliders.Body.get -> Kiln.StrandColliders!
+static Kiln.StrandColliders.None.get -> Kiln.StrandColliders!
+static Kiln.StrandColliders.Of(System.Collections.Generic.IReadOnlyList<Kiln.ClothColliderBlock!>! colliders) -> Kiln.StrandColliders!
+static Kiln.StrandColliders.Of(params Kiln.ClothColliderBlock![]! colliders) -> Kiln.StrandColliders!
+static Kiln.StrandColliders.operator !=(Kiln.StrandColliders? left, Kiln.StrandColliders? right) -> bool
+static Kiln.StrandColliders.operator ==(Kiln.StrandColliders? left, Kiln.StrandColliders? right) -> bool
+static Kiln.StrandCurve.implicit operator Kiln.StrandCurve(double all) -> Kiln.StrandCurve
+static Kiln.StrandCurve.operator !=(Kiln.StrandCurve left, Kiln.StrandCurve right) -> bool
+static Kiln.StrandCurve.operator ==(Kiln.StrandCurve left, Kiln.StrandCurve right) -> bool
 static Kiln.StrengthBlock.operator !=(Kiln.StrengthBlock? left, Kiln.StrengthBlock? right) -> bool
 static Kiln.StrengthBlock.operator ==(Kiln.StrengthBlock? left, Kiln.StrengthBlock? right) -> bool
 static Kiln.StunDiminish.operator !=(Kiln.StunDiminish? left, Kiln.StunDiminish? right) -> bool
@@ -10139,8 +11088,12 @@ static Kiln.TerrainBrushBlock.operator !=(Kiln.TerrainBrushBlock? left, Kiln.Ter
 static Kiln.TerrainBrushBlock.operator ==(Kiln.TerrainBrushBlock? left, Kiln.TerrainBrushBlock? right) -> bool
 static Kiln.TerrainMaterialBlock.operator !=(Kiln.TerrainMaterialBlock? left, Kiln.TerrainMaterialBlock? right) -> bool
 static Kiln.TerrainMaterialBlock.operator ==(Kiln.TerrainMaterialBlock? left, Kiln.TerrainMaterialBlock? right) -> bool
+static Kiln.TextPlace.operator !=(Kiln.TextPlace? left, Kiln.TextPlace? right) -> bool
+static Kiln.TextPlace.operator ==(Kiln.TextPlace? left, Kiln.TextPlace? right) -> bool
 static Kiln.TextRow.operator !=(Kiln.TextRow? left, Kiln.TextRow? right) -> bool
 static Kiln.TextRow.operator ==(Kiln.TextRow? left, Kiln.TextRow? right) -> bool
+static Kiln.TextWriteOptions.operator !=(Kiln.TextWriteOptions? left, Kiln.TextWriteOptions? right) -> bool
+static Kiln.TextWriteOptions.operator ==(Kiln.TextWriteOptions? left, Kiln.TextWriteOptions? right) -> bool
 static Kiln.ToggleBlock.operator !=(Kiln.ToggleBlock? left, Kiln.ToggleBlock? right) -> bool
 static Kiln.ToggleBlock.operator ==(Kiln.ToggleBlock? left, Kiln.ToggleBlock? right) -> bool
 static Kiln.ToggleRow.operator !=(Kiln.ToggleRow? left, Kiln.ToggleRow? right) -> bool
@@ -10167,6 +11120,8 @@ static Kiln.UiCommandResult.operator !=(Kiln.UiCommandResult? left, Kiln.UiComma
 static Kiln.UiCommandResult.operator ==(Kiln.UiCommandResult? left, Kiln.UiCommandResult? right) -> bool
 static Kiln.UiControlState.operator !=(Kiln.UiControlState? left, Kiln.UiControlState? right) -> bool
 static Kiln.UiControlState.operator ==(Kiln.UiControlState? left, Kiln.UiControlState? right) -> bool
+static Kiln.UiDataPublication.operator !=(Kiln.UiDataPublication? left, Kiln.UiDataPublication? right) -> bool
+static Kiln.UiDataPublication.operator ==(Kiln.UiDataPublication? left, Kiln.UiDataPublication? right) -> bool
 static Kiln.UiDataPublishResult.operator !=(Kiln.UiDataPublishResult? left, Kiln.UiDataPublishResult? right) -> bool
 static Kiln.UiDataPublishResult.operator ==(Kiln.UiDataPublishResult? left, Kiln.UiDataPublishResult? right) -> bool
 static Kiln.UiDataRow.operator !=(Kiln.UiDataRow? left, Kiln.UiDataRow? right) -> bool
@@ -10189,6 +11144,8 @@ static Kiln.UiInt64State.operator !=(Kiln.UiInt64State? left, Kiln.UiInt64State?
 static Kiln.UiInt64State.operator ==(Kiln.UiInt64State? left, Kiln.UiInt64State? right) -> bool
 static Kiln.UiInventoryValue.operator !=(Kiln.UiInventoryValue? left, Kiln.UiInventoryValue? right) -> bool
 static Kiln.UiInventoryValue.operator ==(Kiln.UiInventoryValue? left, Kiln.UiInventoryValue? right) -> bool
+static Kiln.UiKeyContext.operator !=(Kiln.UiKeyContext? left, Kiln.UiKeyContext? right) -> bool
+static Kiln.UiKeyContext.operator ==(Kiln.UiKeyContext? left, Kiln.UiKeyContext? right) -> bool
 static Kiln.UiMenu.operator !=(Kiln.UiMenu? left, Kiln.UiMenu? right) -> bool
 static Kiln.UiMenu.operator ==(Kiln.UiMenu? left, Kiln.UiMenu? right) -> bool
 static Kiln.UiRow.operator !=(Kiln.UiRow? left, Kiln.UiRow? right) -> bool
@@ -10353,6 +11310,7 @@ static readonly Kiln.ArmorSet.Ranger -> Kiln.ArmorSet!
 static readonly Kiln.ArmorSet.Warrior -> Kiln.ArmorSet!
 static readonly Kiln.ArmorSlot.Arms -> Kiln.ArmorSlot!
 static readonly Kiln.ArmorSlot.Chest -> Kiln.ArmorSlot!
+static readonly Kiln.ArmorSlot.Cloak -> Kiln.ArmorSlot!
 static readonly Kiln.ArmorSlot.Feet -> Kiln.ArmorSlot!
 static readonly Kiln.ArmorSlot.Head -> Kiln.ArmorSlot!
 static readonly Kiln.ArmorSlot.Legs -> Kiln.ArmorSlot!
@@ -10709,9 +11667,6 @@ virtual Kiln.UiStateValue.PrintMembers(System.Text.StringBuilder! builder) -> bo
 ~Kiln.BootDefinitionResult<T>.Equals(Kiln.BootDefinitionResult<T>? other) -> bool
 ~Kiln.ResolvedBlock<T>.<Clone>$() -> Kiln.ResolvedBlock<T>!
 ~Kiln.ResolvedBlock<T>.Equals(Kiln.ResolvedBlock<T>? other) -> bool
-~[KILNX037]override Kiln.LookRef.Equals(object obj) -> bool
-~[KILNX037]override Kiln.StrandCurve.Equals(object obj) -> bool
-~[KILNX037]override Kiln.StrandCurve.ToString() -> string
 ~override Kiln.AbilityRef.Equals(object obj) -> bool
 ~override Kiln.BaseAltar.Equals(object obj) -> bool
 ~override Kiln.BaseAltar.ToString() -> string
@@ -10728,9 +11683,12 @@ virtual Kiln.UiStateValue.PrintMembers(System.Text.StringBuilder! builder) -> bo
 ~override Kiln.CreatureFlightStates.ToString() -> string
 ~override Kiln.FillInput.Equals(object obj) -> bool
 ~override Kiln.FillInput.ToString() -> string
+~override Kiln.GameFurnitureUse.Equals(object obj) -> bool
+~override Kiln.GameFurnitureUse.ToString() -> string
 ~override Kiln.IngredientOption.Equals(object obj) -> bool
 ~override Kiln.IngredientOption.ToString() -> string
 ~override Kiln.ItemRef.Equals(object obj) -> bool
+~override Kiln.LookRef.Equals(object obj) -> bool
 ~override Kiln.LootStack.Equals(object obj) -> bool
 ~override Kiln.LootStack.ToString() -> string
 ~override Kiln.MaterialAlphaTest.Equals(object obj) -> bool
@@ -10742,10 +11700,16 @@ virtual Kiln.UiStateValue.PrintMembers(System.Text.StringBuilder! builder) -> bo
 ~override Kiln.MaterialUvScale.Equals(object obj) -> bool
 ~override Kiln.MaterialUvScale.ToString() -> string
 ~override Kiln.PerkRef.Equals(object obj) -> bool
+~override Kiln.PlacedTextStats.Equals(object obj) -> bool
+~override Kiln.PlacedTextStats.ToString() -> string
 ~override Kiln.PlayerStateRef.Equals(object obj) -> bool
 ~override Kiln.PropRef.Equals(object obj) -> bool
 ~override Kiln.ResourceValue.Equals(object obj) -> bool
 ~override Kiln.ResourceValue.ToString() -> string
+~override Kiln.RoutineRoom.Equals(object obj) -> bool
+~override Kiln.RoutineRoom.ToString() -> string
+~override Kiln.RoutineStock.Equals(object obj) -> bool
+~override Kiln.RoutineStock.ToString() -> string
 ~override Kiln.SkillRespecSource.Equals(object obj) -> bool
 ~override Kiln.SkillRespecSource.ToString() -> string
 ~override Kiln.SoundRef.Equals(object obj) -> bool
@@ -10754,6 +11718,8 @@ virtual Kiln.UiStateValue.PrintMembers(System.Text.StringBuilder! builder) -> bo
 ~override Kiln.StationRecipeRef.Equals(object obj) -> bool
 ~override Kiln.StationRef.Equals(object obj) -> bool
 ~override Kiln.StationStack.Equals(object obj) -> bool
+~override Kiln.StrandCurve.Equals(object obj) -> bool
+~override Kiln.StrandCurve.ToString() -> string
 ~override Kiln.SurfaceValue.Equals(object obj) -> bool
 ~override Kiln.SurfaceValue.ToString() -> string
 ~override Kiln.TemplateRef.Equals(object obj) -> bool

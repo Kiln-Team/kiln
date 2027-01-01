@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 1.0.0): part 4 of 5
+# Native ABI rows (mod API 1.1.1): part 4 of 5
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -171,9 +171,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_saves.h `KilnSavesApi.gate_table` @64 `0.2.33` — Appended (0.2.0-dev.32, the Gate; check header.size).
 
 ## services/kiln_screen.h — service `kiln.screen`
-### KilnScreenApi — 80 bytes
+### KilnScreenApi — 88 bytes
 - kiln_screen.h `KilnScreenApi.status` @8
-- kiln_screen.h `KilnScreenApi.play` @16 — 0: refused (off, or KILN_SCREEN_MAX_EFFECTS already playing).
+- kiln_screen.h `KilnScreenApi.play` @16 — 0: refused (off, or KILN_SCREEN_MAX_EFFECTS already playing; for KILN_SCREEN_PLACE_WORLD also: status says...
 - kiln_screen.h `KilnScreenApi.stop` @24 — immediate: gone from the next frame.
 - kiln_screen.h `KilnScreenApi.set_strength` @32 — Changes 'strength' while it plays: for what follows a value (health, depth).
 - kiln_screen.h `KilnScreenApi.is_playing` @40 — 1 while it plays (fading out counts), else 0.
@@ -181,6 +181,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_screen.h `KilnScreenApi.backdrop` @56 `0.2.35` — the backdrop (appended in 0.2.0-dev.32.2; check header.size >= offsetof(KilnScreenApi, backdrop_status) +...
 - kiln_screen.h `KilnScreenApi.backdrop_status` @64 `0.2.35`
 - kiln_screen.h `KilnScreenApi.effect_info` @72 `1.0.0` — effect_info: what an effect plays at (the get of play's strength and set_strength) and how much of it the...
+- kiln_screen.h `KilnScreenApi.effect_of` @80 `1.1.1` — effect_of: the whole effect as it plays, every number as play put it into its range, 'strength' as the...
 
 ## services/kiln_settings.h — service `kiln.settings`
 ### KilnSettingsApi — 96 bytes

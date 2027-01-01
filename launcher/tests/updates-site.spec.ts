@@ -220,6 +220,32 @@ test("Update all leaves a new owner out until the yes, and says what comes and g
   await expect(win(page).getByTestId("update-go")).toHaveText("Update 2 mods");
 });
 
+for (const deck of [false, true]) {
+  test(`a mod that an update needs newer is updated in its group, with both versions${deck ? " (Deck)" : ""}`, async ({ page }) => {
+    if (deck) await page.setViewportSize({ width: 1280, height: 800 });
+    // (nobody could say whether Weather Plus itself has an update: it goes with New Items all the same)
+    await open(page, { deck, seed: { mods: { "kiln/new-items": { needsNewer: { "kiln/weather-plus": "2.0.0" } }, "kiln/weather-plus": { why: "not-checked" } } } });
+    if (deck) {
+      await mods(page);
+      await seek(page, id("mods-update-all"));
+      await pad(page, "a");
+    } else await page.getByTestId("update-all").click();
+    const window = deck ? deckWin(page) : win(page);
+    const group = window.getByTestId("update-group").filter({ hasText: "New Items" });
+    const main = group.locator(".k-mi-mod").filter({ hasText: "Weather Plus" });
+    await expect(main).toContainText("1.4.2 → 2.0.0");
+    await expect(main.getByTestId("update-newer")).toHaveText("New Items needs this version.");
+    await expect(group).toContainText("These update together.");
+    await expect(window.getByTestId("update-blocked").filter({ hasText: "Weather Plus" })).toHaveCount(0);
+    await expect(window.getByTestId("update-go")).toHaveText("Update 2 mods");
+    if (deck) return;
+    await win(page).getByTestId("update-go").click();
+    await expect.poll(async () => [await versionOf(page, "new-items"), await versionOf(page, "weather-plus")]).toEqual(["1.1.0", "2.0.0"]);
+    await win(page).getByRole("button", { name: "Undo" }).click();
+    await expect.poll(async () => [await versionOf(page, "new-items"), await versionOf(page, "weather-plus")]).toEqual(["1.0.0", "1.4.2"]);
+  });
+}
+
 test("a new owner the check did not know is asked about when the engine refuses", async ({ page }) => {
   const refused = { code: "conflict", message: "New Items comes from someone else now.", detail: { reason: "new-owner" } };
   await open(page, { seed: { mods: { "kiln/new-items": { fail: refused } }, site: { from: { "kiln/new-items": { ownerChanged: true, late: true } } } } });

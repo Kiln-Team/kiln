@@ -38,6 +38,7 @@ const SAME = {
   "browse.mod.links": ["de", "pt-BR"],
   "browse.mod.size": ["de", "it", "pt-BR"],
   "browse.mod.tab.about": ["fr"],
+  "browse.mod.tab.addons": ["de"],
   "browse.mod.tab.versions": ["fr"],
   "browse.mod.version": ["de", "fr"],
   "browse.need.optional": ["de"],

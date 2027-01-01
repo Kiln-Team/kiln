@@ -59,21 +59,16 @@ pub(super) fn fetch(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress:
     let _alone = alone(ctx.dirs, progress)?;
     drop_old(ctx.dirs);
     let chosen: Vec<&Group> = plan.groups.iter().filter(|g| groups.is_none_or(|ids| ids.contains(&g.id))).collect();
+    let total_items: u32 = chosen.iter().map(|g| planned_items(&profile, g)).sum();
+    let mut item_index = 0u32;
     let mut out = Fetched::default();
     let mut got: Vec<Got> = Vec::new();
     for group in chosen {
         canceled(progress)?;
-        progress.stage("download");
-        match download_group(ctx, &profile, group, progress) {
+        match download_group(ctx, &profile, group, &mut item_index, total_items, progress) {
             Ok(g) => got.push(g),
             Err(e) if e.code == ErrorCode::Canceled => return Err(e),
-            Err(error) => out.failed.push(Failed {
-                group: group.id.clone(),
-                names: group.mods.iter().map(|m| m.name.clone()).collect(),
-                mods: group.mods.iter().map(|m| choice::key(m.kind, &m.id)).collect(),
-                error,
-                api: None,
-            }),
+            Err(error) => out.failed.push(group.failed(error)),
         }
     }
     let games = env::games(ctx, &profile.id)?;
@@ -81,7 +76,7 @@ pub(super) fn fetch(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress:
         canceled(progress)?;
         // as downloaded: what it would have brought along is not a mod that failed
         let own = Ready { profile: String::new(), created: String::new(), group: group.group.clone(), mods: group.mods.clone(), notes: Vec::new(),
-            leaving: Vec::new(), from_site: Vec::new() };
+            leaving: group.leaving.clone(), from_site: Vec::new() };
         match finish(ctx, &profile, &games, group) {
             Ok(ready) => out.ready.push(ready),
             Err((error, api)) => out.failed.push(Failed::of(&own, error, api)),
@@ -102,6 +97,7 @@ pub(crate) fn alone(dirs: &DataDirs, progress: &mut dyn Progress) -> Result<Lock
             Err(std::fs::TryLockError::Error(e)) => return Err(crate::util::io_at(&path, "locking")(e)),
             Err(std::fs::TryLockError::WouldBlock) => {
                 canceled(progress)?;
+                progress.stage("waiting");
                 progress.report(None, "waiting for another download");
                 std::thread::sleep(std::time::Duration::from_millis(200));
             }
@@ -121,10 +117,22 @@ pub(crate) fn drop_old(dirs: &DataDirs) {
 
 // ------------------------------------------------------------------------------------------------ one group
 
-pub(super) fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progress: &mut dyn Progress) -> Result<Got> {
+pub(super) fn planned_items(profile: &Profile, group: &Group) -> u32 {
+    #[cfg(feature = "catalog")]
+    let brings = group.brings.iter().filter(|a| !profile.mods.list(a.kind).iter().any(|x| x.id.eq_ignore_ascii_case(&a.id))).count();
+    #[cfg(not(feature = "catalog"))]
+    let brings = 0usize;
+    (group.mods.len() + brings) as u32
+}
+
+pub(super) fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, item_index: &mut u32, total_items: u32, progress: &mut dyn Progress) -> Result<Got> {
     let mut got = Got { group: group.id.clone(), mods: Vec::new(), extras: Vec::new(), notes: Vec::new(), leaving: Vec::new(), from_site: Vec::new() };
     for m in &group.mods {
         canceled(progress)?;
+        *item_index += 1;
+        if total_items > 1 {
+            progress.item(*item_index, total_items, &m.name);
+        }
         let have = profile.mods.list(m.kind).iter().find(|x| x.id == m.id)
             .ok_or_else(|| Error::new(ErrorCode::Conflict, format!("{} is not in this profile any more.", m.name)))?;
         if have.version != m.from.version || have.hash != m.from.hash {
@@ -132,7 +140,13 @@ pub(super) fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progre
         }
         let refs = one(ctx, m, progress).map_err(|e| about(m, e))?;
         let new = expected(ctx.dirs, m, &refs).map_err(|e| about(m, e))?;
-        got.mods.push(ReadyMod { kind: m.kind, id: m.id.clone(), name: m.name.clone(), from: Some(m.from.clone()), to: new.clone(), switch_on: false });
+        // (one that another mod needs is of no use switched off)
+        let switch_on = m.needed_by.is_some() && !have.enabled;
+        if let Some(by) = &m.needed_by {
+            let on = if switch_on { " and switched on" } else { "" };
+            got.notes.push(format!("{} is updated to {} too{on}: {by} needs it.", m.name, new.version));
+        }
+        got.mods.push(ReadyMod { kind: m.kind, id: m.id.clone(), name: m.name.clone(), from: Some(m.from.clone()), to: new.clone(), switch_on });
         got.extras.extend(refs.into_iter().filter(|r| *r != new));
         note_site(&mut got.from_site, &m.source);
     }
@@ -141,6 +155,10 @@ pub(super) fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progre
         canceled(progress)?;
         if profile.mods.list(a.kind).iter().any(|x| x.id.eq_ignore_ascii_case(&a.id)) {
             continue;
+        }
+        *item_index += 1;
+        if total_items > 1 {
+            progress.item(*item_index, total_items, &a.name);
         }
         let refs = match &a.source {
             Source::Library { hash } => {
@@ -157,6 +175,7 @@ pub(super) fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progre
         })?;
         match &a.needed_by {
             Some(by) => got.notes.push(format!("{} is added: {by} needs it.", a.name)),
+            None if a.chosen => got.notes.push(format!("{} is added: you picked its optional file.", a.name)),
             // (an install is all of the download: nothing of it is new)
             None if !group.mods.is_empty() => got.notes.push(format!("{} is added: it is part of the download now.", a.name)),
             None => {}
@@ -168,7 +187,8 @@ pub(super) fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progre
     for gone in &group.leaves {
         if profile.mods.list(gone.kind).iter().any(|x| x.id == gone.id && x.version == gone.from.version && x.hash == gone.from.hash) {
             let from = if super::server::server_of(&profile.id).is_some() { "off the server" } else { "out of the profile" };
-            got.notes.push(format!("{} is taken {from}: it is no longer part of the download. It stays in the Library.", gone.name));
+            let why = if gone.chosen { "you took its optional file off" } else { "it is no longer part of the download" };
+            got.notes.push(format!("{} is taken {from}: {why}. It stays in the Library.", gone.name));
             got.leaving.push(gone.clone());
         }
     }
@@ -270,6 +290,7 @@ fn one(ctx: &Ctx, m: &PlanMod, progress: &mut dyn Progress) -> Result<Vec<Librar
         Source::Nexus { mod_id, file_id, chain_id } => nexus_file(ctx, m, mod_id, file_id, chain_id, progress),
         Source::Crucible { version_id, sha256, .. } => {
             let client = ctx.crucible.ok_or_else(|| Error::new(ErrorCode::Unsupported, format!("This build of Kiln can't download {} from its pack.", m.name)))?;
+            progress.stage("download");
             let request = crate::crucible::mod_updates::InstallRequest {
                 kind: m.kind, id: m.id.clone(), version_id: version_id.clone(), sha256: sha256.clone(), accept_authors: m.confirmed,
             };
@@ -302,6 +323,32 @@ fn github_file(ctx: &Ctx, m: &PlanMod, repository: &str, tag: &str, asset: &str,
     pinned_file(ctx.dirs, &client, &pinned, "GitHub", "its release lists", progress)
 }
 
+/// A mod's download names its step: from its first count of bytes on it is "download".
+struct Fetching<'p>(&'p mut dyn Progress);
+
+impl Progress for Fetching<'_> {
+    fn report(&mut self, fraction: Option<f32>, message: &str) {
+        self.0.report(fraction, message);
+    }
+
+    fn stage(&mut self, id: &str) {
+        self.0.stage(id);
+    }
+
+    fn transfer(&mut self, done: u64, total: u64, resumed: u64) {
+        self.0.stage("download");
+        self.0.transfer(done, total, resumed);
+    }
+
+    fn item(&mut self, index: u32, total: u32, name: &str) {
+        self.0.item(index, total, name);
+    }
+
+    fn canceled(&self) -> bool {
+        self.0.canceled()
+    }
+}
+
 /// A file a source lists with its size and SHA-256, downloaded into `<data>/updates/download/<sha256, 16 characters>`
 /// (one already there with those bytes is used). The caller holds [`alone`]. `from`: who answered; `listed`: what names
 /// the file.
@@ -311,17 +358,20 @@ pub(crate) fn pinned_file(dirs: &DataDirs, client: &Client, pinned: &PinnedFile,
     let folder = download_dir(dirs).join(&pinned.sha256[..16]);
     let file = folder.join(pinned.name);
     crate::mod_size::file_size(size)?;
-    if std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() && m.len() == size)
-        && crate::hash::sha256_file_with(&file, progress).is_ok_and(|(sha, n)| n == size && sha == pinned.sha256)
-    {
-        return Ok(file);
+    if std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() && m.len() == size) {
+        progress.stage("check");
+        if crate::hash::sha256_file_with(&file, progress).is_ok_and(|(sha, n)| n == size && sha == pinned.sha256) {
+            return Ok(file);
+        }
     }
     if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "The update was canceled.")); }
     let held = std::fs::symlink_metadata(pinned.part(&folder)).ok()
         .filter(|m| m.is_file() && m.len() <= size).map_or(0, |m| m.len());
     crate::mod_size::room(&folder, size - held, 0, false, 1)?;
     std::fs::create_dir_all(&folder).map_err(crate::util::io_at(&folder, "creating"))?;
-    crate::fetch::fetch(&folder, pinned, client, Meter { done: 0, total: size }, progress).map_err(|stop| match stop {
+    // (what an earlier try left is read first, then the rest comes)
+    if held > 0 { progress.stage("check"); }
+    crate::fetch::fetch(&folder, pinned, client, Meter { done: 0, total: size }, &mut Fetching(progress)).map_err(|stop| match stop {
         Stop::Canceled => Error::new(ErrorCode::Canceled, "The update was canceled."),
         Stop::TooLong | Stop::Short(_) | Stop::Mismatch => Error::new(ErrorCode::HashMismatch,
             format!("The download of {name} isn't the file {listed}, so Kiln didn't install it. Try again later.")),
@@ -366,6 +416,7 @@ fn nexus_file(ctx: &Ctx, m: &PlanMod, mod_id: &str, file_id: &str, chain_id: &st
     }
     let dir = download_dir(ctx.dirs).join(format!("nexus-{}", file_id.chars().filter(char::is_ascii_digit).collect::<String>()));
     std::fs::create_dir_all(&dir).map_err(crate::util::io_at(&dir, "creating"))?;
+    progress.stage("download");
     let got = crate::nexus::install::fetch_checked(catalog, mod_id, file_id, None, None, &dir, progress)?;
     if got.check.no_manifest || got.check.matched == 0 {
         let _ = std::fs::remove_dir_all(&dir);
@@ -428,7 +479,7 @@ pub(super) fn changed(profile: &Profile, mods: &[ReadyMod], leaving: &[LeavingMo
     out
 }
 
-pub(super) fn satisfies(version: &str, range: &str) -> bool {
+pub(crate) fn satisfies(version: &str, range: &str) -> bool {
     match (VersionRange::try_parse(range), version_of(version)) {
         (Ok(range), Some(v)) => range.satisfies(&v),
         _ => true,
@@ -446,7 +497,7 @@ fn newest<'a>(from: impl Iterator<Item = &'a LibraryRef>, kind: ModKind, id: &st
 }
 
 /// Why this mod of the profile keeps its version whatever comes with another mod's update.
-fn fixed(dirs: &DataDirs, profile: &Profile, kind: ModKind, id: &str) -> Result<Option<String>> {
+pub(crate) fn fixed(dirs: &DataDirs, profile: &Profile, kind: ModKind, id: &str) -> Result<Option<String>> {
     if choice::load(dirs).choices.of(kind, id) == Choice::Stay {
         return Ok(Some("you chose to stay on it".into()));
     }
@@ -550,7 +601,7 @@ pub(super) fn obstacle(ctx: &Ctx, games: &[Runtime], profile: &Profile, mods: &[
             return Ok(Some((needs_newer_kiln(m, api.as_deref(), range.as_deref(), false), api)));
         }
     }
-    let names = mods.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ");
+    let names = super::names_of(mods, leaving).join(", ");
     // the name of another mod that would stop, for the window's own sentence
     let mut stops = None;
     let message = match mods.iter().find(|m| broken.iter().any(|b| b.kind == m.kind && b.id == m.id)) {
@@ -562,7 +613,11 @@ pub(super) fn obstacle(ctx: &Ctx, games: &[Runtime], profile: &Profile, mods: &[
             let other = profile.mods.list(first.kind).iter().find(|m| m.id == first.id)
                 .map(|m| name_of(ctx.dirs, &LibraryRef { kind: first.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }))
                 .unwrap_or_else(|| first.id.clone());
-            let message = format!("Updating {names} would stop {other} from loading ({}). It waits.", first.reason);
+            let message = if mods.is_empty() {
+                format!("Taking {names} out would stop {other} from loading ({}). It stays.", first.reason)
+            } else {
+                format!("Updating {names} would stop {other} from loading ({}). It waits.", first.reason)
+            };
             stops = Some(other);
             message
         }
@@ -587,4 +642,90 @@ fn finish(ctx: &Ctx, before: &Profile, games: &[Runtime], mut group: Got) -> std
     }
     Ok(Ready { profile: profile.id, created: profile.created, group: group.group, mods: group.mods, notes: group.notes,
         leaving: group.leaving, from_site: group.from_site })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::net::{Policy, Response, Transport, WireRequest};
+
+    #[derive(Default)]
+    struct Stages { stages: Vec<String>, counts: Vec<(u64, u64, u64)>, cancel_after_wait: bool }
+    impl Progress for Stages {
+        fn report(&mut self, _: Option<f32>, _: &str) {}
+        fn stage(&mut self, id: &str) { if self.stages.last().is_none_or(|s| s != id) { self.stages.push(id.to_string()); } }
+        fn transfer(&mut self, done: u64, total: u64, resumed: u64) { self.counts.push((done, total, resumed)); }
+        fn canceled(&self) -> bool { self.cancel_after_wait && self.stages.iter().any(|s| s == "waiting") }
+    }
+
+    #[test]
+    fn waiting_for_download_lock_reports_waiting_stage() {
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-alone-stage").unwrap();
+        let dirs = DataDirs::at(temp.path());
+        let mut first = Stages::default();
+        let _guard = alone(&dirs, &mut first).unwrap();
+        assert!(first.stages.is_empty());
+
+        let mut second = Stages { cancel_after_wait: true, ..Default::default() };
+        let err = alone(&dirs, &mut second).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Canceled);
+        assert_eq!(second.stages, vec!["waiting"]);
+    }
+
+    #[test]
+    fn cached_pinned_file_checks_without_emitting_download_stage() {
+        struct Never;
+        impl Transport for Never {
+            fn exchange(&self, _: WireRequest) -> Result<Response> { panic!("must not fetch cached file") }
+        }
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-pinned-cached").unwrap();
+        let dirs = DataDirs::at(temp.path());
+        let body = b"already verified archive bytes";
+        let sha = crate::hash::sha256_hex(body);
+        let folder = download_dir(&dirs).join(&sha[..16]);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("mod.zip"), body).unwrap();
+
+        let pinned = PinnedFile { name: "mod.zip", label: "Mod", url: "https://cdn.example/mod.zip", size: body.len() as u64, sha256: &sha, redirects: &[] };
+        let client = Client::new(Policy::new("test").plain_host("cdn.example"), &Never, "kiln-test");
+        let mut log = Stages::default();
+        let got = pinned_file(&dirs, &client, &pinned, "kiln.nexus", "kiln.nexus lists", &mut log).unwrap();
+        assert_eq!(got, folder.join("mod.zip"));
+        assert_eq!(log.stages, vec!["check"]);
+    }
+
+    #[test]
+    fn a_download_says_it_checks_what_was_there_and_then_downloads_the_rest() {
+        struct Host(Vec<u8>);
+        impl Transport for Host {
+            fn exchange(&self, _: WireRequest) -> Result<Response> { unreachable!() }
+            fn download(&self, req: WireRequest, sink: &mut dyn std::io::Write) -> Result<Response> {
+                let from: Option<usize> = req.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("range"))
+                    .map(|(_, r)| r.strip_prefix("bytes=").and_then(|r| r.strip_suffix('-')).unwrap().parse().unwrap());
+                sink.write_all(&self.0[from.unwrap_or(0)..]).unwrap();
+                let headers = from.map(|n| ("Content-Range".to_string(), format!("bytes {n}-{}/{}", self.0.len() - 1, self.0.len()))).into_iter().collect();
+                Ok(Response { status: if from.is_some() { 206 } else { 200 }, headers, body: Vec::new() })
+            }
+        }
+        let body = b"a mod's archive, as its site lists it".to_vec();
+        let (sha, size) = (crate::hash::sha256_hex(&body), body.len() as u64);
+        let host = Host(body.clone());
+        let client = Client::new(Policy::new("test").plain_host("cdn.example"), &host, "kiln-test");
+        let pinned = PinnedFile { name: "mod.zip", label: "Mod", url: "https://cdn.example/mod.zip", size, sha256: &sha, redirects: &[] };
+        for (held, stages) in [(0, vec!["download"]), (10, vec!["check", "download"])] {
+            let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-pinned-steps").unwrap();
+            let dirs = DataDirs::at(temp.path());
+            let folder = download_dir(&dirs).join(&sha[..16]);
+            if held > 0 {
+                std::fs::create_dir_all(&folder).unwrap();
+                std::fs::write(pinned.part(&folder), &body[..held]).unwrap();
+            }
+            let mut log = Stages::default();
+            let got = pinned_file(&dirs, &client, &pinned, "kiln.nexus", "kiln.nexus lists", &mut log).unwrap();
+            assert_eq!(std::fs::read(got).unwrap(), body);
+            assert_eq!(log.stages, stages);
+            assert_eq!(log.counts.first(), Some(&(held as u64, size, held as u64)));
+            assert_eq!(log.counts.last(), Some(&(size, size, held as u64)));
+        }
+    }
 }

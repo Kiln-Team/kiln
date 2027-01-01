@@ -187,6 +187,10 @@ KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderStages*) { return KIL
 void retire(KilnOwner) {}
 void invalidate(uint32_t) {}
 }  // namespace kui::stages
+namespace kui::finished_frame {
+bool wants_camera() { return false; }
+void camera(const int64_t (&)[3], const float (&)[4], float, float) {}
+}  // namespace kui::finished_frame
 namespace kui::scene {
 KilnResult KILN_CALL probe(KilnOwner, const KilnRenderSurface*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL probe_read(KilnOwner, KilnHandle, KilnRenderProbe*) { return KILN_ERR_UNAVAILABLE; }

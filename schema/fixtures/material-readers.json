@@ -46,8 +46,7 @@
         }
       },
       "lint": [
-        "KL101",
-        "KL109"
+        "KL101"
       ]
     },
     {
@@ -373,6 +372,108 @@
       ]
     },
     {
+      "say": "a second layer needs no picture",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"metal\",\"secondLayer\":{\"blend\":{\"vertexChannel\":\"a\",\"heightRange\":0.3,\"comment\":1},\"tint\":\"#d8ecff\",\"roughness\":0.8,\"uvScale\":[2,3]}},\"iron\":{\"secondLayer\":{\"blend\":\"g\"}}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Pbr"
+        },
+        "iron": {
+          "id": "iron",
+          "effect": "Pbr"
+        }
+      },
+      "lint": []
+    },
+    {
+      "say": "a second layer says how it blends",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"secondLayer\":{\"tint\":\"#d8ecff\"}}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL104",
+        "KL305"
+      ]
+    },
+    {
+      "say": "a blend takes a mask or a channel, not both",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"secondLayer\":{\"blend\":{\"map\":\"m.png\",\"vertexChannel\":\"r\"}}}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL105",
+        "KL305"
+      ]
+    },
+    {
+      "say": "a blend's channel is a small letter",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"secondLayer\":{\"blend\":\"R\"}}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL105",
+        "KL305"
+      ]
+    },
+    {
+      "say": "a blend's height range is above 0",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"secondLayer\":{\"blend\":{\"vertexChannel\":\"r\",\"heightRange\":0}}}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL107",
+        "KL305"
+      ]
+    },
+    {
+      "say": "a detail needs a picture",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"detail\":{\"uvScale\":4}}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL104",
+        "KL305"
+      ]
+    },
+    {
       "say": "an author's files come before the ones made by the build",
       "files": {
         "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"metal\"}}}",
@@ -403,6 +504,121 @@
       },
       "lint": [
         "KL104"
+      ]
+    },
+    {
+      "say": "a solid material may carry a surface shader and constants",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"opaque\",\"roughness\":0.4,\"shader\":\"shaders/pane.spv\",\"shaderConstants\":[1.5,-0.25]}}}"
+      },
+      "serves": {
+        "lava": {
+          "id": "lava",
+          "effect": "Pbr"
+        }
+      },
+      "lint": []
+    },
+    {
+      "say": "shaderConstants on a solid material needs shader",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"metal\",\"shaderConstants\":[1]}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"opaque\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "lava": {
+          "id": "lava",
+          "effect": "Pbr"
+        }
+      },
+      "lint": [
+        "KL104",
+        "KL305"
+      ]
+    },
+    {
+      "say": "pictures need a shader that reads them",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"metal\",\"pictures\":[]}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"opaque\",\"shader\":\"shaders/pane.spv\",\"pictures\":[]}}}"
+      },
+      "serves": {
+        "lava": {
+          "id": "lava",
+          "effect": "Pbr"
+        }
+      },
+      "lint": [
+        "KL104",
+        "KL305"
+      ]
+    },
+    {
+      "say": "pictures don't go with a second layer",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"lava\":{\"shader\":\"shaders/pane.spv\",\"pictures\":[],\"secondLayer\":{\"blend\":\"r\"}}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"opaque\",\"shader\":\"shaders/pane.spv\",\"pictures\":[]}}}"
+      },
+      "serves": {
+        "lava": {
+          "id": "lava",
+          "effect": "Pbr"
+        }
+      },
+      "lint": [
+        "KL109",
+        "KL305"
+      ]
+    },
+    {
+      "say": "a transparent material takes no pictures",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\",\"pictures\":[]}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"opaque\",\"shader\":\"shaders/pane.spv\",\"pictures\":[]}}}"
+      },
+      "serves": {
+        "lava": {
+          "id": "lava",
+          "effect": "Pbr"
+        }
+      },
+      "lint": [
+        "KL105",
+        "KL305"
+      ]
+    },
+    {
+      "say": "a picture that is null is refused",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"lava\":{\"shader\":\"shaders/pane.spv\",\"pictures\":[null]}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"opaque\",\"shader\":\"shaders/pane.spv\",\"pictures\":[]}}}"
+      },
+      "serves": {
+        "lava": {
+          "id": "lava",
+          "effect": "Pbr"
+        }
+      },
+      "lint": [
+        "KL101",
+        "KL305"
+      ]
+    },
+    {
+      "say": "so is a field no picture has",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"lava\":{\"shader\":\"shaders/pane.spv\",\"pictures\":[{\"map\":\"a.png\",\"colour\":true}]}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"opaque\",\"shader\":\"shaders/pane.spv\",\"pictures\":[]}}}"
+      },
+      "serves": {
+        "lava": {
+          "id": "lava",
+          "effect": "Pbr"
+        }
+      },
+      "lint": [
+        "KL102",
+        "KL305"
       ]
     }
   ]

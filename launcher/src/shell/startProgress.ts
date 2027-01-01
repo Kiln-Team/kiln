@@ -4,7 +4,7 @@
 import type { LaunchMode, PreStart, StartStep, StartTimeline } from "../api/commands";
 import { toKilnError } from "../api/shared";
 import { t } from "../i18n";
-import { cleanModName, displayTaskMessage, isolateModName } from "../ui/taskTitle";
+import { cleanModName, displayTaskMessage, displayTaskTitle, isolateModName, toolText } from "../ui/taskTitle";
 
 export { cleanModName };
 
@@ -107,11 +107,17 @@ function formatParsedDetail(parsed: ParsedStepDetail): string {
   }
 }
 
+/** A cook step's label in the launcher's language: with a count as the task says it, else as its title ("Preparing X"). */
+function cookLabel(label: string): string {
+  const said = displayTaskMessage(label, t);
+  return said === label ? displayTaskTitle(label, t) : said;
+}
+
 /** Localized label for a step row or summary line (structured 1.0 ShroudForge pass / decode / cook). */
 export function displayStepLabel(s: StartStep): string {
   const parsed = parseStepDetail(s);
   if (parsed) return formatParsedDetail(parsed);
-  return s.id === "cook" ? displayTaskMessage(s.label, t) : s.label;
+  return s.id === "cook" ? cookLabel(s.label) : s.label;
 }
 
 /** Phases in which the start is still going: the bar shows. `quiet` (no word from Kiln for 60 s) is not one: it is
@@ -228,8 +234,8 @@ export function stepLine(s: StartStep, prep?: PreStart | null): string {
   if (s.id === "early-plugins" && prep) return preStartLine(prep).replace(/[.。]$/, "");
   const parsed = parseStepDetail(s);
   if (parsed) return formatParsedDetail(parsed);
-  const label = s.id === "cook" ? displayTaskMessage(s.label, t) : s.label;
-  const detail = s.detail ? s.detail.replace(/: /g, ", ") : "";
+  const label = s.id === "cook" ? cookLabel(s.label) : s.label;
+  const detail = s.detail ? toolText(s.detail).replace(/: /g, ", ") : "";
   const counted = s.id !== "cook" && !!s.total;
   const done = Math.min(s.done ?? 0, s.total ?? 0), total = s.total;
   if (detail && counted) return t("shell.startProgress.stepDetailCount", { label, detail, done, total });

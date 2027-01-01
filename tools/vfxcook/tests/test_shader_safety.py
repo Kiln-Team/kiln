@@ -380,6 +380,28 @@ class Malformed(abi2.Base):
                 v = subprocess.run(["spirv-val", "--target-env", "vulkan1.2", "--scalar-block-layout", str(out)], capture_output=True, text=True)
                 self.assertEqual(v.returncode, 0, f"{f.name}: {v.stderr}")
 
+    @unittest.skipUnless(shutil.which("glslangValidator"), "needs glslangValidator")
+    def test_random_mutations_of_a_cutting_file_never_crash_the_verifier(self):
+        """A solid material's file with both functions: read twice, linked into two modules."""
+        from test_solid_surface import CUT_BLADE, build
+        code = build({"blade": CUT_BLADE})["blade"][0]
+        rng = random.Random(20261231)
+        files = []
+        for i in range(600):
+            m = bytearray(code[:4 * rng.randrange(5, len(code) // 4)] if i % 6 == 0 else code)
+            for _ in range(rng.choice((1, 1, 2, 4, 16))):
+                at = rng.randrange(20, len(m)) if len(m) > 20 else 19
+                m[at] = rng.choice((rng.randrange(256), 0, 0xff, m[at] ^ (1 << rng.randrange(8))))
+            f = Path(self.tmp) / f"c{i}.spv"
+            f.write_bytes(bytes(m))
+            files.append(f)
+        p = subprocess.run([run.__globals__["tool"](), "surface", "check", *map(str, files)], capture_output=True, text=True)
+        self.assertIn(p.returncode, (0, 1), p.stderr[-2000:])
+        r = json.loads(p.stdout)
+        self.assertEqual(len(r), len(files))
+        self.assertTrue(any(x["ok"] and x["cuts"] for x in r))
+        self.assertTrue(any(not x["ok"] for x in r))
+
     def test_header_garbage(self):
         code = (SAMPLE / "shaders/build/swirl.spv").read_bytes()
         for at, value in ((4, 0xffffffff), (4, 0x00010600), (12, 0xffffffff), (12, 0), (16, 1)):

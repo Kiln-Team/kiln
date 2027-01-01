@@ -20,8 +20,9 @@ compile.
 `Fields` makes `GameFields` and `GameEnums`. Like the game ids, it comes from the catalog `kiln catalog build` makes from your own game,
 and nothing from the game is in Kiln.
 
-It's off by default because of its size: all of it adds about 1.3 MB to the mod's dll and a few seconds to each compile, and nearly
-all of that is templates. If you only change items, `Fields.Items` adds about 130 KB. Sections can be combined:
+It's off by default because of its size: about 8,000 paths, nearly all of them of templates, which the editor has to load. Since 1.1.1 a
+build writes only the paths your source uses, and the enums they need. With an older SDK, all of it adds about 1.3 MB to the mod's dll
+and a few seconds to each compile, and `Fields.Items` alone about 130 KB. Sections can be combined:
 `<KilnGameIds>Items;Fields.Items;Fields.Perks</KilnGameIds>`.
 
 ## What you get

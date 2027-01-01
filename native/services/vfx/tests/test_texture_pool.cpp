@@ -152,6 +152,156 @@ void plans() {
     check(room, "on every card: what fits leaves room for the game's whole set");
 }
 
+// ---- not everything fits: what stays loaded, and what takes turns ----
+std::vector<tp::Texture> squares(int n, uint32_t side, const char* mod = "More Spells", const char* letter = "t") {
+    std::vector<tp::Texture> out;
+    for (int i = 0; i < n; ++i) {
+        out.push_back(tex(mod, "", side));
+        out.back().id = letter + std::to_string(i);
+    }
+    return out;
+}
+tp::Effect effect(std::vector<std::string> pictures, tp::Load load = tp::Load::automatic, const char* mod = "More Spells") {
+    tp::Effect e;
+    e.mod = mod, e.pictures = std::move(pictures), e.load = load;
+    return e;
+}
+std::vector<tp::Effect> one_each(const std::vector<tp::Texture>& textures) {
+    std::vector<tp::Effect> out;
+    for (const auto& t : textures) out.push_back(effect({t.id}, tp::Load::automatic, t.mod.c_str()));
+    return out;
+}
+uint32_t held(const tp::Plan& p) {
+    uint32_t n = 0;
+    for (const bool h : p.held) n += h;
+    return n;
+}
+
+void everything_fits() {
+    const auto t = squares(90, 1024);
+    auto e = one_each(t);
+    e.push_back(effect({}));
+    const tp::Plan before = tp::plan(big, tp::sum(t, 0));
+    for (const bool can_turn : {false, true}) {
+        const tp::Plan p = tp::plan(big, t, e, can_turn);
+        check(p.pool == before.pool && p.fits() && !p.turns && !p.ahead && held(p) == 91 && p.held_effects == 91 && tp::boot_line(p) == tp::boot_line(before),
+              "everything fits: the pool and the line are as before, and everything stays loaded");
+    }
+    e[3].load = e[90].load = tp::Load::play;
+    const tp::Plan p = tp::plan(big, t, e, true);
+    check(p.pool == before.pool && held(p) == 89 && !p.held[3] && !p.held[90], "but what its author wants loaded when it plays");
+}
+
+void what_stays() {
+    // 4 GB: 128 MiB at most; a 1024x1024 texture takes 384 KiB there, and 128 KiB for the driver. 4 MiB are the reserve, 4 x 0.5 the
+    // room for turns: 122 MiB are 244 of them
+    const auto t = squares(300, 1024);
+    {
+        const tp::Plan p = tp::plan(small, t, one_each(t), true);
+        check(p.turns && !p.fits() && held(p) == 244 && p.held[243] && !p.held[244] && p.held_textures == 244 && p.held_bytes == 122 * MiB &&
+                  p.pool == (80 + 128) * MiB && p.ahead == MiB / 2,
+              "4 GB with too much: what fits beside the room for turns stays loaded");
+        const tp::Plan before = tp::plan(small, tp::sum(t, 1)), as_before = tp::plan(small, t, one_each(t), false);
+        check(as_before.pool == before.pool && !as_before.turns && !as_before.ahead && !held(as_before) && tp::boot_line(as_before) == tp::boot_line(before),
+              "a build where nobody can make room: as before, nothing stays loaded");
+    }
+    {
+        // two effects of 100 of those each, one that names what the first does, one without textures, and a small one
+        std::vector<std::string> first, second;
+        for (int i = 0; i < 100; ++i) first.push_back(t[i].id), second.push_back(t[100 + i].id);
+        std::vector<tp::Effect> e = {effect(first), effect(second), effect({first[0], first[1]}), effect({}), effect({t[250].id}), effect({}, tp::Load::play)};
+        const tp::Plan p = tp::plan({80 * MiB, 1, 512, 9000 * MiB}, t, e, true);  // 281 MiB at most, but 4 x 50 for turns: 77 stay
+        check(p.fits(), "150 MiB fit 281");
+        const tp::Plan q = tp::plan({80 * MiB, 1, 512, 4500 * MiB}, t, e, true);  // 140 MiB: less than 4 x 50
+        check(q.turns && q.held == std::vector<bool>({false, false, false, true, false, false}) && !q.held_bytes && q.pool == (80 + 140) * MiB && q.ahead == 50 * MiB,
+              "two very large effects on a small card: only what takes nothing stays, and room for one of them is kept free");
+        const auto more = squares(200, 1024, "GlimmerFX", "g");
+        auto all = t;
+        all.insert(all.end(), more.begin(), more.end());
+        e.push_back(effect({"g0"}, tp::Load::start, "GlimmerFX"));
+        e[1].load = tp::Load::start;
+        const tp::Plan r = tp::plan({80 * MiB, 1, 1024, 8000 * MiB}, all, e, true);  // 250 MiB: 46 beside 4 and 200
+        check(r.turns && r.held == std::vector<bool>({false, false, true, true, true, false, true}) && r.held_textures == 4 && r.held_bytes == 2 * MiB &&
+                  r.late.size() == 1 && r.late[0].mod == "More Spells" && r.late[0].textures == 1,
+              "one that asks for the start and finds no room is counted, and the small ones stay");
+    }
+    {
+        // the start goes before the smaller ones; a texture two effects name is counted once
+        auto large = squares(200, 1024);
+        const auto little = squares(60, 512, "Ants", "s");  // 128 + 128 KiB
+        large.insert(large.end(), little.begin(), little.end());
+        auto e = one_each(large);
+        const tp::Plan plain = tp::plan({80 * MiB, 1, 512, 2048 * MiB}, large, e, true);  // 64 MiB: 58 beside 4 and 2
+        check(plain.turns && plain.held_effects == 60 + 86 && plain.held[200] && plain.held[85] && !plain.held[86], "the smallest first: the most effects");
+        for (int i = 100; i < 200; ++i) e[i].load = tp::Load::start;
+        const tp::Plan first = tp::plan({80 * MiB, 1, 512, 2048 * MiB}, large, e, true);
+        check(first.held_effects == 100 + 32 && first.held[100] && first.held[199] && !first.held[0] && first.held[231] && !first.held[232] && first.late.empty(),
+              "what asks for the start goes first");
+        for (auto& x : e) x.load = tp::Load::play;
+        const tp::Plan none = tp::plan({80 * MiB, 1, 512, 2048 * MiB}, large, e, true);
+        check(!none.held_effects && none.pool == (80 + 12) * MiB && none.ahead == MiB / 2, "everything loads when it plays: the least pool with mods");
+    }
+    {
+        // more textures than slots, and room for all of them: 512 - 147 - 64
+        const auto many = squares(500, 64);
+        const tp::Plan p = tp::plan(big, many, one_each(many), true);
+        check(p.turns && p.slots_short() && p.held_textures == 301 && held(p) == 301 && p.pool == (256 + 74) * MiB, "too few slots: some stay free for the turns");
+    }
+    {
+        const auto t2 = squares(40, 1024);
+        const tp::Plan p = tp::plan({256 * MiB, 0, 512, 256 * MiB}, t2, one_each(t2), true);  // 16 MiB: not even the reserve
+        check(p.turns && !held(p) && p.pool == 272 * MiB && !p.ahead, "hardly any room: nothing stays, and nobody is thrown out for room nobody asked for");
+        const tp::Plan q = tp::plan({1024 * MiB, 0, 512, 24576 * MiB}, squares(400, 1024), one_each(squares(400, 1024)), true);
+        check(q.pool == 1024 * MiB && !q.changes() && q.turns && !held(q), "the game's own pool is the largest there is: it stays, and the mods' effects take turns");
+    }
+    {
+        auto e = one_each(t);
+        e.push_back(effect({})), e.push_back(effect({}, tp::Load::play));
+        const tp::Plan own = tp::refused(tp::plan(small, t, e, true));
+        check(own.turns && own.pool == 80 * MiB && own.refused == 208 * MiB && !own.ahead && own.held.size() == e.size() && !held(own) && !own.held_effects && !own.held_bytes,
+              "a refused pool: the game's own, where all take turns");
+        check(!tp::refused(tp::plan(small, t, e, false)).turns, "or not, where nobody can make room");
+    }
+    // every card, few and many effects of all sizes: what stays leaves the reserve and the room for turns
+    bool room = true, bounded = true, least = true;
+    for (uint64_t memory = 3968; memory <= 49152; memory += 512)
+        for (const int n : {1, 60, 170, 364, 700}) {
+            std::vector<tp::Texture> mix;
+            for (int i = 0; i < n; ++i) mix.push_back(tex(i % 2 ? "A" : "B", "", i % 9 ? 256u << i % 4 : 4096)), mix.back().id = std::to_string(i);
+            std::vector<tp::Effect> e;
+            for (int i = 0; i < n; ++i) e.push_back(effect({mix[i].id, mix[i * 7 % n].id}, static_cast<tp::Load>(i % 3)));
+            const bool low = memory < 4596;
+            const tp::Game g{(low ? 80 : 256) * MiB, low ? 1u : 0u, 512, memory * MiB};
+            const tp::Plan p = tp::plan(g, mix, e, true);
+            const uint64_t added = p.pool - g.pool, reserve = tp::kReserve >> (low ? 2 : 0);
+            bounded = bounded && p.pool >= g.pool && p.pool <= tp::kPoolMax && added <= tp::most_added(g.memory, g.skip) && p.pool % MiB == 0;
+            bounded = bounded && p.pool <= tp::plan(g, tp::sum(mix, g.skip)).pool && p.held_effects == held(p);
+            room = room && (!p.turns || !p.held_bytes || (added >= p.held_bytes + reserve + p.ahead && p.held_textures + tp::kOwnTextures + tp::kTurnsSlots <= g.slots));
+            for (int i = 0; i < n; ++i) least = least && !(p.held[i] && e[i].load == tp::Load::play) && (p.turns || p.held[i] || e[i].load == tp::Load::play);
+        }
+    check(bounded, "on every card: within the bounds, and never more than before");
+    check(room, "on every card: what stays leaves the reserve, the room for turns and slots");
+    check(least, "on every card: what loads when it plays never stays, and all others do when everything fits");
+}
+
+void words_of_the_turns() {
+    const auto t = squares(300, 1024);
+    auto e = one_each(t);
+    same(tp::boot_line(tp::plan(small, t, e, true)),
+         "effect textures: the game's 80 MiB and 113 MiB of mods (More Spells 113) take turns in a pool of 208 MiB: 244 of the mods' 300 effects load at "
+         "the start and stay, the others load when they first play",
+         "the boot line where effects take turns");
+    for (auto& x : e) x.load = tp::Load::start;
+    same(tp::boot_line(tp::plan(small, t, e, true)),
+         "effect textures: the game's 80 MiB and 113 MiB of mods (More Spells 113) take turns in a pool of 208 MiB: 244 of the mods' 300 effects load at "
+         "the start and stay, the others load when they first play. Too many ask to load at the start; how many of them do not: More Spells 56",
+         "and where more ask for the start than fit");
+    same(tp::boot_line(tp::refused(tp::plan(small, t, e, true))),
+         "effect textures: the game could not make a pool of 208 MiB: it has its own 80 MiB, and the mods' 113 MiB (More Spells 113) take turns in it: an "
+         "effect loads when it first plays",
+         "and where the game could not make the larger pool");
+}
+
 void words() {
     same(tp::boot_line(tp::plan(big, need_of(127, 93))),
          "effect textures: the game's 256 MiB and 127 MiB of mods (More Spells 127) in a pool of 411 MiB",
@@ -274,7 +424,10 @@ int main(int argc, char** argv) {
     sums();
     bounds();
     plans();
+    everything_fits();
+    what_stays();
     words();
+    words_of_the_turns();
     lines();
     words_of_the_warning();
     once();

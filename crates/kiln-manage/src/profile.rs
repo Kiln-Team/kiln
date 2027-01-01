@@ -738,7 +738,7 @@ pub fn runtime_build(dirs: &DataDirs, receipt: &crate::install::InstallReceipt) 
 }
 
 /// Kiln.Mods.ApiVersion of this Kiln (managed/Kiln.Api/Mods.cs; a test keeps them equal).
-pub const KILN_API: &str = "1.0.0";
+pub const KILN_API: &str = "1.1.1";
 pub const META: &str = "meta.json";
 
 use crate::library::LibraryRef;
@@ -1135,6 +1135,28 @@ pub fn delete(dirs: &DataDirs, id: &str) -> Result<()> {
     std::fs::create_dir_all(to.parent().expect("parent")).map_err(io_at(&to, "creating"))?;
     std::fs::rename(dirs.profile(id), &to).map_err(io_at(&to, "moving the profile to"))?;
     Ok(())
+}
+
+/// The names of the mods of profile `id` that need `r` to load, as the manifests of the copies it uses say: for a question
+/// about removing `r`. Kiln mods and plain DLLs name the ones they need by id, whichever of the two they are.
+pub fn needed_by(dirs: &DataDirs, id: &str, r: &LibraryRef) -> Result<Vec<String>> {
+    let kinds = [ModKind::Kiln, ModKind::Native];
+    let p = get(dirs, id)?;
+    let mut out = Vec::new();
+    for kind in kinds.into_iter().filter(|_| kinds.contains(&r.kind)) {
+        for m in p.mods.list(kind).iter().filter(|m| m.id != r.id) {
+            let entry = LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
+            let Ok(folder) = crate::library::path_of(dirs, &entry) else { continue };
+            let manifest = match kind {
+                ModKind::Kiln => crate::manifest::read_kiln(&folder).ok(),
+                _ => crate::manifest::read_native(&folder).ok().map(|n| native_as_manifest(&n)),
+            };
+            if manifest.is_some_and(|x| x.dependencies.iter().any(|d| !d.optional && d.id == r.id)) {
+                out.push(crate::library::record(dirs, &entry).ok().and_then(|x| x.name).unwrap_or(entry.id));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// A native.json as the resolver's manifest (same rules: requires = dependency, after/before, incompatible, the
@@ -2274,7 +2296,7 @@ fn hold_copy(k: ModKind, dst: &Path, id: &str) -> Result<Option<crate::state::He
         return Ok(None);
     }
     crate::state::lock_cook_folder(dst, std::time::Duration::ZERO, &|| false,
-        &format!("Kiln is cooking {id} in this game: wait until that is done, then try again.")).map(Some)
+        &format!("Kiln is preparing {id} in this game: wait until that is done, then try again.")).map(Some)
 }
 
 /// What [`copy_back`] did.

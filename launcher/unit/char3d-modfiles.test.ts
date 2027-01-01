@@ -78,4 +78,16 @@ test("joints: nodes named j<index> or j<index>_<slot>, or extras.keen_joint; att
   expect(MF.attachJoint(null, 120)).toBeNull();
   expect(MF.attachJoint("", 120)).toBeNull();
   expect(MF.MOD_LIMITS.textureSide).toBe(1024);
+  expect(MF.MOD_LIMITS.fileBytes).toBeGreaterThanOrEqual(128 << 20);
+  expect(MF.MOD_LIMITS.totalBytes).toBeGreaterThanOrEqual(256 << 20);
+  expect(MF.MOD_LIMITS.vertices).toBeGreaterThanOrEqual(1_000_000);
+});
+
+test("modTexturePath: a .webp or .png inside a mod's folder of modded/looks/; everything else refused", () => {
+  expect(MF.modTexturePath("modded/looks/hats/_mat/abc123.webp")).toEqual({ path: ["modded", "looks", "hats", "_mat", "abc123.webp"], root: ["modded", "looks", "hats"] });
+  expect(MF.modTexturePath("modded/looks/My%20Mod/tex/a.PNG")).toEqual({ path: ["modded", "looks", "My Mod", "tex", "a.PNG"], root: ["modded", "looks", "My Mod"] });
+  for (const bad of ["modded/looks/a.webp", "modded/other/x/a.webp", "modded/looks/x/a.glb", "modded/looks/x/../y/a.webp",
+    "modded/looks/x/./a.webp", "/modded/looks/x/a.webp", "http://e/a.webp", "modded/looks/x%2fy/a.webp", "modded/looks/x\\a.webp", "", null]) {
+    expect(MF.modTexturePath(bad as any), String(bad)).toBeNull();
+  }
 });

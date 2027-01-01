@@ -8,7 +8,7 @@ mkdir -p "$out"
 common=(-std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -I"$here/../../../core/abi")
 host=(-DVK_NO_PROTOTYPES '-D__declspec(x)=' -I"$here/fog_host" -I"$here/../../../third_party"
       -I"$here/../../../third_party/imgui/vulkan-headers/include"
-      "$here/subsurface_shader_test.cpp" "$ui/mesh_glow_shader.cpp" "$ui/overlay_patch.cpp" "$ui/subsurface_shader.cpp")
+      "$here/subsurface_shader_test.cpp" "$ui/mesh_glow_shader.cpp" "$ui/overlay_patch.cpp" "$ui/solid_shader.cpp" "$ui/subsurface_shader.cpp")
 for san in address,undefined thread; do
     g++ "${common[@]}" -fsanitize="$san" "$ui/../vfx/tests/test_subsurface_state.cpp" -o "$out/state"
     "$out/state"

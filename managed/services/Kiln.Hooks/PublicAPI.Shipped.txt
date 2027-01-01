@@ -98,6 +98,20 @@ Kiln.GameFunctionModes.Cancel = 16 -> Kiln.GameFunctionModes
 Kiln.GameFunctionModes.None = 0 -> Kiln.GameFunctionModes
 Kiln.GameFunctionModes.Observe = 2 -> Kiln.GameFunctionModes
 Kiln.GameFunctionModes.Override = 32 -> Kiln.GameFunctionModes
+Kiln.GameFunctionNamedCall
+Kiln.GameFunctionNamedCall.Available.get -> bool
+Kiln.GameFunctionNamedCall.CalleeId.get -> string!
+Kiln.GameFunctionNamedCall.DisplayName.get -> string!
+Kiln.GameFunctionNamedCall.FunctionId.get -> string!
+Kiln.GameFunctionNamedCall.Name.get -> string!
+Kiln.GameFunctionNamedCall.Reason.get -> string!
+Kiln.GameFunctionNamedCall.Symbol.get -> string!
+Kiln.GameFunctionNamedCall.WrapperCount.get -> int
+Kiln.GameFunctionNamedCallWrapper
+Kiln.GameFunctionNamedCallWrapper.Label.get -> string!
+Kiln.GameFunctionNamedCallWrapper.NewestFirst.get -> bool
+Kiln.GameFunctionNamedCallWrapper.Owner.get -> string!
+Kiln.GameFunctionNamedCallWrapper.Priority.get -> int
 Kiln.GameFunctionPhase
 Kiln.GameFunctionPhase.After = 3 -> Kiln.GameFunctionPhase
 Kiln.GameFunctionPhase.Before = 2 -> Kiln.GameFunctionPhase
@@ -278,6 +292,22 @@ Kiln.LibraryGameOutcome<TReply>.Value.get -> TReply
 Kiln.Memory
 Kiln.MidHandler
 Kiln.OriginalCode
+Kiln.PatchGroup
+Kiln.PatchGroup.Dispose() -> void
+Kiln.PatchGroup.Remove() -> void
+Kiln.PatchGroup.Set(bool on) -> Kiln.PatchGroupState
+Kiln.PatchGroup.State.get -> Kiln.PatchGroupState
+Kiln.PatchGroupState
+Kiln.PatchGroupState.Off = 1 -> Kiln.PatchGroupState
+Kiln.PatchGroupState.On = 2 -> Kiln.PatchGroupState
+Kiln.PatchGroupState.Removed = 0 -> Kiln.PatchGroupState
+Kiln.PatchGroupState.WaitingOff = 4 -> Kiln.PatchGroupState
+Kiln.PatchGroupState.WaitingOn = 3 -> Kiln.PatchGroupState
+Kiln.PatchPlace
+Kiln.PatchPlace.Address.get -> nuint
+Kiln.PatchPlace.Bytes.get -> System.ReadOnlyMemory<byte>
+Kiln.PatchPlace.Expected.get -> System.ReadOnlyMemory<byte>?
+Kiln.PatchPlace.PatchPlace(nuint address, byte[]! bytes, byte[]? expected = null) -> void
 Kiln.PeCode
 Kiln.PeCode.FindUnique(System.ReadOnlySpan<short> pattern, out int count) -> long
 Kiln.PeCode.Text.get -> byte[]!
@@ -438,9 +468,12 @@ static Kiln.GameFunctions.Before(string! id, Kiln.GameFunctionHandler! handler, 
 static Kiln.GameFunctions.Conflicts() -> System.Collections.Generic.IReadOnlyList<Kiln.GameFunctionConflict!>!
 static Kiln.GameFunctions.Find(string! id) -> Kiln.GameFunctionInfo?
 static Kiln.GameFunctions.FindBySymbol(string! symbol) -> Kiln.GameFunctionInfo?
+static Kiln.GameFunctions.FindNamedCall(string! name) -> Kiln.GameFunctionNamedCall?
 static Kiln.GameFunctions.FindTap(string! id, string! tapName) -> Kiln.GameFunctionTapInfo?
 static Kiln.GameFunctions.IsResolved(Kiln.GameFunctionDescriptor! descriptor) -> bool
 static Kiln.GameFunctions.IsResolved(string! id) -> bool
+static Kiln.GameFunctions.NamedCallWrappers(string! name) -> System.Collections.Generic.IReadOnlyList<Kiln.GameFunctionNamedCallWrapper!>!
+static Kiln.GameFunctions.NamedCalls(string! id) -> System.Collections.Generic.IReadOnlyList<Kiln.GameFunctionNamedCall!>!
 static Kiln.GameFunctions.Observe(Kiln.GameFunctionDescriptor! descriptor, Kiln.GameFunctionHandler! handler, int priority = 0) -> Kiln.HookResult!
 static Kiln.GameFunctions.Observe(Kiln.GameFunctionDescriptor! descriptor, Kiln.GameFunctionHandler! handler, int priority, System.Action! onDisabled) -> Kiln.HookResult!
 static Kiln.GameFunctions.Observe(string! id, Kiln.GameFunctionHandler! handler, int priority = 0) -> Kiln.HookResult!
@@ -477,6 +510,7 @@ static Kiln.LibraryGameAdapter.Create<TRequest, TReply>(Kiln.ModLibraries! libra
 static Kiln.LibraryGameAttachResult<TRequest, TReply>.operator !=(Kiln.LibraryGameAttachResult<TRequest, TReply>? left, Kiln.LibraryGameAttachResult<TRequest, TReply>? right) -> bool
 static Kiln.LibraryGameAttachResult<TRequest, TReply>.operator ==(Kiln.LibraryGameAttachResult<TRequest, TReply>? left, Kiln.LibraryGameAttachResult<TRequest, TReply>? right) -> bool
 static Kiln.Memory.Patch(nuint address, params byte[]! bytes) -> Kiln.HookHandle!
+static Kiln.Memory.PatchGroup(params Kiln.PatchPlace![]! places) -> Kiln.PatchGroup!
 static Kiln.Memory.Read<T>(nuint address) -> T
 static Kiln.Memory.ReadBytes(nuint address, int count) -> byte[]!
 static Kiln.Memory.TryRead<T>(nuint address, out T value) -> bool

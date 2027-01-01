@@ -43,6 +43,7 @@
 #include "model_missing.h"
 #include "model_particle.h"
 #include "resource_read.h"
+#include "solid_surface.h"
 #include "surface.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_assets_vfx.h"
@@ -132,6 +133,8 @@ struct SurfaceServed {
 };
 std::map<std::pair<std::string, std::string>, SurfaceServed> g_surface_tags;
 uint32_t g_next_surface_tag = 1;
+std::map<std::pair<std::string, std::string>, SurfaceServed> g_solid_tags;
+uint32_t g_next_solid_tag = 1;
 struct ServedMeshMod {
     std::string mod;
     std::vector<kvb::Guid> vfx_guids;
@@ -1280,6 +1283,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             lb.off = "kiln.assets is not there: no Kiln VFX this session";
             refuse_required(true, true, "kiln.assets is not there, so no Kiln VFX or material is built");
             kvx::surface::publish({}, 0, 0, KILN_CAP_REASON_FAULTED, "kiln.assets is not there: no Kiln material is built this start");
+            kvx::solid_surface::publish({}, 0, 0, KILN_CAP_REASON_FAULTED, "kiln.assets is not there: no Kiln material is built this start");
             return;
         }
         const std::string diff = check_layouts();
@@ -1300,6 +1304,8 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             refuse_required(true, true, "this game build changed what Kiln's particle modules and materials are written for (kiln.log says what)");
             kvx::surface::publish({}, 0, 0, KILN_CAP_REASON_FAULTED,
                                   "this game build changed what Kiln's materials are written for: transparent materials are off until Kiln is updated");
+            kvx::solid_surface::publish({}, 0, 0, KILN_CAP_REASON_FAULTED,
+                                        "this game build changed what Kiln's materials are written for: solid surface shaders are off until Kiln is updated");
             return;
         }
         if (!diff.empty()) refuse_required(true, false, "this game build changed what Kiln's particle modules are written for (kiln.log says what)");
@@ -1581,6 +1587,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         for (const std::string& n : r.notes) KV_I("vfx: %s", n.c_str());  // once, here: Kiln.Blocks' define reads only the warnings
         if (r.blocks.empty() && r.materials.empty()) {
             kvx::surface::publish_build(r, opt);  // no transparent material: the row says so
+            kvx::solid_surface::publish_build(r, opt);  // no solid surface shader: the row says so
             if (real_client_mesh && opt.existing_meshes.empty()) mesh_room::forget();
             set_status(fingerprint, fingerprint_detail, &r);
             if (r.mods_with_vfx) KV_W("vfx: no Kiln VFX or materials built from %u mod(s) with such blocks", r.mods_with_vfx);
@@ -1591,6 +1598,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             set_status(fingerprint, "kiln.assets refused a part: nothing registered", &r);
             refuse_required(true, true, "kiln.assets refused part of the built VFX or materials");
             kvx::surface::publish({}, 0, 0, KILN_CAP_REASON_FAULTED, "kiln.assets refused part of the built materials: none is registered this start");
+            kvx::solid_surface::publish({}, 0, 0, KILN_CAP_REASON_FAULTED, "kiln.assets refused part of the built materials: none is registered this start");
             return;
         }
         {
@@ -1615,6 +1623,9 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
                 if (m.effect == kvb::kEffectGrid) {
                     g_surface_tags[{m.mod, m.name}] = SurfaceServed{m.definition, m.tag, m.hook && !r.surface_module.empty(), m.hook_hash};
                     g_next_surface_tag = std::max(g_next_surface_tag, m.tag + 1);
+                } else if (m.effect == kvb::kEffectPbr && !m.shader.empty()) {
+                    g_solid_tags[{m.mod, m.name}] = SurfaceServed{m.definition, m.tag, m.hook && !r.solid_surface_module.empty(), m.hook_hash};
+                    if (m.tag) g_next_solid_tag = std::max(g_next_solid_tag, m.tag + 1);
                 }
             }
             for (const kvb::ServedResource& s : r.resources)
@@ -1650,9 +1661,10 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             }
         }
         lb.served = true;
-        kvx::surface::publish_build(r, opt);  // kiln.ui grafts it into the game's Grid shader
+        kvx::surface::publish_build(r, opt);        // kiln.ui grafts it into the game's Grid shader
+        kvx::solid_surface::publish_build(r, opt);  // kiln.ui grafts it into the game's Model_GBuffer, depth and shadow shaders
         if (real_client_mesh) mesh_room::note_committed_mods(g_game.mesh_bytes, r.used_mesh_bytes, mesh_archive_known);
-        texpool::set_mods(r.effect_textures);  // the game makes its texture pool after this
+        texpool::set_mods(r.effect_textures, r.effect_pictures);  // the game makes its texture pool after this
         datastore::set_mods(r.effect_data);    // and its effect data store after that
         for (const kvb::BuiltBlock& b : r.blocks) {
             ledger::BuiltVfx v;
@@ -1674,6 +1686,13 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
                 KV_I("vfx: verified and linked shaders for %u transparent material(s) (%u distinct, %llu bytes). "
                      "See vfx.surface_transparent for Grid pipeline availability",
                      r.surface.cases, r.surface.hooks, static_cast<unsigned long long>(r.surface_module.size()));
+            if (!r.solid_surface_module.empty())
+                KV_I("vfx: verified and linked shaders for %u solid material(s) (%u distinct, %llu bytes). "
+                     "See vfx.surface_solid for G-buffer pipeline availability",
+                     r.solid_surface.cases, r.solid_surface.hooks, static_cast<unsigned long long>(r.solid_surface_module.size()));
+            if (!r.solid_cut_module.empty())
+                KV_I("vfx: %u of the solid material(s) cut holes (KILN_CUT; %u distinct, %llu bytes). See vfx.surface_cut for the depth and shadow passes",
+                     r.solid_cut.cases, r.solid_cut.hooks, static_cast<unsigned long long>(r.solid_cut_module.size()));
         }
         if (r.blocks.empty()) return;
         kvx::mp::start(api, self);  // learns the models the served blocks named, for the next start
@@ -1702,6 +1721,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         refuse_required(true, true, std::string("building mods' VFX failed (") + e.what() + ")");
         try {
             kvx::surface::publish({}, 0, 0, KILN_CAP_REASON_FAULTED, std::string("building mods' materials failed (") + e.what() + ")");
+            kvx::solid_surface::publish({}, 0, 0, KILN_CAP_REASON_FAULTED, std::string("building mods' materials failed (") + e.what() + ")");
         } catch (...) {
         }
     }
@@ -1730,6 +1750,8 @@ void build_forget() {
         g_material_records.clear();
         g_surface_tags.clear();
         g_next_surface_tag = 1;
+        g_solid_tags.clear();
+        g_next_solid_tag = 1;
         g_file_records.clear();
         g_foreign.clear();
         g_own_checks.store(0);
@@ -1746,6 +1768,7 @@ void build_forget() {
     ledger::forget();
     kvx::mp::forget();
     kvx::surface::forget();
+    kvx::solid_surface::forget();
     KV_I("vfx: the boot generation's prepared VFX and materials are taken back");
 }
 
@@ -2046,11 +2069,17 @@ kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named, b
         opt.skip_surfaces = g_skip_surfaces;  // what the boot's fingerprint turned off stays off for a definition from code
         opt.skip_decals = g_skip_decals;
         opt.first_surface_tag = g_next_surface_tag;
+        opt.first_solid_tag = g_next_solid_tag;
     }
     opt.known_surface_tag = [](const std::string& mod, const std::string& name, uint64_t definition) -> uint32_t {
         std::lock_guard lk(g_mu);
         const auto it = g_surface_tags.find({mod, name});
         return it != g_surface_tags.end() && it->second.definition == definition ? it->second.tag : 0;
+    };
+    opt.known_solid_tag = [](const std::string& mod, const std::string& name, uint64_t definition) -> uint32_t {
+        std::lock_guard lk(g_mu);
+        const auto it = g_solid_tags.find({mod, name});
+        return it != g_solid_tags.end() && it->second.definition == definition ? it->second.tag : 0;
     };
     const mesh_room::ActiveState ms = mesh_room::active_state();
     opt.capacity.mesh_bytes = ms.committed_capacity;
@@ -2226,6 +2255,19 @@ KilnResult build_define_json(KilnOwner owner, KilnStr json, char* report, size_t
                         } else {
                             result["materials"][i]["shader"] = served ? "linked" : "stock";
                         }
+                    } else if (b.effect == kvb::kEffectPbr && !b.shader.empty()) {
+                        // A solid surface draws with the hook this start linked (or stock PBR): the solid surface module is made once, at boot.
+                        const auto st = g_solid_tags.find({m.id, b.name});
+                        const bool served = st != g_solid_tags.end() && st->second.hook;
+                        result["materials"][i]["hook"] = served;
+                        if (b.hook != served || (b.hook && !(b.hook_hash == st->second.hook_hash))) {
+                            result["materials"][i]["shader"] = "pending";
+                            result["warnings"].push_back("materials." + b.name + ".shader: " + b.shader + ": not the hook this start linked: it draws " +
+                                                         (served ? "with the hook it started with" : "with the game's own shaders") +
+                                                         ", and as now from the next start");
+                        } else {
+                            result["materials"][i]["shader"] = served ? "linked" : "stock";
+                        }
                     }
                     // The reskin is now this mod's: unloading the mod takes it off (reskin_tick).
                     if (b.replaces && !reskin_attach_locked(m.id, b.guid, owner)) {
@@ -2237,7 +2279,7 @@ KilnResult build_define_json(KilnOwner owner, KilnStr json, char* report, size_t
                 }
                 // The renderer lists the textures of every material once at boot, and a texture it didn't list is fatal: this one is there from the next start.
                 result["materials"][i]["status"] = "pending";
-                if (b.effect == kvb::kEffectGrid) result["materials"][i]["shader"] = "pending";  // its hook, too, is linked from the next start
+                if (b.effect == kvb::kEffectGrid || !b.shader.empty()) result["materials"][i]["shader"] = "pending";  // its hook, too, is linked from the next start
                 keep("materials", b.name, "material-" + b.name + ".json", b.definition);
             }
         }
