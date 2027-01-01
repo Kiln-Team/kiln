@@ -672,11 +672,12 @@ size_t carry_poll();
 uint32_t carry_now(const void* data, size_t offset, size_t length);
 uint32_t carry_scalars(const void* data, size_t offset, size_t length, size_t stride, size_t count);
 // Lifetime: assets.cpp subscribes to the worlds' starts and stops (a stopping server or client world parks carrying until a
-// world starts) and parks it for good at exit. carry_park waits (at most 250 ms) for the game reads in flight.
+// world starts); the game's shutdown line and the exit park it for good (carry_end). carry_park waits (at most 250 ms) for the
+// game reads in flight.
 void carry_lifecycle(const KilnApi* api, KilnOwner owner);
 void carry_park(const char* why);
 void carry_resume();
-void carry_unload();
+void carry_end(const char* why);
 // A scalar write into the served copy of a carried key (loaded_scalar_compare_exchange of such a key, loaded_prod.cpp).
 enum class CarryWrite {
     not_carried,  // kiln.assets carries no served copy of the key (the caller answers NOT_WRITABLE as before)
