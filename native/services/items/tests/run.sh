@@ -245,6 +245,22 @@ if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_CLIENT_EXE:-} ]]; then
 else
   echo "SKIP sort workspace signatures: supply KILN_SERVER_EXE and/or KILN_CLIENT_EXE static copies (a measured build)"
 fi
+# the game's 16-page stack lists past 128 backpack slots (kiln#533, page_list.h): fresh 16-entry lists grow through
+# Kiln's bounded allocator in a model of the game's resize and caller exits (no Wine, no game), and sigdb checks
+echo "== page_list_test (host)"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
+  "$here/page_list_test.cpp" -o "$KILN_OUT/page_list_test" && "$KILN_OUT/page_list_test" || fail=1
+echo "== page_list_test (host, TSan)"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/page_list_test.cpp" \
+  -o "$KILN_OUT/page_list_tsan_test" && setarch "$(uname -m)" -R "$KILN_OUT/page_list_tsan_test" || fail=1
+echo "== page_list_sigdb_test.py"
+if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_CLIENT_EXE:-} || -n ${KILN_SERVER_NEW_EXE:-} || -n ${KILN_CLIENT_NEW_EXE:-} ]]; then
+  python3 -I "$here/page_list_sigdb_test.py" ${KILN_SERVER_EXE:+--exe "$KILN_SERVER_EXE"} \
+    ${KILN_SERVER_NEW_EXE:+--exe "$KILN_SERVER_NEW_EXE"} ${KILN_CLIENT_EXE:+--exe "$KILN_CLIENT_EXE"} \
+    ${KILN_CLIENT_NEW_EXE:+--exe "$KILN_CLIENT_NEW_EXE"} || fail=1
+else
+  echo "SKIP page list signatures: supply KILN_SERVER_EXE and/or KILN_CLIENT_EXE static copies (a measured build)"
+fi
 echo "== give_equip_instance_ammo_sigdb_test.py"
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/give_equip_instance_ammo_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1

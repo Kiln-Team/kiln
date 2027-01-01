@@ -32,6 +32,10 @@ void xfer_init();                       // after resolve(): E.transfer_ok says w
 // The game's sort of an inventory with more pages than its work vectors hold inline (kiln#258, sort_workspace.cpp):
 // subscribes items/SortTxReady when items.sort_workspace_growth resolves; at load, after resolve().
 void sort_workspace_init();
+// The game's 16-page stack lists past 128 backpack slots (kiln#533, page_list.cpp): subscribes items/CollectAddPages
+// and items/CollectAllPages when items.page_list_growth resolves; at load, after resolve().
+void page_list_init();
+void page_list_world_stop();
 void xfer_set_step(uint64_t step);      // tick thread, Pre
 KilnResult xfer_add_rule(KilnOwner owner, const KilnItemsTransferRule* rule, uint64_t* handle);
 KilnResult xfer_add_handler(KilnOwner owner, KilnItemsTransferFn fn, void* user, uint64_t* handle);

@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 1.0.2, stable
+- Version: 1.0.4, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -1016,6 +1016,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.materialPoolLookup` | Building Material Pool Lookup | both | clientMain | internal | observe, before, after | `worldtables.material_pool_room` | `build/MaterialPoolLookup` | - |
 | `build.materialPoolCacheFill` | Building Material Pool Cache Fill | both | clientMain | internal | observe | `worldtables.material_pool_room` | `build/MaterialPoolCacheFill` | - |
 | `ui.ammoCycle` | Ui: Ammo / Material Selector Cycle | client | clientMain | internal | call, before, cancel | `ui.ammo.list` | `ui/AmmoCycle` | - |
+| `items.collectAddPages` | Items: Collect Add Pages | both | jobWorker | internal | before | `items.page_list_growth` | `items/CollectAddPages` | - |
+| `items.collectAllPages` | Items: Collect All Pages | both | jobWorker | internal | before | `items.page_list_growth` | `items/CollectAllPages` | - |
 
 ## Signatures and taps
 
@@ -12172,4 +12174,24 @@ Steps the active selector group's cursor by a signed 8-bit delta and writes {sta
 - Stability: internal; capability: `ui.ammo.list`
 - Parameters: out: sretPtr (rcx), group: opaquePtr (rdx), delta: s8 (r8b)
 - Returns: `opaquePtr`
+
+### `items.collectAddPages`
+
+Collects eligible inventory pages into a caller's page list before adding or placing items.
+
+- Stable id: `0x00360551`
+- Symbol: `items/CollectAddPages` (both, jobWorker, win64)
+- Stability: internal; capability: `items.page_list_growth`
+- Parameters: list: opaquePtr (rcx), tx: opaquePtr (rdx), setup: constOpaquePtr (r8), item: constOpaquePtr (r9), selection: constOpaquePtr (stack0)
+- Returns: `u64`
+
+### `items.collectAllPages`
+
+Collects all inventory pages in link order into a caller's page list.
+
+- Stable id: `0x00360552`
+- Symbol: `items/CollectAllPages` (both, jobWorker, win64)
+- Stability: internal; capability: `items.page_list_growth`
+- Parameters: list: opaquePtr (rcx), tx: opaquePtr (rdx), setup: constOpaquePtr (r8)
+- Returns: `u64`
 

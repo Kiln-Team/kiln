@@ -786,6 +786,15 @@
     "native/services/items/moves.h#kLinkCustomization": [
       "constexpr uint8_t kLinkCustomization"
     ],
+    "native/services/items/page_list.cpp#page_list_init": [
+      "void page_list_init()"
+    ],
+    "native/services/items/page_list.h#arm": [
+      "inline Arm arm(uint8_t"
+    ],
+    "native/services/items/page_list.h#kMaxBufferBytes": [
+      "inline constexpr size_t kMaxBufferBytes"
+    ],
     "native/services/items/perks.cpp#addresses": [
       "bool addresses() {"
     ],
