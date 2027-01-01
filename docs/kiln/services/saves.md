@@ -50,6 +50,12 @@ that save will be lost. Kiln tells players in its own notice or, without it, in 
 The warning repeats every five minutes for each player and every ten minutes in `kiln.log`, with the original UTC time.
 Kiln leaves the server running and players can still use containers.
 
+**A save that is never finished (since 1.0.5).** When a world save has run for three minutes, Kiln says the same: an error in
+`kiln.log` with when that save began and when the last one was finished, the warning to everybody who plays, and `SavingStopped` with
+the time the save began. The game starts no other save while one runs, so nothing done since the last finished one is kept: restart the
+server. The slowest save measured so far took 5.5 seconds, and time in which the server stood still doesn't count. Should the
+save be finished after all, `kiln.log` says so, the warnings end and `SavingStopped` is null again.
+
 ## Persistent data
 
 ```csharp
@@ -1487,7 +1493,8 @@ when the game logged the line being delivered; kiln.saves times the shutdown fro
 makes its first placed thing: what must exist in the game for that save can still be added. `LOADED` follows when it is read.
 
 `KILN_SAVE_EVENT_STOPPED` (since 1.0) keeps the first stop time in `unix_ms` and the reason in `result`.
-It stays readable for the session even when newer events fill the ring.
+It stays readable for the session even when newer events fill the ring. Since 1.0.5 `result` can also be 3: a save began and was
+not finished within three minutes (`unix_ms`: when it began). Only this stop can end: it is gone once a world file is written.
 
 The pump (`set_pump`) is taken by Kiln.Saves; native plugins poll `next_event` (a ring of 256). So is `stage_progress`
 (appended in 0.2.0-dev.29.3, `KILN_SAVES_CAN_STAGE_BARRIER` in `status.features`): the pump reports each staging it hands

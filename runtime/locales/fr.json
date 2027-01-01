@@ -1690,6 +1690,7 @@
     "stopped": "Saving this world stopped at {time}.\nAnything done since the last save will be lost.\nStop playing until the server or game is restarted.",
     "incomplete": "A placed inventory could not be saved safely.",
     "hook_failed": "A hook needed to protect the world save failed.",
+    "unfinished": "A world save began and was never finished, and the game starts no other while it runs.",
     "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "Kiln n'a pas pu enregistrer certaines données de mods ; kiln.log indique lesquelles."
   },
