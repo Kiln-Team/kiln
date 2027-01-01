@@ -3637,7 +3637,70 @@ template <class Guards> void answer_departed(Guards& g) {
     if constexpr (requires { g.departed; })
         g.departed = +[](uint32_t e){return e==B||e==B2;};
 }
+// The same for a player's own inventories from their last world save on, with no storage in the world at all: entity P.
+// Moves both ways with a chest (A), within, Give, Take, and the water of a skin they carry.
+void player_departed_test() {
+    static bool left=false;
+    static StorageGuards guards{};
+    guards.departed=+[](uint32_t e){return left&&e==P;};
+    guards.departed_players=+[]()->uint32_t{return left?1u<<(P-1):0u;};
+    storage_guards.store(&guards);
+    constexpr uint32_t SKIN=555, PACK=P;  // the backpack's page has the player's id in this world
+    auto fill_world=[&]{
+        reset_world();
+        put(A,0,IRON,9);put(PACK,0,IRON,4);put(PACK,1,WOOD,1,SKIN);
+        const uint64_t at=KILN_SLOT_ID(PACK,1);std::memcpy(comp(T_ITEMSTATE,SKIN,kItemStateSize).data(),&at,8);
+    };
+    for(uint32_t kind:{uint32_t(KILN_MOVE_STACK),uint32_t(KILN_MOVE_QUICK_STACK),uint32_t(KILN_MOVE_ALL)})
+        for(bool out_of_pack:{false,true}) for(bool gone:{true,false}) {
+            fill_world();left=gone;FakeTx tx;Access access;access_from_tx(&tx,&access);
+            MoveJob job;job.r.size=sizeof job.r;job.r.kind=kind;job.r.from=out_of_pack?P:A;job.r.to=out_of_pack?A:P;
+            job.r.slot=kind==KILN_MOVE_STACK?KILN_SLOT_ID(out_of_pack?PACK:A,0):0;
+            KilnItemsMoveResult result{};unsigned long code=0;const auto before=g_comps;
+            const bool ran=run_move(access,job,reinterpret_cast<uint8_t*>(&tx),&result,&code);
+            if(gone) check(ran&&result.status==KILN_ITEMS_NO_INVENTORY&&g_comps==before,
+                           "departed player: a move with their backpack is refused, nothing moved");
+            else check(ran&&result.status!=KILN_ITEMS_NO_INVENTORY,"departed player: a player who stays is not refused as gone");
+        }
+    for(bool take:{false,true}) {
+        fill_world();left=true;FakeTx tx;Access access;access_from_tx(&tx,&access);
+        Job job;job.r.size=sizeof job.r;job.r.entity=P;job.r.item=IRON;job.r.count=2;job.take=take;
+        KilnItemsResult result{};unsigned long code=0;const auto before=g_comps;
+        check(run_job(access,job,reinterpret_cast<uint8_t*>(&tx),&result,&code)&&result.status==KILN_ITEMS_NO_INVENTORY&&g_comps==before,
+              take?"departed player: Take is refused":"departed player: Give is refused");
+    }
+    {
+        fill_world();left=true;FakeTx tx;Access access;access_from_tx(&tx,&access);
+        MoveJob job;job.r.size=sizeof job.r;job.r.flags=KILN_ITEMS_MOVE_WITHIN;job.r.kind=KILN_MOVE_STACK;job.r.from=job.r.to=P;
+        job.r.slot=KILN_SLOT_ID(PACK,0);job.r.to_slot=KILN_SLOT_ID(PACK,3);
+        KilnItemsMoveResult result{};unsigned long code=0;const auto before=g_comps;
+        check(run_move(access,job,reinterpret_cast<uint8_t*>(&tx),&result,&code)&&result.status==KILN_ITEMS_NO_INVENTORY&&g_comps==before,
+              "departed player: a move within their backpack is refused");
+    }
+    for(uint32_t target:{P,SKIN}) for(bool gone:{true,false}) {
+        fill_world();left=gone;FakeTx tx;Access access;access_from_tx(&tx,&access);
+        FuelJob job;job.r.size=sizeof job.r;job.r.entity=target;
+        job.r.flags=KILN_ITEMS_FUEL_FILL|(target==P?KILN_ITEMS_FUEL_INVENTORIES:0u);
+        KilnItemsFuelResult result{};unsigned long code=0;
+        const bool ran=run_fuel(access,job,&result,&code);
+        check(ran&&(result.status==KILN_ITEMS_NO_INVENTORY)==gone,
+              gone?"departed player: Fuel is refused, also of a skin in their backpack":"departed player: Fuel of a player who stays is not");
+    }
+    // a gem in a weapon in the backpack lies in the weapon's own slot
+    {
+        fill_world();left=true;FakeTx tx;Access access;access_from_tx(&tx,&access);
+        const auto state=[&](KilnEntity e){auto i=g_comps.find({T_ITEMSTATE,e});return i==g_comps.end()?nullptr:static_cast<const void*>(i->second.data());};
+        check(slot_departed(access,KILN_SLOT_ID(SKIN,0),state)&&slot_departed(access,KILN_SLOT_ID(PACK,1),state),
+              "departed player: what lies in an item of their backpack is theirs too");
+        check(!slot_departed(access,KILN_SLOT_ID(A,0),state)&&!slot_departed(access,0,state),
+              "departed player: a chest's item, and one that lies nowhere, are not");
+        left=false;
+        check(!slot_departed(access,KILN_SLOT_ID(SKIN,0),state),"departed player: nothing is, while they stay");
+    }
+    storage_guards.store(nullptr);
+}
 void storage_departed_test() {
+    player_departed_test();
     static StorageGuards guards{};
     guards.contains = +[](uint32_t e){return e==B||e==B2;};
     guards.holder = +[](uint32_t e){return e==B;};

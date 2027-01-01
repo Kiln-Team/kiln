@@ -335,6 +335,18 @@ int main() {
     step();
     CHECK(take(ticket).state == KILN_SALVAGE_GONE && g_ran.empty() && total(50, kSword) == 1);
 
+    // ---- the player has left and their last world save is past, their character still stands: theirs stays as saved ----
+    {
+        static kitems::StorageGuards guards{};
+        guards.departed = [](uint32_t e) { return e == 5; };
+        kitems::storage_guards.store(&guards);
+        CHECK(sv::t_salvage(kMod, 5, slot(50, 0), &ticket) == KILN_OK);
+        g_ran.clear();
+        step();
+        kitems::storage_guards.store(nullptr);
+        CHECK(take(ticket).state == KILN_SALVAGE_GONE && g_ran.empty() && total(50, kSword) == 1);
+    }
+
     // ---- a client's prediction run is left alone ----
     CHECK(sv::t_salvage(kMod, 5, slot(50, 0), &ticket) == KILN_OK);
     g_running_in = kClient;

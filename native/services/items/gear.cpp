@@ -45,7 +45,7 @@
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
 #include "received.h"
-#include "storage_guard.h"
+#include "storage_leave.h"
 #include "gear_logic.h"
 #include "items_internal.h"
 #include "upgrade_logic.h"
@@ -358,8 +358,11 @@ struct RunCall {
     KilnItemsGearResult* res;
 };
 
-// The item of these blocks sits in the storage of a player who left (ItemState.containedInSlotId).
-bool in_departed_storage(const Blocks& b) { return storage_departed(KILN_SLOT_INVENTORY(rd<uint64_t>(b.state, 0))); }
+// The item of these blocks lies in the backpack or a storage of a player who has left (ItemState.containedInSlotId).
+constexpr char kItemLeft[] = "the item's player has left";
+bool item_departed(const Reader& r, const Blocks& b) {
+    return slot_departed(*r.a, rd<uint64_t>(b.state, 0), [&r](KilnEntity e) { return comp(r, 0, e, kItemStateSize); });
+}
 
 void fail(KilnItemsGearResult* res, int32_t status, const char* why) {
     res->status = status;
@@ -427,7 +430,7 @@ void run_impl(void* p) {
     res->after = res->before;
     if ((r.item && res->before.item != r.item) || stamp_for(r.entity, res->before.item) != r.stamp)
         return fail(res, KILN_ITEMS_GEAR_STALE, "the entity is not the stamped item entity any more");
-    if (in_departed_storage(b)) return fail(res, KILN_ITEMS_GEAR_STALE, "the item is in the storage of a player who left");
+    if (item_departed(rd_, b)) return fail(res, KILN_ITEMS_GEAR_STALE, kItemLeft);
     const gear::Plan plan = gear::plan(r, res->before, F.init_bit, F.equipped_bit);
     if (plan.status != KILN_ITEMS_GEAR_DONE) return fail(res, plan.status, plan.why);
     res->changed = plan.changed;
@@ -526,7 +529,7 @@ void run_upgrade_impl(void* p) {
     g.after = g.before;
     if ((r.gear.item && g.before.item != r.gear.item) || stamp_for(r.gear.entity, g.before.item) != r.gear.stamp)
         return up_fail(res, KILN_ITEMS_GEAR_STALE, "the entity is not the stamped item entity any more");
-    if (in_departed_storage(b)) return up_fail(res, KILN_ITEMS_GEAR_STALE, "the item is in the storage of a player who left");
+    if (item_departed(rd_, b)) return up_fail(res, KILN_ITEMS_GEAR_STALE, "%s", kItemLeft);
     if (!upgrade::as_expected(r, g.before))
         return up_fail(res, KILN_ITEMS_UPGRADE_CHANGED, "the item has %u enhancement slots now, not the %u the upgrade was priced for",
                        g.before.available, r.expect_available);
@@ -538,9 +541,9 @@ void run_upgrade_impl(void* p) {
     }
     // the payers: the player, or containers (an initialized inventory that is no player's and no NPC's)
     for (uint32_t i = 0; i < r.payer_count; ++i) {
-        if (r.payers[i] == r.player) continue;
         if (storage_departed(r.payers[i]))
-            return up_fail(res, KILN_ITEMS_UPGRADE_BAD_PAYER, "payer %u is the storage of a player who left", r.payers[i]);
+            return up_fail(res, KILN_ITEMS_UPGRADE_BAD_PAYER, "payer %u is a player who has left, or their storage", r.payers[i]);
+        if (r.payers[i] == r.player) continue;
         uint8_t fl = 0;
         if (!setup_flags(a, r.payers[i], &fl))
             return up_fail(res, KILN_ITEMS_UPGRADE_BAD_PAYER, "payer %u has no inventory (not loaded, or no container)", r.payers[i]);
@@ -817,7 +820,7 @@ void cost_stack(CostCall* c) {
     if (rd<uint32_t>(info, E.item_flags) & 2u)
         return cost_refuse(r, KILN_COST_NOT_A_STACK, "item 0x%08x has an item entity of its own (gear, a gem): not a stack", k.item);
     if (storage_departed(k.holder) || storage_departed(KILN_SLOT_INVENTORY(k.slot)))
-        return cost_refuse(r, KILN_COST_STALE_SELECTION, "entity %u is the storage of a player who left", k.holder);
+        return cost_refuse(r, KILN_COST_STALE_SELECTION, "entity %u is a player who has left, or their storage", k.holder);
     Job j{};
     j.r.size = sizeof j.r;
     j.r.entity = k.holder;
@@ -913,8 +916,7 @@ void cost_gear(CostCall* c) {
     if (s.item != k.item || stamp_for(k.item_entity, s.item) != k.item_stamp)
         return cost_refuse(r, KILN_COST_STALE_SELECTION, "entity %u is not the stamped item entity any more", k.item_entity);
     const uint64_t at = rd<uint64_t>(b.state, 0);  // ItemState.containedInSlotId
-    if (in_departed_storage(b))
-        return cost_refuse(r, KILN_COST_STALE_SELECTION, "the item is in the storage of a player who left");
+    if (storage_departed(k.holder) || item_departed(rd_, b)) return cost_refuse(r, KILN_COST_STALE_SELECTION, "%s", kItemLeft);
     Stack st{};
     if (!holder_stack(a, k.holder, at, &st) || pide_of(st) != k.item_entity)
         return cost_refuse(r, KILN_COST_STALE_SELECTION, "the item is not in entity %u's inventories now", k.holder);

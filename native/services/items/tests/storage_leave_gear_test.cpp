@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Queued gear changes (item costs, gear writes, upgrades) on a PlayerStorage whose player has left: production gear.cpp
-// over a fake item, with the storage guard answering as storage.cpp does for a holder waiting for teardown. Its own
-// answers are tested by storage_native_test.cpp. Host only: no game, Windows code or Wine.
+// Queued gear changes (item costs, gear writes, upgrades) on a PlayerStorage whose player has left, and on that player's
+// own backpack: production gear.cpp over a fake item, with the storage guard answering as storage.cpp does for a holder
+// waiting for teardown and for a character past its last world save. Its own answers are tested by storage_native_test.cpp. Host only: no game, Windows code or Wine.
 #include <cstddef>
 void* _aligned_malloc(size_t, size_t);  // unused registration path; removed by section GC
 #include "../gear.cpp"
@@ -19,18 +19,23 @@ int passed = 0, failed = 0;
 constexpr uint32_t kPlayer = 1, kHolder = 900, kPage = 901, kBag = 902, kBagPage = 903;
 constexpr uint32_t kSword = 0x1234, kOre = 0x77, kStamp = 7, kGroup = 55;
 constexpr uint32_t kStored = 5000, kWorn = 5001;  // an item entity in the storage, one in the player's backpack
+constexpr uint32_t kGem = 5002;
 constexpr uint64_t kAccState = 11, kAccPerks = 12, kAccLevel = 13, kAccDur = 14;
 
-bool departed_now = false;
+bool departed_now = false;    // the storage
+bool player_departed = false;  // the player's own character
 bool in_storage(uint32_t e) { return e == kHolder || e == kPage; }
 bool fake_contains(uint32_t e) { return in_storage(e); }
-bool fake_departed(uint32_t e) { return departed_now && in_storage(e); }
+bool fake_departed(uint32_t e) { return (departed_now && in_storage(e)) || (player_departed && e == kPlayer); }
+uint32_t fake_departed_players() { return player_departed ? 1u << (kPlayer - 1) : 0; }
 bool fake_available(uint32_t e) { return !fake_departed(e); }
 template <class Guards> void install(Guards& g) {
     g.contains = &fake_contains;
     g.available = &fake_available;
     if constexpr (requires { g.departed; })
         g.departed = &fake_departed;
+    if constexpr (requires { g.departed_players; })
+        g.departed_players = &fake_departed_players;
 }
 
 std::map<std::pair<uint32_t, uint64_t>, std::vector<uint8_t>> components;
@@ -75,7 +80,7 @@ void world() {
     pages[kBagPage][0] = {KILN_SLOT_ID(kBagPage, 0), kSword, 1, kWorn};
     item_entity(kStored, KILN_SLOT_ID(kPage, 0));
     item_entity(kWorn, KILN_SLOT_ID(kBagPage, 0));
-    departed_now = false;
+    departed_now = player_departed = false;
     wear_calls = job_calls = removals = 0;
 }
 
@@ -163,9 +168,24 @@ void item_costs() {
     CHECK(durability(kStored) == 100 && wear_calls == 0);
     res = cost(KILN_COST_GEAR_RESTORE, kHolder, KILN_SLOT_ID(kPage, 0), kSword, kStored);
     CHECK(res.state == KILN_COST_REFUSED && res.refusal == KILN_COST_STALE_SELECTION && durability(kStored) == 100);
-    // the leaving player's own backpack is not a storage
+    // a storage that waits for teardown says nothing about the player's own backpack ...
     res = cost(KILN_COST_GEAR_WEAR, kPlayer, KILN_SLOT_ID(kBagPage, 0), kSword, kWorn);
     CHECK(res.state == KILN_COST_COMMITTED && durability(kWorn) == 90);
+    // ... their last world save does
+    world();
+    player_departed = true;
+    for (uint32_t kind : {uint32_t(KILN_COST_GEAR_WEAR), uint32_t(KILN_COST_GEAR_RESTORE)}) {
+        res = cost(kind, kPlayer, KILN_SLOT_ID(kBagPage, 0), kSword, kWorn);
+        CHECK(res.state == KILN_COST_REFUSED && res.refusal == KILN_COST_STALE_SELECTION && durability(kWorn) == 100);
+    }
+    pages[kBagPage][1] = {KILN_SLOT_ID(kBagPage, 1), kOre, 20, 0};
+    res = cost(KILN_COST_STACK_TAKE, kPlayer, KILN_SLOT_ID(kBagPage, 1), kOre, 0, 20, 5);
+    CHECK(res.state == KILN_COST_REFUSED && res.refusal == KILN_COST_STALE_SELECTION && job_calls == 0);
+    res = cost(KILN_COST_STACK_REFUND, kPlayer, 0, kOre, 0, 0, 5);
+    CHECK(res.state == KILN_COST_REFUSED && res.refusal == KILN_COST_STALE_SELECTION && job_calls == 0);
+    // another holder's item is nobody's who left
+    res = cost(KILN_COST_GEAR_WEAR, kHolder, KILN_SLOT_ID(kPage, 0), kSword, kStored);
+    CHECK(res.state == KILN_COST_COMMITTED && durability(kStored) == 90);
     // a stack cost: refused before any transaction
     world();
     departed_now = true;
@@ -203,6 +223,19 @@ void gear_writes() {
     departed_now = true;
     CHECK(write(kStored).status == KILN_ITEMS_GEAR_STALE && durability(kStored) == 100);
     CHECK(write(kWorn).status == KILN_ITEMS_GEAR_DONE && durability(kWorn) == 40);
+    world();
+    player_departed = true;
+    CHECK(write(kWorn).status == KILN_ITEMS_GEAR_STALE && durability(kWorn) == 100);
+    CHECK(write(kStored).status == KILN_ITEMS_GEAR_DONE && durability(kStored) == 40);
+    // a gem in the worn weapon, and one that lies in nothing (on the ground)
+    world();
+    item_entity(kGem, KILN_SLOT_ID(kWorn, 0));
+    CHECK(write(kGem).status == KILN_ITEMS_GEAR_DONE);
+    player_departed = true;
+    item_entity(kGem, KILN_SLOT_ID(kWorn, 0));
+    CHECK(write(kGem).status == KILN_ITEMS_GEAR_STALE && durability(kGem) == 100);
+    item_entity(kGem, 0);
+    CHECK(write(kGem).status == KILN_ITEMS_GEAR_DONE);
 }
 
 // A dry run: it checks and counts everything an upgrade would do.
@@ -237,6 +270,14 @@ void upgrades() {
     CHECK(upgrade_dry(kWorn, kHolder).status == KILN_ITEMS_UPGRADE_BAD_PAYER);  // the storage pays nothing
     CHECK(upgrade_dry(kStored, kBag).status == KILN_ITEMS_GEAR_STALE);          // the item is in the storage
     CHECK(upgrade_dry(kWorn, kBag).status == KILN_ITEMS_GEAR_DONE);
+    // the player has left: neither their item is upgraded nor do they pay, also not as the request's own player
+    world();
+    pages[kBagPage][1] = {KILN_SLOT_ID(kBagPage, 1), kOre, 9, 0};
+    CHECK(upgrade_dry(kStored, kPlayer).status == KILN_ITEMS_GEAR_DONE);
+    player_departed = true;
+    CHECK(upgrade_dry(kWorn, kHolder).status == KILN_ITEMS_GEAR_STALE);
+    CHECK(upgrade_dry(kStored, kPlayer).status == KILN_ITEMS_UPGRADE_BAD_PAYER);
+    CHECK(upgrade_dry(kStored, kHolder).status == KILN_ITEMS_GEAR_DONE);
 }
 }  // namespace
 
