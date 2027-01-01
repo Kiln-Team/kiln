@@ -266,6 +266,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
   -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
   "$here/test_png_decode.cpp" "$here/../image.cpp" "$out/bc7decomp.o" "$out/rgbcx.o" "$out/bc7enc.o" -o "$out/test_png_decode"
 "$out/test_png_decode"
+# The last level of a texture, for the stand-in a mod's texture gets over the game's limit (kiln#536). Same decoders.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$here/.." -I"$here/../../../third_party" \
+  "$here/test_stream_limit_colour.cpp" "$out/bc7decomp.o" "$out/rgbcx.o" "$out/bc7enc.o" -o "$out/test_stream_limit_colour"
+"$out/test_stream_limit_colour"
 }
 par texture_rgba t_texture_rgba
 
@@ -339,4 +344,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 python3 -I "$here/stream_shapes_sigdb_test.py"
 }
 par stream_shapes t_stream_shapes
+t_stream_limit() {
+# kiln#536: the game's 16,383 streamed textures, over a copy of its registration and lookup.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  "$here/test_stream_limit.cpp" -o "$out/test_stream_limit"
+"$out/test_stream_limit"
+python3 -I "$here/stream_limit_sigdb_test.py"
+}
+par stream_limit t_stream_limit
 par_wait

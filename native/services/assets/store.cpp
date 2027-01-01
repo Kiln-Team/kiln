@@ -4280,7 +4280,9 @@ void KILN_CALL store_texture_source(KilnStr mod, const KilnContentHash* hash) {
         HashK key;
         std::memcpy(&key, hash, sizeof key);
         const std::lock_guard lock(g_mu);
-        g_texture_sources.try_emplace(key, mod.ptr, mod.len);
+        const auto [it, fresh] = g_texture_sources.try_emplace(key, mod.ptr, mod.len);
+        // Of two mods with the same content the first by name, the same at every start (the limit chooses by it).
+        if (const std::string_view who(mod.ptr, mod.len); !fresh && who < it->second) it->second = who;
     } catch (...) {  // a missing name costs only its attribution
     }
 }
@@ -4292,27 +4294,38 @@ ShapeSources store_shape_sources() {
         HashK hash;
         const uint8_t* resource;
         size_t size;
+        bool named;  // a replacement of a game blob names no mod in the census
     };
     std::vector<Source> entries;
     ShapeSources out;
     {
         const std::lock_guard lock(g_mu);
         out.blobs.swap(g_texture_sources);  // one renderer boot, free these names after its log line
+        for (const auto& [hash, _] : out.blobs) out.created.insert(hash);
         entries.reserve(g_blobs.size() + g_items.size());
         for (const auto& b : g_blobs)
-            if (!b.is_override || !b.for_mod.empty()) entries.push_back({b.owner, b.for_mod.empty() ? b.ctx.mod : b.for_mod, b.hash, nullptr, 0});
+            entries.push_back({b.owner, b.for_mod.empty() ? b.ctx.mod : b.for_mod, b.hash, nullptr, 0, !b.is_override || !b.for_mod.empty()});
         // A composed table still contains the game's own textures. Only attribute its new blobs.
         for (const auto& r : g_items)
             if (!r.over && !r.skipped && r.bound && r.size && r.bytes)
-                entries.push_back({r.owner, r.mod.empty() ? r.ctx.mod : r.mod, {}, r.bytes, r.size});
+                entries.push_back({r.owner, r.mod.empty() ? r.ctx.mod : r.mod, {}, r.bytes, r.size, true});
     }
+    // One name per content, the same at every start: of several mods' the first by name.
+    const auto keep = [](std::unordered_map<HashK, std::string, HashKHash>& map, const HashK& hash, const std::string& who) {
+        const auto [it, fresh] = map.try_emplace(hash, who);
+        if (!fresh && who < it->second) it->second = who;
+    };
     std::map<KilnOwner, std::string> names;
     for (const auto& e : entries) {
         if (e.mod.empty() && !names.count(e.owner)) names[e.owner] = owner_mod(e.owner);
         const auto& who = e.mod.empty() ? names.at(e.owner) : e.mod;
         if (who.empty()) continue;  // no mod named for a Kiln service: do not charge it for stock descriptors
-        if (e.resource) out.resources.emplace(reinterpret_cast<uintptr_t>(e.resource), ShapeSources::Span{e.size, who});
-        else out.blobs.emplace(e.hash, who);
+        if (e.resource) {
+            out.resources.emplace(reinterpret_cast<uintptr_t>(e.resource), ShapeSources::Span{e.size, who});
+            continue;
+        }
+        keep(out.served, e.hash, who);
+        if (e.named) keep(out.blobs, e.hash, who);
     }
     return out;
 }

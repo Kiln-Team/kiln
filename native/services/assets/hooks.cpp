@@ -1774,6 +1774,13 @@ bool game_blob_find(const HashK& h, GameBlob* out, bool lazy) {
     return false;
 }
 
+int game_blob_known(const HashK& h) {
+    GameBlob blob;
+    if (game_blob_find(h, &blob)) return 1;
+    MapView v;
+    return view_map(g_game_map.load(), &v) ? 0 : -1;
+}
+
 GameIndex game_index_keys(std::vector<HashK>* out, size_t max_keys, uint64_t* total, std::string* why) {
     out->clear();
     *total = 0;
