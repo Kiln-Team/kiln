@@ -20,6 +20,7 @@ pub const KILN_SAVES_STATE_NONE: i32 = 0;
 pub const KILN_SAVES_STATE_RUNNING: i32 = 2;
 pub const KILN_SAVES_STATE_SAVING: i32 = 3;
 pub const KILN_SAVES_VERSION: u32 = 1;
+pub const KILN_SAVE_EVENT_ADVENTURE: i32 = 16;
 pub const KILN_SAVE_EVENT_FAILED: i32 = 3;
 pub const KILN_SAVE_EVENT_HAS_GUID: i32 = 2;
 pub const KILN_SAVE_EVENT_LOADED: i32 = 4;
