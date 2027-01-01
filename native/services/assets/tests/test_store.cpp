@@ -3153,6 +3153,51 @@ int main(int argc, char** argv) {
         }
         check(store_model_mods("cave_wyrm_body") == "alpha.mod, gamma.mod", "memory: the mods of a model: " + store_model_mods("cave_wyrm_body"));
         check(store_model_mods("cave_wyrm_wing").empty(), "memory: a resource that is no model names nobody");
+        // Whose models hang on a material the game has no room for (material_places.cpp).
+        {
+            const uint32_t material = 0xaee1894bu, model_type = 0x177394c7u;
+            const auto id = [](const Key& k) {
+                std::array<uint8_t, 16> g;
+                std::memcpy(g.data(), k.g, 16);
+                return g;
+            };
+            const auto with = [&](std::initializer_list<Key> list) {  // keen::RenderModel.materials at 0x5c
+                std::string b(0x80, 0);
+                const int32_t rel = 0x80 - 0x5c;
+                const uint32_t count = static_cast<uint32_t>(list.size());
+                std::memcpy(b.data() + 0x5c, &rel, 4);
+                std::memcpy(b.data() + 0x60, &count, 4);
+                for (const Key& k : list) b.append(reinterpret_cast<const char*>(k.g), 16).append(4, 0);
+                return b;
+            };
+            const Key own = key("a1900000-0000-4000-8000-000000000001", material), loose = key("a1900000-0000-4000-8000-000000000002", material),
+                      games = key("a1900000-0000-4000-8000-000000000003", material), user = key("a1900000-0000-4000-8000-000000000004", model_type),
+                      user2 = key("a1900000-0000-4000-8000-000000000005", model_type), broken = key("a1900000-0000-4000-8000-000000000006", model_type),
+                      kilns = key("a1900000-0000-4000-8000-000000000007", material);
+            std::string cut = with({own});
+            const uint32_t many = 0x10000000;
+            std::memcpy(cut.data() + 0x60, &many, 4);
+            check(put(301, own, "own", KILN_ASSET_PUT_NEW) == KILN_OK && put(301, loose, "loose", KILN_ASSET_PUT_NEW) == KILN_OK &&
+                      put(303, kilns, "kilns", KILN_ASSET_PUT_NEW) == KILN_OK && put(301, user, with({own, games}), KILN_ASSET_PUT_NEW) == KILN_OK &&
+                      put(301, broken, cut, KILN_ASSET_PUT_NEW) == KILN_OK,
+                  "materials: resources are put");
+            {
+                RegCtx c;
+                c.mod = "delta.mod, epsilon.mod";
+                RegScope scope(c);
+                check(put(304, user2, with({games, own}), KILN_ASSET_PUT_NEW) == KILN_OK, "materials: a model two mods share");
+            }
+            using Mods = std::set<std::string>;
+            bool others = true;
+            check(store_material_mods({id(own)}, &others) == Mods{"alpha.mod", "delta.mod", "epsilon.mod"} && !others, "materials: every mod whose model names it");
+            check(store_material_mods({id(loose)}, &others) == Mods{"alpha.mod"} && !others, "materials: one no model names is its own mod's");
+            check(store_material_mods({id(games)}, &others) == Mods{"alpha.mod", "delta.mod", "epsilon.mod"} && others, "materials: the game's, on mods' models too");
+            check(store_material_mods({id(kilns)}, &others).empty() && others, "materials: Kiln's own names nobody");
+            check(store_material_mods({id(key("a1900000-0000-4000-8000-0000000000ff", material))}, &others).empty() && others, "materials: one nobody put is the game's");
+            check(store_material_mods({}, &others).empty() && !others, "materials: none");
+            for (const Key& k : {own, loose, user, broken}) remove(301, k);
+            remove(303, kilns), remove(304, user2);
+        }
         check(store_model_mods("lantern").empty() && store_model_mods("cave_wyrm").empty() && store_model_mods("").empty(),
               "memory: Kiln's own model, a part of a name and no name name nobody");
         now = held();

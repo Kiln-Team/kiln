@@ -339,4 +339,13 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 python3 -I "$here/stream_shapes_sigdb_test.py"
 }
 par stream_shapes t_stream_shapes
+# The game's room for materials: the detour, its worker and the notices over a copy of the game's tables, and the signatures.
+t_material_places() {
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../core/src" -I"$here/../../../core/tests" \
+  "$here/test_material_places.cpp" -o "$out/test_material_places" -pthread
+"$out/test_material_places"
+python3 -I "$here/material_places_sigdb_test.py"
+}
+par material_places t_material_places
 par_wait

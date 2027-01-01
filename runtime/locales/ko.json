@@ -1681,6 +1681,17 @@
     "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "Kiln이 일부 모드 데이터를 저장하지 못했습니다. 어떤 데이터인지는 kiln.log에 있습니다."
   },
+  "modelroom": {
+    "models": "일부 모델을 표시할 수 없습니다.",
+    "models_why": "게임에 재질을 더 불러올 공간이 없습니다.",
+    "textures": "일부 텍스처가 계속 흐릿하게 보입니다.",
+    "textures_why": "게임에 선명한 텍스처를 더 불러올 공간이 없습니다.",
+    "affected": "영향을 받는 항목: {names}",
+    "also": "추가로 영향을 받는 항목: {names}",
+    "others": "게임 또는 다른 모드의 모델",
+    "others_too": "{names}, 그리고 게임 또는 다른 모드의 모델",
+    "hint": "공간을 확보하려면 없어도 되는 모드를 끄고 게임을 다시 시작하세요."
+  },
   "modstart": {
     "title": {
       "other": "Kiln: 모드 {count}개가 시작되지 않았습니다."

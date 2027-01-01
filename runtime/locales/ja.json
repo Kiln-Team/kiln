@@ -1681,6 +1681,17 @@
     "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "Kiln は一部のモッドデータを保存できませんでした。どのデータかは kiln.log にあります。"
   },
+  "modelroom": {
+    "models": "一部のモデルを表示できません。",
+    "models_why": "ゲームにこれ以上マテリアルを読み込む空きがありません。",
+    "textures": "一部のテクスチャがぼやけたままになります。",
+    "textures_why": "ゲームにこれ以上テクスチャを高精細で読み込む空きがありません。",
+    "affected": "影響を受けるもの: {names}",
+    "also": "ほかに影響を受けるもの: {names}",
+    "others": "ゲーム本体またはほかのモッドのモデル",
+    "others_too": "{names}、およびゲーム本体またはほかのモッドのモデル",
+    "hint": "空きを作るには、なくてもよいモッドを無効にして、ゲームを再起動してください。"
+  },
   "modstart": {
     "title": {
       "other": "Kiln: {count} 個のモッドが起動しませんでした。"

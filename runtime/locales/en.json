@@ -1943,6 +1943,17 @@
     "notice": "{key} opens ShroudForge and also: {actions}. To change that, pick another key in the Kiln menu under Keys.",
     "action": "{action} ({owner})"
   },
+  "modelroom": {
+    "models": "Some models can't be shown.",
+    "models_why": "The game has no room for the materials of more models.",
+    "textures": "Some textures stay blurry.",
+    "textures_why": "The game has no room for more textures in full detail.",
+    "affected": "Affected: {names}",
+    "also": "Also affected: {names}",
+    "others": "models from the game or other mods",
+    "others_too": "{names}, and models from the game or other mods",
+    "hint": "To make room, turn off mods you can do without and restart the game."
+  },
   "modstart": {
     "title": {
       "one": "Kiln: {count} mod did not start.",
