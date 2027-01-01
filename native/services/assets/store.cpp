@@ -4470,4 +4470,77 @@ std::string store_model_mods(std::string_view name) {
     return out;
 }
 
+std::set<std::string> store_material_mods(const std::vector<std::array<uint8_t, 16>>& materials, bool* others) {
+    using Guid = std::array<uint8_t, 16>;
+    constexpr uint32_t kMaterialType = 0xaee1894bu;  // keen::RenderMaterialResource
+    // kiln-game-value: kept: keen::RenderModel.materials {offset, count} of 20-byte entries, GUID first (docs/re/models.md). Only for a mod's name, every read inside the resource.
+    constexpr size_t kList = 0x5c, kCount = 0x60, kEach = 20;
+    struct Whose {
+        KilnOwner owner;
+        std::string mods;  // ", " between them; "": the owner's
+        auto operator<=>(const Whose&) const = default;
+    };
+    struct Hit {
+        std::set<Whose> models, own;
+        bool over_game = false;
+    };
+    std::map<Guid, Hit> hits;
+    for (const auto& m : materials) hits.try_emplace(m);
+    {
+        const std::lock_guard<std::mutex> lock(g_mu);
+        const ResView* view = g_res.load(std::memory_order_acquire);
+        const auto whose = [](const ResItem& it) {
+            return Whose{it.owner, !it.mod.empty() ? it.mod : !it.ctx.mod.empty() ? it.ctx.mod : it.changes.mods};
+        };
+        const auto served = [&](const ResItem& it) {
+            const Served* s = view ? view->key(it.key) : nullptr;
+            return !s || s->data == it.bytes;
+        };
+        for (const ResItem& it : g_items) {
+            if (it.skipped || it.vfx_refused || !it.bytes) continue;
+            if (it.key.type == kMaterialType) {
+                Guid id;
+                std::memcpy(id.data(), it.key.g, id.size());
+                const auto at = hits.find(id);
+                if (at == hits.end() || !served(it)) continue;
+                at->second.own.insert(whose(it));
+                at->second.over_game = at->second.over_game || (it.flags & KILN_ASSET_PUT_OVERRIDE);
+            } else if (it.key.type == kRenderModelType && it.size >= kCount + 4) {
+                int32_t rel = 0;
+                uint32_t count = 0;
+                std::memcpy(&rel, it.bytes + kList, 4);
+                std::memcpy(&count, it.bytes + kCount, 4);
+                if (rel <= 0 || static_cast<size_t>(rel) > it.size - kList || count > (it.size - kList - static_cast<size_t>(rel)) / kEach) continue;
+                for (uint32_t i = 0; i < count; ++i) {
+                    Guid id;
+                    std::memcpy(id.data(), it.bytes + kList + static_cast<size_t>(rel) + i * kEach, id.size());
+                    const auto at = hits.find(id);
+                    if (at != hits.end() && served(it)) at->second.models.insert(whose(it));
+                }
+            }
+        }
+    }
+    std::set<std::string> mods;
+    *others = false;
+    const auto name = [&](const std::set<Whose>& all) {  // outside the lock: an owner's name comes from the Gate
+        bool named = false;
+        for (const auto& w : all) {
+            std::string_view rest = w.mods;
+            const std::string owner = rest.empty() ? owner_mod(w.owner, nullptr) : std::string();
+            if (rest.empty()) rest = owner;
+            while (!rest.empty()) {
+                const size_t end = std::min(rest.find(", "), rest.size());
+                if (end) mods.emplace(rest.substr(0, end)), named = true;
+                rest.remove_prefix(std::min(end + 2, rest.size()));
+            }
+        }
+        return named;
+    };
+    for (const auto& [id, hit] : hits) {
+        const bool named = name(hit.models) || name(hit.own);
+        if (!named || hit.own.empty() || hit.over_game) *others = true;
+    }
+    return mods;
+}
+
 }  // namespace ka

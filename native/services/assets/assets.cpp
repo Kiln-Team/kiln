@@ -1512,6 +1512,17 @@ KilnResult KILN_CALL t_resource_owner(KilnOwner bypass_owner, const KilnAssetKey
         return KILN_ERR_INTERNAL;
     }
 }
+KilnResult KILN_CALL t_material_notice(char* out, size_t cap, size_t* out_len) {
+    if (!out && cap) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        std::string text;
+        return next_material_notice(cap, &text) ? copy_out(text, out, cap, out_len) : KILN_ERR_UNAVAILABLE;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+static_assert(offsetof(KilnAssetsInternalApi, material_notice) == sizeof(KilnServiceHeader) + 29 * sizeof(void*),
+              "Kiln.Ui's MaterialNotice.Table counts the members before it");
 const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation,
                                               &t_carry_now, &t_carry_scalars, &t_sound_take, &t_composed_by, &t_serves, &t_registry_entry,
                                               &t_memory, &t_model_mods, &t_blob_for, &t_resource_late, &t_resource_block,
@@ -1521,10 +1532,13 @@ const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KI
                                               &t_game_resource_read, &t_reject_resource_layer, &t_set_resource_admit,
                                               &t_vfx_curve_layers, &t_vfx_sound_layers,
                                               &t_vfx_set_curve_limit, &t_vfx_set_sound_limit, &store_vfx_after_ready,
-                                              &t_resource_generation, &t_resource_owner};
+                                              &t_resource_generation, &t_resource_owner, &t_material_notice};
 
 // The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
-void KILN_CALL on_unload(void*) { carry_end("the process is exiting"); }
+void KILN_CALL on_unload(void*) {
+    stop_material_places();
+    carry_end("the process is exiting");
+}
 
 const KilnAssetsVfxApi kVfxTable = {
     {sizeof(KilnAssetsVfxApi), KILN_ASSETS_VFX_VERSION}, &op_vfx_budget, &op_vfx_set_capacity, &op_vfx_resource_put,
@@ -2008,7 +2022,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         // still publish the table so managed code sees "unavailable" cleanly via each op's checks
     } else {
         std::string why;
-        if (g_client) install_stream_shapes();
+        if (g_client) {
+            install_stream_shapes();
+            install_material_places();
+        }
         if (install_resource_hooks(&why)) {
             LOGI("assets: resource service hooked");
             if (install_content_hooks(&why))
