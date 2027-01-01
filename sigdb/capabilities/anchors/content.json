@@ -608,6 +608,9 @@
     "sigdb/symbols/client.d/gamedata.json#gamedata.sequence_map_layout": [
       "\"gamedata.sequence_map_layout"
     ],
+    "sigdb/symbols/client.d/gamedata.json#gamedata.template_map_grow": [
+      "\"gamedata.template_map_grow"
+    ],
     "sigdb/symbols/client.d/gamedata.json#gamedata.template_records": [
       "\"gamedata.template_records"
     ],
@@ -631,6 +634,9 @@
     ],
     "sigdb/symbols/server.d/gamedata.json#gamedata.sequence_map_layout": [
       "\"gamedata.sequence_map_layout"
+    ],
+    "sigdb/symbols/server.d/gamedata.json#gamedata.template_map_grow": [
+      "\"gamedata.template_map_grow"
     ],
     "sigdb/symbols/server.d/gamedata.json#gamedata.template_records": [
       "\"gamedata.template_records"
