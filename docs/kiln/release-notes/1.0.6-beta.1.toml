@@ -3,8 +3,8 @@ version  = "1.0.6-beta.1"
 api      = "1.0.5"
 channels = ["beta"]
 sdk_site = true
-headline = "Room for big mod lists: items, recipes, creatures and building pieces grow with your mods. Back up your worlds before testing."
-summary  = "A beta update that makes the game's lists of items, recipes and templates as long as the mods need, and lets very full worlds be saved. Mod API 1.0.5."
+headline = "Room for big mod lists: items, recipes, creatures, building pieces and textures. Back up your worlds before testing."
+summary  = "A beta update that makes the game's lists of items, recipes and templates as long as the mods need, makes more room for textures and lets very full worlds be saved. Mod API 1.0.5."
 hold     = ""
 
 [nexus]
