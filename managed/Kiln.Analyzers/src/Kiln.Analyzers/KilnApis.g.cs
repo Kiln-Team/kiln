@@ -1692,6 +1692,7 @@ internal static partial class KilnApis
         "P:Kiln.Rules.MineAnyMaterialAvailable=rules.mine_any", // Is("rules.mine_any")
         "P:Kiln.Rules.ToolRadiusAvailable=rules.tool_radius", // Is("rules.tool_radius")
         "P:Kiln.Saves.Available=kiln.saves", // SavesNative.T != null: Services.Get("kiln.saves")
+        "P:Kiln.ScreenEffects.WorldAvailable=kiln.screen", // t != null: Services.Get("kiln.screen")
         "P:Kiln.Settings.Available=kiln.settings", // T != null: Services.Get("kiln.settings")
         "P:Kiln.Settings.Ready=kiln.settings", // T != null: Services.Get("kiln.settings")
         "P:Kiln.SkillTreeCanvas.Available=skills.canvas", // [CapabilityGuard("skills.canvas")]
