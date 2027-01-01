@@ -22,7 +22,7 @@ pub mod startup;
 
 use kiln_manage::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// `<data>/snapshots/before-beta/`.
 pub const DIR: &str = "snapshots/before-beta";

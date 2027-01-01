@@ -2,6 +2,7 @@
 //! in it, the release reads what it wrote, and the copy puts the release's files back byte for byte.
 
 use super::*;
+use std::path::PathBuf;
 
 /// 0.2.0-dev.28's launcher settings, as that build reads them (git show 2301cc5f:launcher/src-tauri/src/commands/app.rs;
 /// the same fields, defaults and serde attributes; no `deny_unknown_fields`).
