@@ -1,0 +1,204 @@
+schema  = 1
+id      = "storage.leave-queued"
+about   = "A mod moves items between a player's backpack, its own player storage and a chest on every step while the player leaves: after they come back nothing is doubled or lost, every move got its answer, and a player who stays is never refused"
+level   = "server"
+touches = ["native/services/items/**", "native/services/saves/**", "managed/services/Kiln.Items/**"]
+limit_s = 420
+
+[server]
+new    = true
+mods   = ["lab-agent", "leave-lab"]
+rows   = ["kiln.labbot", "labbot.join", "items.storage", "items.move", "items.transaction", "saves.request", "build.write"]
+config = { "kiln/config/labbot.json" = { keepCharacters = true } }   # who comes back has what the last save of their leave gave them
+
+[[player]]
+name = "Ada"
+kind = "bot"
+
+[[player]]
+name = "Ben"
+kind = "bot"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who = "Ben"
+do  = "own_game"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "leavelab setup, tally"
+mod      = "leave-lab"
+within_s = 90
+as       = "start"
+
+# Ben stays through everything that follows, and his moves go on all the time: through autosaves, leave saves and a row of saves
+[[step]]
+who      = "Ben"
+do       = "command"
+line     = "leavelab setup, tally, swing"
+mod      = "leave-lab"
+within_s = 90
+as       = "ben_start"
+
+# ---- 1: an ordinary leave, and back at once ----
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "leavelab go"
+mod      = "leave-lab"
+within_s = 30
+
+[[step]]
+who = "Ada"
+do  = "leave"
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who      = "Ben"
+do       = "command"
+line     = "leavelab report Ada"
+mod      = "leave-lab"
+within_s = 40
+as       = "leave"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "leavelab tally"
+mod      = "leave-lab"
+within_s = 60
+as       = "back"
+
+# ---- 2: a leave while a world save is written that had read the character already ----
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "leavelab go saves"
+mod      = "leave-lab"
+within_s = 30
+
+[[step]]
+who = "Ada"
+do  = "leave"
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who      = "Ben"
+do       = "command"
+line     = "leavelab report Ada"
+mod      = "leave-lab"
+within_s = 40
+as       = "in_save"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "leavelab tally, swing"
+mod      = "leave-lab"
+within_s = 60
+as       = "back_again"
+
+# ---- 3: cut off ----
+[[step]]
+who  = "Ada"
+do   = "leave"
+drop = true
+
+[[step]]
+who      = "Ben"
+do       = "command"
+line     = "leavelab report Ada"
+mod      = "leave-lab"
+within_s = 40
+as       = "cut"
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+# who comes back after that has a storage that takes items again
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "leavelab tally, swing, stop, report Ada"
+mod      = "leave-lab"
+within_s = 60
+as       = "last"
+
+[[step]]
+who      = "Ben"
+do       = "command"
+line     = "leavelab stop, report Ben, tally"
+mod      = "leave-lab"
+within_s = 60
+as       = "ben"
+
+[[fact]]
+id     = "after an ordinary leave, each item is there as often as before"
+expect = "same(start.TALLY, back.TALLY)"
+
+[[fact]]
+id     = "no move went through after the leave save"
+expect = "nothing_after(leave.REPORT, false)"
+
+[[fact]]
+id     = "a leave during a running save: no move went through from the leave on"
+expect = "nothing_after(in_save.REPORT, true)"
+
+[[fact]]
+id     = "cut off: no move went through after the player was gone"
+expect = "nothing_after(cut.REPORT, false)"
+
+[[fact]]
+id     = "every move got its answer"
+expect = "answered(leave.REPORT) and answered(in_save.REPORT) and answered(cut.REPORT) and answered(last.REPORT) and answered(ben.REPORT)"
+
+[[fact]]
+id     = "no move of the player who stays was refused"
+expect = "only_done(ben.REPORT)"
+
+[[fact]]
+id     = "no move of the player who came back was refused"
+expect = "only_done(last.REPORT)"
+
+[[fact]]
+id     = "the player who stays has each item as often as before"
+expect = "same(ben_start.TALLY, ben.TALLY)"
+
+[[control]]
+id     = "moves went through until each leave"
+expect = "busy(leave.REPORT) and busy(in_save.REPORT)"
+
+[[control]]
+id     = "the first leave had a save of its own"
+expect = 'leave.REPORT.save == "saving, newest: PlayerLeft"'
+
+[[control]]
+id     = "the second leave came while another save was written"
+expect = 'in_save.REPORT.save == "saving, newest: Request"'
+
+[[control]]
+id     = "the character still stood after both leaves"
+expect = "leave.REPORT.standing > 1 and in_save.REPORT.standing > 1"
