@@ -527,6 +527,11 @@ rest in `newcontent.cpp` ("item room"; `tests/item_room_test.cpp`).
 - **Saves and the wire.** Neither holds a place in a map: an item is its id everywhere. A new start begins with the game's own
   table again. A world whose mods are gone still grows it where it has to: each item the world ever had gets its stand-in
   ("Missing content: placeholders" in [content.md](../kiln/services/content.md)), and each stand-in takes a place.
+- **A saved stack whose item isn't there** **[dis]** (server 27410843). The reader of saved stacks (`0x7bc2a0`: chests, stations and
+  both kinds of a joining player's pages) looks the item up at `0x7bc3e1` and leaves the stack out without one (`0x7bc3ec`); the
+  next save makes that final. So a world with stacks of items past the 8,192nd place loses them in a Kiln before 1.1.2 with the same
+  mods: neither the item nor a stand-in for it finds a place there. Kiln counts such an item as lost and copies the world before
+  its first save ([client.md](../kiln/client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
 - **A recipe that isn't there** **[static]** (server 27410843). A production station keeps the running and the next recipe's id in
   the world (`FactoryStation` `+4` and `+0x28`). Every reader of the recipe map (`0x952420`, eight callers) tests for "not found":
   the station starts nothing, a craft in progress waits (the end check at `0xf7ab4` passes it by) and goes on once the recipe is

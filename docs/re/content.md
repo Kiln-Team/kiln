@@ -449,7 +449,7 @@ weaponCategoryReference`, `+0x118 blendShapeMask`, `+0x11c hideMask`, `+0x128 im
   (S `0x94c1c0` / C `0xeb46d0`, called by both) then makes four bit sets in the world's scratch (0x2f0 bytes, made by S `0x9373d0`
   with the loot registry's allocator, kept in its first field) as long as there are candidates: the sets at `+0x20`, `+0xc0` and
   `+0x160` have that allocator, the one at `+0x1f8` has none and 1,024 bits inline ("Allocator not set in BitArray").
-  **[rt]** a lab with 12,000 random-loot items: the server stopped 1.5 s after a player joined. The game's own items never come
+  **[rt]** a lab with 12,000 random-loot items: the server stopped 1.5 s after a player joined; with the hooks it runs on. The game's own items never come
   near; about a thousand of mods' that match one container do, also within the lists' own room.
   Before the first item of a mod's becomes random loot Kiln hooks these two functions. A list about to pass its inline room
   gets Kiln's allocator (`quests/summon_room_core.h`, as the journal's NPC lists), the fourth set the allocator of the other
