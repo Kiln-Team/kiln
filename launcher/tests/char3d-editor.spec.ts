@@ -311,6 +311,7 @@ test("the automatic Game art makes the character art on its own (the desktop app
 });
 
 test("no client, the Mac, outdated art, no WebGL, the launcher drawing without the GPU: each says one sentence", async ({ page }) => {
+  test.setTimeout(120_000); // the editor opens five times: 38 s on a quiet machine
   const asked: string[] = [];
   const seen = await serveArt(page, drawableArt(), null, asked);
   await openEditor(page, "charArt=none");
