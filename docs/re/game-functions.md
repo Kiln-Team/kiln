@@ -4079,7 +4079,7 @@ Updates an ItemRegistry after item resources load; wrapped to sync Kiln custom i
 
 ### `content.lootCandidatesGrow`
 
-Changes the capacity of the list in which a random-loot roll collects its candidates (12 bytes each, room for 1,024 inline); a release is capacity 0. Kiln gives a list that has to grow and has no allocator its own just before this runs (native/services/content/loot_candidates.cpp), so the game grows the list itself.
+Changes the capacity of the list in which a random-loot roll collects its candidates (12 bytes each, room for 1,024 inline); a release is capacity 0. Kiln gives a list that has to grow and has no allocator its own just before this runs (native/services/content/loot_candidates.h), so the game grows the list itself.
 
 - Stable id: `0x00360553`
 - Symbol: `content/LootCandidatesGrow` (both, jobWorker, win64)
@@ -4099,7 +4099,7 @@ Returns a LootSpan* of candidate loot items from the loot registry; wrapped to a
 
 ### `content.lootShufflePick`
 
-Draws one of a random-loot roll's candidates by shuffle bag. Its scratch has four bit sets with one bit per candidate; the game gives the first three the world's allocator and the fourth none, so that one could not pass 1,024. Kiln gives it the same allocator just before this runs (native/services/content/loot_candidates.cpp).
+Draws one of a random-loot roll's candidates by shuffle bag. Its scratch has four bit sets with one bit per candidate; the game gives the first three the world's allocator and the fourth none, so that one could not pass 1,024. Kiln gives it the same allocator just before this runs (native/services/content/loot_candidates.h).
 
 - Stable id: `0x00360554`
 - Symbol: `content/LootShufflePick` (both, jobWorker, win64)

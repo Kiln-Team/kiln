@@ -10785,7 +10785,7 @@
         "before"
       ],
       "capability": "content.loot_candidates",
-      "doc": "Changes the capacity of the list in which a random-loot roll collects its candidates (12 bytes each, room for 1,024 inline); a release is capacity 0. Kiln gives a list that has to grow and has no allocator its own just before this runs (native/services/content/loot_candidates.cpp), so the game grows the list itself.",
+      "doc": "Changes the capacity of the list in which a random-loot roll collects its candidates (12 bytes each, room for 1,024 inline); a release is capacity 0. Kiln gives a list that has to grow and has no allocator its own just before this runs (native/services/content/loot_candidates.h), so the game grows the list itself.",
       "params": [
         {
           "name": "list",
@@ -10850,7 +10850,7 @@
         "before"
       ],
       "capability": "content.loot_candidates",
-      "doc": "Draws one of a random-loot roll's candidates by shuffle bag. Its scratch has four bit sets with one bit per candidate; the game gives the first three the world's allocator and the fourth none, so that one could not pass 1,024. Kiln gives it the same allocator just before this runs (native/services/content/loot_candidates.cpp).",
+      "doc": "Draws one of a random-loot roll's candidates by shuffle bag. Its scratch has four bit sets with one bit per candidate; the game gives the first three the world's allocator and the fourth none, so that one could not pass 1,024. Kiln gives it the same allocator just before this runs (native/services/content/loot_candidates.h).",
       "params": [
         {
           "name": "out",

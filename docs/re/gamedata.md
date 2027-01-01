@@ -511,8 +511,9 @@ rest in `newcontent.cpp` ("item room"; `tests/item_room_test.cpp`).
   both sides) gives back a place in the values, and each caller takes the pointer out of it at once; no one keeps it. Programs
   run inside StepPrograms, which waits for its tasks; the loaders and the UI run on the thread that steps their world. The client
   world, the hosted server world and the main menu each have registries of their own. The random-loot map is read by programs of
-  the server world only (LootFind S `0x941230`); what a roll counts its candidates with is 16 bits wide, so 65,536 of them. The list a roll
-  collects them in ends at 1,024 in the game and grows too ([content.md](content.md) 8.4 "More than 1,024 candidates").
+  the server world only (LootFind S `0x941230`); a roll remembers a candidate by its place in the list of all random-loot items, in
+  16 bits, so there can be 65,536 of them, the game's included. The list a roll collects its candidates in ends at 1,024 in the game
+  and grows too ([content.md](content.md) 8.4 "More than 1,024 candidates").
 - **Checks before a growth.** The header names the registry's allocator four times (the loot map's `+0x00` must be 0 instead) and
   the limit belongs to the slots; the create gives an empty table of the size asked for; every entry is copied by the game's
   probe and then found with its value. A check that fails, or a build whose signatures do not match, leaves the game's map and its
