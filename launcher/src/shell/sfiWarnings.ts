@@ -28,9 +28,10 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import * as api from "../api/commands";
-import type { BuildCheck, DoctorFinding, DoctorQuick, GameId, KilnError, LaunchRequest, LaunchResult, MemoryNotice, Preflight, StartWarning, VoxelEnvelopeReport, WorldNeeds } from "../api/commands";
+import type { BuildCheck, DoctorFinding, DoctorQuick, GameId, KilnError, LaunchRequest, LaunchResult, MemoryNotice, OlderKiln, Preflight, ServerId, StartWarning, VoxelEnvelopeReport, WorldNeeds } from "../api/commands";
 import { t } from "../i18n";
 import { MEMORY_NOTICE_WAIT_MS } from "./memoryNotice";
+import type { StepBack } from "./olderKiln";
 import { MIN_SAFE_KILN_VERSION, isBelowDynamicVoxelStore } from "./voxelGuard";
 
 type StartWarningRequest =
@@ -41,7 +42,8 @@ type StartWarningRequest =
   | { kind: "memory-commit"; gameId: GameId; notice: MemoryNotice }
   | { kind: "world-mods"; worlds: WorldNeeds[]; also: string[]; switchOn: () => void }
   | { kind: "vanilla-voxel-guard"; gameId: GameId; report: VoxelEnvelopeReport }
-  | { kind: "rollback-voxel-guard"; gameId: GameId; targetVersion: string; report: VoxelEnvelopeReport };
+  | { kind: "rollback-voxel-guard"; gameId: GameId; targetVersion: string; report: VoxelEnvelopeReport }
+  | { kind: "older-kiln"; older: OlderKiln; switching: boolean; voxel: VoxelEnvelopeReport | null; stay: () => void };
 
 export type StartAsk = StartWarningRequest & { id: number; answer: (go: boolean) => void };
 
@@ -86,10 +88,22 @@ async function voxelWarning(gameId: GameId, scan: NonNullable<StartIo["voxelEnve
   return report.incomplete || report.worlds.length ? report : null;
 }
 
-export async function confirmRollbackVoxelSafety(gameId: GameId, targetVersion: string): Promise<boolean> {
-  if (!isBelowDynamicVoxelStore(targetVersion)) return true;
-  const report = await voxelWarning(gameId, api.savesVoxelEnvelope);
-  return !report || askRollbackVoxelGuard(gameId, targetVersion, report);
+/** Worlds the older Kiln has no room for (since 1.1.2). `switching`: a launcher of another channel brings it. With no
+ *  dialog host the newer Kiln stays. */
+export async function askOlderKiln(older: OlderKiln, switching = false, voxel: VoxelEnvelopeReport | null = null): Promise<StepBack> {
+  let stayed = false;
+  const go = await queueStartWarning({ kind: "older-kiln", older, switching, voxel, stay: () => { stayed = true; } });
+  return go ? "anyway" : stayed ? "stay" : "cancel";
+}
+
+/** Before Kiln `version` goes into a game or into a server on this PC: one question when that is a step back which costs
+ *  something, for worlds it has no room for, or (a client, below 0.2.0-dev.33.10) for the largest worlds. */
+export async function confirmStepBack(of: { gameId: GameId } | { serverId: ServerId }, version: string, client = true): Promise<StepBack> {
+  // a look that fails asks nothing: the install looks itself and refuses
+  const older = await api.savesOlderKiln(of, version).catch(() => null);
+  const voxel = client && "gameId" in of && isBelowDynamicVoxelStore(version) ? await voxelWarning(of.gameId, api.savesVoxelEnvelope) : null;
+  if (older?.places.length) return askOlderKiln(older, false, voxel);
+  return !voxel || !("gameId" in of) || (await askRollbackVoxelGuard(of.gameId, version, voxel)) ? "go" : "cancel";
 }
 
 /** With Kiln installed but no profile selected, starting with just the game folder is a choice, not a fallback. */

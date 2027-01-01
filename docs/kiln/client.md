@@ -224,6 +224,10 @@ and leaves them out of chests and bags at its next save. **Make a backup of your
 
 - It matters only with more than about 3,850 items of mods: the game has 4,335 of its own. kiln.log of 1.1.2 and later says so
   once per start, when a world's item list grows.
+- **The launcher asks first** ([app.md](launcher/app.md#going-back-to-a-kiln-without-room-for-a-world-since-112)), and `kilnctl`
+  refuses until it is told `--older-anyway`. Both go by Kiln's own note beside such a world, `needs-kiln.json`
+  ([services/saves.md](services/saves.md#the-oldest-kiln-that-holds-a-world)). It is written when a world is saved with 1.1.2 or
+  later. Installing an older Kiln by hand, or with a launcher or `kilnctl` older than 1.1.2, asks nothing.
 - The copy of the world that Kiln 1.0.5 makes before that first save ([above](#a-world-that-misses-a-mod-is-copied-first-020-dev3323))
   should bring the chests back, but not a player's own bag: that is in the character, which the copy doesn't hold. This is read in
   the code, not seen in a running game yet.

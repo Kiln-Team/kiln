@@ -10,7 +10,8 @@ import { notifyInstall } from "./notices";
 import { blockedLine } from "./RuntimeFailure";
 import { asHalfInstalled, halfInstalled } from "./runtimeFiles";
 import { GREENEYE_DLL, GREENEYE_PART, partsWithout } from "./parts";
-import { confirmRollbackVoxelSafety } from "./sfiWarnings";
+import { goesBack } from "./olderKiln";
+import { confirmStepBack } from "./sfiWarnings";
 import { compareKilnVersions } from "./voxelGuard";
 import { t } from "../i18n";
 
@@ -114,12 +115,14 @@ export function notifyRuntimeRepair(e: unknown, open: () => void): boolean {
 
 /** Install (or update to, roll back to, or change parts of) `b` in the game, as Runtime's buttons do. */
 export async function installBundle(qc: QueryClient, game: GameInstall, b: RuntimeBundle, bundles: RuntimeBundle[], current: string | null, opts: api.InstallOptions = {}, whatOverride?: string) {
-  if (game.kind === "client" && current !== b.version && !(await confirmRollbackVoxelSafety(game.id, b.version))) return false;
+  const step = current === b.version ? "go" : await confirmStepBack({ gameId: game.id }, b.version, game.kind === "client");
+  if (!goesBack(step)) return false;
+  const olderAnyway = step === "anyway";
   const back = !!current && b.version !== current && isOlder(b.version, current, bundles);
   const what = whatOverride ?? (!current ? t("shell.runtimeChange.installOf", { version: b.version }) : back ? t("shell.runtimeChange.rollbackTo", { version: b.version }) : t("shell.runtimeChange.updateTo", { version: b.version }));
   return runRuntimeChange(qc, game, what, b.version, t("shell.play.kilnInstalled", { version: b.version }),
     () => (back && opts.components == null && !opts.switchFromShroudforge
-      ? api.runtimeRollback(game.id, b.version) : api.runtimeInstall(game.id, b.version, opts)));
+      ? api.runtimeRollback(game.id, b.version, olderAnyway) : api.runtimeInstall(game.id, b.version, olderAnyway ? { ...opts, olderAnyway } : opts)));
 }
 
 /** Update game: `version` (the launcher's newer Kiln, or a switch back's) into the game through the ordinary install. No
@@ -128,9 +131,10 @@ export async function installBundle(qc: QueryClient, game: GameInstall, b: Runti
  *  antivirus, inbox 92) is said in its plain words. The one path of the update notice's Update game, its install by
  *  itself after an update (`lead`: why it ran) and (0.2.0-dev.31.12) Play's Update game banner. */
 export async function updateGame(qc: QueryClient, game: GameInstall, version: string, lead?: string) {
-  if (game.kind === "client" && !(await confirmRollbackVoxelSafety(game.id, version))) return false;
+  const step = await confirmStepBack({ gameId: game.id }, version, game.kind === "client");
+  if (!goesBack(step)) return false;
   return runRuntimeChange(qc, game, t("shell.runtimeChange.updateTo", { version }), version, t("shell.play.kilnInstalled", { version }),
-    () => api.runtimeInstall(game.id, version, {}), lead);
+    () => api.runtimeInstall(game.id, version, step === "anyway" ? { olderAnyway: true } : {}), lead);
 }
 
 /** "Install without <part>" (GreenEye support, when an antivirus blocks or removes kiln-greeneye.dll): `b` again with the

@@ -196,7 +196,8 @@ Direct builds only (the Nexus Mods build has none, above).
   the order of "Test builds" above. An update is never a downgrade.
 - **Switching (0.2.0-dev.29):** choosing Beta on a release build, or Release on a test build, opens a dialog that says
   what happens (worlds played with a test build may not load the same way on the release; servers and players must run
-  the same build) and switches now: `update_switch` saves nothing itself (the UI saved `updateChannel` first), downloads
+  the same build) and switches now (since 1.1.2, on the way back, after the question about worlds the older Kiln has no room for:
+  `update_switch_worlds`, [app.md](app.md#going-back-to-a-kiln-without-room-for-a-world-since-112)): `update_switch` saves nothing itself (the UI saved `updateChannel` first), downloads
   the channel's newest build from the same sources in the same order, with the same signature, signed-version, sha256
   and size checks, puts it in place and offers Restart now. To the beta it takes only a newer build; back to the release
   line any other build, **also an older one**: the only way the launcher ever goes down, and only as the switch the

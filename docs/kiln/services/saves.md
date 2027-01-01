@@ -1422,6 +1422,7 @@ kiln/data/worlds/<world id>/
   manifests/0000003010-1793770110.json     ... confirmed after the write (file time 1793770110)
   blobs/9f/9f3c...e1.json                  one bundle: world/<mod>, player/<steam id>/<mod>, character/<key>/<mod>, carried/<key>/<mod>,
                                            entity/<mod>, instances/<mod> or character-instances/<key>/<mod>
+  needs-kiln.json                          only when an older Kiln has no room for this world (below, since 1.1.2)
 kiln/backups/<stamp>-<name>/backup.json, savegame/world0.ksd, worlds/<id>/{manifests,blobs,server-characters}
 kiln/backups/_before-restore-<stamp>/      safety copies and completed or rolled-back restore journal
 ```
@@ -1491,6 +1492,28 @@ format: the game has room for it in the file, it only never uses it. Kiln isn't 
 - `saves.many_templates` ([caps.md](caps.md)) says whether it works on this build. Where it doesn't, 8,192 stays the limit, and kiln.log says why at the start.
 
 The bytes are in `docs/re/saves.md`.
+
+## The oldest Kiln that holds a world
+Since 1.1.2. A world can need room that an older Kiln doesn't have. Kiln.Saves then leaves a note beside Kiln's other records of that world,
+`kiln/data/worlds/<world id>/needs-kiln.json`. The launcher and `kilnctl` read it before somebody goes back to an older Kiln
+([client.md](../client.md#going-back-to-a-kiln-older-than-112)). A world that fits has no such file, and nothing of it is in the game's save.
+
+```json
+{ "format": 1, "kiln": "1.1.2", "reasons": [
+  { "kind": "items", "count": 9310, "room": 8192, "kiln": "1.1.2", "seen": "2027-01-05T18:20:11Z" } ] }
+```
+`kiln` is the oldest version that holds the world, the newest one of its reasons. Each reason has the number there was and the room an older Kiln has:
+
+| `kind` | When it is written | When it goes |
+|---|---|---|
+| `items` | the world was saved while its item list was past the game's 8,192 | never: the list follows the mods that are on, and whether a chest or a bag still holds such an item can't be known |
+| `templates-placed` | a save with more than 8,192 different things standing in the world | at a later save with 8,192 or fewer |
+| `templates-list` | the world was saved while the list of templates was past 16,384 | never, for the same reason |
+
+- It is written after a save of that world is complete on disk, by a game that hosts it as by a dedicated server, and kiln.log has one line for a new reason.
+- A later Kiln adds a reason of its own with its own version. A reader shows a kind it doesn't know as "needs Kiln X or newer".
+- A file that can't be read counts as no note: nothing is asked then, and the next save that needs one writes it again.
+- It goes along with a world's backups, archives and transfers, like the rest of the folder.
 
 ## C (native plugins)
 

@@ -11,8 +11,8 @@ import { qk } from "../../api/hooks";
 import { useT } from "../../i18n";
 import { Banner, Button } from "../../ui";
 import { useServer, useServerStatus } from "./serverApi";
-import { runFlow, useServerFlow } from "./serverActions";
-import { kilnFlow } from "./serverFlows";
+import { useServerFlow } from "./serverActions";
+import { installKiln } from "./serverFlows";
 import { newestServerBundle, shortKiln } from "./kilnUpdate";
 
 /** The bundle a repair installs: the installed Kiln's own when the launcher has it, else the newest for servers. */
@@ -68,7 +68,7 @@ export function KilnSilentNotice({ id }: { id: string }) {
   const version = repairVersion(silent.installed, bundles.data);
   const repair = () => {
     if (!version) return;
-    void runFlow<api.InstallResult>(qc, id, kilnFlow({ id, name, version, running: !!st.data?.pid, startAfter: true, from: silent.installed }));
+    void installKiln(qc, { id, name, version, running: !!st.data?.pid, startAfter: true, from: silent.installed });
   };
   return <KilnSilentView silent={silent} version={version} busy={flow?.state === "running"} onRepair={repair} onRuntime={() => nav("/runtime")} />;
 }

@@ -4,10 +4,12 @@
 
 use crate::state::{blocking, dirs};
 use kiln_manage::Error;
+use kiln_manage::game::GameKind;
 use kiln_manage::saves::archive::{
     self, ArchiveSlotResult, BackupSlot, LogicalSaveSlot, OldSaveCopies, RestoreArchiveResult, SaveArchive,
     SlotOccupancy,
 };
+use kiln_manage::saves::older_kiln::{self, TightWorld};
 use kiln_manage::saves::profile_saves::{self, ProfileSavesStatus, SeedMode, SetIsolationResult};
 use kiln_manage::saves::transfer::{
     self, TransferExportResult, TransferImportResult, TransferInspectResult, TransferScope,
@@ -16,6 +18,7 @@ use kiln_manage::saves::transfer::{
 use kiln_manage::saves::voxel_envelope::{self, VoxelEnvelopeReport};
 use kiln_manage::saves::world_mods::{self, WorldNeeds};
 use kiln_manage::saves::{self, BackupReason, SaveBackup, SaveSlot};
+use kiln_manage::server::instance::{self, ServerInstance};
 use std::path::PathBuf;
 use tauri::AppHandle;
 
@@ -32,6 +35,76 @@ pub async fn saves_voxel_envelope(game_id: String) -> Result<VoxelEnvelopeReport
 #[tauri::command]
 pub async fn saves_world_needs(game_id: String, profile_id: String) -> Result<Vec<WorldNeeds>, Error> {
     blocking(move || world_mods::switched_off(&dirs()?, &crate::state::game(&game_id)?, &crate::state::save_roots()?, &profile_id)).await
+}
+
+/// One game folder or server on this PC with worlds an older Kiln has no room for. `game_id`: a client, whose saves
+/// `saves_backup` copies; `server_id`: a server, whose world `server_backup_create` copies; neither: a server folder the
+/// Servers page does not know.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OlderKilnPlace {
+    pub game_id: Option<String>,
+    pub server_id: Option<String>,
+    /// The server's name.
+    pub name: Option<String>,
+    pub worlds: Vec<TightWorld>,
+}
+
+/// What the question before a step back shows (since 1.1.2). No places: there is nothing to ask.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OlderKiln {
+    /// The version there is now: the Kiln of the game or server, or this launcher's build for a switch.
+    pub from: Option<String>,
+    /// The Kiln it would go back to; None: it could not be learned.
+    pub version: Option<String>,
+    pub places: Vec<OlderKilnPlace>,
+}
+
+fn older_server(server: &ServerInstance, target: &str) -> Result<(Option<String>, Option<OlderKilnPlace>), Error> {
+    let (from, worlds) = older_kiln::from_installed(&kiln_manage::game::inspect(server.local_dir()?)?, target);
+    let place = OlderKilnPlace { game_id: None, server_id: Some(server.id.clone()), name: Some(server.name.clone()), worlds };
+    Ok((from, (!place.worlds.is_empty()).then_some(place)))
+}
+
+/// The worlds on this PC that `target` has no room for, over all games and servers. What can't be read is left out.
+pub(crate) fn older_everywhere(target: &str) -> Result<Vec<OlderKilnPlace>, Error> {
+    let games = kiln_manage::game::known(&dirs()?)?.into_iter().filter(|g| g.kind == GameKind::Client).filter_map(|g| {
+        let worlds = older_kiln::from_installed(&g, target).1;
+        (!worlds.is_empty()).then_some(OlderKilnPlace { game_id: Some(g.id), server_id: None, name: None, worlds })
+    });
+    let servers = instance::list().unwrap_or_default();
+    Ok(games.chain(servers.iter().filter_map(|s| older_server(s, target).ok()?.1)).collect())
+}
+
+/// The worlds of one game (`game_id`) or one server on this PC (`server_id`) that Kiln `version` has no room for, when
+/// installing it is a step back. Reads only. A server elsewhere has none: its folder is not here to be read.
+#[tauri::command]
+pub async fn saves_older_kiln(game_id: Option<String>, server_id: Option<String>, version: String) -> Result<OlderKiln, Error> {
+    blocking(move || {
+        let (from, place) = match (game_id, server_id) {
+            (Some(id), None) => {
+                let game = crate::state::game(&id)?;
+                let (from, worlds) = older_kiln::from_installed(&game, &version);
+                let server = (game.kind == GameKind::Server && !worlds.is_empty()).then(|| {
+                    instance::list().unwrap_or_default().into_iter().find(|s| s.dir.as_deref() == Some(game.path.as_path()))
+                }).flatten();
+                let place = OlderKilnPlace {
+                    game_id: (game.kind == GameKind::Client).then_some(id),
+                    server_id: server.as_ref().map(|s| s.id.clone()),
+                    name: server.map(|s| s.name),
+                    worlds,
+                };
+                (from, (!place.worlds.is_empty()).then_some(place))
+            }
+            (None, Some(id)) => match instance::get(&id)? {
+                server if server.local_dir().is_err() => (None, None),
+                server => older_server(&server, &version)?,
+            },
+            _ => return Err(Error::invalid("Name a game or a server.")),
+        };
+        Ok(OlderKiln { from, version: Some(version), places: place.into_iter().collect() })
+    }).await
 }
 
 #[tauri::command]

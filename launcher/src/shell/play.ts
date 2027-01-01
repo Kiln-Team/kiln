@@ -35,7 +35,7 @@ import { t } from "../i18n";
 import { beforePlay as applyModUpdates } from "../modInstall";
 // the warning before Play
 import { worldModsFirst } from "./worldMods";
-import { confirmRollbackVoxelSafety, canceledStart, confirmProfileChoice, isCanceledStart, launchWithPreflight } from "./sfiWarnings";
+import { confirmStepBack, canceledStart, confirmProfileChoice, isCanceledStart, launchWithPreflight } from "./sfiWarnings";
 import { beginGameFireHold, captureGameActiveEpoch, clearGameLaunchPending, markGameLaunchPending, noteGameRunning, onGameStopped } from "./gameActive";
 
 // A shared monotonic clock: changing the system clock while a start is pending cannot restart its grace period.
@@ -410,19 +410,22 @@ export function usePlayControlSource(activeOwner = true): PlayControl {
  *  the game's runtime change while it runs, so the Deck shows it as well, with its Cancel, which starts the game with the
  *  Kiln it has (a Cancel while it still waits for a cook of the game ends the start instead). An install that stopped halfway and could not put everything back (halfInstalled) leaves the game without a
  *  whole Kiln: then the start ends, and the failure stays on Runtime; so it does when the next try is canceled or fails,
- *  until one goes through. Resolves true when it installed. */
+ *  until one goes through. A Kiln without room for one of the player's worlds is asked about first (since 1.1.2).
+ *  Resolves true when it installed. */
 export async function switchBackFirst(gameId: string, req: api.LaunchRequest): Promise<boolean> {
   if (req.mode === "vanilla") return false;
   const back = await api.gameStatus(gameId).then((s) => s.runtime.switchBack ?? null).catch(() => null);
   if (!back) return false;
-  if (!(await confirmRollbackVoxelSafety(gameId, back.to))) throw canceledStart();
+  const step = await confirmStepBack({ gameId }, back.to);
+  if (step === "cancel") throw canceledStart();
+  if (step === "stay") return false; // the start goes on with the newer Kiln the game has
   const { put, clear, last } = useRuntimeChanges.getState();
   const before = last[gameId]?.error; // what the game has now may be an earlier try's half
   const change: RuntimeChange = { what: t("shell.runtimeChange.rollbackTo", { version: back.to }), version: back.to, taskId: null, state: "running", error: null, at: Date.now() };
   put(gameId, change);
   let half: KilnError | null = null;
   try {
-    const r = await runTask<api.InstallResult>(async () => { const taskId = await api.runtimeInstall(gameId, back.to, {}, true); put(gameId, { ...change, taskId }); return taskId; }, {
+    const r = await runTask<api.InstallResult>(async () => { const taskId = await api.runtimeInstall(gameId, back.to, step === "anyway" ? { olderAnyway: true } : {}, true); put(gameId, { ...change, taskId }); return taskId; }, {
       done: t("shell.play.kilnInstalled", { version: back.to }), detail: () => t("shell.play.switchBackDetail", { from: back.from }), quiet: true,
     });
     notifyInstall(r);

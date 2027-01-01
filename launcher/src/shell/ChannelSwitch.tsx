@@ -15,6 +15,8 @@ import { useUpdate } from "../api/update";
 import { saveSettings } from "../deck/mode";
 import { Button, Modal, ProgressBar, Toggle, toast, waitTask } from "../ui";
 import { t, useT } from "../i18n";
+import { goesBack } from "./olderKiln";
+import { askOlderKiln } from "./sfiWarnings";
 
 interface SwitchStore {
   target: UpdateChannel | null;
@@ -29,8 +31,14 @@ export const useChannelSwitch = create<SwitchStore>((set) => ({
 }));
 
 /** Runs a switch: saves the channel, then (an install that replaces itself) downloads and installs the build. Shared by
- *  the desktop dialog and the Deck's. Resolves to the status after it, or null when it did not run. */
-export async function runSwitch(qc: ReturnType<typeof useQueryClient>, s: UpdateStatus, target: UpdateChannel, restore: boolean): Promise<UpdateStatus | null> {
+ *  the desktop dialog and the Deck's. On the way back, worlds the older Kiln has no room for are asked about first (since
+ *  1.1.2): the launcher that comes does not know of them and puts its Kiln into the game at the next Play. Resolves to
+ *  the status after it, to "stay" when the player stays, or to null when it did not run. */
+export async function runSwitch(qc: ReturnType<typeof useQueryClient>, s: UpdateStatus, target: UpdateChannel, restore: boolean): Promise<UpdateStatus | "stay" | null> {
+  if (switchKind(s, target) === "back") {
+    const older = await api.updateSwitchWorlds(target).catch(() => null);
+    if (older?.places.length && !goesBack(await askOlderKiln(older, true))) return "stay";
+  }
   const saved = await saveSettings(qc, () => ({ updateChannel: target }));
   if (!saved) return null;
   if (!s.install.inPlace) {
@@ -69,7 +77,7 @@ function SwitchDialog({ s, target, kind, onClose }: { s: UpdateStatus; target: U
   const downloading = s.phase === "downloading" && s.switching === target;
   const go = async () => {
     setBusy(true);
-    try { await runSwitch(qc, s, target, kind === "back" && restore && !!s.beforeBeta); } finally { setBusy(false); }
+    try { if (await runSwitch(qc, s, target, kind === "back" && restore && !!s.beforeBeta) === "stay") onClose(); } finally { setBusy(false); }
   };
   const restart = async () => {
     setRestarting(true);

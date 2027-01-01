@@ -141,6 +141,13 @@ pub fn going_back(install: &GameInstall, installed: Option<&str>, target: &str) 
     }).collect()
 }
 
+/// [`going_back`] from the Kiln this game's receipt says, which comes with it (None: no Kiln, or no readable receipt).
+pub fn from_installed(install: &GameInstall, target: &str) -> (Option<String>, Vec<TightWorld>) {
+    let now = crate::install::read_receipt(&install.path).ok().flatten().map(|r| r.runtime.version);
+    let worlds = going_back(install, now.as_deref(), target);
+    (now, worlds)
+}
+
 fn thousands(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
@@ -275,7 +282,7 @@ pub(crate) mod tests {
         f.mark(A, include_str!("../../../../tests/fixtures/world-needs/needs-kiln.json"));
         let worlds = going_back(&f.install, Some("1.1.2"), "1.0.5");
         assert_eq!(worlds.len(), 1);
-        assert_eq!(worlds[0].files, [f.root.join("saves/world3.ksd").display().to_string()], "the game's own copies are no world");
+        assert_eq!(worlds[0].files, [f.root.join("saves").join("world3.ksd").display().to_string()], "the game's own copies are no world");
         let said: Vec<_> = worlds[0].reasons.iter().map(|r| (r.kind.as_str(), r.count, r.room)).collect();
         assert_eq!(said, [("items", 9310, 8192), ("templates-placed", 8490, 8192), ("templates-list", 20000, 16384)]);
         let e = refusal("1.0.5+20270103.1234567", &worlds);

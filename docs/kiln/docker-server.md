@@ -442,6 +442,7 @@ Run multiple independent modded servers on the same host by copying the Compose 
 | `DATA_DIR` | `/data` | Base mount path (`SERVER_DIR`, `MODS_DIR`, `CONFIG_DIR`, `BACKUP_DIR`, `PREFIX_DIR`, `STATE_DIR`) |
 | `KILN_INSTANCE_NAME` | `enshrouded` | `kilnctl` instance name |
 | `KILN_CHANNEL`, `KILN_VERSION` | `dev`, `latest` | Kiln release channel (`dev`/`beta`) and pinned version or `latest` |
+| `KILN_OLDER_ANYWAY` | `false` | Since 1.1.2: a pinned `KILN_VERSION` older than the Kiln in the server folder, without room for its world ([more](services/saves.md#the-oldest-kiln-that-holds-a-world)), is not installed: the server keeps its Kiln, and the log says which world and why. `true` installs it anyway. `BACKUP_BEFORE_UPDATE` makes a backup first |
 | `UPDATE_ON_START` | `true` | Run coordinated update check before starting the server (`false`: no update at the start; a partly installed Kiln is still installed again at its own version, step 1) |
 | `KILN_HOLD_UNSUPPORTED_GAME_UPDATE` | `true` | Hold Steam game updates until Kiln publishes verified build support |
 | `ALLOW_UNVERIFIED_GAME_BUILD` | `false` | Allow Steam update/start even without a verified Kiln build record |

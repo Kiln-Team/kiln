@@ -16,7 +16,7 @@ import { hasKiln, runnerLabel, sk, useDeployDialog, useServer, useServerEvents, 
 import { ServerFolder, openServerPath } from "./ServerFolder";
 import { flowPhase, runFlow, useServerFlow } from "./serverActions";
 import { flowWord } from "./serverListCells";
-import { kilnFlow, restartFlow, startFlow, stepStart, stepStop, stopServer } from "./serverFlows";
+import { installKiln, restartFlow, startFlow, stepStart, stepStop, stopServer } from "./serverFlows";
 import { ServerActivity } from "./ServerActivity";
 import { StillRunningNotice } from "./StillRunningNotice";
 import { KilnSilentNotice } from "./KilnSilentNotice";
@@ -176,7 +176,7 @@ function ServerHead({ id, live }: { id: string; live: boolean }) {
     done: t("servers.head.upToDate") });
   // through the shared flow, so Recent says "updated from X to Y"
   const deployKiln = (version: string, startAfter: boolean) =>
-    void runFlow<api.InstallResult>(qc, id, kilnFlow({ id, name, version, running: pid, startAfter, from: kilnInstalledNow ? (st.data?.installed ?? st.data?.kiln ?? null) : null }));
+    void installKiln(qc, { id, name, version, running: pid, startAfter, from: kilnInstalledNow ? (st.data?.installed ?? st.data?.kiln ?? null) : null });
   // the dialog belongs to this server: leaving it closes the dialog
   useEffect(() => () => setDeploy(false), [id, setDeploy]);
   const kiln = hasKiln(s, st.data);

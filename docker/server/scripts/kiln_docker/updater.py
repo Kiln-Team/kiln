@@ -913,6 +913,18 @@ def run_steamcmd_app_update(server_dir: Path, steamcmd_bin: str = "/opt/steamcmd
         raise RuntimeError("SteamCMD reported success but enshrouded_server.exe is missing")
 
 
+def worlds_without_room(kilnctl_bin: str, server_dir: Path, version: str | None) -> str | None:
+    """Which of this server's worlds Kiln `version` has no room for, and why, as `kilnctl bundle fits` (since 1.1.2) says
+    it. None: it has room for all, or this kilnctl is too old to know."""
+    if not version:
+        return None
+    try:
+        res = subprocess.run([kilnctl_bin, "bundle", "fits", version, "--dir", str(server_dir)], capture_output=True, text=True)
+    except OSError:
+        return None
+    return (res.stdout or "").strip() or None if res.returncode == 3 else None
+
+
 def deploy_kiln_bundle(
     instance_name: str,
     server_dir: Path,
@@ -1009,6 +1021,14 @@ def apply_coordinated_update(
             and compare_semver(_version_core(target_ver), _version_core(had)) < 0):
         log_warn(f"Kiln {had} is only partly installed and the {channel} release {target_ver} is older: installing {had} again")
         target_ver, target_folder = None, None
+    # asked before the older release's kilnctl comes: that one doesn't know which worlds need the newer Kiln. The server
+    # goes on with the Kiln it has, whatever the pin says, until KILN_OLDER_ANYWAY says otherwise
+    older_anyway = env_bool("KILN_OLDER_ANYWAY", False, env)
+    if target_ver and had and not older_anyway and compare_semver(_version_core(target_ver), _version_core(had)) < 0:
+        no_room = worlds_without_room(kilnctl_bin, server_dir, target_ver)
+        if no_room:
+            log_warn(f"{no_room}\nThe server keeps Kiln {had}. To go back to {target_ver} anyway, make a backup first, then set KILN_OLDER_ANYWAY=true")
+            target_ver, target_folder = None, None
 
     staged_bundle: Path | None = None
     if target_folder:
@@ -1140,8 +1160,8 @@ def apply_coordinated_update(
                 policy=policy,
                 samples=samples,
                 switch_from_shroudforge=switch_sf,
-                # an older KILN_VERSION without room for the world is refused by kilnctl, which names the world and the reason
-                older_anyway=env_bool("KILN_OLDER_ANYWAY", False, env),
+                # only for a kilnctl that would refuse: the older release's own doesn't know the option
+                older_anyway=older_anyway and worlds_without_room(kilnctl_bin, server_dir, plan.target_kiln_version) is not None,
             )
 
         if (server_dir / "kiln" / ".install.json").is_file() and (server_dir / "enshrouded_server.exe").is_file():

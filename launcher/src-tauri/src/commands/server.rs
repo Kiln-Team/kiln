@@ -183,14 +183,17 @@ pub fn server_update_to(sink: &Sink, server_id: String) -> TaskId {
 }
 
 #[tauri::command]
-pub async fn server_deploy(app: AppHandle, server_id: String, version: String) -> Result<TaskId, Error> {
+pub async fn server_deploy(app: AppHandle, server_id: String, version: String, older_anyway: Option<bool>) -> Result<TaskId, Error> {
     let title = format!("Installing Kiln {version} on {server_id}");
-    Ok(server_deploy_to(&Sink::from(&app), server_id, Some(version), title))
+    Ok(server_deploy_to(&Sink::from(&app), server_id, Some(version), older_anyway == Some(true), title))
 }
 
 /// [`server_deploy`] whose events go to `sink` (the AI assistants' `server_deploy` runs it too). `None` for the version
 /// takes the newest runtime bundle with a server side, as the Servers list's update rule does (kilnUpdate.ts).
-pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>, title: String) -> TaskId {
+/// `older_anyway`: the player was told that it has no room for the server's world ([`InstallOptions`]).
+///
+/// [`InstallOptions`]: kiln_manage::install::InstallOptions::older_anyway
+pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>, older_anyway: bool, title: String) -> TaskId {
     spawn_task_to(sink, "server_deploy", title, move |p| {
         let inst = instance::get(&server_id)?;
         if kiln_manage::server::run::pid_for_change(&inst)?.is_some() {
@@ -222,7 +225,7 @@ pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>,
             return Err(Error::new(ErrorCode::Conflict, "Stop the server before installing Kiln."));
         }
         let (bundle, p) = (&chosen.bundle, &mut chosen.rest(p));
-        let opts = chosen.options(kiln_manage::install::InstallOptions { installer: Some(format!("kiln-launcher {}", env!("CARGO_PKG_VERSION"))), ..Default::default() });
+        let opts = chosen.options(kiln_manage::install::InstallOptions { installer: Some(format!("kiln-launcher {}", env!("CARGO_PKG_VERSION"))), older_anyway, ..Default::default() });
         let (receipt, report) = kiln_manage::install::install_report(&d, &game, &bundle.file, &opts, p)?;
         // (0.2.0-dev.32.17) as runtime_install: "done" only when the folder says so afterwards (its receipt and every
         // file of it); a player's server said "done" over a folder that then started without Kiln (lane win-deploy)

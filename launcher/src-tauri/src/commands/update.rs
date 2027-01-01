@@ -8,7 +8,9 @@
 //! network for it.
 
 use super::TaskId;
+use super::saves::{OlderKiln, older_everywhere};
 use crate::program::{self, SelfUpdate, UpdateStatus};
+use crate::state::blocking;
 use kiln_manage::Error;
 use std::time::Duration;
 use tauri::AppHandle;
@@ -49,6 +51,29 @@ pub async fn update_install(app: AppHandle) -> Result<TaskId, Error> {
 #[tauri::command]
 pub async fn update_switch(app: AppHandle, channel: String, restore: Option<bool>) -> Result<TaskId, Error> {
     linked()?.switch(&app, &channel, restore.unwrap_or(false))
+}
+
+/// The worlds on this PC that the Kiln of a switch to `channel` has no room for (since 1.1.2), for the question before
+/// that switch: the older launcher that comes puts its own Kiln into the game without asking, because it does not know
+/// the worlds' marks. Without such a world nothing is asked of the update sources. Changes nothing.
+#[tauri::command]
+pub async fn update_switch_worlds(app: AppHandle, channel: String) -> Result<OlderKiln, Error> {
+    let update = linked()?;
+    // every world with a mark, older than any Kiln: is there anything to ask about at all?
+    let places = blocking(|| older_everywhere("0.0.0")).await?;
+    if places.is_empty() {
+        return Ok(OlderKiln::default());
+    }
+    let from = Some(update.this_build(&app.package_info().version.to_string()));
+    match update.switch_brings(&app, &channel).await {
+        Ok(Some(version)) => {
+            let v = version.clone();
+            Ok(OlderKiln { from, version: Some(version), places: blocking(move || older_everywhere(&v)).await? })
+        }
+        // no other build there: the switch itself says so
+        Ok(None) => Ok(OlderKiln::default()),
+        Err(_) => Ok(OlderKiln { from, version: None, places }),
+    }
 }
 
 /// "Restart now" into the update that is ready. Returns only on failure.

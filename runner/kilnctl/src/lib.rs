@@ -704,6 +704,14 @@ enum BundleCmd {
         /// The bundle: its zip, or the folder it was unpacked to (kiln-runtime.json at its root)
         bundle: PathBuf,
     },
+    /// Say which worlds of a game folder an older Kiln has no room for, before going back to it (exit 3: some). Reads only
+    Fits {
+        /// The Kiln version to go back to, such as 1.0.5
+        version: String,
+        /// The game folder (the one with enshrouded.exe or enshrouded_server.exe)
+        #[arg(long)]
+        dir: PathBuf,
+    },
     /// Install or upgrade a bundle into a game folder (client or server, by its exe); writes kiln/.install.json
     Install {
         /// The bundle: its zip, or the folder it was unpacked to (kiln-runtime.json at its root)
@@ -870,6 +878,7 @@ fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
             return match cmd {
                 BundleCmd::Create { stage, out, git, epoch } => bundle::create(&stage, &out, git, epoch),
                 BundleCmd::Verify { bundle } => bundle::verify(&bundle),
+                BundleCmd::Fits { version, dir } => bundle::fits(&version, &dir),
                 BundleCmd::Install { bundle, dir, components, without, switch_from_shroudforge, older_anyway, real } => {
                     bundle::install_cmd(bundle::InstallArgs { bundle, dir, components, without, switch_from_shroudforge, older_anyway, real })
                 }
@@ -1014,7 +1023,7 @@ fn data_use(cmd: &Cmd) -> lock::Use {
         Cmd::Cook { .. } => Use::Whole,
         Cmd::Pack { cmd } => if pack::uses_data(cmd) { Use::Whole } else { Use::None },
         Cmd::Bundle { cmd } => match cmd {
-            BundleCmd::Create { .. } | BundleCmd::Verify { .. } => Use::None,
+            BundleCmd::Create { .. } | BundleCmd::Verify { .. } | BundleCmd::Fits { .. } => Use::None,
             BundleCmd::Install { .. } | BundleCmd::Uninstall { .. } => Use::Whole,
         },
     }

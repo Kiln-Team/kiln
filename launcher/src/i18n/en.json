@@ -11927,6 +11927,29 @@
     "askAgain": "Ask again",
     "failed": "The mods could not be switched on, so the game did not start"
   },
+  "olderKiln": {
+    "title": {
+      "one": "Kiln {version} has no room for this world",
+      "other": "Kiln {version} has no room for these worlds"
+    },
+    "titleUnknown": {
+      "one": "An older Kiln may have no room for this world",
+      "other": "An older Kiln may have no room for these worlds"
+    },
+    "noName": "World {id}",
+    "onServer": "{world}, on the server {server}",
+    "items": "With its mods it had {had:N0} kinds of items, and Kiln {version} has room for {room:N0}. Stacks of the others go missing from chests and backpacks, and the next save makes that final.",
+    "placed": "{had:N0} different things stand in it, and Kiln {version} can save {room:N0}. What is in the world now stays, but nothing done there with that Kiln is saved.",
+    "list": "With its mods it had {had:N0} different things to build and meet, and Kiln {version} has room for {room:N0}. What was made from the others goes missing, and the next save makes that final.",
+    "needs": "It needs Kiln {kiln} or newer.",
+    "switchGame": "The older launcher puts Kiln {version} into your game at the next Play.",
+    "switchServer": "A server keeps its Kiln until you install another one on it, and the older launcher may not ask first.",
+    "copyGame": "“{button}” copies your worlds and your own characters. What other players lose from their backpacks can't be brought back with it: backpacks are saved with the characters.",
+    "copyServer": "“{button}” copies the server's world. What players lose from their backpacks can't be brought back with it: backpacks are saved with the characters.",
+    "stay": "Stay on Kiln {version}",
+    "backup": "Back up and go back",
+    "back": "Go back without a backup"
+  },
   "memoryNotice": {
     "statLabel": "Memory",
     "statValue": "about {amount}",
