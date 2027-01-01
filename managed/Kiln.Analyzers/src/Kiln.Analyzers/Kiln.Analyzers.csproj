@@ -16,6 +16,10 @@
     <NoWarn>$(NoWarn);RS2008</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <!-- KILN111 reads the game's names from the local catalog -->
+    <Compile Include="../Kiln.GameIds/MiniJson.cs" Link="MiniJson.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" PrivateAssets="all" />
     <InternalsVisibleTo Include="Kiln.Analyzers.CodeFixes" />
     <InternalsVisibleTo Include="Kiln.Analyzers.Tests" />

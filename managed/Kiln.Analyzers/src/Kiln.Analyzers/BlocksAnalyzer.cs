@@ -204,10 +204,10 @@ public sealed class BlocksAnalyzer : DiagnosticAnalyzer
                 if (jsonText.Any(t => t.Contains($"\"{name}\""))) continue;
                 // an item of the older items API (new ItemDefinition { Name = ... } for Content.Items.Register); one named at run time could be any
                 if (kind == "item" && (registered.Contains(name) || registered.Contains(null))) continue;
-                // a game name: known only from the generated GameIds; without them any name could be the game's
+                // a game name: known only with a local catalog; without one any name could be the game's
                 if (GameClass(kind) is { } cls)
                 {
-                    var game = GameNames(ctx.Compilation, cls, gameCache);
+                    var game = GameNames(options, ctx.Compilation, cls, gameCache);
                     if (game == null || game.Contains(name)) continue;
                     if (GameStyle.IsMatch(name))
                     {
@@ -255,10 +255,13 @@ public sealed class BlocksAnalyzer : DiagnosticAnalyzer
         _ => null,
     };
 
-    // The string constants of Kiln.GameIds.<cls> (and its nested classes), or null when the mod has no generated GameIds.
-    private static HashSet<string>? GameNames(Compilation compilation, string cls, Dictionary<string, HashSet<string>?> cache)
+    // The game's names of the kind <cls> lists: from the local catalog when KilnGameIds asks for that section, because a build's
+    // generated class holds only the names the source uses; else the string constants of a Kiln.GameIds.<cls> (and its nested
+    // classes) the mod has some other way. Null: nothing on this machine says.
+    private static HashSet<string>? GameNames(AnalyzerOptions options, Compilation compilation, string cls, Dictionary<string, HashSet<string>?> cache)
     {
         if (cache.TryGetValue(cls, out var known)) return known;
+        if (GameCatalogNames.Of(options, cls) is { } listed) return cache[cls] = listed;
         HashSet<string>? names = null;
         if (compilation.GetTypeByMetadataName("Kiln.GameIds." + cls) is { } type)
         {
