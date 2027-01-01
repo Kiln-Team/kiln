@@ -2920,7 +2920,7 @@ IdRoom id_list_room(IdListKind& k, IdList& list, uintptr_t reg, const char* wher
          frees ? "is freed after the next step" : "stays allocated");
     // The game leaves a saved stack out when the item list does not have its item (docs/re/gamedata.md "Item room").
     if (first && &k == &g_item_kind && where == std::string_view(list_place(KILN_WORLD_SERVER)))
-        LOGI("new content: before you go back to a Kiln older than 1.1.2, make a backup: it has no room for the items past the first %llu "
+        LOGI("new content: before you go back to a Kiln older than 1.0.6, make a backup: it has no room for the items past the first %llu "
              "and leaves them out of chests and bags at its next save", static_cast<unsigned long long>(list.stock));
     return IdRoom::Yes;
 }

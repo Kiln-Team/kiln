@@ -410,7 +410,7 @@ export function usePlayControlSource(activeOwner = true): PlayControl {
  *  the game's runtime change while it runs, so the Deck shows it as well, with its Cancel, which starts the game with the
  *  Kiln it has (a Cancel while it still waits for a cook of the game ends the start instead). An install that stopped halfway and could not put everything back (halfInstalled) leaves the game without a
  *  whole Kiln: then the start ends, and the failure stays on Runtime; so it does when the next try is canceled or fails,
- *  until one goes through. A Kiln without room for one of the player's worlds is asked about first (since 1.1.2).
+ *  until one goes through. A Kiln without room for one of the player's worlds is asked about first (since 1.0.6).
  *  Resolves true when it installed. */
 export async function switchBackFirst(gameId: string, req: api.LaunchRequest): Promise<boolean> {
   if (req.mode === "vanilla") return false;

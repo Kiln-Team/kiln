@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! The worlds an older Kiln has no room for, for the question before somebody goes back to one (since 1.1.2).
+//! The worlds an older Kiln has no room for, for the question before somebody goes back to one (since 1.0.6).
 //!
 //! Kiln leaves a mark beside such a world, `kiln/data/worlds/<world id>/needs-kiln.json` (Kiln.Saves' WorldNeeds.cs):
 //! the oldest Kiln that holds the world, and why. A world without a mark fits every Kiln there was before marks.
@@ -60,7 +60,7 @@ pub struct TightReason {
     pub kiln: String,
 }
 
-/// `1.1.2` of `1.1.2`, `1.1.2+beta.3`, `1.1.2-dev` and `1.1.2+20270101.abc1234`: a test build has the room of its version.
+/// `1.0.6` of `1.0.6`, `1.0.6+beta.3`, `1.0.6-dev` and `1.0.6+20270101.abc1234`: a test build has the room of its version.
 fn core(version: &str) -> Option<[u64; 3]> {
     let v = version.trim();
     let mut parts = v[..v.find(['-', '+']).unwrap_or(v.len())].split('.').map(|p| p.parse().ok());
@@ -245,7 +245,7 @@ pub(crate) mod tests {
         put(path, b);
     }
 
-    const ITEMS: &str = r#"{"format":1,"kiln":"1.1.2","reasons":[{"kind":"items","count":9310,"room":8192,"kiln":"1.1.2","seen":"2027-01-01T12:00:00Z"}]}"#;
+    const ITEMS: &str = r#"{"format":1,"kiln":"1.0.6","reasons":[{"kind":"items","count":9310,"room":8192,"kiln":"1.0.6","seen":"2027-01-01T12:00:00Z"}]}"#;
 
     impl Fx {
         fn new(tag: &str, kind: GameKind) -> Self {
@@ -277,13 +277,13 @@ pub(crate) mod tests {
         let f = Fx::new("step", GameKind::Client);
         world(f.root.join("saves/world0.ksd"), A, "Embervale");
         world(f.root.join("saves/world1.ksd"), B, "Small");
-        let now = Some("1.1.2+20270110.abcdef0");
+        let now = Some("1.0.6+20270110.abcdef0");
         assert!(f.names(now, "1.0.5").is_empty(), "no world has a mark");
         f.mark(A, ITEMS);
         assert_eq!(f.names(now, "1.0.5+20270103.1234567"), ["Embervale"], "one of two worlds");
         assert_eq!(f.names(now, "0.2.0-dev.33.47"), ["Embervale"]);
         assert_eq!(f.names(None, "1.0.5"), ["Embervale"], "no Kiln in the game now: the world is still too big");
-        for same in ["1.1.2", "1.1.2+20270111.fffffff", "1.1.2+beta.1", "1.1.2-dev", "1.2.0", "1.10.0", "2.0.0", "", "nightly"] {
+        for same in ["1.0.6", "1.0.6+20270111.fffffff", "1.0.6+beta.1", "1.0.6-dev", "1.2.0", "1.10.0", "2.0.0", "", "nightly"] {
             assert!(f.names(now, same).is_empty(), "{same}");
         }
         assert!(f.names(Some("1.0.5"), "1.0.4").is_empty(), "went back before: asked then");
@@ -296,7 +296,7 @@ pub(crate) mod tests {
         world(f.root.join("saves/world3.ksd"), A, "Embervale");
         world(f.root.join("saves/backup/world3.ksd"), A, "Embervale");
         f.mark(A, include_str!("../../../../tests/fixtures/world-needs/needs-kiln.json"));
-        let worlds = going_back(&f.install, Some("1.1.2"), "1.0.5");
+        let worlds = going_back(&f.install, Some("1.0.6"), "1.0.5");
         assert_eq!(worlds.len(), 1);
         assert_eq!(worlds[0].files, [f.root.join("saves").join("world3.ksd").display().to_string()], "the game's own copies are no world");
         let said: Vec<_> = worlds[0].reasons.iter().map(|r| (r.kind.as_str(), r.count, r.room)).collect();
@@ -312,25 +312,25 @@ pub(crate) mod tests {
     fn a_damaged_mark_and_a_world_that_is_gone_ask_nothing() {
         let f = Fx::new("damaged", GameKind::Client);
         world(f.root.join("saves/world0.ksd"), A, "Embervale");
-        for bad in ["", "{", "[]", "7", r#"{"kiln":"1.1.2"}"#, r#"{"format":1}"#, r#"{"format":1,"kiln":"soon"}"#, r#"{"format":1,"kiln":7}"#] {
+        for bad in ["", "{", "[]", "7", r#"{"kiln":"1.0.6"}"#, r#"{"format":1}"#, r#"{"format":1,"kiln":"soon"}"#, r#"{"format":1,"kiln":7}"#] {
             f.mark(A, bad);
-            assert!(f.names(Some("1.1.2"), "1.0.5").is_empty(), "{bad}");
+            assert!(f.names(Some("1.0.6"), "1.0.5").is_empty(), "{bad}");
         }
         f.mark(A, &" ".repeat(MAX_MARK_BYTES as usize + 1));
-        assert!(f.names(Some("1.1.2"), "1.0.5").is_empty());
+        assert!(f.names(Some("1.0.6"), "1.0.5").is_empty());
         std::fs::remove_dir_all(f.install.path.join("kiln/data/worlds").join(A)).unwrap();
         f.mark(B, ITEMS);
-        assert!(f.names(Some("1.1.2"), "1.0.5").is_empty(), "that world was deleted");
+        assert!(f.names(Some("1.0.6"), "1.0.5").is_empty(), "that world was deleted");
         // where the worlds are could not be looked at: what Kiln noted still counts
         super::super::set_test_save_dirs(Some(vec![SaveDir { label: "local".into(), path: f.root.join("nowhere"), steam_id: None, recursive: true }]));
-        assert_eq!(f.names(Some("1.1.2"), "1.0.5"), [B]);
+        assert_eq!(f.names(Some("1.0.6"), "1.0.5"), [B]);
     }
 
     #[test]
     fn a_later_kilns_mark_still_counts() {
         let f = Fx::new("later", GameKind::Client);
         world(f.root.join("saves/world0.ksd"), A, "Embervale");
-        f.mark(A, r#"{"format":1,"kiln":"1.4.0","reasons":[{"kind":"items","count":9000,"room":8192,"kiln":"1.1.2"},{"kind":"bases","count":70,"room":64,"kiln":"1.4.0"},{"x":1}]}"#);
+        f.mark(A, r#"{"format":1,"kiln":"1.4.0","reasons":[{"kind":"items","count":9000,"room":8192,"kiln":"1.0.6"},{"kind":"bases","count":70,"room":64,"kiln":"1.4.0"},{"x":1}]}"#);
         let worlds = going_back(&f.install, Some("1.4.0"), "1.2.0");
         assert_eq!(worlds[0].reasons.iter().map(|r| r.kind.as_str()).collect::<Vec<_>>(), ["bases"], "1.2.0 has room for the items");
         assert!(refusal("1.2.0", &worlds).message.contains("Embervale: it needs Kiln 1.4.0 or newer."));
@@ -344,12 +344,12 @@ pub(crate) mod tests {
     fn a_second_step_back_asks_about_what_it_costs_itself() {
         let f = Fx::new("second", GameKind::Client);
         world(f.root.join("saves/world0.ksd"), A, "Embervale");
-        f.mark(A, r#"{"format":1,"kiln":"1.4.0","reasons":[{"kind":"items","count":9000,"room":8192,"kiln":"1.1.2"},{"kind":"bases","count":70,"room":64,"kiln":"1.4.0"}]}"#);
+        f.mark(A, r#"{"format":1,"kiln":"1.4.0","reasons":[{"kind":"items","count":9000,"room":8192,"kiln":"1.0.6"},{"kind":"bases","count":70,"room":64,"kiln":"1.4.0"}]}"#);
         // went back from 1.4.0 to 1.2.0, and was asked about the bases then: the items are still whole
         let worlds = going_back(&f.install, Some("1.2.0"), "1.0.5");
         assert_eq!(worlds.len(), 1);
         assert_eq!(worlds[0].reasons.iter().map(|r| r.kind.as_str()).collect::<Vec<_>>(), ["items"]);
-        assert!(going_back(&f.install, Some("1.2.0"), "1.1.2").is_empty());
+        assert!(going_back(&f.install, Some("1.2.0"), "1.0.6").is_empty());
         assert!(going_back(&f.install, Some("1.0.5"), "1.0.4").is_empty());
     }
 
@@ -367,11 +367,11 @@ pub(crate) mod tests {
             eprintln!("this user opens every file: nothing to test");
             return;
         }
-        assert_eq!(f.names(Some("1.1.2"), "1.0.5"), [A]);
+        assert_eq!(f.names(Some("1.0.6"), "1.0.5"), [A]);
         // one that opens and is no world hides none
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
         std::fs::write(&file, b"SV2C").unwrap();
-        assert!(f.names(Some("1.1.2"), "1.0.5").is_empty());
+        assert!(f.names(Some("1.0.6"), "1.0.5").is_empty());
     }
 
     #[test]
@@ -379,17 +379,17 @@ pub(crate) mod tests {
         let f = Fx::new("server", GameKind::Server);
         f.mark(A, ITEMS);
         world(f.install.path.join("savegame/world0.ksd"), A, "Server World");
-        assert_eq!(f.names(Some("1.1.2"), "1.0.5"), ["Server World"]);
+        assert_eq!(f.names(Some("1.0.6"), "1.0.5"), ["Server World"]);
         put(f.install.path.join("enshrouded_server.json"), r#"{"saveDirectory":"./elsewhere"}"#);
         world(f.install.path.join("elsewhere/world0.ksd"), B, "Other World");
-        assert!(f.names(Some("1.1.2"), "1.0.5").is_empty(), "the server plays another world now");
+        assert!(f.names(Some("1.0.6"), "1.0.5").is_empty(), "the server plays another world now");
         f.mark(B, ITEMS);
-        assert_eq!(f.names(Some("1.1.2"), "1.0.5"), ["Other World"]);
+        assert_eq!(f.names(Some("1.0.6"), "1.0.5"), ["Other World"]);
         std::fs::remove_dir_all(f.install.path.join("elsewhere")).unwrap();
-        assert!(f.names(Some("1.1.2"), "1.0.5").is_empty(), "its save folder was deleted, for a new world");
+        assert!(f.names(Some("1.0.6"), "1.0.5").is_empty(), "its save folder was deleted, for a new world");
         put(f.install.path.join("enshrouded_server.json"), r#"{"saveDirectory":"./unplugged/savegame"}"#);
-        assert_eq!(f.names(Some("1.1.2"), "1.0.5"), [A, B], "nobody can say what is there");
+        assert_eq!(f.names(Some("1.0.6"), "1.0.5"), [A, B], "nobody can say what is there");
         put(f.install.path.join("enshrouded_server.json"), "{");
-        assert_eq!(f.names(Some("1.1.2"), "1.0.5"), [A, B], "nor here");
+        assert_eq!(f.names(Some("1.0.6"), "1.0.5"), [A, B], "nor here");
     }
 }

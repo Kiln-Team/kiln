@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * Kiln-internal (NOT core/abi, NOT kiln-abi, NOT the SDK): checked with its layout_size, never an ABI promise.
  *
- * kiln.internal.saves.templates v1 (since 1.1.2): how many different templates a world save held, when they were more than
+ * kiln.internal.saves.templates v1 (since 1.0.6): how many different templates a world save held, when they were more than
  * the game's own save code has room for (save_templates.h). Kiln.Saves keeps it beside the world, so a launcher can ask
  * before somebody goes back to a Kiln that can't save such a world. kiln.saves hands the table over through its
  * gate_table member (kiln_saves.h) by this name; nobody publishes it.

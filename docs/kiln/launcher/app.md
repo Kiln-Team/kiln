@@ -62,7 +62,7 @@ are translated into the launcher's eleven built-in languages. Dedicated servers 
   controls the pre-Play note and Windows commit confirm, and can also be turned off via "Don't show again" on the note;
   the profile breakdown stays visible either way.
 
-## Going back to a Kiln without room for a world (since 1.1.2)
+## Going back to a Kiln without room for a world (since 1.0.6)
 
 Kiln notes beside a world when only a newer Kiln has room for it
 ([services/saves.md](../services/saves.md#the-oldest-kiln-that-holds-a-world)). Before an older one goes in, the launcher asks once

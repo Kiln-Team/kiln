@@ -1,4 +1,4 @@
-// The question before a step back to a Kiln without room for a world (since 1.1.2): its words (shell/olderKiln.ts), what
+// The question before a step back to a Kiln without room for a world (since 1.0.6): its words (shell/olderKiln.ts), what
 // each answer means (shell/sfiWarnings.ts askOlderKiln), and the texts of all languages.
 import { afterEach, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -9,11 +9,11 @@ import { flatten, placeholderTokens, pluralBase } from "../src/i18n/format";
 import { backupLines, canBackUp, goesBack, reasonLine, shortKiln, worldLines, worldTitle } from "../src/shell/olderKiln";
 import { askOlderKiln, mountStartWarningHost, useStartWarnings } from "../src/shell/sfiWarnings";
 
-const reason = (kind: string, count = 9310, room = 8192): TightReason => ({ kind, count, room, kiln: "1.1.2" });
-const world = (reasons: TightReason[], name: string | undefined = "Embervale"): TightWorld => ({ world: "6f1c", name, files: ["/saves/world0.ksd"], kiln: "1.1.2", reasons });
+const reason = (kind: string, count = 9310, room = 8192): TightReason => ({ kind, count, room, kiln: "1.0.6" });
+const world = (reasons: TightReason[], name: string | undefined = "Embervale"): TightWorld => ({ world: "6f1c", name, files: ["/saves/world0.ksd"], kiln: "1.0.6", reasons });
 const game = (worlds: TightWorld[]): OlderKilnPlace => ({ gameId: "client-steam", serverId: null, name: null, worlds });
 const server = (worlds: TightWorld[]): OlderKilnPlace => ({ gameId: null, serverId: "lab", name: "Lab server", worlds });
-const older = (...places: OlderKilnPlace[]): OlderKiln => ({ from: "1.1.2", version: "1.0.5", places });
+const older = (...places: OlderKilnPlace[]): OlderKiln => ({ from: "1.0.6", version: "1.0.5", places });
 
 describe("the words", () => {
   test("each reason says what that Kiln does to the world, with its numbers", () => {
@@ -24,7 +24,7 @@ describe("the words", () => {
   });
 
   test("without the version, without a reason and for a later Kiln's reason: what the world needs, once", () => {
-    const needs = "It needs Kiln 1.1.2 or newer.";
+    const needs = "It needs Kiln 1.0.6 or newer.";
     expect(worldLines(world([reason("items"), reason("templates-list")]), null, t)).toEqual([needs]);
     expect(worldLines(world([]), "1.0.5", t)).toEqual([needs]);
     expect(worldLines(world([reason("moons")]), "1.0.5", t)).toEqual([needs]);
@@ -53,8 +53,8 @@ describe("the words", () => {
   });
 
   test("a version for people", () => {
-    expect(shortKiln("1.1.2+20270105.abc1234")).toBe("1.1.2");
-    expect(shortKiln("1.1.2+beta.3")).toBe("1.1.2 beta 3");
+    expect(shortKiln("1.0.6+20270105.abc1234")).toBe("1.0.6");
+    expect(shortKiln("1.0.6+beta.3")).toBe("1.0.6 beta 3");
     expect(shortKiln("0.2.0-dev.33.47")).toBe("0.2.0-dev.33.47");
   });
 });

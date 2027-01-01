@@ -369,10 +369,10 @@ void creature_room_tick(uint64_t step) {
     for (const std::string& warning : said.warnings) LOGW("%s", warning.c_str());
     // Seen in a lab with 1.0.5: the game leaves out the placed things whose template does not fit there
     // (docs/kiln/services/gamedata.md "Template room"). Said where the world is kept.
-    // kiln-game-value: not a game value: how many places Kiln 0.2.0-dev.33.29 to 1.1.1 made
+    // kiln-game-value: not a game value: how many places Kiln 0.2.0-dev.33.29 to 1.0.5 made
     constexpr uint64_t kOlderPlaces = 16384;
     if (t->used > kOlderPlaces && active_kind() == KILN_WORLD_SERVER && !std::exchange(g_told_way_back, true))
-        LOGI("gamedata: before you go back to a Kiln older than 1.1.2, make a backup: it has room for %llu templates, and the game leaves out "
+        LOGI("gamedata: before you go back to a Kiln older than 1.0.6, make a backup: it has room for %llu templates, and the game leaves out "
              "what is placed of the others, with what is in it, at its next save", static_cast<unsigned long long>(kOlderPlaces));
 }
 

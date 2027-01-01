@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.content: the room left for creatures (0.2.0-dev.33.28). Each world has two tables a mod's creature takes places in,
 // both with a fixed size in the game (Kiln makes them bigger when mods need it, the sequences since 0.2.0-dev.33.29, the
-// templates since 1.1.2: `grows_to` and `grown` below): the template infos (docs/re/gamedata.md "Templates") and the ids of the action sequences (the
+// templates since 1.0.6: `grows_to` and `grown` below): the template infos (docs/re/gamedata.md "Templates") and the ids of the action sequences (the
 // ActionSequenceRegistry's map, "Other id maps Kiln inserts into": a creature with a body of its own takes several). The
 // game's own fill most of each and everything a mod adds takes a place of what is left. This file reads one world's two
 // tables, says who added what and words the result; pure (no Windows, no game pointers of its own: the reader and the

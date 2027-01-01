@@ -311,7 +311,7 @@ void the_containers() {
 // An older Kiln ends at the next save of such a world (docs/re/saves.md), so the line says it, and the docs have the line.
 void the_line(const char* docs) {
     const std::string line = laid_out(0x2000);
-    check(line.find("a Kiln older than 1.1.2 can't save this world") != std::string::npos, "the line names the way back: " + line);
+    check(line.find("a Kiln older than 1.0.6 can't save this world") != std::string::npos, "the line names the way back: " + line);
     if (!docs) return;
     std::ifstream in(docs, std::ios::binary);
     const std::string text{std::istreambuf_iterator<char>(in), {}};

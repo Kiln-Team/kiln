@@ -208,7 +208,7 @@ the client has the same code, a hosted world runs it.
 - Not looked at: a server killed in the moment the file itself is written, and what the game does with a world file that was cut off while it was written (the `backup/` copy).
 
 ## Different templates in one save (server 27410843 / client 27410447)
-Read for a world in which more than 8,192 different templates stand (`saves.many_templates`, `native/services/saves/save_templates.{h,cpp}`, since 1.1.2).
+Read for a world in which more than 8,192 different templates stand (`saves.many_templates`, `native/services/saves/save_templates.{h,cpp}`, since 1.0.6).
 Names are sigdb's (`sigdb/symbols/server.d/save-templates.json`), signatures checked on 11 builds (26430253 to 27410843, both programs; the two oldest
 have 14 families instead of 15 and the layout's fields 16 bytes lower). Server addresses, the client's in brackets.
 - **The map of the numbers [dis].** A save gives each template it meets a number: `saves/TemplateNumber` `0x6f77a0` [`0xded9c0`] `(tables, GUID*)`. The tables are

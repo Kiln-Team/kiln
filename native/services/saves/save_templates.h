@@ -235,7 +235,7 @@ inline Answer answer(const Placed& p, uint32_t in_use, uint32_t most, uint32_t f
 
 // The line in kiln.log, once a run, when a save's map grows. docs/kiln/services/saves.md has it word for word.
 inline std::string laid_out(uint32_t room) {
-    return "saves: more than " + std::to_string(room) + " different things stand in this world. Its save is laid out in more parts for that; the game reads it with or without Kiln, but a Kiln older than 1.1.2 can't save this world";
+    return "saves: more than " + std::to_string(room) + " different things stand in this world. Its save is laid out in more parts for that; the game reads it with or without Kiln, but a Kiln older than 1.0.6 can't save this world";
 }
 
 // The line in kiln.log for a save that fails at this place. The game's next tries fail the same way within seconds (docs/re/saves.md

@@ -6,12 +6,12 @@ using System.Text.Json.Nodes;
 namespace Kiln;
 
 /// <summary>
-/// The mark of a world that an older Kiln has no room for (since 1.1.2): <c>needs-kiln.json</c> in the world's own folder
+/// The mark of a world that an older Kiln has no room for (since 1.0.6): <c>needs-kiln.json</c> in the world's own folder
 /// (<c>kiln/data/worlds/&lt;id&gt;/</c>), so it goes wherever the world's mod data goes. Kiln's launcher and kilnctl read it
 /// before somebody goes back to an older Kiln (crates/kiln-manage/src/saves/older_kiln.rs); Kiln itself does nothing with it.
 /// </summary>
 /// <remarks>
-/// <para>After each world save: what the world has now is compared with what a Kiln before 1.1.2 has room for. A world that
+/// <para>After each world save: what the world has now is compared with what a Kiln before 1.0.6 has room for. A world that
 /// fits has no such file, and nothing is written or logged for it.</para>
 /// <para><b>When a reason goes.</b> How many different templates stand in a world is what the save itself held, so a later save with
 /// fewer takes that reason away. Items and the template list follow the mods that are loaded, and a mod can be off for
@@ -30,8 +30,8 @@ internal static class WorldNeeds
     private const long MostBytes = 64 * 1024;
 
     /// <summary>The first Kiln whose lists grow, and what the ones before it have room for.</summary>
-    private const string Grows = "1.1.2";
-    // kiln-game-value: not a game value: what Kiln before 1.1.2 has room for (the game's own, and the template list as it was made longer since 33.29).
+    private const string Grows = "1.0.6";
+    // kiln-game-value: not a game value: what Kiln before 1.0.6 has room for (the game's own, and the template list as it was made longer since 33.29).
     internal const uint ItemRoom = 8192, PlacedRoom = 8192, ListRoom = 16384;
     // kiln-game-value: not a game value: the list of that Kiln's first start, and the places it keeps free in it (kSpare of its gamedata_template_room.h).
     internal const uint FirstListRoom = 13000, FirstListSpare = 64;

@@ -163,7 +163,7 @@ def edges():
         log = stop(name)
         want = {"item": (8192, 16384, 8192), "recipe": (4096, 8192, 4096)} if over > 0 or later else {}
         check(grew(log) == want and log.count("list grew") == len(want), f"{name}: each list grew {'once' if want else 'never'} ({grew(log)})")
-        check(log.count("before you go back to a Kiln older than 1.1.2, make a backup") == bool(want), f"{name}: going back to an older Kiln is {'warned of once' if want else 'not spoken of'}")
+        check(log.count("before you go back to a Kiln older than 1.0.6, make a backup") == bool(want), f"{name}: going back to an older Kiln is {'warned of once' if want else 'not spoken of'}")
 
 
 def player():

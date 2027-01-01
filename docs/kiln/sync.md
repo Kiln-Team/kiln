@@ -512,7 +512,7 @@ another machine or over the internet.
 - A client without Kiln gets none of this. Refused or let in, see docs/kiln/network.md "Clients without Kiln".
   Real-client runs of that are still open (launches on hold).
 - New items and recipes of mods with `"clients": "kiln"` (and placeholders) travel as `@definitions`; the client
-  defines them as the "server sync" owner and sets them aside on leave (kiln.content A5). Since 1.1.2 they all go into the
+  defines them as the "server sync" owner and sets them aside on leave (kiln.content A5). Since 1.0.6 they all go into the
   player's registry together: one by one, 8,000 of them held the player's game for 10 s in one step. Their names and texts travel
   with the definitions. A PNG icon does not: the item goes out with the icon it has without the PNG, and a client that has
   the mod too keeps its own definition, with the picture. An icon taken from another mod item goes out as the game

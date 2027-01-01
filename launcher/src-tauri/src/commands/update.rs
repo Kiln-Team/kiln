@@ -53,7 +53,7 @@ pub async fn update_switch(app: AppHandle, channel: String, restore: Option<bool
     linked()?.switch(&app, &channel, restore.unwrap_or(false))
 }
 
-/// The worlds on this PC that the Kiln of a switch to `channel` has no room for (since 1.1.2), for the question before
+/// The worlds on this PC that the Kiln of a switch to `channel` has no room for (since 1.0.6), for the question before
 /// that switch: the older launcher that comes puts its own Kiln into the game without asking, because it does not know
 /// the worlds' marks. Without such a world nothing is asked of the update sources. Changes nothing.
 #[tauri::command]

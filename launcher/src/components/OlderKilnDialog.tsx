@@ -1,4 +1,4 @@
-// The question before a step back to a Kiln without room for one of the player's worlds (since 1.1.2): which worlds, what
+// The question before a step back to a Kiln without room for one of the player's worlds (since 1.0.6): which worlds, what
 // that Kiln does to each, and three ways on: the newer Kiln stays (first and preselected), a backup and then back, or back
 // without one. Mounted by SfiWarningDialog.tsx's hosts; the rule and the words are shell/olderKiln.ts's.
 import { useEffect, useRef, useState } from "react";

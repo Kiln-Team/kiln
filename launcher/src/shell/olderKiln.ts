@@ -1,4 +1,4 @@
-// The words of the question before a step back to a Kiln without room for one of the player's worlds (since 1.1.2;
+// The words of the question before a step back to a Kiln without room for one of the player's worlds (since 1.0.6;
 // kiln_manage::saves::older_kiln finds the worlds, shell/sfiWarnings.ts asks, components/OlderKilnDialog.tsx shows it).
 import { buildLabel, parseBuild } from "../api/channel";
 import type { OlderKiln, OlderKilnPlace, TightReason, TightWorld } from "../api/commands";
@@ -10,7 +10,7 @@ import { withoutBuild } from "./chainCore";
 export type StepBack = "cancel" | "stay" | "go" | "anyway";
 export const goesBack = (a: StepBack): boolean => a === "go" || a === "anyway";
 
-/** "1.1.2" of a runtime's version, "1.1.2 beta 3" of a test build's. */
+/** "1.0.6" of a runtime's version, "1.0.6 beta 3" of a test build's. */
 export const shortKiln = (version: string): string => (parseBuild(version).beta ? buildLabel(version) : withoutBuild(version));
 
 /** What `version` does to a world for one reason. `version` null (the update sources did not say which Kiln comes), or a

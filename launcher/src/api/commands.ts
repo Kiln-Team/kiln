@@ -645,7 +645,7 @@ export interface InstallOptions {
    *  parts stay. Play sends the parts a switched-on mod needs (`ResolvePreview.runtimeParts`). */
   add?: string[];
   switchFromShroudforge?: boolean;
-  /** (since 1.1.2) The player was told which worlds this older Kiln has no room for and wants it. Without it such an
+  /** (since 1.0.6) The player was told which worlds this older Kiln has no room for and wants it. Without it such an
    *  install is refused (`consent_required`, `detail.kind` `olderKiln`). */
   olderAnyway?: boolean;
 }
@@ -2688,7 +2688,7 @@ export const updateAck = () => selfUpdateCall<UpdateStatus>("update_ack");
  *  back from a test build also an older one), then "Restart now" (updateRestart) runs it. `restore`: the restart puts
  *  the "before beta" copy back first (status.beforeBeta). Task result: UpdateStatus. */
 export const updateSwitch = (channel: UpdateChannel, restore = false) => selfUpdateCall<TaskId>("update_switch", { channel, restore });
-/** (since 1.1.2) The worlds on this PC that the Kiln of a switch to `channel` has no room for. Changes nothing. */
+/** (since 1.0.6) The worlds on this PC that the Kiln of a switch to `channel` has no room for. Changes nothing. */
 export const updateSwitchWorlds = (channel: UpdateChannel) => selfUpdateCall<OlderKiln>("update_switch_worlds", { channel });
 
 // game.rs
@@ -3793,7 +3793,7 @@ export interface WorldNeeds {
 export const savesWorldNeeds = (gameId: GameId, profileId: ProfileId) =>
   call<WorldNeeds[]>("saves_world_needs", { gameId, profileId });
 
-/** (since 1.1.2) Why an older Kiln has no room for a world (kiln_manage::saves::older_kiln). */
+/** (since 1.0.6) Why an older Kiln has no room for a world (kiln_manage::saves::older_kiln). */
 export interface TightReason {
   /** `items`: kinds of items in its list; `templates-placed`: different things standing in it; `templates-list`:
    *  different things it can have. A later Kiln may add more. */

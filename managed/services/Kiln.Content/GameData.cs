@@ -779,7 +779,7 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
     /// world. A creature definition takes one place in the world's template table, and each action sequence a mod adds
     /// (a creature with a body of its own has several) one id in the world's action sequence map. The game's own fill most
     /// of both. On a game build Kiln has checked both grow whenever mods need more: the action sequence map since
-    /// 0.2.0-dev.33.29, the template table since 1.1.2, up to the 65,534 templates a save can number.
+    /// 0.2.0-dev.33.29, the template table since 1.0.6, up to the 65,534 templates a save can number.
     /// <see cref="CapacityInfo.Expanded"/> says that this world's table or map has grown.
     /// <see cref="CapacityInfo.Capacity"/> is what the table can grow to; where it cannot grow (any more), the room it has.
     /// <see cref="CapacityInfo.GameUsed"/> is the game's own, <see cref="CapacityInfo.KilnUsed"/> what mods Kiln runs

@@ -50,7 +50,7 @@ pub struct OlderKilnPlace {
     pub worlds: Vec<TightWorld>,
 }
 
-/// What the question before a step back shows (since 1.1.2). No places: there is nothing to ask.
+/// What the question before a step back shows (since 1.0.6). No places: there is nothing to ask.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OlderKiln {

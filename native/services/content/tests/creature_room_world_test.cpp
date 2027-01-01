@@ -134,7 +134,7 @@ void logf(int level, const char* fmt, ...) {
     va_start(ap, fmt);
     std::vsnprintf(b, sizeof b, fmt, ap);
     va_end(ap);
-    if (std::strstr(b, "before you go back to a Kiln older than 1.1.2, make a backup")) return void(++g_way_back);
+    if (std::strstr(b, "before you go back to a Kiln older than 1.0.6, make a backup")) return void(++g_way_back);
     (level == KILN_LOG_WARN ? g_warnings : g_info).emplace_back(b);
 }
 const KilnAssetsApi* assets_api() { return &g_assets; }

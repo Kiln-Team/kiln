@@ -126,11 +126,11 @@ public sealed unsafe class WorldNeedsTests : IDisposable
         _counts["content.templates"] = 20000;
         Save(placed: 8490);
         Assert.Equal(["items 9310", "templates-placed 8490", "templates-list 20000"], Kinds(Mark));
-        Assert.Equal("1.1.2", (string?)JsonNode.Parse(File.ReadAllText(Mark))!["kiln"]);
+        Assert.Equal("1.0.6", (string?)JsonNode.Parse(File.ReadAllText(Mark))!["kiln"]);
         var written = File.GetLastWriteTimeUtc(Mark);
         Save(placed: 8490);
         Assert.Equal(written, File.GetLastWriteTimeUtc(Mark));  // nothing changed
-        Assert.Equal(3, _log.Of("needs Kiln 1.1.2 or newer"));
+        Assert.Equal(3, _log.Of("needs Kiln 1.0.6 or newer"));
         Assert.Empty(Directory.GetFiles(_h.Root, "*.tmp-*"));
     }
 

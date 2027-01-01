@@ -217,22 +217,22 @@ the mod's one was built on, with the same parts and at least as many slots, at t
   to the game without Kiln's game data (`kiln.gamedata`), such as a native mod's own edits of the game's files, aren't in
   Kiln's record either.
 
-## Going back to a Kiln older than 1.1.2
+## Going back to a Kiln older than 1.0.6
 
-Since 1.1.2 a world has room for as many items as your mods have. A Kiln older than 1.1.2 has no room for the items past the 8,192nd
+Since 1.0.6 a world has room for as many items as your mods have. A Kiln older than 1.0.6 has no room for the items past the 8,192nd
 and leaves them out of chests and bags at its next save. **Make a backup of your worlds and characters before going back.**
 
-- It matters only with more than about 3,850 items of mods: the game has 4,335 of its own. kiln.log of 1.1.2 and later says so
+- It matters only with more than about 3,850 items of mods: the game has 4,335 of its own. kiln.log of 1.0.6 and later says so
   once per start, when a world's item list grows.
-- **The launcher asks first** ([app.md](launcher/app.md#going-back-to-a-kiln-without-room-for-a-world-since-112)), and `kilnctl`
+- **The launcher asks first** ([app.md](launcher/app.md#going-back-to-a-kiln-without-room-for-a-world-since-106)), and `kilnctl`
   refuses until it is told `--older-anyway`. Both go by Kiln's own note beside such a world, `needs-kiln.json`
-  ([services/saves.md](services/saves.md#the-oldest-kiln-that-holds-a-world)). It is written when a world is saved with 1.1.2 or
-  later. Installing an older Kiln by hand, or with a launcher or `kilnctl` older than 1.1.2, asks nothing.
+  ([services/saves.md](services/saves.md#the-oldest-kiln-that-holds-a-world)). It is written when a world is saved with 1.0.6 or
+  later. Installing an older Kiln by hand, or with a launcher or `kilnctl` older than 1.0.6, asks nothing.
 - The copy of the world that Kiln 1.0.5 makes before that first save ([above](#a-world-that-misses-a-mod-is-copied-first-020-dev3323))
   should bring the chests back, but not a player's own bag: that is in the character, which the copy doesn't hold. This is read in
   the code, not seen in a running game yet.
 - A world with [more than 8,192 different things](services/saves.md#more-than-8192-different-things-in-one-world) standing in it loads
-  there but can't be saved. Nothing in it is lost; take things down on 1.1.2 before you go back.
+  there but can't be saved. Nothing in it is lost; take things down on 1.0.6 before you go back.
 - Recipes past the 4,096th are only missing at their station. A craft in progress waits for its recipe; if someone picks another
   recipe there meanwhile, the ingredients of that one craft are gone.
 - **Templates** (creatures, chests, decoration and everything else that stands in a world) are the same story, with more than about

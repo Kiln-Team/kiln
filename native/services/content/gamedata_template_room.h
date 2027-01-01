@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder definitions (makes a world's template table and its GUID map bigger when a template does not fit, and puts the game's own table back before the world is torn down)
-// kiln.content: the template room (0.2.0-dev.33.29, without a fixed size since 1.1.2; docs/kiln/services/gamedata.md "Template
+// kiln.content: the template room (0.2.0-dev.33.29, without a fixed size since 1.0.6; docs/kiln/services/gamedata.md "Template
 // room"). A world's template table holds 13,000 places, the game uses about 12,450 of them, and the GUID map beside it has the
 // same limit and cannot grow (docs/re/gamedata.md "Templates"). When a template does not fit, and only then:
 //   - the first time the table moves to a block of Kiln's own, made for as many templates as a save can number: it never moves

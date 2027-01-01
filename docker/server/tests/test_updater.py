@@ -265,9 +265,9 @@ class UpdaterTests(unittest.TestCase):
         for told, at_hand_knows in ((False, True), (True, True), (False, False)):
             with self.subTest(told=told, at_hand_knows=at_hand_knows), tempfile.TemporaryDirectory() as td:
                 root = Path(td)
-                env, server_dir, state_dir = self._half_installed(root, ("1.1.2",))
+                env, server_dir, state_dir = self._half_installed(root, ("1.0.6",))
                 (server_dir / "kiln" / ".install.changing").unlink()
-                (server_dir / "kiln" / ".install.json").write_text(json.dumps({"runtime": {"version": "1.1.2+20270105.abc1234"}}))
+                (server_dir / "kiln" / ".install.json").write_text(json.dumps({"runtime": {"version": "1.0.6+20270105.abc1234"}}))
                 kctl = state_dir / "kiln" / "bin" / "kilnctl"
                 kctl.write_text('#!/bin/sh\n[ "$1 $2 $3" = "bundle fits 1.0.5" ] || exit 2\necho "Kiln 1.0.5 has no room for a world of this game"\nexit 3\n'
                                 if at_hand_knows else "#!/bin/sh\nexit 2\n")
@@ -299,7 +299,7 @@ class UpdaterTests(unittest.TestCase):
         pinned version would put it over that world without a word. The newest Kiln at hand goes in instead."""
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            env, server_dir, state_dir = self._half_installed(root, ("1.1.2",))
+            env, server_dir, state_dir = self._half_installed(root, ("1.0.6",))
             (server_dir / "kiln" / ".install.changing").unlink()
             (server_dir / "kiln" / ".install.json").unlink()
             (state_dir / "kiln" / "bin" / "kilnctl").write_text(
@@ -315,7 +315,7 @@ class UpdaterTests(unittest.TestCase):
                  mock.patch.object(updater, "sync_build_packs", side_effect=lambda *_: None), \
                  mock.patch.object(updater, "log_warn", side_effect=said.append):
                 updater.apply_coordinated_update(environ=env)
-            self.assertEqual(deployed, ["kiln-runtime-1.1.2.zip"])
+            self.assertEqual(deployed, ["kiln-runtime-1.0.6.zip"])
             self.assertFalse(fetched.called)
             self.assertTrue(any("KILN_OLDER_ANYWAY=true" in s and "None" not in s for s in said), said)
 

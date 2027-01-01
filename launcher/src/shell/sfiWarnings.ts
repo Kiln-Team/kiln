@@ -88,7 +88,7 @@ async function voxelWarning(gameId: GameId, scan: NonNullable<StartIo["voxelEnve
   return report.incomplete || report.worlds.length ? report : null;
 }
 
-/** Worlds the older Kiln has no room for (since 1.1.2). `switching`: a launcher of another channel brings it. With no
+/** Worlds the older Kiln has no room for (since 1.0.6). `switching`: a launcher of another channel brings it. With no
  *  dialog host the newer Kiln stays. */
 export async function askOlderKiln(older: OlderKiln, switching = false, voxel: VoxelEnvelopeReport | null = null): Promise<StepBack> {
   let stayed = false;

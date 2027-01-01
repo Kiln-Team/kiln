@@ -91,7 +91,7 @@ pub fn verify(bundle: &Path) -> Result<i32> {
 /// `kilnctl bundle fits`'s exit code for a Kiln without room for one of the worlds.
 pub const NO_ROOM: i32 = 3;
 
-/// `kilnctl bundle fits` (since 1.1.2): has Kiln `version` room for the worlds of this game folder, if it went back to it?
+/// `kilnctl bundle fits` (since 1.0.6): has Kiln `version` room for the worlds of this game folder, if it went back to it?
 /// Only reads. Of use to whatever brings an older kilnctl for the install (the Docker image): that one doesn't know the
 /// worlds' marks, so the kilnctl that is there now is asked first.
 pub fn fits(version: &str, dir: &Path) -> Result<i32> {
@@ -213,9 +213,9 @@ mod tests {
     fn going_back_too_far_names_the_option_and_nothing_else_does() {
         let plain = install_error(kiln_manage::Error::new(kiln_manage::ErrorCode::ConsentRequired, "Close the game first."));
         assert_eq!(plain.to_string(), "Close the game first.");
-        let world = kiln_manage::saves::older_kiln::TightWorld { world: "w".into(), name: Some("Embervale".into()), files: vec![], kiln: "1.1.2".into(), reasons: vec![] };
+        let world = kiln_manage::saves::older_kiln::TightWorld { world: "w".into(), name: Some("Embervale".into()), files: vec![], kiln: "1.0.6".into(), reasons: vec![] };
         let text = install_error(kiln_manage::saves::older_kiln::refusal("1.0.5+20270103.1234567", &[world])).to_string();
-        assert!(text.starts_with("Kiln 1.0.5 has no room for a world of this game:\n  Embervale: it needs Kiln 1.1.2 or newer."), "{text}");
+        assert!(text.starts_with("Kiln 1.0.5 has no room for a world of this game:\n  Embervale: it needs Kiln 1.0.6 or newer."), "{text}");
         assert!(text.ends_with("run this again with --older-anyway to go back."), "{text}");
     }
 
@@ -234,9 +234,9 @@ mod tests {
         std::fs::create_dir_all(t.0.join("savegame")).unwrap();
         std::fs::write(t.0.join("savegame/world0.ksd"), save).unwrap();
         std::fs::write(world.join(kiln_manage::saves::older_kiln::MARK),
-            r#"{"format":1,"kiln":"1.1.2","reasons":[{"kind":"items","count":9310,"room":8192,"kiln":"1.1.2"}]}"#).unwrap();
+            r#"{"format":1,"kiln":"1.0.6","reasons":[{"kind":"items","count":9310,"room":8192,"kiln":"1.0.6"}]}"#).unwrap();
         assert_eq!(fits("1.0.5", &t.0).unwrap(), NO_ROOM);
-        assert_eq!(fits("1.1.2", &t.0).unwrap(), 0);
+        assert_eq!(fits("1.0.6", &t.0).unwrap(), 0);
     }
 
     #[test]

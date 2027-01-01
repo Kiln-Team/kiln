@@ -914,7 +914,7 @@ def run_steamcmd_app_update(server_dir: Path, steamcmd_bin: str = "/opt/steamcmd
 
 
 def worlds_without_room(kilnctl_bin: str, server_dir: Path, version: str | None) -> str | None:
-    """Which of this server's worlds Kiln `version` has no room for, and why, as `kilnctl bundle fits` (since 1.1.2) says
+    """Which of this server's worlds Kiln `version` has no room for, and why, as `kilnctl bundle fits` (since 1.0.6) says
     it. None: it has room for all, or this kilnctl is too old to know."""
     if not version:
         return None

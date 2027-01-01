@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.content: the template room over the running game (gamedata_template_room.h; 0.2.0-dev.33.29, without a fixed size since
-// 1.1.2): the sigdb values, the player's switch, when a world's table grows, the capability row gamedata.template_room and what
+// 1.0.6): the sigdb values, the player's switch, when a world's table grows, the capability row gamedata.template_room and what
 // kiln.log is told.
 // gate: binder definitions (reads the holder's storage pointer, the table's header and the templates' GUIDs through guarded reads and writes the table's data, capacity and GUID map limit; the map's grow is the gate's gamedata.templateMapGrow, the hooks are gamedata_span_arena.cpp's)
 #include <windows.h>

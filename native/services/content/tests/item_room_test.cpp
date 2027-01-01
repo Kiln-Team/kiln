@@ -86,7 +86,7 @@ void grows(uint32_t items, uint32_t recipes, uint64_t item_room, uint64_t recipe
     check(game_whole(server.item_map(), game_items) && game_whole(server.recipe_map(), game_recipes), "and every one of its own, each with its own record");
     check(well_made(server.item_map(), item_room) && well_made(server.recipe_map(), recipe_room), "both tables are as the game makes them");
     check(creates == made + 2 && lines("grew from room") == 2, "each list grew once, for all that was to come, and says so once");
-    check(lines("before you go back to a Kiln older than 1.1.2, make a backup: it has no room for the items past the first 8192") == 1,
+    check(lines("before you go back to a Kiln older than 1.0.6, make a backup: it has no room for the items past the first 8192") == 1,
           "once, what an older Kiln would do to them");
     check(destroys == 0 && get<uint32_t>(old_items) != 0xddddddddu, "the old tables stay whole through the Pre");
     step(server);

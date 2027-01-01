@@ -128,7 +128,7 @@ programs may use it.
 | `deploy <name> --bundle BUNDLE [--samples] [--older-anyway]` | Installs a runtime bundle (its zip, or the folder it was unpacked to, below) instead of running deploy-server.sh: `kiln_manage::install` with the default server components, including `cooktools` (`--samples` adds `samples`), receipt `kiln/.install.json`, then the instance's policy in `kiln/kiln.json` (in place). The tree equals deploy-server.sh's (tools/package/parity.sh) |
 | `bundle create STAGE [--out DIR] [--git SHA] [--epoch S]` | Zips a staging folder (`tools/package/stage.sh`) into `kiln-runtime-<VERSION>+<yyyymmdd>.<git>.zip`, deterministically (defaults: the source tree's HEAD and its commit time), then verifies it |
 | `bundle verify BUNDLE` | Every entry against `kiln-runtime.json` (size, sha256, no extra or unsafe entries, no links); prints the components and verified builds. `BUNDLE`: the zip or the folder it was unpacked to (below) |
-| `bundle fits VERSION --dir D` | (since 1.1.2) Says which worlds of a game folder Kiln `VERSION` has no room for, if that is a step back ([below](#going-back-to-an-older-kiln-since-112)). Exit 0: none, 3: some. Reads only |
+| `bundle fits VERSION --dir D` | (since 1.0.6) Says which worlds of a game folder Kiln `VERSION` has no room for, if that is a step back ([below](#going-back-to-an-older-kiln-since-106)). Exit 0: none, 3: some. Reads only |
 | `bundle install BUNDLE --dir D [--components a,b] [--without c,d] [--switch-from-shroudforge] [--older-anyway] [--real]` | Install or upgrade into a game folder (client or server by its exe); a folder inside a Steam library needs `--real`. `--without` leaves those parts out on purpose and keeps them out on later upgrades (`--without greeneye`: no GreenEye support, for an antivirus that flags kiln-greeneye.dll); a `--components` list that names `core` but not `greeneye` keeps GreenEye support, as such lists did when `core` brought it |
 | `bundle uninstall --dir D [--real]` | Removes the bundle's unchanged files, restores what it replaced byte-identically, keeps `kiln/` |
 | `client status [--dir D]` | The client Kiln sees (default: the Steam client, read-only): proxy class, receipt, chain.ini, active profile, running, play-once pending, Steam launch options and the `WINEDLLOVERRIDES` advice, the last `state/boot.json`. Exit 0 running, 3 not |
@@ -184,7 +184,7 @@ refused like any other unlisted file; the message says what they are. Installing
 `replaced[]` and uninstall as the zip; only the receipt's `runtime.sha256` (the zip's sha256) is left out, as there is
 no zip.
 
-### Going back to an older Kiln (since 1.1.2)
+### Going back to an older Kiln (since 1.0.6)
 `deploy --bundle`, `bundle install` and `client install` refuse an older Kiln that has no room for one of the folder's worlds
 ([services/saves.md](services/saves.md#the-oldest-kiln-that-holds-a-world)), and change nothing:
 ```
@@ -194,7 +194,7 @@ Nothing was changed.
 Make a backup of the worlds first, then run this again with --older-anyway to go back.
 ```
 `--older-anyway` goes back all the same. A folder whose Kiln is already older than the world needs is not asked about again. Use the `kilnctl` you
-have for it: one older than 1.1.2 doesn't know the note and asks nothing.
+have for it: one older than 1.0.6 doesn't know the note and asks nothing.
 
 ### Measuring a task change (tick-compare, T12)
 

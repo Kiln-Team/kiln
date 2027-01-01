@@ -43,7 +43,7 @@ export interface KilnFlowOptions {
 }
 
 /** Install or update Kiln: stop a running server, install the bundle, start it again (or a stopped one when asked). Before
- *  that, one question when `version` is older and has no room for the server's world (since 1.1.2); null: no install. */
+ *  that, one question when `version` is older and has no room for the server's world (since 1.0.6); null: no install. */
 async function kilnFlow(o: KilnFlowOptions): Promise<FlowSpec<api.InstallResult> | null> {
   const step = await confirmStepBack({ serverId: o.id }, o.version);
   if (!goesBack(step)) return null;

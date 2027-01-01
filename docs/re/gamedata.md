@@ -124,7 +124,7 @@ templates.
   `0x53020` entries * 16 B inline at `+0x28`, `alloc +0x20 = 0`). `force` 0 returns an existing GUID's info unchanged.
   TemplateInfo (0xA8 B, `gamedata/tinfo.size` since 0.2.0-dev.33.28): GUID, interned name, family, component bitset, two spans (`+0x78`, `+0x88`) of
   `{typeIndex, data pointer into the blob}`, own index `+0x98`.
-- **Template room (since 0.2.0-dev.33.29; without a fixed number since 1.1.2)** **[dis] [rt]**, signatures checked on all 13
+- **Template room (since 0.2.0-dev.33.29; without a fixed number since 1.0.6)** **[dis] [rt]**, signatures checked on all 13
   recorded builds (sigdb features `gamedata.template_table_layout` and `gamedata.template_map_grow`); code:
   `gamedata_template_room.{h,cpp}`. Addresses: server 27410843, client 27410447 in brackets.
   - *What the game has.* 13,000 is in the storage constructor, the table's `SetCapacity` and world creation (`0x623689`,
@@ -162,7 +162,7 @@ templates.
     template out with 0 is safe.
   - *Saves and the wire.* Both name a template by its GUID. The loader checks every GUID of a save's list against the world's map
     and blanks those it does not have (`0x7cc035`). A save's own list of different templates had room for 8,192
-    (`0x91eaf0`); since 1.1.2 that one grows too ([saves.md](saves.md#different-templates-in-one-save-server-27410843--client-27410447)).
+    (`0x91eaf0`); since 1.0.6 that one grows too ([saves.md](saves.md#different-templates-in-one-save-server-27410843--client-27410447)).
     A replication message with an unknown GUID is logged and skipped (`0x601be7`).
 - **Template span arena overflow (#272, since 0.2.0-dev.33)** **[dis]**: across all five measured clients (`26430625`–`27234833`) and all
   four measured servers (`26430253`–`27235125`), `storage+0x2155e8` (`gamedata/span.arena`) is referenced only in
@@ -458,7 +458,7 @@ On a build where the layout does not verify the perk is refused:
   a stopped world dropping its copies; a perk that waited registering at the next Pre; no stale reason left.
 - Other id maps Kiln inserts into: the ActionSequenceRegistry's (the same HashMap: 2,170 sequences → 8,192 slots, about
   1,926 free; grows since 0.2.0-dev.33.29, "Sequence room" below), the items map (4,335 → 16,384, about 3,857) and the
-  recipes map (2,570 → 8,192, about 1,526), which grow since 1.1.2 ("Item room" below); Kiln's own
+  recipes map (2,570 → 8,192, about 1,526), which grow since 1.0.6 ("Item room" below); Kiln's own
   workshop map (its 3/4 rule over 0x80 slots, 46 taken: about 50); the template array (13,000 with 12,454 the
   game's) and its GUID map, which grow when mods need it ("Template room" above); buffs are Kiln's own collection (4,096). Only
   the perk map had the small room.
@@ -501,7 +501,7 @@ serves both (`gamedata_clones.cpp` "id map room"; `tests/seqroom_test.cpp`). Not
 - **Creature room.** Where the map grows, the sequences are no part of the almost-full warning or of "run out first"
   ([room for creatures](../kiln/services/gamedata.md#room-for-creatures)).
 
-### Item room (since 1.1.2)
+### Item room (since 1.0.6)
 
 The item registry, the recipe registry and the random-loot registry each keep their entries in the engine's same
 `HashMap<u32, T*>` as the perk registry, so "Perk room" above serves all of them. What is shared is in
@@ -551,7 +551,7 @@ rest in `newcontent.cpp` ("item room"; `tests/item_room_test.cpp`).
   ("Missing content: placeholders" in [content.md](../kiln/services/content.md)), and each stand-in takes a place.
 - **A saved stack whose item isn't there** **[dis]** (server 27410843). The reader of saved stacks (`0x7bc2a0`, nine
   callers, chests `0x7bb470` and a joining player's pages `0x7b36c0` among them) looks the item up at `0x7bc3e1` and leaves the stack out without one (`0x7bc3ec`); the
-  next save makes that final. So a world with stacks of items past the 8,192nd place loses them in a Kiln before 1.1.2 with the same
+  next save makes that final. So a world with stacks of items past the 8,192nd place loses them in a Kiln before 1.0.6 with the same
   mods: neither the item nor a stand-in for it finds a place there. Kiln counts such an item as lost and copies the world before
   its first save ([client.md](../kiln/client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
 - **A recipe that isn't there** **[static]** (server 27410843). A production station keeps the running and the next recipe's id in
