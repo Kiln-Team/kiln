@@ -1863,6 +1863,10 @@ Taskbars, docks and app menus show the launcher with Kiln's icon (`launcher/src-
   Only unchanged metadata added by Kiln is removed; UserChoice is never written. Opening one runs the drop flow
   (commands/mod_files.rs) in the launcher that runs ("One launcher per data folder" above). Inbox errors do not discard a
   file held for this start.
+  Since 1.1.2 the hooks also override Tauri's `CheckIfAppIsRunning`: when a program other than the launcher holds
+  `kiln-launcher.exe`, the setup and the uninstaller name it (Windows' Restart Manager knows it) instead of "Kiln Launcher is
+  running!"; when Windows names none, Tauri's sentence stays. `python -I launcher/src-tauri/nsis/test_file_in_use.py` checks
+  which sentence is said.
   Registry-model tests: `python -I launcher/src-tauri/nsis/test_associations.py` (no Windows
   executable is run); a compile-only makensis harness also checks the expanded installer/uninstaller macros. Icon
   lookup: `python -I launcher/src-tauri/linux/test_icon_lookup.py` lays out the deb's and the AppImage's files under a
