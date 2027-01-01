@@ -111,6 +111,7 @@ enum: Terrain, Buildings, Roofs, Props, Characters, BuildingDecorations, Scatter
 - `Normal { get; init; } -> NormalMap?` — A tangent-space normal map, green up as in glTF and Blender.
 - `Occlusion { get; init; } -> string?` — A PNG, linear, in R.
 - `Params { get; init; } -> string?` — A PNG in the game's own layout, linear: R metallic, G roughness, B occlusion, and A reflectance if...
+- `Pictures { get; init; } -> IReadOnlyList<MaterialPicture>?` `1.1.1` — Up to 4 pictures of the mod's that `MaterialBlock.Shader` reads itself, in order: `kiln_picture(0, uv)` is the first...
 - `Reflectance { get; init; } -> MaterialReflectance?` — Non-metal specular, 0 to 1, or `MaterialReflectance.FromParams`.
 - `Replaces { get; init; } -> string?` — The GUID of one of the game's materials: this block draws in its place on every model that uses it, items, props and...
 - `Roughness { get; init; } -> float?` — 0 to 1: the value without a map, a factor with one.
@@ -159,6 +160,12 @@ enum: Opaque, Metal, Cutout, Foliage, Cloth, Emissive, Dithered, Transparent `1.
 - `Tint { get; init; } -> string?` — `#rrggbb`, sRGB: multiplies `MaterialLayerBlock.Albedo`, or is the colour without one.
 - `TintMask { get; init; } -> string?` — Where the second layer takes the colours of who wears it: a PNG, linear, R/G/B for colours 0, 1 and 2.
 - `UvScale { get; init; } -> MaterialUvScale?` — Repeats of the second layer's maps: a number, or `(u, v)`.
+
+## MaterialPicture `1.1.1` — A picture a material's own shader reads (`MaterialBlock.Pictures`): a PNG (`"noise.png"`), or with `MaterialPicture.Color`.
+- `MaterialPicture(string Map, bool? Color = null)`
+- `Color { get; init; } -> bool?` — True: a picture of colours (sRGB), read in linear light.
+- `static implicit operator MaterialPicture(string map) -> MaterialPicture` — A picture of colours from a PNG: the same as `new MaterialPicture(map)`.
+- `Map { get; init; } -> string` — The PNG in the mod's folder, a power of two on both sides, 4 to 16384.
 
 ## MaterialRef — A material of this mod: its name, or the handle from `Blocks.Define`.
 - `MaterialRef()`
@@ -302,6 +309,7 @@ enum: R, G, B, A
 - `Decals { get; init; } -> IReadOnlyList<DecalBlock>?` `1.0.0` — Flat images on the ground, or on whatever lies under them: a blood pool, a scorch mark, a ring.
 - `GameSpriteModule { init; }` — Data files may say it.
 - `Light { get; init; } -> LightBlock?` — A point light for the life of the effect.
+- `Load { get; init; } -> VfxLoad?` `1.1.1` — When the effect loads.
 - `Particles { get; init; } -> IReadOnlyList<ParticleBlock>?` — What spawns and how it looks.
 - `Sound { get; init; } -> string?` — A sound's name.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
@@ -312,6 +320,9 @@ enum: R, G, B, A
 
 ## VfxBlockStatus — Whether a `VfxBlock` is in this game.
 enum: Registered, Pending, NotHere
+
+## VfxLoad `1.1.1` — When an effect loads (`VfxBlock.Load`).
+enum: Auto, Start, Play
 
 ## VfxParameterBlock — The per-play parameters every Kiln VfxBlock has (KX_* in native/services/vfx/shaders/kiln_vfx_params.h).
 - `static Defaults() -> uint[]` — The defaults: white, all factors 1, and the word that says the block is Kiln's.
