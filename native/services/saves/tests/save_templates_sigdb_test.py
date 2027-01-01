@@ -26,6 +26,7 @@ FEATURE = "saves.many_templates_layout"
 FILE = ROOT / "sigdb/symbols/server.d/save-templates.json"
 BIN = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
 WINDOW = bytes.fromhex("41 03 06 3D 00 00 10 00")  # what the mid-hook replaces: add eax, [r14]; cmp eax, 100000h
+GROW = bytes.fromhex("40 55 57 41 57 48 8D 6C 24 B9")  # the first instructions of GrowTemplateMap, where the other one goes
 EXPECTED = {
     "tables.map": 0x28, "tables.guids": 0x8, "tables.room": 0x2000,
     "number_map.slots": 0x10, "number_map.keys_allocator": 0x20, "number_map.values_allocator": 0x38,
@@ -77,6 +78,14 @@ def check(path, side):
     grown_by = callers(img, rva["GrowTemplateMap"])
     assert len(grown_by) == 1 and rva["TemplateSlot"] < grown_by[0] < rva["TemplateSlot"] + 321, [hex(a) for a in grown_by]
     assert rva["TemplateNumber"] + 30 in callers(img, rva["TemplateSlot"])
+
+    # Both hooks look at the code they replace before they go in (save_templates.cpp, kChoice and kGrow).
+    grow = rva["GrowTemplateMap"]
+    assert img[grow:grow + len(GROW)] == GROW, img[grow:grow + len(GROW)].hex(" ")
+    source = (ROOT / "native/services/saves/save_templates.cpp").read_text()
+    for name, code in (("kChoice", WINDOW), ("kGrow", GROW)):
+        line = source.split(f"constexpr uint8_t {name}[] = {{")[1].split("}")[0]
+        assert bytes(int(b, 16) for b in line.split(",")) == code, name
 
     # The window is eight whole bytes, two instructions, and nothing jumps into it.
     site = rva["ContainerChoice"]
