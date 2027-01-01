@@ -191,11 +191,11 @@
       "unknown": "Al momento non è possibile controllare i file facoltativi.",
       "menu": "File facoltativi…",
       "done": "File facoltativi di {name} modificati",
-      "differ": "Non presente in tutte le destinazioni: {names}. Ogni destinazione tiene i suoi file finché non cambi una casella. Da quel momento le caselle valgono per tutte.",
+      "differ": "Solo in alcuni posti: {names}. Ogni posto tiene i suoi file finché non spunti o deselezioni una casella. Da quel momento le caselle valgono per tutti.",
       "goes": "Rimuove: {names}",
       "stay": "I suoi file facoltativi restano come sono."
     },
-    "pickOne": "Scegli almeno una destinazione.",
+    "pickOne": "Scegli almeno un posto.",
     "multi": {
       "installIn": {
         "one": "Installa in {count} posto",
@@ -205,31 +205,31 @@
         "one": "Installa comunque in {count} posto",
         "other": "Installa comunque in {count} posti"
       },
-      "new": "Nuovo",
+      "new": "Nuova",
       "inLibrary": "Già nella libreria",
       "already": "Già presente",
       "done": {
-        "one": "Installato in {count} posto",
-        "other": "Installato in {count} posti"
+        "one": "Installata in {count} posto",
+        "other": "Installata in {count} posti"
       },
       "failedHead": {
         "one": "Non riuscito in {count} posto",
         "other": "Non riuscito in {count} posti"
       },
       "alreadyHead": "Già presente",
-      "asksHead": "Ha prima una domanda",
-      "skippedHead": "Non installato",
+      "asksHead": "Con una domanda in sospeso",
+      "skippedHead": "Non installata",
       "changed": "Qui è cambiato qualcosa, quindi non è stato installato nulla.",
       "lookAgain": "Guarda di nuovo",
-      "serverAsks": "Scaricato. Prima c'è una domanda.",
-      "installed": "Installato",
-      "undone": "Annullato",
+      "serverAsks": "Scaricata. Prima c'è una domanda.",
+      "installed": "Installata",
+      "undone": "Annullata",
       "working": "Installazione in {place}…",
       "doneToast": {
-        "one": "{name} installato in {count} posto",
-        "other": "{name} installato in {count} posti"
+        "one": "{name} installata in {count} posto",
+        "other": "{name} installata in {count} posti"
       },
-      "partialToast": "{name}: installato in {done}, non riuscito in {failed}"
+      "partialToast": "{name}: installata in {done}, non riuscita in {failed}"
     },
     "progress": {
       "waiting": "In attesa di un'altra installazione",
@@ -242,9 +242,9 @@
       "of": "{done} di {total}",
       "resumed": "Riprende da {at}",
       "itemOf": "{item} di {items}",
-      "etaSec": "circa {n} s rimanenti",
-      "etaMin": "circa {n} min rimanenti",
-      "etaHour": "circa {h} h {m} min rimanenti",
+      "etaSec": "ancora circa {n} s",
+      "etaMin": "ancora circa {n} min",
+      "etaHour": "ancora circa {h} h {m} min",
       "stalled": "Nessun dato da kiln.nexus da {seconds} secondi, Kiln continua a provare",
       "stalledAny": "Nessun dato da {seconds} secondi, Kiln continua a provare"
     }

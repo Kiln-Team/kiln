@@ -191,11 +191,11 @@
       "unknown": "Impossible de vérifier les fichiers facultatifs pour le moment.",
       "menu": "Fichiers facultatifs…",
       "done": "Fichiers facultatifs de {name} modifiés",
-      "differ": "Pas présent partout : {names}. Chaque destination garde ses fichiers tant que vous ne changez aucune case. Ensuite, les cases valent pour toutes.",
-      "goes": "Retire : {names}",
+      "differ": "Seulement à certains endroits : {names}. Chaque endroit garde ses fichiers tant que vous ne cochez ni ne décochez aucune case. Ensuite, les cases valent pour tous.",
+      "goes": "Retire : {names}",
       "stay": "Ses fichiers facultatifs restent tels quels."
     },
-    "pickOne": "Choisissez au moins une destination.",
+    "pickOne": "Choisissez au moins un endroit.",
     "multi": {
       "installIn": {
         "one": "Installer dans {count} endroit",
@@ -217,10 +217,10 @@
         "other": "Échec dans {count} endroits"
       },
       "alreadyHead": "Déjà présent",
-      "asksHead": "Pose une question avant",
+      "asksHead": "Une question d'abord",
       "skippedHead": "Non installé",
       "changed": "Quelque chose a changé ici, donc rien n'a été installé.",
-      "lookAgain": "Regarder encore",
+      "lookAgain": "Revoir",
       "serverAsks": "Téléchargé. Il y a d'abord une question.",
       "installed": "Installé",
       "undone": "Annulé",
@@ -229,7 +229,7 @@
         "one": "{name} installé dans {count} endroit",
         "other": "{name} installé dans {count} endroits"
       },
-      "partialToast": "{name} : installé dans {done}, échec dans {failed}"
+      "partialToast": "{name} : installé dans {done}, échec dans {failed}"
     },
     "progress": {
       "waiting": "En attente d'une autre installation",
@@ -238,13 +238,13 @@
       "unpacking": "Extraction",
       "placing": "Ajout dans {place}",
       "placingAny": "Ajout en cours",
-      "linking": "Lien avec kiln.nexus",
+      "linking": "Liaison avec kiln.nexus",
       "of": "{done} sur {total}",
       "resumed": "Reprend à {at}",
       "itemOf": "{item} sur {items}",
-      "etaSec": "environ {n} s restantes",
-      "etaMin": "environ {n} min restantes",
-      "etaHour": "environ {h} h {m} min restantes",
+      "etaSec": "encore environ {n} s",
+      "etaMin": "encore environ {n} min",
+      "etaHour": "encore environ {h} h {m} min",
       "stalled": "Aucune donnée de kiln.nexus depuis {seconds} secondes, Kiln continue d'essayer",
       "stalledAny": "Aucune donnée depuis {seconds} secondes, Kiln continue d'essayer"
     }
