@@ -1321,7 +1321,8 @@ internal static partial class CreativeMenu
             if (hasSwitch)
             {
                 var value = p!.On;
-                ui.PlaceNextWidget(x0, footTop, x1, bottom);
+                // its own row only: the whole foot would lie over the glider boost's slider and take its clicks
+                ui.PlaceNextWidget(x0, footTop, x1, footTop + ch);
                 if (ui.Toggle(p.Label + "###creative.power.switch", ref value, new UiWidgetOptions { Disabled = !p.CanToggle }) && p.CanToggle &&
                     Send(EffectRequest(p.Name, value)))
                     PendingEffects[p.Name] = (value, Environment.TickCount64);
