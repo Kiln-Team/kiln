@@ -43,6 +43,16 @@ constexpr const char* kRow = "saves.furniture";
 constexpr uint8_t kWindow[] = {0x49, 0x8B, 0x0E, 0x48, 0x89, 0x54, 0x24, 0x48, 0x48, 0x8D, 0x54, 0x24, 0x60, 0x48, 0x89, 0x44, 0x24, 0x40};
 constexpr uint32_t kCall = 5;
 
+// The bytes at saves/FurnitureWriteResult, where the serializer returns to: mov rax,[the save system+40h]; mov ecx,r15d; xchg [rax],ecx;
+// cmp [rbp+d8],r15b; je. The two bytes that are not compared: the register of the save system, and d8, where the serializer's result is.
+// The hook goes one instruction past the return address, over the five bytes of the next two. A hook is a jump, and a jump on a return
+// address reads as the end of the function to whatever looks for an exception handler: after a fault inside the serializer it found none
+// of those above, so the game's own crash handling never ran: the process ended without a report, or lived on without its save thread.
+// kiln-game-value: sigdb saves/FurnitureWriteResult
+constexpr uint8_t kResult[] = {0x48, 0x8B, 0x00, 0x40, 0x41, 0x8B, 0xCF, 0x87, 0x08, 0x44, 0x38, 0x7D, 0x00, 0x0F, 0x84};
+constexpr size_t kResultSystem = 2, kResultAt = 12;
+constexpr uint32_t kResultHook = 4;
+
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 Furniture g_f;
@@ -50,6 +60,7 @@ uint32_t g_guid_at = 0;            // where the reader keeps the template's GUID
 uint32_t g_empty = 0, g_empty_at = 0;  // InventoryEmptyState and its flag
 uint32_t g_used = 0;
 uintptr_t g_site = 0, g_create = 0, g_result = 0;
+int32_t g_result_at = 0;           // from rbp
 uint32_t g_full = 0;
 
 std::mutex g_mu;                   // arming and the reason
@@ -176,6 +187,11 @@ std::string window(const KilnHooksApi* h) {
     uint8_t bytes[sizeof kWindow + kCall]{};
     if (h->code_state(g_result, 19, &code, &generation) != KILN_OK || code != KILN_CODE_ORIGINAL)
         return "another program changed the game's world save result check";
+    uint8_t result[sizeof kResult]{};
+    if (h->read_original(g_result, result, sizeof result) != KILN_OK) return "the game's world save result check can't be read";
+    g_result_at = static_cast<int8_t>(result[kResultAt]);
+    result[kResultSystem] = result[kResultAt] = 0;
+    if (std::memcmp(result, kResult, sizeof kResult) != 0) return "the game's world save result check is another one";
     if (h->code_state(g_site, sizeof bytes, &code, &generation) != KILN_OK || code != KILN_CODE_ORIGINAL)
         return "another program changed the game's code that reads chests out of a save";
     if (h->read_original(g_site, bytes, sizeof bytes) != KILN_OK || std::memcmp(bytes, kWindow, sizeof kWindow) != 0 || bytes[sizeof kWindow] != 0xE8)
@@ -236,10 +252,10 @@ void on_write(Write& ev) {
     broke(KILN_SAVE_STOP_INCOMPLETE);
 }
 
-// RAX is the serializer's result buffer. The next instructions release the snapshot before
-// testing its status. Leave cleanup, retry handling and reporting to the game on both paths.
+// The serializer is back, and the game reads its result three instructions on, after it released
+// the snapshot. Leave cleanup, retry handling and reporting to the game on both paths.
 void KILN_CALL on_result(KilnRegisters* r, void*) {
-    if (r) g_f.guard.finish(reinterpret_cast<uint8_t*>(r->rax), static_cast<uint8_t>(g_full));
+    if (r) g_f.guard.finish(reinterpret_cast<uint8_t*>(r->rbp) + g_result_at, static_cast<uint8_t>(g_full));
 }
 
 void KILN_CALL on_create(KilnRegisters* r, void*) {
@@ -311,7 +327,7 @@ std::string arm() {
     result_order.size = sizeof result_order;
     result_order.label = ks("saves/FurnitureWriteResult");
     uint32_t missed = 0;
-    if (h->mid2_checked(g_owner, g_result, &result_order, &on_result, nullptr, &hk.result, &missed) != KILN_OK || !hk.result)
+    if (h->mid2_checked(g_owner, g_result + kResultHook, &result_order, &on_result, nullptr, &hk.result, &missed) != KILN_OK || !hk.result)
         return "the game's world save result cannot be checked";
     if (!hk.create) {
         KilnHookOrder order{};
