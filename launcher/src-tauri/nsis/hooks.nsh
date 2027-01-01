@@ -123,7 +123,8 @@
 
 ; Tauri's check says "Kiln Launcher is running!" whatever program holds the launcher's file (an editor, a backup, an
 ; antivirus). Windows' Restart Manager, which it asks, also knows that program's name: say it. The rest is Tauri's own macro
-; (@tauri-apps/cli's utils.nsh, included before this file), and so are its sentences when Windows names nobody else.
+; (@tauri-apps/cli 2.12.4's utils.nsh, included before this file), and so are its sentences when Windows names nobody else.
+; Another CLI: compare its macro with this one (launcher/unit/setup-hook.test.ts asks for it).
 ;
 ; $R4: the other programs that hold the file of this session, "" when Windows names none.
 !macro KILN_HOLDERS SESSION PRODUCT
@@ -171,8 +172,8 @@
           Pop $R3
         ${Else}
           StrCpy $R1 "${productName}'s file is in use by: $R4. Please close it first then try again."
-          StrCpy $R2 "${productName}'s file is in use by: $R4.$\nClick OK to end it, or Cancel to close it yourself and try again."
-          StrCpy $R3 "${productName}'s file is in use by: $R4. Setup could not end it. Please close it first then try again."
+          StrCpy $R2 "${productName}'s file is in use by: $R4.$\n$\nClick OK to close it now. Anything not saved in it may be lost.$\nClick Cancel to close it yourself, then try again."
+          StrCpy $R3 "${productName}'s file is in use by: $R4. It could not be closed. Please close it yourself first then try again."
         ${EndIf}
         ${IfNot} ${Silent}
         ${AndIf} $PassiveMode != 1

@@ -159,6 +159,7 @@ class FileInUse(unittest.TestCase):
                 no, stays = Setup(holders, ok=False), Setup(holders, ends=False)
                 for said in (s.asked[0], no.check(), stays.check()):
                     self.assertIn(f"Kiln Launcher's file is in use by: {names}.", said)
+                self.assertIn("OK to close it now. Anything not saved in it may be lost.", s.asked[0])
                 self.assertFalse(no.ended)
 
     def test_an_update_by_the_launcher_asks_nothing(self):
