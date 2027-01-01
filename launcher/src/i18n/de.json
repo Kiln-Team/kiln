@@ -11048,7 +11048,7 @@
       },
       "windows-blocked": {
         "title": "Windows hat eine Datei einer Mod oder von Kiln blockiert",
-        "text": "Beim letzten Start hat Windows das Spiel dies nicht laden lassen: {files}. Die App-Steuerung von Windows hält Dateien auf, denen sie nicht vertraut. Wozu die Datei gehört, das lief nicht."
+        "text": "Beim letzten Start hat Windows verhindert, dass das Spiel Folgendes lädt: {files}. Die App-Steuerung von Windows blockiert Dateien, denen sie nicht vertraut. Was davon abhängt, lief nicht."
       },
       "effect-textures": {
         "title": "Effekte unsichtbar: kein Platz für ihre Texturen",

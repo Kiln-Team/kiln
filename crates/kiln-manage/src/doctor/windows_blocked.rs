@@ -96,7 +96,7 @@ fn finding(files: &[String]) -> DoctorFinding {
         check: Check::WindowsBlocked,
         level: Level::Problem,
         title: "Windows blocked a file of a mod or of Kiln".into(),
-        text: format!("At the last start Windows did not let the game load this: {names}. Windows' app control stops files it does not trust. What the file belongs to did not run."),
+        text: format!("At the last start Windows did not let the game load this: {names}. Windows' app control stops files it does not trust. What depends on this did not run."),
         args: BTreeMap::from([("files".to_string(), names)]),
         fix: Some(Fix {
             kind: FixKind::Advice,

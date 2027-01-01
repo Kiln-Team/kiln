@@ -10979,7 +10979,7 @@
       },
       "windows-blocked": {
         "title": "Windows blocked a file of a mod or of Kiln",
-        "text": "At the last start Windows did not let the game load this: {files}. Windows' app control stops files it does not trust. What the file belongs to did not run."
+        "text": "At the last start Windows did not let the game load this: {files}. Windows' app control stops files it does not trust. What depends on this did not run."
       },
       "effect-textures": {
         "title": "Effects turned invisible: no room for their textures",

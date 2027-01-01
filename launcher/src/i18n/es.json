@@ -11048,7 +11048,7 @@
       },
       "windows-blocked": {
         "title": "Windows bloqueó un archivo de un mod o de Kiln",
-        "text": "En el último inicio, Windows no dejó que el juego cargara esto: {files}. El control de aplicaciones de Windows detiene los archivos en los que no confía. Aquello a lo que pertenece el archivo no funcionó."
+        "text": "En el último inicio, Windows no dejó que el juego cargara esto: {files}. El control de aplicaciones de Windows bloquea los archivos en los que no confía. Lo que depende de ellos no funcionó."
       },
       "effect-textures": {
         "title": "Efectos invisibles: no hay sitio para sus texturas",
@@ -11149,7 +11149,7 @@
       "creature-room": "Para ver cuánto usa cada mod, un administrador escribe /kiln.templates en el chat.\nSi faltan criaturas de un mod o no reaccionan, actualiza Kiln y tus mods y vuelve a iniciar. Si sigue igual, envía un informe de soporte desde Kiln para que veamos qué ocupa el sitio.",
       "model-room": "Cierra el juego y vuelve a abrirlo: el bloque empieza vacío.\nPuede ayudar tener a tu alrededor menos monturas, criaturas y piezas de construcción distintas a la vez.\nActualiza tus mods: una versión más nueva puede usar modelos más pequeños.\nSi siguen faltando modelos, envía un informe de soporte desde Kiln para que veamos qué ocupa el sitio.",
       "program-room": "Si kiln/config/content.json dice \"expandedRoom\": false, cámbialo a true.\nActualiza Kiln y tus mods y vuelve a abrir el juego.\nSi los hechizos o las mejoras siguen sin hacer nada, envía un informe de soporte desde Kiln para que veamos por qué.",
-      "windows-blocked": "Mira si hay una versión más reciente del mod al que pertenece el archivo y actualízalo.\nSi Windows también la bloquea, dile al autor del mod el nombre del archivo. Si es un archivo del propio Kiln, envíanos un informe de soporte desde Kiln.\nSi otra persona se ocupa de este PC, pregúntale.",
+      "windows-blocked": "Mira si hay una versión más reciente del mod al que pertenece el archivo y actualízalo.\nSi Windows también bloquea esa versión, dile al autor del mod el nombre del archivo. Si es un archivo del propio Kiln, envíanos un informe de soporte desde Kiln.\nSi otra persona se ocupa de este PC, pregúntale.",
       "effect-textures": "No tienes que hacer nada: un efecto que quedó fuera puede verse la próxima vez que se reproduzca.\nActualiza tus mods: una versión más nueva puede usar texturas más pequeñas.\nSi los efectos siguen invisibles, reinicia el juego. Si no ayuda, envía un informe de soporte desde Kiln para que veamos qué ocupa el sitio.",
       "effect-data": "Cierra el juego y vuelve a abrirlo.\nActualiza Kiln y tus mods.\nSi los efectos siguen invisibles, envía un informe de soporte desde Kiln para que veamos qué ocupa el sitio.",
       "missing-content": {
