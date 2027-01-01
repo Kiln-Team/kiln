@@ -257,6 +257,25 @@ void open(const std::filesystem::path& file, const std::string& world_key, const
     g_open = true;
 }
 
+bool memory_only() {
+    std::lock_guard lock(g_mu);
+    return g_open && g_file.empty();
+}
+
+void adopt(const std::filesystem::path& file, const std::string& world_key, const std::string& save_file) {
+    std::vector<Record> made = snapshot();
+    open(file, world_key, save_file);
+    std::lock_guard lock(g_mu);
+    for (Record& r : made) {
+        if (std::any_of(g_records.begin(), g_records.end(), [&](const Record& o) { return o.serial == r.serial; }))
+            r.serial = g_next++;
+        else
+            g_next = std::max(g_next, r.serial + 1);
+        g_records.push_back(std::move(r));
+    }
+    if (!made.empty()) write_locked(true);
+}
+
 void rekey(const std::filesystem::path& file, const std::string& world_key, const std::string& save_file) {
     std::lock_guard lock(g_mu);
     const std::filesystem::path old = g_file;

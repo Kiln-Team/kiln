@@ -8,6 +8,8 @@
 //    created with RandomLootContainer {0, the nearest loaded node, 0}, as the game's spawners create theirs, over a fake
 //    kiln.world (find, component, position); the node comes only from a placed spawner or what a spawner made, never
 //    from a chest or a placed creature (review 33.17: their nodes carry the world's special items).
+//  - a game client's hosted worlds: one that kiln.saves cannot name (an adventure, or not loaded yet) is tracked in
+//    memory, reads no other world's sidecar and writes none; a dedicated server as before.
 // No game or Wine. Run by tests/run.sh.
 #include <algorithm>
 #include <atomic>
@@ -282,8 +284,31 @@ KilnWorldApi make_world() {
 }
 const KilnWorldApi kWorld = make_world();
 
+// ---- a fake kiln.saves: only what the tracker's world identity asks (test_hosted_worlds) ----
+uint32_t g_saves_world = 0;  // 0: no identity (a hosted world before its load, or an adventure); else guid_of(n)
+KilnResult KILN_CALL s_status(KilnSavesStatus* out) {
+    const uint32_t size = out->size;
+    *out = {};
+    out->size = size;
+    if (g_saves_world) {
+        out->has_guid = 1;
+        std::memcpy(out->world_guid, guid_of(g_saves_world).b, 16);
+    }
+    return KILN_OK;
+}
+KilnResult KILN_CALL s_path(int32_t, char*, size_t, size_t*) { return KILN_ERR_NOT_FOUND; }
+KilnSavesApi make_saves() {
+    KilnSavesApi a{};
+    a.header = {sizeof(KilnSavesApi), KILN_SAVES_VERSION};
+    a.status = &s_status;
+    a.path = &s_path;
+    return a;
+}
+const KilnSavesApi kSaves = make_saves();
+
 const void* KILN_CALL a_service(KilnStr n, uint32_t) {
     const std::string s(n.ptr, n.len);
+    if (s == KILN_SAVES_SERVICE) return &kSaves;
     if (s == KILN_WORLD_SERVICE) return g_world_up ? &kWorld : nullptr;
     if (s == KILN_WORLDSTATE_INTERNAL_SERVICE) return g_hub_up ? &kHub : nullptr;
     if (s == KILN_GATE_INTERNAL_SERVICE) return &kGate;
@@ -853,6 +878,168 @@ void test_restored_world_tracker_mismatch_and_match() {
     g_reloaded.clear();
 }
 
+// One client process hosts one world after another. A world kiln.saves cannot name (an adventure for good, any hosted
+// world until the game has loaded it) is tracked in memory: nothing is read from or written to another world's sidecar.
+void test_hosted_worlds() {
+    const auto dir = std::filesystem::path(g_data_dir) / "spawn";
+    const auto sidecar = [&](uint32_t n) { return dir / (guid_of(n).text() + ".json"); };
+    const auto shared = dir / "unknown-world.json";
+    const auto text = [](const std::filesystem::path& p) {
+        tracker::flush(5000);
+        std::ifstream f(p, std::ios::binary);
+        std::stringstream ss;
+        ss << f.rdbuf();
+        return ss.str();
+    };
+    const auto has = [&](const std::filesystem::path& p, const char* tag) {
+        return text(p).find("\"tag\": \"" + std::string(tag) + "\"") != std::string::npos;
+    };
+    // a sidecar of one record, as an earlier session left it
+    const auto write_sidecar = [&](const std::filesystem::path& p, const char* tag) {
+        std::filesystem::create_directories(p.parent_path());
+        std::ofstream f(p);
+        f << R"({"format":1,"next_serial":2,"entities":[{"serial":1,"template":")" << guid_of(50001).text()
+          << R"(","name":"Barrel","pos":[1,2,3],"tag":")" << tag << R"("}]})";
+    };
+    const auto tags = [] {
+        std::multiset<std::string> out;
+        for (const auto& r : tracker::snapshot()) out.insert(r.tag);
+        return out;
+    };
+    using Tags = std::multiset<std::string>;
+    uint64_t step = 10000;
+    uint32_t session = 10;
+    const auto steps = [&](int n) {
+        for (int i = 0; i < n; ++i) pre(++step);
+    };
+    const auto world_event = [&](uint32_t event) {
+        KilnWorldEvent e{};
+        e.kind = KILN_WORLD_SERVER;
+        e.event = event;
+        e.session = session;
+        on_world(&e, nullptr);
+    };
+    // The game starts a server world and kiln.spawn steps in it; `identity` 0: kiln.saves cannot name it (yet).
+    const auto open = [&](uint32_t identity) {
+        g_saves_world = identity;
+        ++session;
+        world_event(KILN_WORLD_STARTED);
+        g_world_running = true;
+        steps(2);
+    };
+    const auto leave = [&] {
+        world_event(KILN_WORLD_STOPPING);
+        g_saves_world = 0;
+        g_reloaded.clear();  // the world's entities go with it
+        tracker::flush(5000);
+    };
+    const auto spawn = [&](const char* tag) {
+        KilnSpawnRequest req{};
+        req.size = sizeof req;
+        const std::string name = "Animal_Wildlife_00007";
+        req.template_name = KilnStr{name.data(), name.size()};
+        req.position = KilnVec3{1, 2, 3};
+        req.tag = KilnStr{tag, std::strlen(tag)};
+        KilnEntity e = 0;
+        check(t_spawn(&req, &e) == KILN_OK && e, std::string("spawn ") + tag);
+        // the engine has the entity, with Kiln's SpawnTime: what a re-check of the tracked list looks at
+        for (const auto& r : tracker::snapshot())
+            if (r.live && r.entity == e) g_reloaded.push_back({r.entity, r.pos[0], r.spawn_time});
+    };
+
+    world_event(KILN_WORLD_STOPPING);  // the server world of the tests before this one
+    tracker::flush(5000);
+    std::filesystem::remove_all(dir);
+    g_client = true;
+    write_sidecar(sidecar(1), "own");
+    write_sidecar(shared, "foreign");  // an older Kiln's: every hosted world shared it
+    const std::string shared_before = text(shared);
+
+    // an existing world: unnamed for its first steps, then the game has loaded it
+    open(0);
+    check(tracker::count() == 0, "a hosted world that is not named yet reads no other world's records");
+    g_saves_world = 1;
+    steps(1);
+    check(tags() == Tags{"own"}, "once named it has its own sidecar's records");
+    spawn("w1");
+    steps(751);  // past the step at which an unnamed tracker used to take the world's name, over its sidecar
+    leave();
+    check(has(sidecar(1), "own") && has(sidecar(1), "w1") && !has(sidecar(1), "foreign"),
+          "the world's own sidecar keeps its records and gets the new one, and none of another's");
+    check(text(shared) == shared_before, "the shared unknown-world.json is neither read nor written by a client");
+
+    // an adventure after a normal world: never named
+    open(0);
+    check(tracker::count() == 0, "an adventure after a normal world starts with no records");
+    spawn("adventure");
+    check(tags() == Tags{"adventure"}, "what is spawned in an adventure is tracked while it lasts");
+    steps(751);
+    leave();
+    check(text(shared) == shared_before, "an adventure's records are not written");
+
+    open(0);
+    check(tracker::count() == 0, "the next adventure does not read the one before");
+    leave();
+
+    // a normal world after an adventure
+    open(0);
+    g_saves_world = 1;
+    check(t_tracked_count() == 2, "a mod that asks at the load, before kiln.spawn's next Pre, gets the world's own list");
+    steps(1);
+    check(tags() == Tags{"own", "w1"}, "a normal world after an adventure has its own records only");
+    leave();
+
+    // a brand-new world after an adventure: no name at its first step, then its own; the sidecar is there before a save
+    open(0);
+    spawn("adventure2");
+    leave();
+    open(0);
+    check(tracker::count() == 0, "a brand-new world after an adventure starts with no records");
+    spawn("early");
+    g_saves_world = 3;
+    steps(1);
+    check(has(sidecar(3), "early") && !has(sidecar(3), "adventure2"), "what it spawned before it was named is in its sidecar");
+    spawn("later");
+    leave();
+    check(has(sidecar(3), "early") && has(sidecar(3), "later") && !has(sidecar(3), "adventure"),
+          "and what it spawned afterwards too, with nothing of the adventures");
+
+    // a world that is named only late and already has records: what was spawned meanwhile joins them
+    open(0);
+    spawn("unnamed");
+    g_saves_world = 1;
+    steps(1);
+    check(tags() == Tags{"own", "unnamed", "w1"}, "a late name adds to the world's records, it replaces none");
+    std::set<uint64_t> serials;
+    for (const auto& r : tracker::snapshot()) serials.insert(r.serial);
+    check(serials.size() == 3, "and every record keeps a serial of its own");
+    spawn("after");
+    for (const auto& r : tracker::snapshot()) serials.insert(r.serial);
+    check(serials.size() == 4, "the next spawn's serial is free too");
+    leave();
+    check(has(sidecar(1), "unnamed") && has(sidecar(1), "own") && has(sidecar(1), "after"), "all of it is written");
+
+    // named at the very end: the world closes in the step after its name is known
+    open(0);
+    spawn("last");
+    g_saves_world = 1;
+    world_event(KILN_WORLD_STOPPING);
+    g_saves_world = 0;
+    g_reloaded.clear();
+    check(has(sidecar(1), "last"), "a world named as it closes still gets what was spawned in it");
+
+    // a dedicated server, whose new world has no file yet: as before
+    g_client = false;
+    std::filesystem::remove(shared);
+    open(0);
+    spawn("dedicated");
+    check(has(shared, "dedicated"), "a server's new world is tracked in unknown-world.json until its first save");
+    g_saves_world = 5;
+    steps(751);
+    check(has(sidecar(5), "dedicated") && !std::filesystem::exists(shared), "then the sidecar takes the world's name");
+    leave();
+}
+
 }  // namespace gst
 
 int main() {
@@ -880,6 +1067,7 @@ int main() {
     test_loot_node();
     test_cleanup_after_reload();
     test_restored_world_tracker_mismatch_and_match();
+    test_hosted_worlds();
     tracker::flush(2000);
     std::error_code ec;
     std::filesystem::remove_all(g_data_dir, ec);

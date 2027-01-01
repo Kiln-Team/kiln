@@ -337,7 +337,7 @@ internal static unsafe class MissingContent
                 defs = NewContent.Definitions();
                 Refused(defs, late);
             }
-            Update(rec, defs);
+            if (!GameDataMissing.HostedWorldUnnamed) Update(rec, defs);
         }
         catch (Exception e)
         {

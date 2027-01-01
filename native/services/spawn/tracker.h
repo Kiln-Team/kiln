@@ -31,6 +31,11 @@ struct Record {
 // Sets the sidecar file and world key, then loads it (records start not live: ids are per session).
 void open(const std::filesystem::path& file, const std::string& world_key, const std::string& save_file);
 bool opened();
+// Opened with an empty file (a hosted world kiln.saves cannot name), the records are in memory only. adopt gives such a
+// tracker its world's sidecar: the file's records are read, those made meanwhile are added to them (with a new serial
+// where the file has theirs) and all of it is written.
+bool memory_only();
+void adopt(const std::filesystem::path& file, const std::string& world_key, const std::string& save_file);
 // Moves the records to another sidecar (the world got its first save after boot) and deletes the old file.
 void rekey(const std::filesystem::path& file, const std::string& world_key, const std::string& save_file);
 std::string world_key();

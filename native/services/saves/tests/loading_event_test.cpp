@@ -62,7 +62,9 @@ template <class T> bool rd(uintptr_t at, T* out) {
     return true;
 }
 uintptr_t save2_of(uintptr_t) { return reinterpret_cast<uintptr_t>(&g_memory); }
+bool g_identity_read = true;  // false: the Save2System's identity cannot be read
 bool read_save2(uintptr_t, uint8_t* guid, uint32_t* revision, uint16_t* slot) {
+    if (!g_identity_read) return false;
     std::memcpy(guid, g_memory.guid, 16);
     *revision = g_memory.revision;
     *slot = g_memory.slot;
@@ -350,4 +352,52 @@ int main() {
     g_push_throws = true;
     assert(step() && g_events.empty());
     g_push_throws = false;
+
+    // An adventure (a hosted world the game never saves): a game client, the instance keeps no save slot, and the identity
+    // reads as nothing. Anything unknown stays unknown. One process hosts one world after another.
+    constexpr uint32_t kAdventure = 1u << 4;  // KILN_SAVE_EVENT_ADVENTURE
+    g_local_dir = "saves";                    // where a client's local worlds are (drop_world takes it)
+    struct World {
+        bool client = true;
+        uint8_t slot_set = 0;
+        bool identity_read = true;
+        uint8_t guid = 0;
+        uint32_t revision = 0;
+        uint16_t slot = 0;
+    };
+    auto loaded = [](World w) -> uint32_t {  // the LOADED event's flags when the game has loaded such a world
+        g_client = w.client;
+        fresh();
+        g_save_dir = "saves";
+        g_identity_read = w.identity_read;
+        g_memory = {};
+        g_memory.guid[0] = w.guid;
+        g_memory.revision = w.revision;
+        g_memory.slot = w.slot;
+        g_instance.slot = w.slot;
+        g_instance.slot_valid = w.slot_set;
+        g_out = 0;
+        on_load_observe({&g_out, &g_instance});
+        assert(g_events.size() == 1 && g_events[0].kind == KILN_SAVE_EVENT_LOADED);
+        const uint32_t flags = g_events[0].flags;
+        g_instance = {};
+        g_identity_read = true;
+        return flags;
+    };
+    fs::remove(g_save_dir / "world0.ksd");
+    const World normal{.slot_set = 1, .guid = 5, .revision = 3, .slot = 1};
+    assert(loaded(normal) == KILN_SAVE_EVENT_HAS_GUID);
+    assert(loaded({}) == kAdventure);  // after a normal world, in the same process
+    assert(!g_st.has_guid);
+    assert(loaded(normal) == KILN_SAVE_EVENT_HAS_GUID);  // a normal world after an adventure
+    assert(loaded({}) == kAdventure);
+    // a brand-new world after an adventure: its own identity and no file yet
+    assert(loaded({.slot_set = 1, .guid = 6, .slot = 1}) == (KILN_SAVE_EVENT_HAS_GUID | KILN_SAVE_EVENT_NEW_WORLD));
+    assert(!(loaded({.client = false}) & kAdventure));          // a dedicated server has none
+    assert(!(loaded({.slot_set = 1}) & kAdventure));            // a save slot: a world the game saves
+    assert(!(loaded({.identity_read = false}) & kAdventure));   // an identity that cannot be read
+    assert(!(loaded({.guid = 7}) & kAdventure));                // it has a GUID
+    assert(!(loaded({.revision = 3}) & kAdventure));            // a revision
+    assert(!(loaded({.slot = 2}) & kAdventure));                // a slot number
+    g_client = false;
 }

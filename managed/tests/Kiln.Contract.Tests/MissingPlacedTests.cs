@@ -279,6 +279,23 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Loaded(world, revision);
     }
 
+    /// <summary>The player opens an adventure: a hosted world with no identity, which the game never saves. The registries
+    /// come up, then the game has loaded it and kiln.saves says what it is (LOADED with KILN_SAVE_EVENT_ADVENTURE).</summary>
+    private static void HostAdventure()
+    {
+        (_session, _state) = (2, 1);
+        (_world, _revision, _unix) = (Guid.Empty, 0, 0);
+        _worldFile = null;  // no slot, so no file
+        Run(5);
+        Ready();
+        Run(115);
+        _state = 2;
+        Queued.Add(new SavesNative.Event { Kind = SavesNative.EvLoaded, Seq = ++_seq, Flags = 1u << 4 });
+        Assert.True(_pump != 0, "nothing listens to the saves service");
+        ((delegate* unmanaged[Cdecl]<uint, void*, void>)_pump)(SavesNative.EvLoaded, null);
+        Run(500);
+    }
+
     /// <summary>The player leaves the hosted world.</summary>
     private static void Leave()
     {
@@ -286,6 +303,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Swap0("_labHosted", false);
         (_session, _state) = (0, 0);
         (_world, _revision, _unix) = (Guid.Empty, 0, 0);
+        _worldFile ??= Path.Combine(_saveDir, "world");
         Run(50);
     }
 
@@ -430,6 +448,60 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     }
 
     // ---- the cases ----
+
+    // ---- adventures: hosted worlds the game never saves ----
+
+    [Fact]
+    public void An_adventure_is_said_once_as_information_and_is_no_error()
+    {
+        Templates.Add(new Template(Chest, "big_chest"));
+        StartClient();
+
+        HostAdventure();
+
+        Assert.DoesNotContain(AllLines(), l => l.StartsWith("Error", StringComparison.Ordinal));
+        var said = Assert.Single(AllLines(), l => l.Contains("adventure", StringComparison.Ordinal));
+        Assert.StartsWith("Info", said, StringComparison.Ordinal);
+        NoCopy();
+
+        // another one in the same process says it again, once
+        Leave();
+        HostAdventure();
+        Assert.Equal(2, AllLines().Count(l => l.Contains("adventure", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Nothing_is_recorded_for_a_world_without_an_identity()
+    {
+        Templates.Add(new Template(Chest, "big_chest"));
+        Items.Add(new Item(ChestItem, "chest_item"));
+        StartClient();
+
+        HostAdventure();
+
+        Assert.DoesNotContain(AllLines(), l => l.Contains(" recorded", StringComparison.Ordinal));
+
+        // a normal world after an adventure records its own, and reports nothing missing
+        Leave();
+        Host(WorldA, 6);
+        Run(200);
+        Assert.True(Recorded($"world {WorldA:D}: 1 new template(s)"), string.Join('\n', AllLines()));
+        Assert.True(Recorded($"world {WorldA:D}: 1 new item(s)"), string.Join('\n', AllLines()));
+        NoCopy();
+
+        // and a brand-new world after an adventure
+        Leave();
+        HostAdventure();
+        Leave();
+        Host(WorldB, 0);
+        Run(200);
+        Assert.True(Recorded($"world {WorldB:D}: 1 new template(s)"), string.Join('\n', AllLines()));
+        Assert.True(Recorded($"world {WorldB:D}: 1 new item(s)"), string.Join('\n', AllLines()));
+        Assert.DoesNotContain(AllLines(), l => l.Contains("world : ", StringComparison.Ordinal));
+        Assert.DoesNotContain(AllLines(), l => l.StartsWith("Error", StringComparison.Ordinal));
+        NoCopy();
+    }
+
 
     [Fact]
     public void Mod_is_gone_the_world_is_copied_before_its_first_save()

@@ -1835,6 +1835,10 @@ internal static unsafe partial class GameDataMissing
 
     private static bool HasServerWorld => !Kiln.Client.IsClient || Kiln.Client.IsHosting;
 
+    /// <summary>A game client's hosted world Kiln cannot name (the game has not loaded it yet, or it is an adventure): nothing
+    /// is recorded for it. A server's new world has no name until its first save and keeps its record in memory until then.</summary>
+    internal static bool HostedWorldUnnamed => Kiln.Client.IsClient && (!Saves.WorldDataReady || Saves.WorldId is null);
+
     private static void Subscribe()
     {
         if (_handle != 0) return;
@@ -2030,7 +2034,7 @@ internal static unsafe partial class GameDataMissing
                 else if (rec.Clones.Count > 0 && !defs.Any(d => d.IsPlaceholder))
                     Log(LogLevel.Info, $"world {world}: {rec.Clones.Count} perk / buff clone(s) recorded, all defined");
             }
-            Update(rec, defs);
+            if (!HostedWorldUnnamed) Update(rec, defs);
             _lastProbe = probe.HasSignal ? probe.ToSnapshot() : null;
         }
         catch
