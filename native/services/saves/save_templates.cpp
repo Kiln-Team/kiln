@@ -5,8 +5,9 @@
 // Two hooks, put in at the start, both or none (docs/kiln/services/saves.md, docs/re/saves.md; the mechanism is save_templates.h):
 //  - saves/ContainerChoice (mid): a group of things whose templates no longer fit the container in use gets a new one
 //  - saves/GrowTemplateMap (mid): the full map of a save's numbers may grow, as the game's other maps do
-// The second without the first could write a container the game's loader refuses, and with it the whole world. Without both a save with
-// more than 8,192 different templates ends the game before the world file is opened, as it does without Kiln.
+// The second without the first would end the game all the same, only later: a container's own table takes no more than the loader does, and the
+// game reads address 0 for a thing whose template is not in it, before the world file is opened. So no order of events leaves a bad file. Without
+// both, a save with more than 8,192 different templates ends the game before the world file is opened, as it does without Kiln.
 // In a world the game's own map has room for, the second never runs and the first reads two counts and changes nothing.
 #include <windows.h>
 

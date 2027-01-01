@@ -8,7 +8,9 @@ Without arguments: every build in the folder of game programs. At least one imag
 
 import argparse
 import copy
+import hashlib
 import json
+import re
 import struct
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -42,6 +44,11 @@ EXPECTED = {
 # Before the game's 15th family: one row of 16 bytes less, so everything behind the rows is that much lower.
 FIRST = {"families": 14, **{n: EXPECTED[n] - 0x10 for n in EXPECTED if n.startswith("layout.")}}
 FIRST_BUILDS = ("server-26430253", "client-26430625")
+# What a container's own table is made with: no growth, room for 8,192. And how the game finds a template's place in it: that function's first bytes, which
+# its siblings share, and the checksum of all of it. No address stands in it, so it is the same on every build.
+TABLE_ROOM = bytes.fromhex("45 33 C9 41 B8 00 20 00 00 48 8B D7 E8")
+TABLE_PLACE = bytes.fromhex("48 89 5C 24 08 48 89 7C 24 10 83 79 54 00 4C 8B C9 4C 8B 59 10 74 74 0F B7 1A 49 8B 79 08 69 C3 3B 9F 5D 04")
+TABLE_PLACE_SIZE, TABLE_PLACE_SHA = 0xB0, "7e619a7f07b0539a9552348b919a9a355dd13b27613ddc747841cb495901bddc"
 
 
 def resolve(image, doc):
@@ -78,6 +85,21 @@ def check(path, side):
     grown_by = callers(img, rva["GrowTemplateMap"])
     assert len(grown_by) == 1 and rva["TemplateSlot"] < grown_by[0] < rva["TemplateSlot"] + 321, [hex(a) for a in grown_by]
     assert rva["TemplateNumber"] + 30 in callers(img, rva["TemplateSlot"])
+
+    # let_grow reads in front of a full map only when that map had no allocator. The game makes just one such map, the save's, and it stands in the tables.
+    makers = callers(img, rva["MakeTemplateMap"])
+    plain = [a for a in makers if b"\x41\xB1\x01" not in img[a - 24:a]]  # mov r9b, 1: a map that may grow
+    assert len(plain) == 1 and rva["MakeSaveTables"] < plain[0] < rva["MakeSaveTables"] + 0x200, [hex(a) for a in makers]
+    assert img[plain[0] - 24:plain[0]].count(b"\x45\x33\xC9") == 1, img[plain[0] - 24:plain[0]].hex(" ")  # xor r9d, r9d
+
+    # A container's table never holds more than the loader takes, and the game doesn't write on without a template: it reads address 0.
+    assert c["entity_container.templates"] == c["tables.room"] == 0x2000 and img.count(TABLE_ROOM) >= 1
+    places = [m.start() for m in re.finditer(re.escape(TABLE_PLACE), img) if hashlib.sha256(img[m.start():m.start() + TABLE_PLACE_SIZE]).hexdigest() == TABLE_PLACE_SHA]
+    assert len(places) == 1, [hex(a) for a in places]
+    found_by = callers(img, places[0])
+    assert len(found_by) == 4, [hex(a) for a in found_by]
+    for a in found_by:  # movzx r32, word ptr [rax] comes next, at most one instruction later
+        assert re.match(rb"(?:[\x48-\x4F]\x8B.)?\x0F\xB7[\x00\x08\x10\x18\x28\x30\x38]", img[a + 5:a + 11], re.S), (hex(a), img[a + 5:a + 11].hex(" "))
 
     # Both hooks look at the code they replace before they go in (save_templates.cpp, kChoice and kGrow).
     grow = rva["GrowTemplateMap"]

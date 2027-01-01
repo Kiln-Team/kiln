@@ -392,7 +392,7 @@
         "native/services/saves/save_templates.h#choose"
       ],
       "confidence": "checked",
-      "note": "Both hooks or none: the map alone could make a container the game's loader refuses. In a world with up to 8,192 different templates nothing is written. What goes into the file is the game's own format."
+      "note": "Both hooks or none: with the map alone the game would still end at that save, before the world file is opened, because a container's own table stays at 8,192 and the game reads address 0 for a template that is not in it. In a world with up to 8,192 different templates nothing is written. What goes into the file is the game's own format."
     },
     "saves.many_templates_layout": {
       "kind": "sigdb-feature",

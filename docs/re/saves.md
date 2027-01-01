@@ -223,7 +223,8 @@ have 14 families instead of 15 and the layout's fields 16 bytes lower). Server a
   in that table. `saves/LayOutContainers` `0x715020` [`0xe16ed0`] sorts the records into groups (one family in one 128 m cube, 0x28 bytes each) and gives the groups
   containers in order: a new one when the estimated sizes pass 1 MiB (`saves/ContainerChoice` `0x7164c4` [`0xe18374`]), and past 16 the save fails with
   `[g38save2] Block overflow` before the file is opened. It never looks at how many templates a container holds; its own map (8,192, no growth) leaves the next one
-  out without a word. In the file a family is {u32, u16 count of groups}, a group {three bytes of its cube, u32 count, the records}.
+  out without a word, and the record of that thing then reads address 0 (`0x703df0` [`0xdfe910`] finds no place, each of its four callers reads it at once): the game ends
+  there, still before the file is opened. In the file a family is {u32, u16 count of groups}, a group {three bytes of its cube, u32 count, the records}.
 - **The loader [dis].** `0x7137a0` [`0xe148d0`] reads a container's table and refuses one longer than 8,192 (`saves/ContainerTableCheck` `0x713b11` [`0xe14c41`],
   error 0x16): `[save2] Failed to open Entity Container`, and with it the world. There is no limit over all containers together, and no state per cube: a cube may come twice.
 - **Kiln.** Two mid-hooks, both or none. At `saves/GrowTemplateMap` the save's full map gets the allocator its keys came from as its first word, which is what
