@@ -509,7 +509,9 @@ void minified(Device& device) {
             const double is = error(red(device.draw(Shaders::now, picture, whole(), 64)), want, 64);
             std::printf("mesh_filter: a third of its size, %s lines %u wide: mean error %.4f before, %.4f now\n",
                         leaning ? "leaning" : "upright", width, was, is);
-            REQUIRE(is <= was + 1e-4);
+            // one step of the 16-bit float picture just below full white: a card may round its nine samples down to it
+            // (RTX 3080 Ti: 0.000136 on average where the old shader is exact, no pixel more than one step)
+            REQUIRE(is <= was + 1.0 / 2048);
             if (width == 1 && !leaning) REQUIRE(was > .25 && is < .01);
         }
 }
