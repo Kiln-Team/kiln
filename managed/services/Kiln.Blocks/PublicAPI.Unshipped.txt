@@ -1,4 +1,6 @@
 #nullable enable
+Kiln.BoneSetBlock.FollowSprings.get -> string?
+Kiln.BoneSetBlock.FollowSprings.init -> void
 Kiln.MaterialBlendBlock
 Kiln.MaterialBlendBlock.<Clone>$() -> Kiln.MaterialBlendBlock!
 Kiln.MaterialBlendBlock.Equals(Kiln.MaterialBlendBlock? other) -> bool

@@ -56,9 +56,10 @@ def decode_krg1(data):
     assert (tag, version, solver, at + 12 + size) == (b"KRG1", 1, 1, len(data)), (tag, version, solver, size)
     at += 12
     bodies, zero, flags, routes, zero2 = struct.unpack_from("<HHIII", data, at)
-    assert zero == zero2 == 0 and flags in (0, 1)
+    assert zero == zero2 == 0 and flags in (0, 1, 2, 3)
     at += 16
-    out = {"flags": list(data[at:at + own]), "own": flags == 1, "bind": None, "female_rest": None, "bodies": [], "routes": []}
+    follows, flags = flags & 2, flags & 1
+    out = {"flags": list(data[at:at + own]), "own": flags == 1, "follows": None, "bind": None, "female_rest": None, "bodies": [], "routes": []}
     assert not any(data[at + own:at + own + -own % 4])
     at += own + -own % 4
 
@@ -86,7 +87,12 @@ def decode_krg1(data):
     for _ in range(routes):
         out["routes"].append((guid_text(data[at:at + 16]), guid_text(data[at + 16:at + 32])))
         at += 32
-    assert at == len(data)
+    if follows:
+        n, = struct.unpack_from("<H", data, at)
+        out["follows"] = data[at + 2:at + 2 + n].decode("ascii")
+        assert 0 < n and not any(data[at + 2 + n:]) and len(data) - (at + 2 + n) < 4
+        at = len(data)
+    assert at == len(data) and not size % 4
     return out
 
 
@@ -153,7 +159,9 @@ class Fields(unittest.TestCase):
                 ({"springs": [{"bone": "ear", "scaleWithBoneSize": 1}]}, r"springs\[0\]\.scaleWithBoneSize"),
                 ({"female": {"springs": [{"bone": "ear", "stiffness": 0}]}}, r"female\.springs\[0\]\.stiffness"),
                 ({"springs": [{"bone": "ear", "wind": 0.5}]}, r"springs\[0\]\.wind"), ({"springs": [{"bone": "ear", "wind": 0.5, "drag": 0}]}, r"springs\[0\]\.wind"),
-                ({"female": {"springs": [{"bone": "ear", "wind": 1}]}}, r"female\.springs\[0\]\.wind")):
+                ({"female": {"springs": [{"bone": "ear", "wind": 1}]}}, r"female\.springs\[0\]\.wind"),
+                *(({"springs": [{"bone": "ear"}], "followSprings": other}, "followSprings") for other in (1, "", "body-bones", "a:b:c", ":b", "a:", "A:b", "a:b c")),
+                ({"followSprings": "a:b"}, "followSprings"), ({"adjustable": True, "springs": [], "female": {"springs": []}, "followSprings": "a:b"}, "followSprings")):
             with self.subTest(block=block), self.assertRaisesRegex(RI.RigError, rf"^boneSets\.elf\.{path}: "):
                 self.parse(**block)
 
@@ -169,6 +177,24 @@ class Fields(unittest.TestCase):
                             ({"bones": {"ear": {"adjustable": True}}}, True), ({"springs": [{"bone": "ear"}]}, True), ({"female": {"springs": [{"bone": "ear"}]}}, True)):
             with self.subTest(block=block):
                 self.assertEqual(self.parse(**block).used, used)
+
+    def test_following_another_set(self):
+        springs = [{"bone": "ear"}]
+        for block in ({"springs": springs}, {"female": {"springs": springs}}):
+            self.assertEqual(self.parse(**block, followSprings="refined-bodies:body-bones").follow_springs, "refined-bodies:body-bones")
+        self.assertIsNone(self.parse(springs=springs, followSprings=None).follow_springs)
+        with self.assertRaisesRegex(RI.RigError, 'is no bone set\'s full name: write "<mod id>:<set>"$'):
+            self.parse(springs=springs, followSprings="body-bones")
+        with self.assertRaisesRegex(RI.RigError, 'only for bone sets with springs: add springs or remove "followSprings"$'):
+            self.parse(followSprings="a:b")
+
+    def test_the_name_of_a_followed_set_is_the_same_everywhere(self):
+        """The cook's pattern is both schemas', and a mod's id in it the manifest's."""
+        schema = lambda name: json.loads((TOOLS.parent / f"schema/{name}.schema.json").read_text(encoding="utf-8"))
+        blocks = schema("kiln-blocks")["$defs"]
+        step = next(s for s in schema("cook")["$defs"]["modelStep"]["allOf"] if "followSprings" in s["then"].get("properties", {}))["then"]
+        self.assertEqual({p["properties"]["followSprings"]["pattern"] for p in (blocks["boneSetBlock"], step)}, {f"^{RI.FULL_NAME.pattern}$"})
+        self.assertEqual(f"^{RI.FULL_NAME.pattern}$", schema("kiln.mod")["$defs"]["id"]["pattern"][:-1] + ":" + blocks["name"]["pattern"][1:])
 
     def test_exceptions_win_over_the_set(self):
         r = self.parse(followProportions=True, bones={"horn": {"followProportions": False}, "ear": {"adjustable": True}})
@@ -212,6 +238,11 @@ class Fixtures(unittest.TestCase):
         self.assertEqual([[s["joint"] for s in body] for body in k["bodies"]], [[102, 103, 104, 105, 106]] * 2)  # hers are the set's
         sources = [derive(MAKE.MOD, "model", name) for name in MAKE.SLOT_FILES]
         self.assertEqual(sorted(k["routes"]), sorted((s, ST.companion_guid(MAKE.MOD, s, "slots")) for s in sources))
+
+    def test_addon(self):
+        k = decode_krg1((MAKE.FOLDER / "addon.kbones").read_bytes())
+        self.assertEqual((k["follows"], k["flags"], [[s["joint"] for s in b] for b in k["bodies"]], len(k["routes"])), (MAKE.FOLLOWED, [0] * 5, [[102, 104]], 1))
+        self.assertEqual({decode_krg1((MAKE.FOLDER / f"{n}.kbones").read_bytes())["follows"] for n in ("shapes", "ears", "tail", "slots")}, {None})
 
     def test_tail(self):
         data = (MAKE.FOLDER / "tail.kbones").read_bytes()
@@ -341,6 +372,25 @@ class Cooked(unittest.TestCase):
         # the strands' own block is the one the set has without springs
         self.cook(mod, {"elf": {"model": "models/elf.glb", "strands": [{"rootJoint": "ear", "tipJoint": "tip"}], "female": {"strands": [{"rootJoint": "ear", "tipJoint": "tip"}]}}})
         self.assertEqual((mod / "assets/cooked/elf.kbones").read_bytes(), data[:at + size])
+
+    def test_springs_that_follow_another_mods_set(self):
+        """The name is in the file, behind all that is there without it, and in the report; a set can't name itself."""
+        mod = self.elf("addon")
+        for label, fields in (("springs", {}), ("strands", {"strands": [{"rootJoint": "ear", "tipJoint": "tip"}]})):
+            with self.subTest(label):
+                elf = {"model": "models/elf.glb", "springs": [{"bone": "horn"}], **fields}
+                self.cook(mod, {"elf": elf})
+                without = (mod / "assets/cooked/elf.kbones").read_bytes()
+                rep = self.cook(mod, {"elf": {**elf, "followSprings": "refined-bodies:body-bones"}})
+                data = (mod / "assets/cooked/elf.kbones").read_bytes()
+                self.assertEqual(decode_krg1(data)["follows"], "refined-bodies:body-bones")
+                head = without.rindex(b"KRG1") + 8  # its length and its flags are the two words that say more
+                flags = head + 4 + 4
+                self.assertEqual((data[:head], data[head + 4:flags], data[flags + 4:len(without)]), (without[:head], without[head + 4:flags], without[flags + 4:]))
+                self.assertEqual(len(data) - len(without), 2 + 25 + 1)
+                self.assertEqual(next(s for s in rep["steps"] if s.get("op") == "boneSet")["followSprings"], "refined-bodies:body-bones")
+        with self.assertRaisesRegex(BS.BoneSetError, r'^f\.followSprings: "[^"]+:f" is this set itself'):
+            BS.read(mod / "models/elf.glb", self.player, MOD, "f", where="f", rig={"springs": [{"bone": "horn"}], "followSprings": f"{MOD}:f"})
 
     def test_spring_frame_turns_the_anchors_axes_upright(self):
         """Whatever axes the anchor has, the frame's turn takes a direction in them to the character's: checked against the glTF file's own matrices."""

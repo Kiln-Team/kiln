@@ -136,7 +136,7 @@ public static class CharacterBones
 
     /// <summary>The bone sets of the loaded mods. Any thread.</summary>
     public static IReadOnlyList<BoneSetInfo> Sets =>
-        [.. BoneCatalog.Sets.Select(s => new BoneSetInfo(s.Full, s.Mod, s.Bones, s.Lines ?? [], s.DisplayName, s.Strands ?? [], s.Rig))];
+        [.. BoneCatalog.Sets.Select(s => new BoneSetInfo(s.Full, s.Mod, s.Bones, s.Lines ?? [], s.DisplayName, s.Strands ?? [], s.Rig, s.FollowSprings))];
 
     /// <summary>The bone clips of the loaded mods. Any thread.</summary>
     public static IReadOnlyList<BoneClipInfo> Clips =>
@@ -281,7 +281,8 @@ public static class CharacterBones
     /// <param name="set">The set's name in the calling mod, or its full name <c>mod:set</c>.</param>
     /// <param name="strength">0 to 4.</param>
     /// <returns>False when the calling mod has no such set, or not yet: <c>blocks/*.json</c> and <c>cook.json</c> are read a moment after
-    /// <c>OnLoad</c>. The number is kept and counts once the set is there.</returns>
+    /// <c>OnLoad</c>. The number is kept and counts once the set is there. On a set with <see cref="BoneSetInfo.FollowSprings"/> it counts
+    /// while the other set isn't there.</returns>
     /// <exception cref="ArgumentOutOfRangeException">Not a number from 0 to 4.</exception>
     /// <exception cref="InvalidOperationException">On a dedicated server, or outside mod code.</exception>
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
@@ -294,7 +295,8 @@ public static class CharacterBones
         return own is not null;
     }
 
-    /// <summary>What <see cref="SetSpringStrength"/> or <see cref="SetSpringTuning"/> last said for a set on this PC: 1 when nobody said anything. The player's own
+    /// <summary>How strongly a set springs on this PC, as <see cref="SetSpringStrength"/> or <see cref="SetSpringTuning"/> last said for it, or for
+    /// the set it follows (<see cref="BoneSetInfo.FollowSprings"/>): 1 when nobody said anything. The player's own
     /// <see cref="PlayerSpringStrength"/> is not in it. Client. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
     /// <param name="set">The set's full name <c>mod:set</c>, or its name in the calling mod.</param>
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
@@ -308,8 +310,10 @@ public static class CharacterBones
     /// <summary>Tunes the springs of one of the calling mod's own sets, or of one bone of it, on this PC until the mod unloads: on every
     /// character and in the previews, from the next picture on, and without a jump. The tuning is the whole of it: what it doesn't say is as
     /// made again, the strength too. Change one number with
-    /// <c>GetSpringTuning("tail") with { Damping = 0.5f }</c>. For a mod's own setting: it is not saved, so set it in <c>OnLoad</c>. Client.
-    /// Since 1.1.2, not yet seen in a real game.</summary>
+    /// <c>GetSpringTuning("tail") with { Damping = 0.5f }</c>. For a mod's own setting: it is not saved, so set it in <c>OnLoad</c>. Sets of
+    /// other mods that say they follow this one (<see cref="BoneSetInfo.FollowSprings"/>) take it over, each bone's for their bone of the same
+    /// name; a set that follows another keeps what is said for it here for the time that one isn't there. Client. Since 1.1.2, not yet seen in
+    /// a real game.</summary>
     /// <param name="set">The set's name in the calling mod, or its full name <c>mod:set</c>.</param>
     /// <param name="tuning">What the set's own numbers are multiplied by: <c>new SpringTuning { Stiffness = 1.5f }</c>.</param>
     /// <param name="bone">One bone with a spring, as the glTF file has it: the tuning then is the bone's own and multiplies what the set's
@@ -333,7 +337,8 @@ public static class CharacterBones
     }
 
     /// <summary>How a set's springs are tuned on this PC, or one bone's besides: <see cref="SetSpringTuning"/>'s last word with
-    /// <see cref="SetSpringStrength"/>'s in it, all 1 when nobody said anything. Never null. The player's own
+    /// <see cref="SetSpringStrength"/>'s in it, all 1 when nobody said anything. Never null. Of a set that follows another one
+    /// (<see cref="BoneSetInfo.FollowSprings"/>) it is that one's, while it is there. The player's own
     /// <see cref="PlayerSpringStrength"/> is not in it. Client. Since 1.1.2, not yet seen in a real game.</summary>
     /// <param name="set">The set's full name <c>mod:set</c>, or its name in the calling mod.</param>
     /// <param name="bone">One bone: what was said for it alone, without the set's. Null: the whole set.</param>

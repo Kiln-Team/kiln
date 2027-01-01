@@ -100,6 +100,7 @@ public sealed class BoneRigTests : IDisposable
             Model = "ears.gltf", FollowProportions = true, Springs = [new() { Bone = "tip_L" }, Ear, Ear with { Bone = "ear_R" }],
             Female = new() { Springs = [new() { Bone = "horn", Inertia = 0.5 }] },
         },
+        "addon" => new() { Model = "ears.gltf", Springs = [new() { Bone = "ear_L" }, new() { Bone = "ear_R" }], FollowSprings = "refined-bodies:body-bones" },
         _ => new()
         {
             Model = "tail.gltf", Strands = [new() { RootJoint = "tail_0", TipJoint = "tail_2", Preset = "tail" }], Springs = [new() { Bone = "pouch", Stiffness = 12, GravityScale = 1 }],
@@ -129,6 +130,10 @@ public sealed class BoneRigTests : IDisposable
         Assert.Equal([18, 0.75f, 1, 0.5f, 0.25f, -0.5f, 0.125f, 1.5f, 2, 12, 0.25f, 0.125f, -0.015625f, -0.03125f, 0, 0.0625f, 0.0078125f, 0.25f], ear[..18]);
         Assert.Single(ears.Routes);
 
+        var addon = BoneCooked.ReadSet(Fixture("addon"));
+        Assert.Equal(("refined-bodies:body-bones", null, null), (addon.FollowSprings, ears.FollowSprings, shapes.FollowSprings));
+        Assert.Equal(new ushort[] { 102, 104 }, addon.Body(false).Springs.Select(s => s.Joint));
+
         var tail = BoneCooked.ReadSet(Fixture("tail"));
         Assert.True(tail is { HasRig: true, HasStrands: true });
         Assert.Equal(new byte[] { 1, 0, 0, 0 }, tail.BoneFlags);
@@ -141,6 +146,7 @@ public sealed class BoneRigTests : IDisposable
     [Theory]
     [InlineData("shapes")]
     [InlineData("ears")]
+    [InlineData("addon")]
     [InlineData("tail")]
     public void The_same_set_written_here_is_the_cooks_file(string name)
     {
@@ -177,7 +183,7 @@ public sealed class BoneRigTests : IDisposable
             return (set.Bones[i], BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(48 + i * 48)), pos, rot);
         }).ToList();
         var written = BoneStrands.EncodeKbones(new Guid(file.AsSpan(12, 16)), BoneCatalog.Number($"{ModId}:{name}"), rows, [], routes,
-            bindPose: Pose(poses), rig: new(flags, springs, block.Female is null ? null : Pose(poses + own * 28)));
+            bindPose: Pose(poses), rig: new(flags, springs, block.Female is null ? null : Pose(poses + own * 28), block.FollowSprings));
         file.AsSpan(28, 16).CopyTo(written.AsSpan(28));  // the hash of what was cooked: the cook's alone
         Assert.Equal(file, written);
     }
@@ -211,7 +217,8 @@ public sealed class BoneRigTests : IDisposable
         U16("body count must be 1 or 2", head, 3);
         U16("reserved field must be 0", head + 2, 1);
         U32("must have the bind pose and the rests", head + 4, 0);
-        U32("unknown flags", head + 4, 3);
+        U32("unknown flags", head + 4, 5);
+        U32("name of the set it follows is truncated", head + 4, 3);
         U32("route count exceeds 16384", head + 8, 16385);
         U32("reserved field must be 0", head + 12, 1);
         Bad("bone has unknown flags", ears, b => b[flags] = 4);
@@ -239,6 +246,15 @@ public sealed class BoneRigTests : IDisposable
         Bad("source GUID is zero", ears, b => b.AsSpan(routes, 16).Clear());
         Bad("GUIDs are equal", ears, b => b.AsSpan(routes, 16).CopyTo(b.AsSpan(routes + 16)));
 
+        var addon = Fixture("addon");
+        var name = addon.Length - 28;
+        Bad("name of the set it follows is empty", addon, b => b[name] = 0);
+        Bad("name of the set it follows is truncated", addon, b => b[name] = 27);
+        Bad("padding after the name of the set it follows", addon, b => b[^1] = 1);
+        Bad("padding after the name of the set it follows", addon, b => b[name] = 24);
+        Bad("unread trailing bytes", addon, b => b[name] = 22);
+        Bad("unread trailing bytes", addon, b => b[Tag(b, "KRG1") + 12 + 4] = 1);
+
         var shapes = Fixture("shapes");
         Bad("source GUID is duplicated", shapes, b => b.AsSpan(b.Length - 64, 16).CopyTo(b.AsSpan(b.Length - 32)));
         Bad("not in the order of their source GUIDs", shapes, b => { var last = b[^64..^32]; b.AsSpan(b.Length - 32, 32).CopyTo(b.AsSpan(b.Length - 64)); last.CopyTo(b, b.Length - 32); });
@@ -251,7 +267,7 @@ public sealed class BoneRigTests : IDisposable
         Bad("cannot use swing with", ears, b => b[10] = 1);
 
         // a file cut off anywhere is refused, but for the ends of its blocks: what is left there is a whole set of the older kind
-        foreach (var (file, ends) in new[] { (ears, new[] { at }), (tail, [Tag(tail, "KST1"), rig]) })
+        foreach (var (file, ends) in new[] { (ears, new[] { at }), (addon, [Tag(addon, "KRG1")]), (tail, [Tag(tail, "KST1"), rig]) })
             for (var length = 0; length < file.Length; length++)
             {
                 var cut = file[..length];
@@ -302,6 +318,8 @@ public sealed class BoneRigTests : IDisposable
         Assert.Empty(info.Strands);
         Assert.Equal((4, 4, 3), ((int)low.Json["boneSet"]!["following"]!, (int)low.Json["boneSet"]!["adjustable"]!, (int)low.Json["boneSet"]!["springs"]!));
 
+        Assert.Null(info.FollowSprings);
+
         // left out numbers have their defaults
         var plain = info.Springs[1];
         Assert.Equal((16, 0.85, new SpringInertia(1), 0, 0, 0), (plain.Stiffness, plain.Damping, plain.Inertia, plain.GravityScale, plain.Wind, plain.Drag));
@@ -315,6 +333,7 @@ public sealed class BoneRigTests : IDisposable
     }
 
     [Theory]
+    [InlineData("""{"bone":"ear_L","followSprings":"a:b"}""")]
     [InlineData("""{"bone":"ear_L","inertia":[1,1,1]}""")]
     [InlineData("""{"bone":"ear_L","inertia":{"x":1}}""")]
     [InlineData("""{"bone":"ear_L","inertia":{"linear":"1"}}""")]
@@ -440,6 +459,24 @@ public sealed class BoneRigTests : IDisposable
     }
 
     [Fact]
+    public void A_set_says_whose_springs_it_follows()
+    {
+        var block = BlockJson.Parse<BoneSetBlock>("""{ "model": "ears.gltf", "springs": [{ "bone": "ear_L" }], "followSprings": "refined-bodies:body-bones" }""");
+        Assert.Equal("refined-bodies:body-bones", block.FollowSprings);
+        var low = Add("addon", block);  // the other mod isn't there, and nothing is wrong
+        Assert.Empty(_mod.Warnings);
+        Assert.Equal("refined-bodies:body-bones", Assert.Single(CharacterBones.Sets).FollowSprings);
+        Assert.Equal("refined-bodies:body-bones", (string)low.Json["boneSet"]!["followSprings"]!);
+        Compiler.Lower(_mod, "hers", new BoneSetBlock { Model = "ears.gltf", Female = new() { Springs = [new() { Bone = "horn" }] }, FollowSprings = $"{ModId}:addon" });
+
+        foreach (var name in new[] { "", "body-bones", ":b", "a:", "a:b:c", "A:b", "a:b c", "-a:b", "a:b/c" })
+            Assert.Contains("write \"<mod id>:<set>\"", Refused(block with { FollowSprings = name }, "followSprings"));
+        Assert.Contains("is this set itself", Refused(block with { FollowSprings = $"{ModId}:bad" }, "followSprings"));
+        Assert.Contains("only for bone sets with springs", Refused(block with { Springs = [], Adjustable = true }, "followSprings"));
+        Assert.Contains("only for bone sets with springs", Refused(block with { Springs = [], Female = new() { Springs = [] }, Adjustable = true }, "followSprings"));
+    }
+
+    [Fact]
     public void A_set_without_the_fields_is_as_it_was()
     {
         string[] keys = ["number", "bones", "swinging", "strands", "cooked", "windy"];
@@ -474,6 +511,7 @@ public sealed class BoneRigTests : IDisposable
     [Theory]
     [InlineData("shapes")]
     [InlineData("ears")]
+    [InlineData("addon")]
     [InlineData("tail")]
     public void A_cooked_set_says_the_same_from_its_block_and_from_its_file(string name)
     {
@@ -487,7 +525,7 @@ public sealed class BoneRigTests : IDisposable
         Add(name, Block(name));
         Assert.Empty(_mod.Warnings);
         var block = Assert.Single(BoneCatalog.Sets);
-        Assert.Equal((file.Cooked, file.StrandModels), (block.Cooked, block.StrandModels));
+        Assert.Equal((file.Cooked, file.StrandModels, file.FollowSprings), (block.Cooked, block.StrandModels, block.FollowSprings));
         Assert.Equal(block.Bones, file.Bones);
         Assert.Equal(block.Rig!.Following, file.Rig!.Following);
         Assert.Equal(block.Rig.Adjustable, file.Rig.Adjustable);

@@ -398,6 +398,18 @@
           "x-kiln-message": "female.strands: the set has no strands of its own: give it \"strands\" too, for the other body"
         },
         {
+          "not": {
+            "required": ["followSprings"],
+            "not": {
+              "anyOf": [
+                { "required": ["springs"], "properties": { "springs": { "type": "array", "minItems": 1 } } },
+                { "required": ["female"], "properties": { "female": { "type": "object", "required": ["springs"], "properties": { "springs": { "type": "array", "minItems": 1 } } } } }
+              ]
+            }
+          },
+          "x-kiln-message": "followSprings is only for bone sets with springs: add springs or remove \"followSprings\""
+        },
+        {
           "if": { "required": ["swing"], "properties": { "swing": { "type": "array", "minItems": 1 } } },
           "then": {
             "properties": {
@@ -418,6 +430,7 @@
         "adjustable": { "type": "boolean", "default": false, "description": "A character's look may move, turn and size the set's bones: what a slider needs. Since 0.2.0-dev.33.46, not yet seen in a real game." },
         "bones": { "type": "object", "additionalProperties": { "$ref": "#/$defs/boneRules" }, "description": "What single bones do differently from followProportions and adjustable, by the bone's name. Since 0.2.0-dev.33.46, not yet seen in a real game." },
         "springs": { "type": "array", "maxItems": 153, "items": { "$ref": "#/$defs/spring" }, "description": "Springs on the set's bones, one a bone, and none on a bone of a strand. Since 0.2.0-dev.33.46, not yet seen in a real game." },
+        "followSprings": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}:[A-Za-z0-9_.-]+$", "x-kiln-message": "a bone set's full name, \"<mod id>:<set>\"", "description": "For bones that belong to another mod's, as an add-on's do: the full name of that mod's bone set. What that mod says of its springs in the game (SetSpringTuning, SetSpringStrength) then counts for this set's springs too, for the whole set and for bones of the same name. While that set is not there, these springs are as made. Only for sets with springs. Since 1.1.2, not yet seen in a real game." },
         "rest": {"type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "Optional glTF file with the same own bones in the resting pose (no mesh needed; only for sets with strands, followProportions, adjustable or springs). Left out: the bind pose of model."},
         "female": {"$ref": "#/$defs/boneSetFemale"},
         "was": {"$ref": "#/$defs/name"}

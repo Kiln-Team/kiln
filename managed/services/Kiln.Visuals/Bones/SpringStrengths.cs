@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // How bones spring on this PC: the player's own strength for all of them (CharacterBones.PlayerSpringStrength), which kiln.json keeps
 // (graphics.springStrength), and what each mod said for its own sets (SetSpringStrength, SetSpringTuning), which lasts until the mod
-// unloads.
+// unloads. A set that says so (followSprings) takes over what is said of another mod's set while that one is there.
 // Locks: BoneRuntime's, then this one, then the sink's, then BoneCatalog's.
 namespace Kiln;
 
@@ -21,6 +21,7 @@ internal static class SpringStrengths
     private static readonly Dictionary<string, Said> Own = new(StringComparer.Ordinal);  // by mod:set; none for a set as it was made
     // What the sink has for each set that isn't as it was made, by mod:set.
     private static readonly Dictionary<string, (uint Set, float Strength, SpringTuningRow[] Rows)> Told = new(StringComparer.Ordinal);
+    private static readonly HashSet<string> Warned = new(StringComparer.Ordinal);  // sets that follow one that follows another
 
     /// <summary>The player's setting.</summary>
     internal static float Player
@@ -55,7 +56,7 @@ internal static class SpringStrengths
             else said.Bones[bone] = change(said.Bones.GetValueOrDefault(bone, SpringTuning.Made));
             if (bone is not null && said.Bones[bone] == SpringTuning.Made) said.Bones.Remove(bone);
             if (said.Bones.Count == 0 && said.Set == SpringTuning.Made) Own.Remove(full);
-            TellLocked(full);
+            TellWithFollowersLocked(full);
         }
     }
 
@@ -63,7 +64,7 @@ internal static class SpringStrengths
     internal static void Clear(string full)
     {
         lock (Gate)
-            if (Own.Remove(full)) TellLocked(full);
+            if (Own.Remove(full)) TellWithFollowersLocked(full);
     }
 
     /// <summary>What counts for a set, or what is said of one bone of it besides.</summary>
@@ -71,10 +72,17 @@ internal static class SpringStrengths
     {
         lock (Gate)
         {
-            if (!Own.TryGetValue(set, out var said)) return SpringTuning.Made;
-            return bone is null ? said.Set : said.Bones.GetValueOrDefault(bone, SpringTuning.Made);
+            var entry = BoneCatalog.FindSet(set);
+            var followed = Followed(entry);
+            if (!Own.TryGetValue(followed?.Full ?? set, out var said)) return SpringTuning.Made;
+            if (bone is null) return said.Set;
+            return followed is not null && !HasSpring(entry!, bone) ? SpringTuning.Made : said.Bones.GetValueOrDefault(bone, SpringTuning.Made);
         }
     }
+
+    // The set whose words count for this one: the one it says it follows, while that one is there and follows none itself.
+    private static BoneSetEntry? Followed(BoneSetEntry? set) =>
+        set?.FollowSprings is { } other && BoneCatalog.FindSet(other) is { FollowSprings: null } followed ? followed : null;
 
     /// <summary>The mod unloads: its sets spring as made again.</summary>
     internal static void Forget(string mod)
@@ -84,12 +92,13 @@ internal static class SpringStrengths
             foreach (var name in Own.Where(o => o.Value.Mod == mod).Select(o => o.Key).ToList())
             {
                 Own.Remove(name);
-                TellLocked(name);
+                TellWithFollowersLocked(name);
             }
         }
     }
 
-    /// <summary>The sets have changed: what is said of single bones needs to know their joints.</summary>
+    /// <summary>The sets have changed: what is said of single bones needs to know their joints, and a set that follows another one whether that
+    /// one is there.</summary>
     internal static void Retell()
     {
         lock (Gate) RetellLocked();
@@ -97,18 +106,31 @@ internal static class SpringStrengths
 
     private static void RetellLocked()
     {
-        if (Own.Count == 0 && Told.Count == 0) return;
-        foreach (var name in Own.Keys.Union(Told.Keys).ToList()) TellLocked(name);
+        var followers = BoneCatalog.SpringFollowers;
+        if (Own.Count == 0 && Told.Count == 0 && followers.Count == 0) return;
+        foreach (var f in followers)
+            if (BoneCatalog.FindSet(f.FollowSprings!) is { FollowSprings: { } third } other && Warned.Add(f.Full))
+                BoneRuntime.Host.Log(LogLevel.Warn, $"bones: {f.Full} follows the springs of {other.Full}, which follows {third} itself, so {f.Full} springs as it was made: a set can only follow one that follows none");
+        foreach (var name in Own.Keys.Union(Told.Keys).Union(followers.Select(f => f.Full)).ToList()) TellLocked(name);
+    }
+
+    private static void TellWithFollowersLocked(string full)
+    {
+        TellLocked(full);
+        foreach (var f in BoneCatalog.SpringFollowers)
+            if (Followed(f)?.Full == full) TellLocked(f.Full);
     }
 
     // Tells the sink what differs from what it has.
     private static void TellLocked(string full)
     {
         if (BoneSinks.Springs is not { } sink) return;
-        var said = Own.GetValueOrDefault(full);
+        var set = BoneCatalog.FindSet(full);
+        var followed = Followed(set);
+        var said = Own.GetValueOrDefault(followed?.Full ?? full);
         if (!Told.TryGetValue(full, out var had)) had = (BoneCatalog.Number(full), 1f, []);
         var strength = said?.Set.Strength ?? 1f;
-        SpringTuningRow[] rows = said is null ? [] : Rows(full, said, BoneCatalog.FindSet(full));
+        SpringTuningRow[] rows = said is null ? [] : Rows(full, said, set, followed is not null);
         if (strength != had.Strength) sink.Strength(had.Set, strength);
         if (!rows.AsSpan().SequenceEqual(had.Rows)) sink.Tuning(had.Set, rows);
         if (strength == 1f && rows.Length == 0) Told.Remove(full);
@@ -116,7 +138,8 @@ internal static class SpringStrengths
     }
 
     // The set's strength goes its own way, as it did before there was a tuning: an older native half knows that one alone.
-    private static SpringTuningRow[] Rows(string full, Said said, BoneSetEntry? set)
+    // The words of a followed set are for bones of its own: those this one hasn't, or not on a spring, are none of its business.
+    private static SpringTuningRow[] Rows(string full, Said said, BoneSetEntry? set, bool follows)
     {
         var rows = new List<SpringTuningRow>();
         var all = said.Set with { Strength = 1f };
@@ -124,8 +147,10 @@ internal static class SpringStrengths
         if (set is null) return [.. rows];
         foreach (var (bone, tuning) in said.Bones.OrderBy(b => b.Key, StringComparer.Ordinal).ToList())
         {
-            if (!HasSpring(set, bone))  // said before the set was there
+            if (!HasSpring(set, bone))
             {
+                if (follows) continue;
+                // said before the set was there
                 said.Bones.Remove(bone);
                 BoneRuntime.Host.Log(LogLevel.Warn, $"bones: {full} has no spring on a bone \"{bone}\", so its tuning does nothing");
             }
@@ -144,6 +169,7 @@ internal static class SpringStrengths
         {
             Own.Clear();
             Told.Clear();
+            Warned.Clear();
         }
     }
 }

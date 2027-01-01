@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Bones of a mod's own that follow the body's proportions, take a character's own shape, or swing on a spring: the block
 fields "followProportions", "adjustable", "bones" and "springs" of a bone set, and the KRG1 block they become in <set>.kbones.
-Since 0.2.0-dev.33.46 (mod API 0.2.86).
+Since 0.2.0-dev.33.46 (mod API 0.2.86). Since 1.1.2 "followSprings": the set of another mod whose tuning its springs take over.
 
 SETTINGS is the one table of a spring's numbers: their order in the file, their ranges and defaults. The same table stands in
 managed/services/Kiln.Blocks/Items/BoneRig.cs, native/services/visuals/strand_file_core.h and schema/kiln-blocks.schema.json,
@@ -9,13 +9,16 @@ and the tests hold them together. docs/re/bone-layer.md describes the file.
 
 KRG1, little-endian, after the names of a KBN1 and after its KST1 when there is one:
   char[4] "KRG1"; u16 version 1; u16 spring solver 1; u32 payload bytes; then the payload:
-  u16 bodies (1 or 2); u16 0; u32 flags (1: the bind pose, the female rest and the routes are here, which is so without a KST1);
+  u16 bodies (1 or 2); u16 0; u32 flags (1: the bind pose, the female rest and the routes are here, which is so without a KST1; 2, since 1.1.2: the
+  name of the set its springs follow is at the end, and a Kiln before 1.1.2 refuses the file);
   u32 routes; u32 0; u8 flags of each own bone (1: follows, 2: adjustable), zeros to a multiple of 4;
   with flag 1: own x { f32 turn[4], place[3] } the bind pose, and once more for a female body's rest;
   bodies x { u16 springs; u16 0; springs x { u16 joint; u16 settings; u32 flags (1: scaleWithBoneSize); f32 settings[] } };
-  routes x { u8 source[16], companion[16] }.
+  routes x { u8 source[16], companion[16] };
+  with flag 2: u16 bytes; the name "<mod id>:<set>" in UTF-8, zeros to a multiple of 4.
 """
 import math
+import re
 import struct
 from dataclasses import dataclass, field
 
@@ -28,7 +31,7 @@ GAME_JOINTS = B.JOINTS
 FORMAT = 1
 SPRING_SOLVER = 1
 MAX_ROUTES = 16384  # a set with strands keeps strands.MAX_ROUTES
-HAS_RESTS = 1
+HAS_RESTS, FOLLOWS_SPRINGS = 1, 2  # of the block
 FOLLOWS, ADJUSTABLE = 1, 2
 SCALE_WITH_BONE_SIZE = 1
 
@@ -49,7 +52,8 @@ SETTINGS = (
 )
 SETTINGS_FLOATS = sum(n for _, n, *_ in SETTINGS) + 4
 INERTIA = ("linear", "vertical", "angular")
-FIELDS = ("followProportions", "adjustable", "bones", "springs")  # what a bone set takes beside its strands
+FIELDS = ("followProportions", "adjustable", "bones", "springs", "followSprings")  # what a bone set takes beside its strands
+FULL_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}:[A-Za-z0-9_.-]+")  # how one mod names a set of another: "<mod id>:<set>"
 RULES = ("followProportions", "adjustable")
 FEMALE_FIELDS = ("rest", "springs", "strands")
 SPRING_FIELDS = ("bone", *(name for name, *_ in SETTINGS), "scaleWithBoneSize")
@@ -96,6 +100,7 @@ class Rig:
     rules: tuple = ()  # (bone, followProportions or None, adjustable or None): the exceptions of "bones"
     springs: tuple = ()
     female_springs: tuple | None = None  # None: the set's
+    follow_springs: str | None = None  # the full name of the set whose tuning its springs take over
 
     @property
     def used(self):
@@ -197,7 +202,14 @@ def parse(block, where):
     female_springs = None
     if isinstance(female, dict) and female.get("springs") is not None:
         female_springs = parse_springs(female["springs"], _at(where, "female.springs"))
-    return Rig(*whole, tuple(rules), springs, female_springs)
+    other = block.get("followSprings")
+    if other is not None:
+        at = _at(where, "followSprings")
+        if not isinstance(other, str) or not FULL_NAME.fullmatch(other):
+            raise RigError(f'{at}: {other!r} is no bone set\'s full name: write "<mod id>:<set>"')
+        if not springs and not female_springs:
+            raise RigError(f'{at}: followSprings is only for bone sets with springs: add springs or remove "followSprings"')
+    return Rig(*whole, tuple(rules), springs, female_springs, other)
 
 
 def file_values(spring, frame):
@@ -209,9 +221,10 @@ def file_values(spring, frame):
     return [ST._canon(x) for x in (*v, *frame)]
 
 
-def encode(flags, bodies, rests=None, routes=()):
+def encode(flags, bodies, rests=None, routes=(), follow=None):
     """The KRG1 block. bodies: per body [(joint, Spring, frame quaternion x y z w)]; rests: None beside a KST1, whose bind pose, rests and
-    routes are the set's, else (bind pose, the female body's rest or None), each own x (position, quaternion) relative to the parent."""
+    routes are the set's, else (bind pose, the female body's rest or None), each own x (position, quaternion) relative to the parent. follow: the full
+    name of the set whose tuning the springs take over."""
     if not 1 <= len(bodies) <= 2:
         raise RigError(f"KRG1 body count {len(bodies)} must be 1 or 2")
     if rests is None and routes:
@@ -219,7 +232,7 @@ def encode(flags, bodies, rests=None, routes=()):
     if len(routes) > MAX_ROUTES:
         raise RigError(f"KRG1 route count {len(routes)} exceeds {MAX_ROUTES}")
     own = len(flags)
-    out = bytearray(struct.pack("<HHIII", len(bodies), 0, HAS_RESTS if rests is not None else 0, len(routes), 0))
+    out = bytearray(struct.pack("<HHIII", len(bodies), 0, (HAS_RESTS if rests is not None else 0) | (FOLLOWS_SPRINGS if follow else 0), len(routes), 0))
     out += bytes(flags) + bytes(-own % 4)
     if rests is not None:
         bind, female = rests
@@ -242,6 +255,10 @@ def encode(flags, bodies, rests=None, routes=()):
             out += struct.pack(f"<HHI{len(values)}f", joint, len(values), SCALE_WITH_BONE_SIZE if spring.scale_with_bone_size else 0, *values)
     for source, companion in sorted((guid_bytes(a), guid_bytes(b)) for a, b in routes):
         out += source + companion
+    if follow:
+        name = follow.encode("utf-8")
+        out += struct.pack("<H", len(name)) + name
+        out += bytes(-len(out) % 4)
     return struct.pack("<4sHHI", b"KRG1", FORMAT, SPRING_SOLVER, len(out)) + bytes(out)
 
 

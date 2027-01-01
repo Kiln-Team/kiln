@@ -72,6 +72,7 @@ SLOTS = [("pad_L", "j15_Chest", (0.125, 0.0625, 0.125), (0.0, 0.6, 0.0, 0.8)), (
          ("pouch_L", "j1_Pelvis", (0.125, 0.0, 0.0), STRAIGHT), ("pouch_R", "j1_Pelvis", (-0.125, 0.0, 0.0), STRAIGHT),
          ("tail", "j1_Pelvis", (0.0, 0.0, -0.125), (0.6, 0.0, 0.0, 0.8)), ("tail_tip", "tail", (0.0, 0.0, -0.25), STRAIGHT)]
 SLOTS_FEMALE = [(n, p, t if p == "tail" else (t[0] * 0.875, t[1] - 0.03125, t[2]), q) for n, p, t, q in SLOTS]
+FOLLOWED = "refined-bodies:body-bones"
 SLOT_FILES = [f"models/{slot}{body}" for slot in ("chest", "waist", "crotch", "legs") for body in ("", "_f")]
 
 EAR = {"bone": "ear_L", "stiffness": 18, "damping": 0.75, "inertia": {"linear": 1, "vertical": 0.5, "angular": 0.25}, "gravityScale": -0.5, "wind": 0.125, "drag": 1.5, "tilt": 2,
@@ -104,8 +105,10 @@ def sets():
             "slots.kbones": BS.read(slots, p, MOD, "slots", where="slots", female={"rest": hers},
                                     rig={"springs": [{"bone": b, "minOffset": [-0.0078125, -0.015625, 0], "maxOffset": [0.0078125, 0.0078125, 0.015625]}
                                                      for b in ("tail", "pad_L", "pad_R", "pouch_L", "pouch_R")], "followProportions": True, "adjustable": True}),
+            # an add-on's bones, whose springs go with those of another mod's set
+            "addon.kbones": BS.read(ears, p, MOD, "addon", where="addon", rig={"springs": [{"bone": "ear_L"}, {"bone": "ear_R"}], "followSprings": FOLLOWED}),
         }
-    for name, n in (("shapes.kbones", 6), ("ears.kbones", 1), ("tail.kbones", 2)):
+    for name, n in (("shapes.kbones", 6), ("ears.kbones", 1), ("tail.kbones", 2), ("addon.kbones", 1)):
         _routes(out[name], n)
     for name in SLOT_FILES:
         source = derive(MOD, "model", name)

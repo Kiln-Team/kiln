@@ -1299,6 +1299,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                     said[key] = [n for n, f in zip(s.names, s.rig_flags) if f & flag]
                 springs = [[spring.bone for _, spring, _ in body] for body in s.rig_springs]
                 said["springs"] = springs[0]
+                if s.rig.follow_springs:
+                    said["followSprings"] = s.rig.follow_springs
                 if len(springs) > 1:
                     said["bodies"] = len(springs)
                     said.setdefault("female", {})["springs"] = springs[1]

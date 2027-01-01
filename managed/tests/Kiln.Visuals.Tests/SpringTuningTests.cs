@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// CharacterBones.SetSpringTuning and its get and clear (1.1.2): what reaches the sink, for a set and for one bone, and when.
+// CharacterBones.SetSpringTuning and its get and clear (1.1.2): what reaches the sink, for a set and for one bone, and when; and sets that follow
+// another one's (followSprings).
 using Kiln;
 using Xunit;
 
@@ -14,7 +15,7 @@ public sealed class SpringTuningTests : IDisposable
         public void Strength(uint set, float strength) => Calls.Add(FormattableString.Invariant($"{Name(set)} strength {strength}"));
         public void Tuning(uint set, IReadOnlyList<SpringTuningRow> rows) => Calls.Add($"{Name(set)} {(rows.Count == 0 ? "as made" : string.Join(", ", rows.Select(Said)))}");
 
-        private static string Name(uint set) => set == 0 ? "player" : new[] { "m:tail", "m:ears", "x:tail" }.FirstOrDefault(n => BoneCatalog.Number(n) == set) ?? $"{set}";
+        private static string Name(uint set) => set == 0 ? "player" : new[] { "m:tail", "m:ears", "x:tail", "add:on", "add:two" }.FirstOrDefault(n => BoneCatalog.Number(n) == set) ?? $"{set}";
         private static string Said(SpringTuningRow r) => $"{(r.Joint == 0 ? "all" : $"{r.Joint}")}:" + FormattableString.Invariant($"{r.By.Strength}/{r.By.Stiffness}/{r.By.Damping}/{r.By.GravityScale}/{r.By.Inertia}/{r.By.Tilt}/{r.By.Squash}");
 
         public string[] Take()
@@ -48,10 +49,12 @@ public sealed class SpringTuningTests : IDisposable
     }
 
     // a set with a spring on each bone but the last
-    private static BoneSetEntry Springy(string mod, string name, params string[] bones)
+    private static BoneSetEntry Springy(string mod, string name, params string[] bones) => Follower(mod, name, null, bones);
+
+    private static BoneSetEntry Follower(string mod, string name, string? follow, params string[] bones)
     {
         var springs = bones[..^1].Select(b => new SpringInfo { Bone = b }).ToArray();
-        var e = BoneEntries.Set(mod, name, bones) with { Rig = new BoneRigEntry([], [], springs, springs) };
+        var e = BoneEntries.Set(mod, name, bones) with { Rig = new BoneRigEntry([], [], springs, springs), FollowSprings = follow };
         BoneCatalog.Register(e);
         return e;
     }
@@ -181,6 +184,104 @@ public sealed class SpringTuningTests : IDisposable
         Assert.Empty(_sink.Take());
         foreach (var fits in new SpringTuning[] { new() { Stiffness = 0.1f, Damping = 10, GravityScale = 0, Inertia = 10 }, new() { Strength = 0, Tilt = 0, Squash = 10 } })
             Assert.True(CharacterBones.SetSpringTuning("tail", fits));
+    }
+
+    private static readonly SpringTuning Soft = new() { Stiffness = 0.5f };
+
+    [Fact]
+    public void A_set_that_follows_another_takes_over_what_is_said_of_it()
+    {
+        Springy("m", "tail", "a", "b", "c", "end");
+        Follower("add", "on", "m:tail", "x", "b", "c");      // no spring on c
+        Assert.Equal("m:tail", CharacterBones.Sets.Single(s => s.Name == "add:on").FollowSprings);
+        BoneRuntime.TellFiles();
+        Assert.Empty(_sink.Take());
+
+        CharacterBones.SetSpringTuning("tail", Soft with { Strength = 2 });
+        Assert.Equal(["m:tail strength 2", "m:tail all:1/0.5/1/1/1/1/1", "add:on strength 2", "add:on all:1/0.5/1/1/1/1/1"], _sink.Take());
+        CharacterBones.SetSpringTuning("tail", new SpringTuning { Tilt = 3 }, "b");  // the bone of the same name, at its own joint
+        Assert.Equal(["m:tail all:1/0.5/1/1/1/1/1, 103:1/1/1/1/1/3/1", "add:on all:1/0.5/1/1/1/1/1, 103:1/1/1/1/1/3/1"], _sink.Take());
+        CharacterBones.SetSpringTuning("tail", new SpringTuning { Tilt = 2 }, "a");  // the other set has no such bone,
+        CharacterBones.SetSpringTuning("tail", new SpringTuning { Tilt = 2 }, "c");  // or not on a spring: nothing for it, and nothing wrong
+        Assert.DoesNotContain(_sink.Take(), c => c.StartsWith("add:on", StringComparison.Ordinal));
+        Assert.Empty(_host.Logs);
+
+        // what counts is what the get says
+        Assert.Equal((Soft with { Strength = 2 }, 2f), (CharacterBones.GetSpringTuning("add:on"), CharacterBones.GetSpringStrength("add:on")));
+        Assert.Equal((new SpringTuning { Tilt = 3 }, new SpringTuning()), (CharacterBones.GetSpringTuning("add:on", "b"), CharacterBones.GetSpringTuning("add:on", "c")));
+
+        CharacterBones.ClearSpringTuning("tail");
+        Assert.Equal(["m:tail strength 1", "m:tail as made", "add:on strength 1", "add:on as made"], _sink.Take());
+    }
+
+    [Fact]
+    public void Nobody_changes_a_set_that_does_not_ask_for_it()
+    {
+        Springy("m", "tail", "a", "end");
+        Springy("x", "tail", "a", "end");
+        CharacterBones.SetSpringTuning("tail", Soft);
+        Assert.Equal(["m:tail all:1/0.5/1/1/1/1/1"], _sink.Take());
+        Assert.False(CharacterBones.SetSpringTuning("x:tail", Soft));
+        Follower("add", "on", "m:tail", "a", "end");
+        BoneRuntime.TellFiles();
+        Assert.Equal(["add:on all:1/0.5/1/1/1/1/1"], _sink.Take());
+        Assert.False(CharacterBones.SetSpringTuning("add:on", Soft));  // also not the mod it follows
+    }
+
+    [Fact]
+    public void The_followed_mod_may_come_later_go_and_come_back()
+    {
+        _mod = "add";
+        Follower("add", "on", "m:tail", "b", "end");
+        Assert.True(CharacterBones.SetSpringTuning("on", new SpringTuning { Damping = 2 }));  // the add-on's own word, for the time it is alone
+        BoneRuntime.TellFiles();
+        Assert.Equal(["add:on all:1/1/2/1/1/1/1"], _sink.Take());
+
+        _mod = "m";
+        CharacterBones.SetSpringTuning("tail", Soft);  // in OnLoad, before its set is there
+        Assert.Equal(["m:tail all:1/0.5/1/1/1/1/1"], _sink.Take());
+        Springy("m", "tail", "b", "end");
+        BoneRuntime.TellFiles();
+        Assert.Equal(["add:on all:1/0.5/1/1/1/1/1"], _sink.Take());
+
+        // it unloads: its words first or its sets first, the add-on's own count again
+        SpringStrengths.Forget("m");
+        BoneCatalog.Forget("m");
+        BoneRuntime.TellFiles();
+        Assert.Equal(["m:tail as made", "add:on as made", "add:on all:1/1/2/1/1/1/1"], _sink.Take());
+        Springy("m", "tail", "b", "end");
+        CharacterBones.SetSpringTuning("tail", Soft);
+        BoneRuntime.TellFiles();
+        Assert.Equal("add:on all:1/0.5/1/1/1/1/1", _sink.Take()[^1]);
+
+        // the add-on goes: nothing of it stays
+        SpringStrengths.Forget("add");
+        BoneCatalog.Forget("add");
+        BoneRuntime.TellFiles();
+        Assert.Equal(["add:on as made"], _sink.Take());
+        CharacterBones.ClearSpringTuning("tail");
+        Assert.Equal(["m:tail as made"], _sink.Take());
+        Assert.Empty(_host.Logs);
+    }
+
+    [Fact]
+    public void A_set_follows_only_one_that_follows_none()
+    {
+        Springy("m", "tail", "a", "end");
+        Follower("add", "on", "m:tail", "a", "end");
+        Follower("add", "two", "add:on", "a", "end");  // a chain
+        BoneRuntime.TellFiles();
+        CharacterBones.SetSpringTuning("tail", Soft);
+        Assert.Equal(["m:tail all:1/0.5/1/1/1/1/1", "add:on all:1/0.5/1/1/1/1/1"], _sink.Take());
+        Assert.Contains("add:two follows the springs of add:on, which follows m:tail itself", Assert.Single(_host.Logs));
+        Assert.Equal(new SpringTuning(), CharacterBones.GetSpringTuning("add:two"));
+
+        BoneCatalog.Forget("m");
+        Follower("m", "tail", "add:two", "a", "end");  // a ring: none of them follows, and each says so once
+        BoneRuntime.TellFiles();
+        BoneRuntime.TellFiles();
+        Assert.Equal(3, _host.Logs.Count);
+        Assert.Equal(["add:on as made"], _sink.Take());
     }
 
     [Fact]

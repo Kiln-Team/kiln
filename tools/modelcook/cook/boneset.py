@@ -284,7 +284,7 @@ class OwnSet:
         if self.has_rig:
             female = self.bodies[1].rest_local if self.has_female else None
             own = () if self.has_strands else ((bind_local, female), self.sorted_routes())
-            base += RI.encode(self.rig_flags, self.rig_springs, *own)
+            base += RI.encode(self.rig_flags, self.rig_springs, *own, follow=self.rig.follow_springs)
         return base
 
     def seal(self):
@@ -602,6 +602,8 @@ def read(path, player, mod, name, swing=(), was=None, where="", strands=(), rest
     if ours:
         _check_strand_positions(names, bind_local, f"{where}.model: {bones.file}")
     full = f"{mod}:{name}"
+    if rig.follow_springs == full:
+        raise BoneSetError(f'{where}.followSprings: "{full}" is this set itself: name the one whose springs it follows, or remove followSprings')
     try:
         chains = tuple(replace(PH.parse_chain(c, f"{where}.swing[{i}]"), from_set=True) for i, c in enumerate(swing))
     except PH.PhysicsError as e:

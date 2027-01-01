@@ -1,4 +1,5 @@
 #nullable enable
+Kiln.BoneSetInfo.FollowSprings.get -> string?
 Kiln.SpringTuning
 Kiln.SpringTuning.<Clone>$() -> Kiln.SpringTuning!
 Kiln.SpringTuning.Damping.get -> float

@@ -12,5 +12,7 @@ Read by `tools/modelcook/tests/test_rig.py` (which also makes them again and com
   body, on `horn`. The female rest is the same as the other. One route.
 - `slots.kbones`: one set for four slots of the body, with a file for each body: `pad_L`, `pad_R`, `pouch_L`, `pouch_R`, `tail`, `tail_tip`. All follow and are
   adjustable, all but `tail_tip` have the same spring, and the female body has the set's springs in a rest of its own. Eight routes.
+- `addon.kbones`: the bones of `ears.kbones`, none of them following or adjustable, with the default spring on `ear_L` and `ear_R`, in one body. Its springs follow
+  the set `refined-bodies:body-bones`, whose name stands at the end of the file. One route.
 - `tail.kbones`: a KST1 with one strand (`tail_0` to `tail_2`, preset `tail`), then a KRG1 with a spring on `pouch` (joint 105); `tail_0` follows. One body;
   the two routes are in the KST1.

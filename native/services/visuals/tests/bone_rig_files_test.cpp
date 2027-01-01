@@ -136,6 +136,12 @@ int main(int argc, char** argv) {
                   s.drag == 1.5f && s.tilt == 2 && s.max_tilt == 12 && s.squash == .25f && s.max_squash == .125f && f->body(false).springs[0].scale_with_bone_size,
               "ears: every number of a spring is in its place");
         for (bool female : {false, true}) pushed("ears", f, female);
+        check(f->follow_springs.empty(), "ears: they follow no other set");
+    }
+    if (auto f = read(folder, "addon")) {
+        check(f->follow_springs == "refined-bodies:body-bones" && f->routes.size() == 1, "addon: whose springs it follows");
+        check(f->body(false).springs.size() == 2 && f->body(false).springs[1].joint == 104, "addon: its own two springs");
+        pushed("addon", f, false);
     }
     if (auto f = read(folder, "tail")) {
         check(f->has_strands && f->bodies.size() == 1 && f->body(false).strands.size() == 1 && f->routes.size() == 2, "tail: a strand and two models");

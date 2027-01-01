@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Bones of a set that follow the body's proportions, take a character's own shape or swing on a spring (0.2.0-dev.33.46): the fields
-// followProportions, adjustable, bones and springs of a boneSets block, their checks, and the KRG1 block they become in the cooked
+// followProportions, adjustable, bones, springs and (1.1.2) followSprings of a boneSets block, their checks, and the KRG1 block they become in the cooked
 // <set>.kbones. The table of a spring's numbers has a twin in tools/modelcook/cook/rig.py, which writes the files, and one in
 // native/services/visuals/strand_file_core.h, which reads them. docs/kiln/modding/springs.md.
 using System.Globalization;
 using System.Numerics;
+using System.Text;
 
 namespace Kiln;
 
@@ -76,6 +77,8 @@ internal static class BoneRig
 {
     internal const byte Follows = 1, CanAdjust = 2;
     internal const int Format = 1, SpringSolver = 1, MaxRoutes = 16384;
+    /// <summary>The flags of the block.</summary>
+    internal const uint HasRests = 1, FollowsSprings = 2;
     // kiln-game-value: not a game value: the most floats a spring in a KRG1 may have
     internal const int MaxSettingsFloats = 64;
     /// <summary>What a set must have for <c>rest</c> and <c>female</c>, in the words of the messages.</summary>
@@ -120,8 +123,9 @@ internal static class BoneRig
         s.FollowProportions || s.Adjustable || s.Springs.Count > 0 || s.Female?.Springs is { Count: > 0 } ||
         s.Bones.Values.Any(r => r is { FollowProportions: true } or { Adjustable: true });
 
-    /// <summary>The checks of the fields themselves and, where the file could be read, of the bones they name.</summary>
-    internal static void Check(BlockContext ctx, BoneSetBlock s, BoneGltf? gltf)
+    /// <summary>The checks of the fields themselves and, where the file could be read, of the bones they name. <paramref name="full"/>: the set's
+    /// own full name.</summary>
+    internal static void Check(BlockContext ctx, BoneSetBlock s, string full, BoneGltf? gltf)
     {
         CheckSprings(ctx, s.Springs, "springs");
         if (s.Female?.Springs is { } own) CheckSprings(ctx, own, "female.springs");
@@ -129,6 +133,13 @@ internal static class BoneRig
             if (rule is null) throw new BlockError(ctx.Block, $"bones.{bone}", "expected an object with \"followProportions\" and/or \"adjustable\"");
         if (s.Swing.Count > 0 && Field(s) is { } used)
             throw new BlockError(ctx.Block, used, $"{used} cannot be used with swing: the game moves swinging bones itself. Keep one");
+        if (s.FollowSprings is { } other)
+        {
+            if (!BoneCatalog.IsFullName(other)) throw new BlockError(ctx.Block, "followSprings", $"\"{other}\" is no bone set's full name: write \"<mod id>:<set>\"");
+            if (other == full) throw new BlockError(ctx.Block, "followSprings", $"\"{other}\" is this set itself: name the one whose springs it follows, or remove followSprings");
+            if (s.Springs.Count == 0 && s.Female?.Springs is not { Count: > 0 })
+                throw new BlockError(ctx.Block, "followSprings", "followSprings is only for bone sets with springs: add springs or remove \"followSprings\"");
+        }
         if (gltf == null) return;
 
         foreach (var bone in s.Bones.Keys) CheckName(ctx, bone, $"bones.{bone}", gltf, s.Model);
@@ -241,11 +252,12 @@ internal static class BoneRig
     // ---- the KRG1 writer (matches tools/modelcook/cook/rig.py byte for byte) ----
 
     /// <summary>A set's rig as the file has it. Springs: per body, each with its joint and the turn from its anchor's axes at the bind pose to the
-    /// character's upright ones. FemaleRest: for a set without strands with a female body.</summary>
+    /// character's upright ones. FemaleRest: for a set without strands with a female body. FollowSprings: the full name of the set it follows.</summary>
     internal sealed record Krg1Input(
         IReadOnlyList<byte> Flags,
         IReadOnlyList<IReadOnlyList<(ushort Joint, SpringBlock Spring, (double X, double Y, double Z, double W) Frame)>> Springs,
-        IReadOnlyList<((double X, double Y, double Z) Pos, (double X, double Y, double Z, double W) Rot)>? FemaleRest = null);
+        IReadOnlyList<((double X, double Y, double Z) Pos, (double X, double Y, double Z, double W) Rot)>? FemaleRest = null,
+        string? FollowSprings = null);
 
     /// <summary>The block. bindPose: null beside a <c>KST1</c>, whose bind pose, rests and routes are the set's.</summary>
     internal static byte[] EncodeKrg1(
@@ -261,7 +273,7 @@ internal static class BoneRig
         using var payload = new MemoryStream();
         BoneStrands.WriteU16(payload, (ushort)rig.Springs.Count);
         BoneStrands.WriteU16(payload, 0);
-        BoneStrands.WriteU32(payload, bindPose is null ? 0u : 1u);
+        BoneStrands.WriteU32(payload, (bindPose is null ? 0u : HasRests) | (rig.FollowSprings is null ? 0u : FollowsSprings));
         BoneStrands.WriteU32(payload, (uint)routes.Count);
         BoneStrands.WriteU32(payload, 0);
         for (var i = 0; i < (rig.Flags.Count + 3) / 4 * 4; i++) payload.WriteByte(i < rig.Flags.Count ? rig.Flags[i] : (byte)0);
@@ -285,6 +297,13 @@ internal static class BoneRig
             }
         }
         BoneStrands.WriteRoutes(payload, routes);
+        if (rig.FollowSprings is { } other)
+        {
+            var name = Encoding.UTF8.GetBytes(other);
+            BoneStrands.WriteU16(payload, (ushort)name.Length);
+            payload.Write(name);
+            while (payload.Length % 4 != 0) payload.WriteByte(0);
+        }
 
         using var block = new MemoryStream();
         block.Write("KRG1"u8);

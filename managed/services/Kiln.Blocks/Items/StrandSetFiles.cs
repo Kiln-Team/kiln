@@ -80,7 +80,7 @@ internal static class StrandSetFiles
             for (var i = 0; i < set.Bones.Count; i++) joints[set.Bones[i]] = BodyBoneNames.Joints + i;
             return new BoneSetEntry(mod, name, set.Number, name, set.Bones, joints, set.Swinging, path,
                 Strands: [.. set.Strands.Select(s => new StrandInfo(set.Bones[s.RootJoint - BodyBoneNames.Joints], set.Bones[s.TipJoint - BodyBoneNames.Joints]))],
-                StrandModels: set.Routes.Count, Rig: BoneRig.Entry(set));
+                StrandModels: set.Routes.Count, Rig: BoneRig.Entry(set), FollowSprings: set.FollowSprings);
         }
         catch (Exception e) when (BoneGltf.Unreadable(e))
         {
