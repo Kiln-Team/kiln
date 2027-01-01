@@ -3,6 +3,7 @@
 // channel switched back, a server set back, and the Deck. The newer Kiln stays unless the player says otherwise, and
 // where every world fits nothing is asked. Browser mock: __kilnMock.setTightWorlds (src/api/mock.ts).
 import { expect, test, type Page } from "@playwright/test";
+import { RELEASE_CHANNEL } from "../src/api/channel";
 
 const mock = (page: Page, f: string, ...args: unknown[]) =>
   page.evaluate(([f, args]) => (window as unknown as { __kilnMock: Record<string, (...a: unknown[]) => unknown> }).__kilnMock[f as string](...(args as unknown[])), [f, args] as const);
@@ -134,7 +135,7 @@ test.describe("the channel switched back", () => {
     await open(page, "/settings/online");
     await with112(page);
     await update(page, "beta", 3, "1.0.6");
-    await update(page, "channelOffer", "stable", "1.0.5");
+    await update(page, "channelOffer", RELEASE_CHANNEL, "1.0.5");
     await page.getByTestId("beta-mark").click();
     await back(page).getByRole("button", { name: "Switch back" }).click();
   }
@@ -153,7 +154,7 @@ test.describe("the channel switched back", () => {
     await back(page).getByRole("button", { name: "Switch back" }).click();
     await page.getByTestId("older-kiln-back").click();
     await expect(page.getByRole("dialog", { name: "Ready: 1.0.5" })).toBeVisible({ timeout: 8000 });
-    expect(await update(page, "switches")).toEqual([{ channel: "stable", restore: false }]);
+    expect(await update(page, "switches")).toEqual([{ channel: RELEASE_CHANNEL, restore: false }]);
   });
 
   test("a server's world too; and when nobody can say which Kiln comes, only what the worlds need", async ({ page }) => {
@@ -162,7 +163,7 @@ test.describe("the channel switched back", () => {
     await mock(page, "setServer", { running: false, installed: "1.0.6" });
     await mock(page, "setTightWorlds", [world("Hearth", [ITEMS])], "lab");
     await update(page, "beta", 3, "1.0.6");
-    await update(page, "channelOffer", "stable", "1.0.5");
+    await update(page, "channelOffer", RELEASE_CHANNEL, "1.0.5");
     await page.getByTestId("beta-mark").click();
     await back(page).getByRole("button", { name: "Switch back" }).click();
     await expect(ask(page)).toContainText("Hearth, on the server Lab server");
