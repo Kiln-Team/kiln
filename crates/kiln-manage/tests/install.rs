@@ -3607,3 +3607,41 @@ fn uninstall_half_installed_kiln_with_shroudforge_clears_mark_and_restores_shrou
         assert!(!report.kept.contains(&"dinput8.dll".to_string()), "ShroudForge's file must not count as a kept Kiln file: {report:?}");
     }
 }
+
+/// A server folder with one world, and Kiln's mark that only Kiln 0.3.0 and later have room for it.
+fn tight_server(t: &Path) -> (PathBuf, GameInstall) {
+    let game = t.join("server");
+    put(&game, "enshrouded_server.exe", b"MZ fake server");
+    let mut world = b"SV2C".to_vec();
+    world.resize(12, 0);
+    world.extend([0x3b, 0x2a, 0x1c, 0x6f, 0, 0, 0, 0x40, 0x80, 0, 0, 0, 0, 0, 0, 0x0a]);
+    world.resize(64, 0);
+    put(&game, "savegame/world0.ksd", &world);
+    put(&game, "kiln/data/worlds/6f1c2a3b-0000-4000-8000-00000000000a/needs-kiln.json",
+        br#"{"format":1,"kiln":"0.3.0","reasons":[{"kind":"templates-placed","count":8490,"room":8192,"kiln":"0.3.0"}]}"#);
+    let mut inst = client(&game);
+    (inst.kind, inst.exe) = (GameKind::Server, "enshrouded_server.exe".into());
+    (game, inst)
+}
+
+#[test]
+fn an_install_that_goes_back_past_a_worlds_mark_is_refused_until_told_to_go_on() {
+    let t = tmp("older-kiln");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let (game, inst) = tight_server(&t.0);
+    let old = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let before = std::fs::read_dir(&game).unwrap().count();
+    let e = install::install(&dirs, &inst, &old, &InstallOptions::default(), &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::ConsentRequired);
+    assert!(e.message.contains("6f1c2a3b-0000-4000-8000-00000000000a: 8,490 different things stand in it, and Kiln 0.2.0-dev can save 8,192"), "{}", e.message);
+    assert_eq!(e.detail.unwrap()["worlds"][0]["reasons"][0]["count"], 8490);
+    assert!(!game.join("dinput8.dll").exists() && !game.join("kiln/.install.json").exists() && !game.join("kiln/kiln-core.dll").exists());
+    assert_eq!(std::fs::read_dir(&game).unwrap().count(), before, "nothing was changed");
+
+    let on = InstallOptions { older_anyway: true, ..Default::default() };
+    install::install(&dirs, &inst, &old, &on, &mut NoProgress).unwrap();
+    // the older one is in now: its own repairs and updates are no way back
+    install::install(&dirs, &inst, &old, &InstallOptions::default(), &mut NoProgress).unwrap();
+    let next = bundle::create(&stage(&t.0, "b", false), &t.0.join("out"), &opts(1_793_880_000, "bbbbbbb")).unwrap();
+    install::install(&dirs, &inst, &next, &InstallOptions::default(), &mut NoProgress).unwrap();
+}

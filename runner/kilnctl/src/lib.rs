@@ -150,6 +150,9 @@ enum Cmd {
         /// was unpacked to (kiln-runtime.json at its root)
         #[arg(long, value_name = "BUNDLE", conflicts_with_all = ["from", "build"])]
         bundle: Option<PathBuf>,
+        /// Go back to an older Kiln although it has no room for one of the worlds (the refusal says which and why)
+        #[arg(long, requires = "bundle")]
+        older_anyway: bool,
     },
     /// Check that the instance can start (exit 1 on failure)
     Preflight { name: String },
@@ -722,6 +725,9 @@ enum BundleCmd {
         /// Move ShroudForge's proxies to the backup instead of refusing (never chained)
         #[arg(long)]
         switch_from_shroudforge: bool,
+        /// Go back to an older Kiln although it has no room for one of the worlds (the refusal says which and why)
+        #[arg(long)]
+        older_anyway: bool,
         /// Allow a folder inside a Steam library (the real game)
         #[arg(long)]
         real: bool,
@@ -759,6 +765,9 @@ enum ClientCmd {
         without: Vec<String>,
         #[arg(long)]
         switch_from_shroudforge: bool,
+        /// Go back to an older Kiln although it has no room for one of the worlds (the refusal says which and why)
+        #[arg(long)]
+        older_anyway: bool,
         /// Allow the real Steam client folder
         #[arg(long)]
         real: bool,
@@ -813,8 +822,8 @@ fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
         }
         Cmd::Install { name, reflink_from } => ops::install(&load(&name)?, reflink_from.as_deref())?,
         Cmd::Prefix { name } => ops::prefix(&load(&name)?)?,
-        Cmd::Deploy { name, from, samples, build, bundle } => match bundle {
-            Some(bundle) => ops::deploy_bundle(&load(&name)?, &bundle, samples)?,
+        Cmd::Deploy { name, from, samples, build, bundle, older_anyway } => match bundle {
+            Some(bundle) => ops::deploy_bundle(&load(&name)?, &bundle, samples, older_anyway)?,
             None => ops::deploy(&load(&name)?, from.as_deref(), samples, build)?,
         },
         Cmd::Preflight { name } => return ops::preflight_cmd(&load(&name)?),
@@ -861,8 +870,8 @@ fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
             return match cmd {
                 BundleCmd::Create { stage, out, git, epoch } => bundle::create(&stage, &out, git, epoch),
                 BundleCmd::Verify { bundle } => bundle::verify(&bundle),
-                BundleCmd::Install { bundle, dir, components, without, switch_from_shroudforge, real } => {
-                    bundle::install_cmd(bundle::InstallArgs { bundle, dir, components, without, switch_from_shroudforge, real })
+                BundleCmd::Install { bundle, dir, components, without, switch_from_shroudforge, older_anyway, real } => {
+                    bundle::install_cmd(bundle::InstallArgs { bundle, dir, components, without, switch_from_shroudforge, older_anyway, real })
                 }
                 BundleCmd::Uninstall { dir, real } => bundle::uninstall_cmd(&dir, real),
             };
@@ -906,8 +915,8 @@ fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
         Cmd::Client { cmd } => {
             return match cmd {
                 ClientCmd::Status { dir } => client::status(dir),
-                ClientCmd::Install { bundle, dir, components, without, switch_from_shroudforge, real } => {
-                    client::install(&bundle, dir, components, without, switch_from_shroudforge, real)
+                ClientCmd::Install { bundle, dir, components, without, switch_from_shroudforge, older_anyway, real } => {
+                    client::install(&bundle, dir, components, without, switch_from_shroudforge, older_anyway, real)
                 }
                 ClientCmd::Uninstall { dir, real } => client::uninstall(dir, real),
                 ClientCmd::Activate { profile, deactivate, dir, real } => client::activate(profile, deactivate, dir, real),

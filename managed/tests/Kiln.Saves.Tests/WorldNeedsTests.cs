@@ -2,6 +2,7 @@
 // needs-kiln.json: the mark of a world that an older Kiln has no room for (WorldNeeds.cs). It is there only when the world needs it,
 // belongs to one world, and goes again when a later save shows that the need is gone.
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Xunit;
 using static Kiln.InstanceHarness;
@@ -82,6 +83,13 @@ public sealed unsafe class WorldNeedsTests : IDisposable
         Assert.True(Store.Writer.Drain("the test"));
     }
 
+    private static string Fixture([CallerFilePath] string source = "")
+    {
+        var d = Path.GetDirectoryName(source);
+        while (d is not null && !File.Exists(Path.Combine(d, "VERSION"))) d = Path.GetDirectoryName(d);
+        return Path.Combine(d!, "tests", "fixtures", "world-needs", "needs-kiln.json");
+    }
+
     private static string[] Kinds(string path) =>
         JsonNode.Parse(File.ReadAllText(path))!["reasons"]!.AsArray().Select(r => $"{r!["kind"]} {r["count"]}").ToArray();
 
@@ -122,10 +130,7 @@ public sealed unsafe class WorldNeedsTests : IDisposable
     {
         WorldNeeds.Look[] now = [new("items", 8192, 9310, false), new("templates-placed", 8192, 8490, true), new("templates-list", 16384, 20000, false)];
         var mark = WorldNeeds.Merge(null, now, new DateTime(2027, 1, 1, 12, 0, 0, DateTimeKind.Utc)).Mark;
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "tests", "fixtures", "world-needs", "needs-kiln.json"))) dir = dir.Parent;
-        Assert.NotNull(dir);
-        var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(dir.FullName, "tests", "fixtures", "world-needs", "needs-kiln.json")));
+        var fixture = JsonNode.Parse(File.ReadAllText(Fixture()));
         Assert.True(JsonNode.DeepEquals(fixture, mark), mark?.ToJsonString());
     }
 

@@ -555,6 +555,11 @@ impl Walk {
         self.files.iter().map(|(path, _)| path.as_path())
     }
 
+    /// A folder or a file could not be looked at.
+    pub(super) fn incomplete(&self) -> bool {
+        self.incomplete
+    }
+
     fn collect(&mut self, dir: &Path, source: &SaveDir, include_backups: bool, depth: usize) {
         if depth > MAX_SCAN_DEPTH || self.visited >= MAX_VISITED_ENTRIES {
             self.incomplete = true;

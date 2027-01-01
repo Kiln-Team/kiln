@@ -921,6 +921,7 @@ def deploy_kiln_bundle(
     policy: str = "ask",
     samples: bool = False,
     switch_from_shroudforge: bool = False,
+    older_anyway: bool = False,
 ) -> None:
     with zipfile.ZipFile(bundle_path, "r") as zf:
         is_runtime_bundle = "kiln-runtime.json" in zf.namelist()
@@ -932,6 +933,8 @@ def deploy_kiln_bundle(
 
     if switch_from_shroudforge:
         cmd = [kilnctl_bin, "bundle", "install", str(bundle_path), "--dir", str(server_dir), "--switch-from-shroudforge"]
+        if older_anyway:
+            cmd.append("--older-anyway")
         res = subprocess.run(cmd, capture_output=True, text=True)
         if res.returncode != 0:
             raise RuntimeError(f"kilnctl bundle install failed: {(res.stderr or res.stdout).strip()}")
@@ -939,6 +942,8 @@ def deploy_kiln_bundle(
     cmd = [kilnctl_bin, "deploy", instance_name, "--bundle", str(bundle_path)]
     if samples:
         cmd.append("--samples")
+    if older_anyway:
+        cmd.append("--older-anyway")
     log_info(f"Deploying Kiln runtime {bundle_path.name} via kilnctl deploy...")
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
@@ -1135,6 +1140,8 @@ def apply_coordinated_update(
                 policy=policy,
                 samples=samples,
                 switch_from_shroudforge=switch_sf,
+                # an older KILN_VERSION without room for the world is refused by kilnctl, which names the world and the reason
+                older_anyway=env_bool("KILN_OLDER_ANYWAY", False, env),
             )
 
         if (server_dir / "kiln" / ".install.json").is_file() and (server_dir / "enshrouded_server.exe").is_file():

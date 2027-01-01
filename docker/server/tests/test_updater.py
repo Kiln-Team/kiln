@@ -245,6 +245,20 @@ class UpdaterTests(unittest.TestCase):
         kctl.chmod(0o755)
         return env, server_dir, state_dir
 
+    def test_an_older_kiln_goes_back_anyway_only_when_told(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            bundle = Path(td) / "kiln-runtime-1.0.5.zip"
+            with zipfile.ZipFile(bundle, "w") as zf:
+                zf.writestr("kiln-runtime.json", "{}")
+            done = subprocess.CompletedProcess([], 0, "", "")
+            for told in (False, True):
+                with mock.patch.object(updater.subprocess, "run", return_value=done) as run:
+                    updater.deploy_kiln_bundle("s", Path(td), bundle, "kilnctl", switch_from_shroudforge=True, older_anyway=told)
+                self.assertEqual([("--older-anyway" in c.args[0]) for c in run.call_args_list], [told, told])
+            said = subprocess.CompletedProcess([], 1, "", "Kiln 1.0.5 has no room for a world of this game")
+            with mock.patch.object(updater.subprocess, "run", return_value=said), self.assertRaisesRegex(RuntimeError, "no room for a world"):
+                updater.deploy_kiln_bundle("s", Path(td), bundle, "kilnctl")
+
     def test_offline_a_half_installed_kiln_is_installed_again_at_its_own_version(self) -> None:
         """No release to go by (the feed cannot be reached): a half-installed Kiln was installed again from the first
         bundle in reverse name order, 33.9 over a world that ran 33.22. It goes back to the receipt's version (what the

@@ -159,6 +159,10 @@ pub struct InstallOptions {
     /// The receipt's `installer` (default `kiln-manage <VERSION>`); the launcher passes `kiln-launcher <version>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installer: Option<String>,
+    /// Go back to a Kiln that has no room for one of this game's worlds ([`crate::saves::older_kiln`]): whoever asks for the
+    /// install was told and wants it. Without it such an install is refused and changes nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub older_anyway: bool,
     /// The manifest of the runtime the caller checked just before (the launcher's paired one): an install of a file that
     /// holds another one by now changes nothing ([`crate::bundle::verify_checked`]). Never part of a request.
     #[serde(skip)]
@@ -1860,6 +1864,9 @@ fn install_report_adding(dirs: &DataDirs, install: &GameInstall, bundle: &Path, 
         && o.side != side
     {
         return Err(Error::new(ErrorCode::Conflict, format!("the receipt says {} side, this is a {} install", side_name(o.side), side_name(side))));
+    }
+    if !options.older_anyway && options.greeneye.is_none() {
+        crate::saves::older_kiln::check(install, old.as_ref().map(|r| r.runtime.version.as_str()), &manifest.version)?;
     }
     let mut choice = if let Some(issue) = options.greeneye {
         if options.components.is_some() || !options.without.is_empty() || !options.add.is_empty() || !additions.is_empty() || options.switch_from_shroudforge {

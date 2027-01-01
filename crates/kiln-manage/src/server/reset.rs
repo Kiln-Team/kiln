@@ -178,13 +178,21 @@ pub(super) fn world_save_dir(instance: &ServerInstance) -> Result<PathBuf> {
 }
 
 fn config_save_folder(instance: &ServerInstance, rel_of: impl Fn(&str) -> Result<String>) -> Result<PathBuf> {
-    let server = instance.local_dir()?;
+    save_folder_in(instance.local_dir()?, instance.prefix.as_deref(), rel_of)
+}
+
+/// [`world_save_dir`] of a server folder that is no instance of anybody's (an install into it).
+pub(crate) fn save_folder(server: &Path, prefix: Option<&Path>) -> Result<PathBuf> {
+    save_folder_in(server, prefix, super::game::config_save_dir)
+}
+
+fn save_folder_in(server: &Path, prefix: Option<&Path>, rel_of: impl Fn(&str) -> Result<String>) -> Result<PathBuf> {
     let config = super::game::child(server, super::game::CONFIG)?;
     match std::fs::symlink_metadata(&config) {
         Ok(_) => {
             let text = std::fs::read_to_string(&config).map_err(crate::util::io_at(&config, "reading"))?;
             let rel = rel_of(&text).map_err(|e| Error::new(e.code, format!("{}: {}", config.display(), e.message)))?;
-            super::game::save_path(server, instance.prefix.as_deref(), &rel)
+            super::game::save_path(server, prefix, &rel)
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => super::game::child(server, "savegame"),
         Err(e) => Err(crate::util::io_at(&config, "reading")(e)),

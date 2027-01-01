@@ -8,7 +8,7 @@ namespace Kiln;
 /// <summary>
 /// The mark of a world that an older Kiln has no room for (since 1.1.2): <c>needs-kiln.json</c> in the world's own folder
 /// (<c>kiln/data/worlds/&lt;id&gt;/</c>), so it goes wherever the world's mod data goes. Kiln's launcher and kilnctl read it
-/// before somebody goes back to an older Kiln (crates/kiln-manage/src/saves/world_needs.rs); Kiln itself does nothing with it.
+/// before somebody goes back to an older Kiln (crates/kiln-manage/src/saves/older_kiln.rs); Kiln itself does nothing with it.
 /// </summary>
 /// <remarks>
 /// <para>After each world save: what the world has now is compared with what a Kiln before 1.1.2 has room for. A world that
