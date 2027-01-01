@@ -3,8 +3,10 @@
 """More than 8,192 different templates standing in one world, on a lab server, player free. A driver of
 `tools/run lab --no-start` with the mod template-save-test:
 
-    run.py game                       what the game does by itself, with a Kiln that leaves its save alone: it only reports
-    run.py kiln [8192] [8193] [cube]  what Kiln makes of it, in these worlds (all of them without a name): exits non-zero on a FAIL
+    run.py game [8191] [8192] [8193]  what the game does by itself, with a Kiln that leaves its save alone (take the start of
+                                      save_templates.cpp out of saves.cpp for it): it only reports
+    run.py kiln [8192] [8193] [cube]  what Kiln makes of it: exits non-zero on a FAIL
+                                      Without a name: all of these worlds.
 
 Each world: a new one, its templates placed and saved, then the server started again and the templates counted. The world
 file is read here, without Kiln: every entity container ("S2BH", zstd) begins with its own table of template GUIDs. The
@@ -151,9 +153,11 @@ def small():
     check(placed["ready"] and again["ready"] and again["there"] > 7900, "the small world was saved and loaded")
 
 
-def game():
+def game(*names):
     small()
     for name, different, more in (("8191", ROOM - 1, {}), ("8192", ROOM, {}), ("8193", ROOM + 1, {"More": 1})):
+        if names and name not in names:
+            continue
         placed, again = world(name, different, **more)
         print(f"INFO {name}: ended by itself {placed['gone']}, saves {placed['saved']}, {placed['different']} different in the file, tables {placed['tables']}; "
               f"after the restart {again['there']} there, changed {again['changed']}, ended by itself {again['gone']}", flush=True)
@@ -198,8 +202,9 @@ def kiln(*names):
         missing = own(again["guids"]) - left
         check(len(own(again["guids"])) > 1000 and not missing, f"8,193: the game alone kept each of the {len(own(again['guids']))} different things it knows ({len(missing)} missing)")
     if "cube" in names:
-        many = ROOM + 300
-        placed, again = world("cube", many, OneCube=True)
+        placed, again = world("cube", ROOM + 300, OneCube=True)
+        many = placed["different"]  # packed like this, not quite as many things come along as in the small world
+        check(many > ROOM + 200, f"one cube: {many} different templates in the file")
         kept("one cube", placed, many)
         kept("one cube, started again", again, many)
         all_there("one cube", again)
