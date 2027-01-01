@@ -4,9 +4,10 @@
 //   savable   how many templates of this start the game can save at all, by family
 //   placed    how many different templates were placed, and where
 //   saving / saved    each world save asked for, and its answer
-//   there     after a restart: how many of the placed templates are in the world
+//   there     after a restart: how many of the placed templates stand there as often as before it, and which don't
 //   READY     run.py may stop the server
-// The templates are clones of a barrel (config Clones) and then the game's own props. All stand in one base, because the
+// The templates are always the same of the game's own props, then clones of a barrel. Some props bring others along or go
+// away by themselves; with the props first, run.py finds those once, in a small world. All stand in one base, because the
 // game saves a prop only inside one. The base lies across x = 3840, a border of the 128 m cubes the save is sorted by.
 using System.Text.Json;
 using Kiln;
@@ -29,6 +30,7 @@ public sealed class TemplateSaveTestMod : Mod
 {
     private const string Tag = "template-save-test";
     private const string Barrel = "Prop_Deco_Steppeprops_Barrel_01";
+    private const int Props = 4700;
     private static readonly WorldPosition BaseAt = new(3840, 835, 1500);
 
     private TemplateSaveTestConfig _config = new();
@@ -73,12 +75,12 @@ public sealed class TemplateSaveTestMod : Mod
         }
     }
 
-    private static bool Savable(TemplateInfo t) => t is { LoadedByGame: true, NeverSaved: false, Expires: false } && t.Family is not ("None" or "");
+    private static bool Savable(TemplateInfo t) => t is { LoadedByGame: true, NeverSaved: false } && t.Family is not ("None" or "");
 
     private async Task Place()
     {
         var savable = Spawn.Templates.Where(Savable).ToList();
-        Log.Info($"{Tag}: savable {savable.Count} of {Spawn.Templates.Count(t => t.LoadedByGame)} templates: " +
+        Log.Info($"{Tag}: savable {savable.Count} of {Spawn.Templates.Count(t => t.LoadedByGame)} templates, {savable.Count(t => t.Expires)} of them for a time only: " +
                  string.Join(", ", savable.GroupBy(t => t.Family).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}")));
         var altar = await Spawn.Entity("Home_Base_FlameAltar", BaseAt);
         PlayerBase? home = null;
@@ -87,7 +89,8 @@ public sealed class TemplateSaveTestMod : Mod
         Log.Info($"{Tag}: altar {altar}, base centre {home.Center} half {home.Half}");
 
         var mine = Enumerable.Range(0, _config.Clones).Select(CloneOf).ToHashSet();
-        var order = savable.Where(t => mine.Contains(t.Id)).Concat(savable.Where(t => t.Family == "Prop" && !mine.Contains(t.Id))).ToList();
+        var order = savable.Where(t => t is { Family: "Prop", Expires: false } && !mine.Contains(t.Id)).OrderBy(t => t.Id).Take(Props)
+            .Concat(savable.Where(t => mine.Contains(t.Id))).ToList();
         var placed = new List<Guid>();
         var next = 0;
         await PlaceMore(_config.Want);
@@ -111,17 +114,17 @@ public sealed class TemplateSaveTestMod : Mod
                 else if (refused++ < 3) Log.Warn($"{Tag}: the game refused {t.Name}");
                 if (next % 100 == 0) await Ticks(1);
             }
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(placed));
-            await Ticks(90);  // the game gathers what changed before a save writes it
+            await Ticks(300);  // the game gathers what changed before a save writes it
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(await Standing(placed)));
             Log.Info($"{Tag}: placed {placed.Count} different templates ({placed.Count(mine.Contains)} clones), {refused} refused, {order.Count - next} left");
         }
     }
 
-    // 30 x 30 places to a layer, 1 m apart, half of them on each side of the border (or all 16 m to one side of it)
+    // 1 m apart, 38 x 38 places to a layer, half of them on each side of the border; or the 19 x 38 on one side of it
     private WorldPosition Slot(int i)
     {
-        var (x, y, z) = (i % 30 - 14.5, i / 900, i / 30 % 30 - 14.5);
-        return new(BaseAt.X + x - (_config.OneCube ? 16 : 0), BaseAt.Y + 2 + y, BaseAt.Z + z);
+        var row = _config.OneCube ? 19 : 38;
+        return new(BaseAt.X + i % row + (_config.OneCube ? 0.5 : -18.5), BaseAt.Y + 2 + i / (row * 38), BaseAt.Z + i / row % 38 - 18.5);
     }
 
     private async Task Save(string which)
@@ -131,20 +134,26 @@ public sealed class TemplateSaveTestMod : Mod
         Log.Info($"{Tag}: saved {which} {saved.Success} revision {saved.Revision} {saved.Error}");
     }
 
+    /// <summary>How often each of them stands in the world.</summary>
+    private async Task<Dictionary<Guid, int>> Standing(IReadOnlyCollection<Guid> templates)
+    {
+        var standing = new Dictionary<Guid, int>();
+        foreach (var t in templates)
+        {
+            standing[t] = Spawn.Find(t, max: 8).Count;
+            if (standing.Count % 50 == 0) await Ticks(1);
+        }
+        return standing;
+    }
+
     private async Task Look()
     {
-        var placed = JsonSerializer.Deserialize<List<Guid>>(File.ReadAllText(FilePath))!;
-        await Until(() => Spawn.Find(placed[0]).Count > 0, 1800);
+        var before = JsonSerializer.Deserialize<Dictionary<Guid, int>>(File.ReadAllText(FilePath))!;
+        await Until(() => before.Keys.Take(20).Any(t => Spawn.Find(t, max: 1).Count > 0), 1800);
         await Ticks(300);
-        var (there, twice) = (0, 0);
-        for (var i = 0; i < placed.Count; i++)
-        {
-            var n = Spawn.Find(placed[i], max: 2).Count;
-            there += n > 0 ? 1 : 0;
-            twice += n > 1 ? 1 : 0;
-            if (i % 50 == 0) await Ticks(1);
-        }
-        Log.Info($"{Tag}: there {there} of {placed.Count} placed, {twice} more than once");
-        await Save("after the restart");
+        var now = await Standing(before.Keys);
+        var other = before.Where(b => now[b.Key] != b.Value).Select(b => $"{Spawn.Templates.First(t => t.Id == b.Key).Name} {b.Value}->{now[b.Key]}").ToList();
+        Log.Info($"{Tag}: there {before.Count - other.Count} of {before.Count} as often as before; others: {string.Join(", ", other)}");
+        await Save("again");
     }
 }

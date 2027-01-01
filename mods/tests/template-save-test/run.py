@@ -7,7 +7,8 @@
     run.py kiln [8192] [8193] [cube]  what Kiln makes of it, in these worlds (all of them without a name): exits non-zero on a FAIL
 
 Each world: a new one, its templates placed and saved, then the server started again and the templates counted. The world
-file is read here, without Kiln: every entity container ("S2BH", zstd) begins with its own table of template GUIDs.
+file is read here, without Kiln: every entity container ("S2BH", zstd) begins with its own table of template GUIDs. The
+first world is a small one, which the game saves by itself: it shows which things come along or change without the limit.
 """
 import json
 import os
@@ -17,6 +18,7 @@ import struct
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 TAG = "template-save-test"
@@ -81,14 +83,14 @@ def start(name, **config):
     (OUT / f"kiln-{name}.log").write_text(text)
     for line in text.splitlines():
         if f"{TAG}:" in line or "different templates" in line or re.search(r"saves: .*(FAILED|world loaded)|crash|exception", line, re.I):
-            print("   " + line[:360], flush=True)
+            print("   " + line[:1500], flush=True)
     revision, found = tables()
     different = len({g for t in found for g in t})
     print(f"   world file: revision {before_stop[0]} before the stop, {revision} after it, tables {[len(t) for t in found]}, "
           f"{different} different; the server {'ENDED BY ITSELF' if gone else 'was stopped'}", flush=True)
-    there = re.search(rf"{TAG}: there (\d+) of (\d+) placed, (\d+) more", text)
+    there = re.search(rf"{TAG}: there (\d+) of (\d+) as often as before; others: (.*)", text)
     return {"gone": gone, "ready": f"{TAG}: READY" in text, "revision": revision, "tables": [len(t) for t in found], "different": different,
-            "saved": dict(re.findall(rf"{TAG}: saved (\w+) (\w+)", text)), "there": tuple(map(int, there.groups())) if there else None,
+            "saved": dict(re.findall(rf"{TAG}: saved (\w+) (\w+)", text)), "there": int(there[1]) if there else 0, "changed": set(filter(None, there[3].strip().split(", "))) if there else None,
             "text": text, "guids": {g for t in found for g in t}}
 
 
@@ -127,28 +129,34 @@ def new_world():
     shutil.rmtree(KILN / "data/spawn", ignore_errors=True)
 
 
-def world(name, base, different, **more):
-    """A new world with `different` templates in its save (`base` of them are there without the test's), and its restart."""
+def world(name, different, **more):
+    """A new world with `different` templates in its save, and its restart. SMALL tells how many of them come along."""
     new_world()
-    first = start(f"{name}-placed", Want=different - base - more.get("More", 0), **more)
+    first = start(f"{name}-placed", Want=different - SMALL["along"] - more.get("More", 0), **more)
     return first, start(f"{name}-again", **more)
 
 
-def empty():
+SMALL = {"along": 0}
+
+
+def small():
+    """What comes along with the things the test places, and what changes by itself over a restart."""
     new_world()
     start("warm-up")  # a server makes its first world before the mods are there: the larger template table comes with the next start
-    new_world()
-    r = start("altar-only")
-    return r["different"]
+    placed, again = world("small", 8000)
+    mine = set(json.loads((DATA / "placed.json").read_text())) if (DATA / "placed.json").is_file() else set()
+    others = sorted({str(uuid.UUID(bytes_le=g)) for g in placed["guids"]} - mine)
+    SMALL.update(along=placed["different"] - 8000, changed={c.split(" ")[0] for c in again["changed"] or ()})
+    print(f"INFO 8000 placed: {SMALL['along']} more templates came along: {others}; changed over the restart: {sorted(SMALL['changed'])}", flush=True)
+    check(placed["ready"] and again["ready"] and again["there"] > 7900, "the small world was saved and loaded")
 
 
 def game():
-    base = empty()
-    print(f"INFO a base with nothing in it has {base} different templates in its save", flush=True)
+    small()
     for name, different, more in (("8191", ROOM - 1, {}), ("8192", ROOM, {}), ("8193", ROOM + 1, {"More": 1})):
-        placed, again = world(name, base, different, **more)
-        print(f"INFO {name}: ended by itself {placed['gone']}, saves {placed['saved']}, tables {placed['tables']}; after the restart "
-              f"{again['there']}, ended by itself {again['gone']}", flush=True)
+        placed, again = world(name, different, **more)
+        print(f"INFO {name}: ended by itself {placed['gone']}, saves {placed['saved']}, {placed['different']} different in the file, tables {placed['tables']}; "
+              f"after the restart {again['there']} there, changed {again['changed']}, ended by itself {again['gone']}", flush=True)
 
 
 def own(guids):
@@ -169,20 +177,20 @@ def kept(name, run, different):
 
 
 def all_there(name, run):
-    there = run["there"]
-    check(there and there[0] == there[1] > 0 and not there[2], f"{name}: every thing is there once after the restart ({there})")
+    more = {c.split(" ")[0] for c in run["changed"] or ()} - SMALL["changed"]
+    check(run["there"] > ROOM - 200 and not more, f"{name}: {run['there']} things stand there as before the restart; changed, but not in the small world: {sorted(more)}")
 
 
 def kiln(*names):
     names = names or ("8192", "8193", "cube")
-    base = empty()
+    small()
     if "8192" in names:
-        placed, again = world("8192", base, ROOM)
+        placed, again = world("8192", ROOM)
         kept("8,192", placed, ROOM)
         kept("8,192, started again", again, ROOM)
         all_there("8,192", again)
     if "8193" in names:
-        placed, again = world("8193", base, ROOM + 1, More=1)
+        placed, again = world("8193", ROOM + 1, More=1)
         kept("8,193", placed, ROOM + 1)
         kept("8,193, started again", again, ROOM + 1)
         all_there("8,193", again)
@@ -191,7 +199,7 @@ def kiln(*names):
         check(len(own(again["guids"])) > 1000 and not missing, f"8,193: the game alone kept each of the {len(own(again['guids']))} different things it knows ({len(missing)} missing)")
     if "cube" in names:
         many = ROOM + 300
-        placed, again = world("cube", base, many, OneCube=True)
+        placed, again = world("cube", many, OneCube=True)
         kept("one cube", placed, many)
         kept("one cube, started again", again, many)
         all_there("one cube", again)
