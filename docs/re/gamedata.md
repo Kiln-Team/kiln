@@ -437,7 +437,8 @@ On a build where the layout does not verify the perk is refused:
   sigdb feature, no resolved function, another allocator, a destroy that fails, a map that still reads the table);
   a stopped world dropping its copies; a perk that waited registering at the next Pre; no stale reason left.
 - Other id maps Kiln inserts into: the ActionSequenceRegistry's (the same HashMap: 2,170 sequences → 8,192 slots, about
-  1,926 free), the items map (4,335 → 16,384, about 3,857), the recipes map (2,570 → 8,192, about 1,526); Kiln's own
+  1,926 free; grows since 0.2.0-dev.33.29, "Sequence room" below), the items map (4,335 → 16,384, about 3,857) and the
+  recipes map (2,570 → 8,192, about 1,526), which grow since 1.1.2 ("Item room" below); Kiln's own
   workshop map (its 3/4 rule over 0x80 slots, 46 taken: about 50); the template array (13,000 with 12,454 the
   game's; growing it would move the array, `gamedata/tmpl.array`, so Kiln swaps in 16,384 places before the first
   template when mods need them, "Template room" above); buffs are Kiln's own collection (4,096). Only
@@ -480,6 +481,53 @@ serves both (`gamedata_clones.cpp` "id map room"; `tests/seqroom_test.cpp`). Not
   moves until that state is sent again.
 - **Creature room.** Where the map grows, the sequences are no part of the almost-full warning or of "run out first"
   ([room for creatures](../kiln/services/gamedata.md#room-for-creatures)).
+
+### Item room (since 1.1.2)
+
+The item registry, the recipe registry and the random-loot registry each keep their entries in the engine's same
+`HashMap<u32, T*>` as the perk registry, so "Perk room" above serves all of them. What is shared is in
+`native/services/content/id_map_room.h` (the copy, the checks, the swap, the free; perks and sequences use it too), the
+rest in `newcontent.cpp` ("item room"; `tests/item_room_test.cpp`).
+
+| Registry | Map at | Made by | Room, and the game's own on Patch #2 |
+|---|---|---|---|
+| `g38_items::ItemRegistry` | `+0x38` (`content/itemmap.reg_offset`) | ItemRegistryUpdate, for the resource's `itemRefs` count, growable | 8,192 of 16,384 slots; 4,213 |
+| `g38_items::RecipeRegistry` | `+0x48` (`content/recipemap.reg_offset`) | RecipeFinishLoading, for its recipe count, growable | 4,096 of 8,192 slots; 2,546 |
+| the random-loot registry (`LootGenerationSystem` `+0x18`) | `+0x40` (`content/lootmap.reg_offset`) | its create (S `0x937260` / C `0xe9f730`), for 5,120 entries, **not** growable: the map's `+0x00` is 0 and its limit `+0x50` is 5,120 | 8,192 of 16,384 slots; 4,213 |
+
+- **The same code** **[dis]**, signatures on all 13 recorded builds (sigdb features `content.item_map`, `content.recipe_map`,
+  `content.loot_map`; `tests/limits_4_ids_sigdb_test.py`). Each registry has its own stamped copy of the template: the item
+  and recipe maps' create and all three maps' destroy are byte for byte the perk map's, with the same callees (the same allocate
+  and free). The item and loot maps are first made by another function of the template, which stops the game when it gets no
+  memory. Kiln calls the perk map's create, which reports that, and its destroy; no new game function.
+- **When.** Only when an entry of a mod's does not fit. While all of them fit, nothing but the entries is written, and nothing
+  is logged. One growth makes room for every entry still to come: the next power of two that holds them, at least double.
+  There is no number of Kiln's in it but the 2^24 slots every reader of a map has as its bound.
+- **Where it may happen.** In Kiln's `Pre` of that world, on its thread; or right after the game's own ItemRegistryUpdate, on the
+  thread that ran it: the client world's registry before the world's first step, and the main menu's item registry. Anywhere else
+  (a command, a mod's own tick) what fits goes in and the rest waits for the world's next `Pre`; nobody is told of an error.
+  Recipes wait too while items do, as they may need them.
+- **Who reads and writes them** **[dis]** (server 27410843, client 27410447). The item find (S `0x93f1e0`, 17 direct callers on
+  both sides) gives back a place in the values, and each caller takes the pointer out of it at once; no one keeps it. Programs
+  run inside StepPrograms, which waits for its tasks; the loaders and the UI run on the thread that steps their world. The client
+  world, the hosted server world and the main menu each have registries of their own. The random-loot map is read by programs of
+  the server world only (LootFind S `0x941230`); what a roll counts its candidates with is 16 bits wide, so 65,536 of them.
+- **Checks before a growth.** The header names the registry's allocator four times (the loot map's `+0x00` must be 0 instead) and
+  the limit belongs to the slots; the create gives an empty table of the size asked for; every entry is copied by the game's
+  probe and then found with its value. A check that fails, or a build whose signatures do not match, leaves the game's map and its
+  room; the reason is logged once per world, each entry without a place is refused by name, and `kiln limits` shows how many.
+  It is not tried again in that world.
+- **The old table** is freed by the game's own destroy, on a copy of its header, at the second `Pre` after the growth at the
+  earliest. Where that destroy is not verified it stays allocated (198,656 bytes for the items' first one).
+- **Teardown.** The registry's destructor hands the same header to its own destroy, which frees through the allocators in it.
+- **Rooms beside them.** A workshop's recipe list, the station menus and the UI's lists have limits of their own
+  ([content.md](content.md)); item knowledge rows end at 16,384 ([content.md](content.md) 8.4b). The ammo list of the tools
+  (`ammo_runtime.inl`) read at most 262,144 slots and takes any size now.
+- **Saves and the wire.** Neither holds a place in a map: an item is its id everywhere. A new start begins with the game's own
+  table again. A world whose mods are gone still grows it where it has to: each item the world ever had gets its stand-in
+  ("Missing content: placeholders" in [content.md](../kiln/services/content.md)), and each stand-in takes a place.
+- **Joining.** A player whose Kiln cannot grow a list has the game's room: what does not fit is missing in their game and their
+  `kiln.log` says how many and why.
 
 ## 6. In a client **[rt]**
 - Hosted: the same registrations in the server world and, through the client world's own tick, in the hosted client

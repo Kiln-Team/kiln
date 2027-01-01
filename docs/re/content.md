@@ -174,8 +174,9 @@ docs/kiln/services/content.md "New items and recipes".
 - ItemRegistryUpdate phase 1 (`0x96ac9d..0x96acfd`) inserts each loaded ItemInfo exactly so: slot finder `0x94fb10`,
   `bts` the bit, `inc [map+0x54]`, key = `ItemInfo+0` (itemId), value = the ItemInfo pointer (captured as
   `content/items.map2` = `items.map` = 0x38) **[dis] [cap]**. kiln.content writes value, key, then the bit
-  (`lock or`) and the count, in Pre on the world's own thread, and keeps the game's load factor (refuses beyond
-  cap/2: the game reserves 2 x next_pow2(n), 16384 slots for 4213 items).
+  (`lock or`) and the count, in Pre on the world's own thread, and keeps the game's load factor (the game reserves
+  2 x next_pow2(n), 16384 slots for 4213 items, and uses half of them). Since 1.1.2 a list that is full at cap/2 grows
+  ([gamedata.md "Item room"](gamedata.md)); before, Kiln refused what came after.
 - The other maps of the registry, filled from the resource (phase 0 `0x96ae3a..`): `+0xe8` load entries (GUID →
   resource handle, 0x30-byte entries at `+0x128`), `+0x90` (sized by itemRefs), `+0x1f0` / `+0x248` (sized by the
   resource's second / third arrays), and two side maps phase 1 fills only for voxel (`+0x140`, key = byte
@@ -434,7 +435,8 @@ weaponCategoryReference`, `+0x118 blendShapeMask`, `+0x11c hideMask`, `+0x128 im
   (map `+0x40`) for uiRarity and stack sizes. Nothing per item is cached; the `+0x98` map holds label weights.
 - kiln.content (feature `content.loot_new`, sigdb `content/LootItems` with `content/lootreg.data` 0x38 and
   `content/loot.items` 0x14): a definition's copy of its `like` item's entry (label BlobArrays rebased) goes into the
-  loot map, and the hooked getter returns an immutable copy of the array (headers rebased) plus those entries. Lab
+  loot map (which grows when mods need more, since 1.1.2: [gamedata.md "Item room"](gamedata.md)), and the hooked
+  getter returns an immutable copy of the array (headers rebased) plus those entries. Lab
   **[rt]**: "random loot rolls see 4214 item(s) (4213 of the game's + 1 new)"; 20 spawned `LootContainer_*` entities
   made 4 rolls through the getter, all 4 with the new entry; the self-check (getter called through the hook +
   LootFind) `{"count":4214,"newAtTheEnd":1,"lootFind":1}`.
@@ -848,8 +850,9 @@ Limits found by defining many blocks at once (whole lab mod set, server 26430253
 | What | Limit | Why | Message |
 |---|---|---|---|
 | Template clones | about 730 (12,269 game templates, table of 13,000); since 0.2.0-dev.33.29 about 4,100 on that build | `TemplateInfo` array inline at `storage+0x280`; growing it later would move every `TemplateInfo*`, so Kiln swaps in a 16,384-record block while it is still empty (docs/re/gamedata.md "Templates") | `the world's template table is full (16384 of 16384)` |
-| New items | 3,979 (4,213 game items, 8,192 at the load factor) | the game reserves 2 x next_pow2(n) slots; Kiln keeps its load factor | `the map has no room left (count 8192 of 16384)` |
-| New recipes | about 1,550 (4,096 at the load factor) | the same | `the map has no room left (count 4096 of 8192)` |
+| New items | as many as the mods need since 1.1.2 ([gamedata.md "Item room"](gamedata.md)); before, and where the list cannot grow, 3,979 (4,213 game items, 8,192 at the load factor) | the game reserves 2 x next_pow2(n) slots; Kiln keeps its load factor | `the game's item list is full (8192 of 8192) and did not grow (kiln.log says why)` |
+| New recipes | the same: no fixed number since 1.1.2; 1,550 otherwise (2,546 of the game's, 4,096 at the load factor) | the same | `the game's recipe list is full (4096 of 4096) and did not grow (kiln.log says why)` |
+| Items that are random loot | the same: no fixed number since 1.1.2; 3,979 otherwise (the map is made for 5,120 entries, 8,192 at the load factor, the game's 4,213 in it) | the game makes the map once for a fixed size | `the game's random-loot list is full (8192 of 8192) and did not grow (kiln.log says why)` |
 | Recipes at one workshop | 512 in all; a mod that rewrites the loader's numbers makes the lists longer, and Kiln takes them from the running code (`native/services/recipe_list.h`) | inline `SmallDynamicArray<RecipeInfo*, 512>` | `the workshop list is full (512)` |
 | Buff clones | 1,024 | Kiln's own: the buff collection's header is rebuilt for each clone defined while the world runs (once per turn at world load), so more costs near memory quadratically | `Kiln's buff collection is full (1024 clones)` |
 
