@@ -73,11 +73,16 @@ internal static class FolderPicker
     /// (<see cref="ShowWithSystemDialog"/>, as UrlOpener's Launch is ShellOpen — the real implementation lives in this
     /// assembly); tests fake this, and an explicit null (a fake's "no picker") answers Unavailable.</summary>
     internal static Func<string?, Task<FolderPickResult>>? Show = ShowWithSystemDialog;
-    internal static Action<string> Warn = static text =>
+
+    /// <summary>The production warn sink, named so <see cref="ResetForTests"/> can put it back —
+    /// a test's fake left on the seam would swallow every later refusal's log line.</summary>
+    private static readonly Action<string> WarnDefault = static text =>
     {
         try { Backend.Current.Log(0, LogLevel.Warn, text); }
         catch (Exception) { }
     };
+
+    internal static Action<string> Warn = WarnDefault;
 
     private static readonly HashSet<string> Warned = new(StringComparer.Ordinal);
     private static int _showing;  // Interlocked: one picker at a time (the OS picker is modal to the game)
@@ -100,6 +105,7 @@ internal static class FolderPicker
         };
         HasFocus = UrlOpener.GameHasFocus;
         Show = ShowWithSystemDialog;
+        Warn = WarnDefault;
     }
 
     public static async Task<FolderPickResult> Open(string? initialPath)
@@ -144,7 +150,14 @@ internal static class FolderPicker
             done.TrySetResult(new FolderPickResult(FolderPickOutcome.Unavailable, null));
             return done.Task;
         }
-        var t = new Thread(() => done.TrySetResult(PickOnSta(initialPath))) { IsBackground = true, Name = "kiln-open-folder" };
+        // The task must complete whatever PickOnSta does: an exception past the COM ones it
+        // catches (practically only an out-of-memory) would otherwise hang the caller's task
+        // and leave _showing set, refusing every later picker for the process.
+        var t = new Thread(() =>
+        {
+            try { done.TrySetResult(PickOnSta(initialPath)); }
+            catch (Exception) { done.TrySetResult(new FolderPickResult(FolderPickOutcome.Unavailable, null)); }
+        }) { IsBackground = true, Name = "kiln-open-folder" };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
         return done.Task;
