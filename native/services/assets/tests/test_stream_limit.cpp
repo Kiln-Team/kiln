@@ -141,12 +141,14 @@ struct List {
             {7, BC7S, {128, 128, 128, 255}}, {8, BC7S, {0, 0, 0, 255}}, {9, BC7S, {255, 255, 255, 255}},
             {10, HDR, {255, 255, 255, 255}},
             {11, BC1, {128, 128, 128, 255}}, {12, BC7S, {128, 128, 128, 0}},  // grey: a surface map, and a see-through colour
+            {13, BC7S, {26, 26, 26, 255}},   {14, BC1, {0, 128, 255, 255}},
         };
         for (const auto& t : kPlain) {
             use(t.id, t.format, {}, 16);
             colours[t.id] = t.c;
         }
         for (uint32_t i = static_cast<uint32_t>(std::size(kPlain)) + 1; i <= total; ++i) use(i, i % 3 == 0 ? BC5 : i % 3 == 1 ? BC1 : BC7S);
+        use(12, BC7S, {}, 16);  // the see-through grey is named more than the solid one
     }
     // `n` new textures of a mod, ids from `first`: a third normal maps, a third surface maps, a third colour.
     void mod(const std::string& name, uint32_t first, uint32_t n) {
@@ -401,7 +403,7 @@ void each_kind_gets_a_plain_one_like_itself() {
     };
     add(20001, BC5, {129, 127, 0, 255});
     add(20002, BC7, {115, 128, 250, 255});  // a normal map kept as BC7: no likeness, and the grey one at least does not lean
-    add(20003, BC7, {0, 150, 240, 200});    // a surface map
+    add(20003, BC7, {0, 190, 240, 200});    // a surface map
     add(20004, BC4, {40, 40, 40, 255});
     add(20005, BC7S, {4, 2, 0, 255});  // nearly black: a glow map, which must stay dark
     add(20006, BC7S, {180, 150, 120, 255});
@@ -659,7 +661,7 @@ void any_mixture_starts_with_the_games_own_untouched() {
         const auto shows = boot(game, list);
         CHECK(game.count() == kUsable + 1 && game.teardown() == kUsable);
         for (const uint32_t id : replaced(shows)) {
-            CHECK(id >= 20000 && shows.at(id) <= 12 && shows.at(id) != 12 && shows.at(id) != 2);
+            CHECK(id >= 20000 && shows.at(id) <= 14 && shows.at(id) != 12 && shows.at(id) != 2);
             CHECK(kind_of(format.at(id)) == kind_of(format.at(shows.at(id))) && format.at(id) != HDR);
         }
         std::shuffle(list.pointers.begin(), list.pointers.end(), random);
