@@ -38,7 +38,8 @@ const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 Layout g_l;
 uint32_t g_full_bytes = 0, g_containers = 0;  // the size that makes the game start a new container, and how many a file can have
-std::atomic<bool> g_grown{false}, g_refused{false};
+std::atomic<bool> g_grown{false};
+std::atomic<uint8_t> g_refused{0};  // which reasons for a failed save were said
 
 KilnStr ks(std::string_view s) { return KilnStr{s.data(), s.size()}; }
 void say(int level, std::string_view text) { g_api->log(g_owner, level, ks(text)); }
@@ -114,14 +115,14 @@ void KILN_CALL on_grow(KilnRegisters* r, void*) {
 // instructions add that container's size to eax, start a new one past 1 MiB, and fail the save when edx says there is none left.
 void KILN_CALL on_choice(KilnRegisters* r, void*) {
     if (!r) return;
-    const Placed p = guarded_choose(reinterpret_cast<uint8_t*>(r->rsi), reinterpret_cast<uint8_t*>(r->r8), reinterpret_cast<const uint8_t*>(r->r14));
-    if (p.choice == Choice::Game && !p.cut) return;
-    r->r8 = reinterpret_cast<uintptr_t>(p.group);
-    r->rax = p.choice == Choice::Game ? p.bytes : g_full_bytes + 1;
-    if (p.choice == Choice::None) r->rdx = g_containers;
-    if (p.choice == Choice::Game || static_cast<uint32_t>(r->rdx) < g_containers || g_refused.exchange(true, std::memory_order_relaxed)) return;
-    say(KILN_LOG_ERROR, "saves: this world can't be saved: its things need more than the " + std::to_string(g_containers) +
-        " parts a world file can have. The file keeps the last save. Please remove some of the things built last");
+    const Answer a = answer(guarded_choose(reinterpret_cast<uint8_t*>(r->rsi), reinterpret_cast<uint8_t*>(r->r8), reinterpret_cast<const uint8_t*>(r->r14)),
+                            static_cast<uint32_t>(r->rdx), g_containers, g_full_bytes);
+    if (!a.change) return;
+    r->r8 = reinterpret_cast<uintptr_t>(a.group);
+    r->rax = a.bytes;
+    r->rdx = a.containers;
+    const auto bit = static_cast<uint8_t>(1u << static_cast<uint8_t>(a.why));
+    if (a.why != Fails::No && !(g_refused.fetch_or(bit, std::memory_order_relaxed) & bit)) say(KILN_LOG_ERROR, refusal(a.why, g_containers));
 }
 
 std::string arm() {

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
 
 // More than 8,192 different templates standing in one world (saves.many_templates; docs/re/saves.md "Different templates in one save").
 // A save gives every template it meets a number. The map of those numbers has room for 8,192 and cannot grow: with one more the game
@@ -174,6 +175,36 @@ inline Placed choose(const Layout& l, uint8_t* layout, uint8_t* group, const uin
         return {held ? Choice::Next : Choice::Game, group, load<uint32_t>(group, l.group_bytes), true};
     }
     return {Choice::Next, group, game.bytes, false};
+}
+
+enum class Fails : uint8_t {
+    No,
+    Parts,  // every container a world file can have is in use
+    Kiln,   // a group could not be cut: no memory for a longer list, or a fault
+};
+// What the game goes on with. It adds `bytes` to the size of the container in use and starts a new one when that is too much, or
+// fails the save when `containers` says that there is none left.
+struct Answer {
+    bool change = false;
+    uint8_t* group = nullptr;
+    uint32_t bytes = 0, containers = 0;
+    Fails why = Fails::No;
+};
+inline Answer answer(const Placed& p, uint32_t in_use, uint32_t most, uint32_t full) {
+    if (p.choice == Choice::Game) return {p.cut, p.group, p.bytes, in_use, Fails::No};
+    const uint32_t containers = p.choice == Choice::None ? most : in_use;
+    return {true, p.group, full + 1, containers, p.choice == Choice::None ? Fails::Kiln : in_use < most ? Fails::No : Fails::Parts};
+}
+
+// The line in kiln.log for a save that fails at this place. The game's next tries fail the same way within seconds (docs/re/saves.md
+// "Failed saves"), so what a player can do comes after the session.
+inline std::string refusal(Fails why, uint32_t most) {
+    const std::string next = " The world file keeps the save before this one. The game tries a few more times, then ends the session without saving. ";
+    if (why == Fails::Parts)
+        return "saves: this world can't be saved: what stands in it needs more than the " + std::to_string(most) + " parts a world file can have." + next +
+               "Start the world again from that save, and take down what you no longer need before you build more";
+    return "saves: this save failed: Kiln could not lay out the many different things of this world in more parts. Memory may be short." + next +
+           "Please report this with the log";
 }
 
 }  // namespace ksaves::templates

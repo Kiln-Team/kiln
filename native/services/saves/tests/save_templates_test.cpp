@@ -68,6 +68,7 @@ struct Save {
     std::vector<uint8_t> order{2, 1, 3, 4, 6, 7, 5, 10, 11, 12, 13, 14, 8, 9};  // the game's order of the families
     size_t slots;
     int asked = 0, changed = 0, moved = 0;
+    Fails why = Fails::No;  // what Kiln said of a save that failed
 
     Save(const Layout& layout, std::vector<Group> groups, size_t spare = 0) : l(layout), slots(std::max<size_t>(64, 2 * size_t{layout.templates})) {
         std::stable_sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) { return a.family < b.family; });
@@ -123,13 +124,14 @@ struct Save {
                 if (kiln) {
                     ++asked;
                     const uint8_t* before = r8;
-                    const Placed p = choose(l, rsi, r8, r14);
-                    if (p.choice != Choice::Game || p.cut) ++changed;
-                    if (p.group != before) ++moved;
-                    if (p.choice == Choice::Game && !p.cut) check(p.group == before && p.bytes == eax, "the game's choice stands as it was");
-                    r8 = p.group;
-                    eax = p.choice == Choice::Game ? p.bytes : kFull + 1;
-                    if (p.choice == Choice::None) edx = kMost;
+                    const Answer a = answer(choose(l, rsi, r8, r14), edx, kMost, kFull);
+                    changed += a.change;
+                    if (a.group != before) ++moved;
+                    if (!a.change) check(a.group == before && a.bytes == eax && a.containers == edx, "the game's choice stands as it was");
+                    if (a.why != Fails::No) why = a.why;
+                    r8 = a.group;
+                    eax = a.bytes;
+                    edx = a.containers;
                 }
                 if (eax + load<uint32_t>(r14, 0) > kFull) {
                     if (edx >= kMost) {
@@ -287,13 +289,14 @@ void the_containers() {
         Save s(l, {{9, 1, 9000, run(0, 8193)}});
         g_no_room = true;
         check(!s.lay_out() && s.groups() == 1, "no memory for the list: the save fails as it does when the file is full, and nothing was cut");
+        check(s.why == Fails::Kiln, "no memory for the list: the log doesn't blame the size of the world");
         g_no_room = false;
     }
     {
         std::vector<Group> g;
         for (uint32_t c = 0; c < 20; ++c) g.push_back({9, c, 100, run((c % 8) * 8192, 8190)});
         Save s(l, g);
-        check(!s.lay_out(), "more than 16 containers: the save fails as the game's own does");
+        check(!s.lay_out() && s.why == Fails::Parts, "more than 16 containers: the save fails as the game's own does, and the log says so");
     }
     {
         std::vector<Group> g;
@@ -301,6 +304,13 @@ void the_containers() {
         Save s(l, g);
         saved("65,000 different ones", s, g, 9);
     }
+}
+
+// A failed save: the game tries five more times and then ends the session (docs/re/saves.md "Failed saves"), so nobody can take anything down in it.
+void the_lines() {
+    const std::string parts = refusal(Fails::Parts, kMost), kiln = refusal(Fails::Kiln, kMost);
+    check(parts.find("16 parts") != std::string::npos && kiln.find("16 parts") == std::string::npos, "only a world that is too large is said to be");
+    for (const auto& line : {parts, kiln}) check(line.find("then ends the session without saving") != std::string::npos, "what comes next is in the line: " + line);
 }
 
 // Small tables, so that every border is met often.
@@ -376,6 +386,7 @@ void the_numbers() {
 int main() {
     the_containers();
     free_lists();
+    the_lines();
     any_world();
     the_numbers();
     std::printf("save_templates_test: %d ok, %d failed\n", g_ok, g_bad);
