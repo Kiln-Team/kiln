@@ -191,7 +191,7 @@
       "unknown": "Não foi possível verificar os arquivos opcionais agora.",
       "menu": "Arquivos opcionais…",
       "done": "Arquivos opcionais de {name} alterados",
-      "differ": "Não está em todos os lugares: {names}. Cada lugar mantém os arquivos que tem até você mudar uma marcação. Depois disso, as marcações valem para todos.",
+      "differ": "Só em alguns lugares: {names}. Cada lugar mantém os arquivos que tem até você marcar ou desmarcar uma caixa. Depois disso, as marcações valem para todos.",
       "goes": "Remove: {names}",
       "stay": "Os arquivos opcionais daqui ficam como estão."
     },
@@ -206,7 +206,7 @@
         "other": "Instalar mesmo assim em {count} lugares"
       },
       "new": "Novo",
-      "inLibrary": "Já está na biblioteca",
+      "inLibrary": "Já está na Biblioteca",
       "already": "Já está lá",
       "done": {
         "one": "Instalado em {count} lugar",
@@ -217,7 +217,7 @@
         "other": "Falhou em {count} lugares"
       },
       "alreadyHead": "Já está lá",
-      "asksHead": "Tem uma pergunta antes",
+      "asksHead": "Com uma pergunta pendente",
       "skippedHead": "Não instalado",
       "changed": "Algo mudou aqui, então nada foi instalado.",
       "lookAgain": "Ver de novo",
@@ -240,11 +240,11 @@
       "placingAny": "Colocando no lugar",
       "linking": "Vinculando ao kiln.nexus",
       "of": "{done} de {total}",
-      "resumed": "Continua em {at}",
+      "resumed": "Continua a partir de {at}",
       "itemOf": "{item} de {items}",
-      "etaSec": "cerca de {n} s restantes",
-      "etaMin": "cerca de {n} min restantes",
-      "etaHour": "cerca de {h} h {m} min restantes",
+      "etaSec": "faltando cerca de {n} s",
+      "etaMin": "faltando cerca de {n} min",
+      "etaHour": "faltando cerca de {h} h {m} min",
       "stalled": "Sem dados do kiln.nexus há {seconds} segundos, ainda tentando",
       "stalledAny": "Sem dados há {seconds} segundos, ainda tentando"
     }
