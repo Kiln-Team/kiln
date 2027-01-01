@@ -88,6 +88,7 @@
 #include "services/kiln_client_game_input.h"  // null-item: released attacks while the held item is one this game lacks
 #include "game_functions/content.g.h"
 #include "game_functions/core.g.h"
+#include "kiln_hook.hpp"
 #include "services/kiln_hooks.h"
 #include "services/kiln_types.h"  // whether it is up: an item icon needs it (register_icon)
 #include "services/kiln_ui.h"  // kiln.craftmenu (the crafting menu extension point, implemented here)
@@ -2827,6 +2828,9 @@ IdListKind g_item_kind{"item", "items", "content.item_map", "content/itemmap", E
 IdListKind g_recipe_kind{"recipe", "recipes", "content.recipe_map", "content/recipemap", E.recipes_map};
 IdListKind g_loot_kind{"random-loot", "random-loot entries", "content.loot_map", "content/lootmap", E.lootreg_map, false};
 
+// kiln.hooks' typed_install_ready: 1 in the Pre of the server world, or of a joined player's client world, on its thread.
+uint32_t(KILN_CALL* g_in_world_pre)() = nullptr;
+
 // Once, at boot: whether this game build's three lists are what Kiln knows. Nothing is logged; a growth that is needed says it.
 void id_lists_boot() {
     const auto feature = [](const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); };
@@ -2848,6 +2852,9 @@ void id_lists_boot() {
             k->off.clear();
         k->frees = k->off.empty() && feature("gamedata.perk_map_free") && gf::gamedata::perkMapDestroy::is_resolved();
     }
+    if (const KilnHooksApi* h = kiln::hooks_v2(g_api);
+        h && h->header.size >= offsetof(KilnHooksApi, typed_install_ready) + sizeof h->typed_install_ready)
+        g_in_world_pre = h->typed_install_ready;
 }
 
 // The world whose early_sync is on this thread's stack; 0: none. A hosted server world has its own thread and registries: what is
@@ -2855,11 +2862,14 @@ void id_lists_boot() {
 thread_local uintptr_t g_in_update_hook = 0;
 
 // Whether nothing else can read `world`'s registries now.
-bool registries_quiet(uintptr_t world, bool pre) {
+bool registries_quiet(uint32_t kind, uintptr_t world, bool pre) {
 #if KC_GAMEDATA
     if (gd_quiet_point(world)) return true;  // in kiln.content's own Pre of it: its ready check, a mod's OnReady
 #endif
-    return pre || (world && g_in_update_hook == world);
+    if (pre || (world && g_in_update_hook == world)) return true;
+    // in another handler of that Pre: a mod's tick, the server's content as a player joins, a save about to be read
+    return g_in_world_pre && g_in_world_pre() == 1 && g_api->world(kind) == world && g_api->on_world_thread(kind) &&
+           (kind == KILN_WORLD_SERVER || !g_api->world(KILN_WORLD_SERVER));
 }
 
 // Whose list it is, for the log.
@@ -3102,7 +3112,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         else return false;
     }
     const bool active = active_world() == world;
-    const bool quiet = registries_quiet(world, pre);
+    const bool quiet = registries_quiet(kind, world, pre);
     bool settled = true, items_wait = false;
     uint32_t added_items = 0, added_recipes = 0, listed = 0, unlisted = 0;
     // ---- items ----

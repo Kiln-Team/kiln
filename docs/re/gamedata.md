@@ -503,9 +503,11 @@ rest in `newcontent.cpp` ("item room"; `tests/item_room_test.cpp`).
 - **When.** Only when an entry of a mod's does not fit. While all of them fit, nothing but the entries is written, and nothing
   is logged. One growth makes room for every entry still to come: the next power of two that holds them, at least double.
   There is no number of Kiln's in it but the 2^24 slots every reader of a map has as its bound.
-- **Where it may happen.** In Kiln's `Pre` of that world, on its thread; or right after the game's own ItemRegistryUpdate, on the
-  thread that ran it: the client world's registry before the world's first step, and the main menu's item registry. Anywhere else
-  (a command, a mod's own tick) what fits goes in and the rest waits for the world's next `Pre`; nobody is told of an error.
+- **Where it may happen.** In the `Pre` of that world, on its thread, in any handler (kiln.content's own, a mod's tick, the server's
+  content as a player joins, `LOADING` of a hosted world); or right after the game's own ItemRegistryUpdate, on the
+  thread that ran it: the client world's registry before the world's first step, and the main menu's item registry. Each world has
+  its own such moment: while a hosting player's client world loads, the server world's lists stay as they are. Anywhere else
+  (an event in the middle of a step) what fits goes in and the rest waits for the world's next `Pre`; nobody is told of an error.
   Recipes wait too while items do, as they may need them.
 - **Who reads and writes them** **[dis]** (server 27410843, client 27410447). The item find (S `0x93f1e0`, 17 direct callers on
   both sides) gives back a place in the values, and each caller takes the pointer out of it at once; no one keeps it. Programs

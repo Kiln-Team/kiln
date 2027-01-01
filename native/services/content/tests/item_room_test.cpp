@@ -4,7 +4,7 @@
 // HashMap, its create, find and destroy). Covers: 8,191, 8,192, 8,193 and 16,213 items, 4,095 to 4,097 and 10,546 recipes; nothing
 // of the list but the new entries is written while it fits, and nothing is logged; one growth for all that is still to come; the old
 // table whole for a step, then freed once; where a list may not grow now, what comes after waits for the world's next Pre without a
-// word; the client world before its first step, also while a hosted server runs; the main menu; a joined player whose game cannot; a create that fails, a copy that
+// word; any handler of that Pre; the client world before its first step, also while a hosted server runs; the main menu; a joined player whose game cannot; a create that fails, a copy that
 // does not check out, a list another loader rewrote, a build Kiln does not know: today's room, the reason once; the world's end, a
 // second world, one with fewer mods, hot reload; the server world's random-loot list, which the game makes for one size.
 #include "item_lists_world.h"
@@ -121,7 +121,7 @@ void case_during_play() {
     check(lines("make a backup") == 1, "what an older Kiln would do is said with the first growth only");
 }
 
-// Away from the world's Pre (a command, a mod's tick) what fits goes in; the rest waits a step, and nobody calls it an error.
+// Away from the world's Pre (an event in the middle of a step) what fits goes in; the rest waits a step, and nobody calls it an error.
 void case_waits() {
     the_game(), lists_grow();
     start(server, 0x40000);
@@ -140,6 +140,37 @@ void case_waits() {
     check(found(server.item_map(), kItems, kFullItems + 2) == kFullItems + 2 && find(server.item_map(), lists::id_of(3, 0)) && find(server.recipe_map(), lists::id_of(kRecipes, 0)),
           "the world's next Pre has them all");
     check(lines("not registered") == 0 && lines("grew from room") == 1, "one line: the list grew");
+}
+
+// Another handler of the world's Pre, on its thread: a mod's tick, or the server's content as a player joins, whose changed values
+// come right after the items. There the list may grow too, so they are all in with the last one.
+void case_other_handlers() {
+    the_game(), lists_grow();
+    start(server, 0x40000);
+    step(server);
+    const auto add = [](uint32_t i, bool more) { return add_items(i, i + 1, more ? R"(,"more":true)" : ""); };
+    kc::ready_world = server.at, fake::its_thread = true;
+    static uint32_t pre = 0;  // kiln.hooks' typed_install_ready: 0 in the middle of a step, 1 in the world's Pre
+    kc::g_in_world_pre = [] { return pre; };
+    for (uint32_t i = 0; i < kFullItems + 1; ++i) add(i, i < kFullItems);
+    check(count_of(server.item_map()) == kItemRoom && words_about_room() == 0, "in the middle of a step the list stays as it is");
+    pre = 1, fake::its_thread = false;
+    kc::sync_world(KILN_WORLD_SERVER, server.at);
+    check(count_of(server.item_map()) == kItemRoom, "on another thread too");
+    fake::its_thread = true;
+    const uint32_t made = creates;
+    for (uint32_t i = kFullItems + 1; i < 5000; ++i) add(i, i + 1 < 5000);
+    check(found(server.item_map(), kItems, 5000) == 5000 && creates == made + 1 && well_made(server.item_map(), 16384), "in its Pre all are in with the last one");
+    step(server), check(destroys == 0, "the old table stays through that step");
+    step(server), check(destroys == 1, "and is freed after it");
+    // hosting: it is the server world's Pre, the client world has its own thread
+    add_items(5000, 5001);
+    start(client, 0x80000);
+    kc::sync_world(KILN_WORLD_CLIENT, client.at);
+    check(count_of(client.item_map()) == kItemRoom && cap_of(client.item_map()) == 16384 && lines("client world's item list") == 0, "a hosting player's client world waits for its own");
+    step(client);
+    check(found(client.item_map(), kItems, 5001) == 5001, "and has them all then");
+    kc::ready_world = 0, fake::its_thread = false, kc::g_in_world_pre = nullptr;
 }
 
 // kiln.content's ready check runs in its own Pre of the world, before mods' OnReady: everything is in by then.
@@ -576,6 +607,7 @@ int main() {
         {"12,000 items and 8,000 recipes of mods", &case_many},
         {"one more at a time during play", &case_during_play},
         {"away from the world's Pre", &case_waits},
+        {"in another handler of the world's Pre", &case_other_handlers},
         {"the ready check", &case_ready_check},
         {"a client world loads", &case_client_load},
         {"the main menu", &case_menu},
