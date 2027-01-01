@@ -5,8 +5,9 @@
 //! launcher comes to the front at the report) where the system has buttons.
 //!
 //! The notification uses what the system already has, without a new library: Linux `notify-send` (its action button
-//! opens the post; `gdbus` and the notification service without a button when notify-send is missing), Windows a toast
-//! through PowerShell whose button opens the post's link. It says who replied and to which post, nothing else.
+//! opens the post; `gdbus` and the notification service without a button when notify-send is missing: crate::notify, which
+//! also ends the wait for a click, at the launcher's exit at the latest), Windows a toast through PowerShell whose button
+//! opens the post's link (Windows opens it: nothing waits). It says who replied and to which post, nothing else.
 
 use kiln_manage::community::SupportPost;
 use std::sync::{Condvar, LazyLock, Mutex, Once};
@@ -118,7 +119,7 @@ pub fn notify_report(app: &tauri::AppHandle, n: &kiln_manage::community::followe
         #[cfg(target_os = "linux")]
         {
             let _ = url;
-            show_then(&title, &body, &t.show, move || to_report(&app, &post));
+            crate::notify::show_linux(&title, &body, &[("go", t.show.as_str())], move || to_report(&app, &post));
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -138,34 +139,6 @@ fn to_report(app: &tauri::AppHandle, post: &str) {
         kind: "show", post: Some(post.to_string()), title: None, url: None, by: None, anonymous: true, notify: false });
 }
 
-/// A notification whose one button runs `then`: notify-send waits and prints the action's key when it is pressed;
-/// an older notify-send without actions, a plain one; without notify-send, the notification service without a button.
-#[cfg(target_os = "linux")]
-fn show_then(title: &str, body: &str, label: &str, then: impl FnOnce()) {
-    use std::process::Stdio;
-    // (review, 0.2.0-dev.32.9) a replier's name or a title stays text in the server's body markup
-    let body = &crate::notify::markup_text(body);
-    if let Some(exe) = kiln_manage::util::which("notify-send") {
-        let out = kiln_manage::hostenv::command(&exe)
-            .args(["--app-name=Kiln Launcher", "--icon=kiln-launcher", &format!("--action=go={label}"), "--wait", "--", title, body])
-            .stdin(Stdio::null()).stderr(Stdio::null()).output();
-        match out {
-            Ok(o) if o.status.success() => {
-                if String::from_utf8_lossy(&o.stdout).trim() == "go" {
-                    then();
-                }
-                return;
-            }
-            _ => {
-                if kiln_manage::hostenv::command(&exe).args(["--app-name=Kiln Launcher", "--", title, body]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) {
-                    return;
-                }
-            }
-        }
-    }
-    show_plain(title, body);
-}
-
 /// A system notification for a new reply (only called with the switch on). Runs apart: it never holds anything up.
 pub fn notify(_app: &tauri::AppHandle, p: &SupportPost) {
     if !kiln_manage::community::is_discord_url(&p.url) {
@@ -180,22 +153,9 @@ pub fn notify(_app: &tauri::AppHandle, p: &SupportPost) {
 #[cfg(target_os = "linux")]
 fn show(title: &str, body: &str, open: &str, url: &str) {
     let url = url.to_string();
-    show_then(title, body, open, move || {
+    crate::notify::show_linux(title, body, &[("go", open)], move || {
         let _ = crate::commands::app::open_discord_link(&url, None);
     });
-}
-
-/// The notification service without a button (no notify-send).
-#[cfg(target_os = "linux")]
-fn show_plain(title: &str, body: &str) {
-    use std::process::Stdio;
-    if let Some(exe) = kiln_manage::util::which("gdbus") {
-        let q = |s: &str| format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"));
-        let _ = kiln_manage::hostenv::command(&exe)
-            .args(["call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
-                "--method", "org.freedesktop.Notifications.Notify", "'Kiln Launcher'", "0", "'kiln-launcher'", &q(title), &q(body), "[]", "{}", "10000"])
-            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-    }
 }
 
 #[cfg(windows)]
@@ -216,7 +176,7 @@ fn show(title: &str, body: &str, open: &str, url: &str) {
          $d = New-Object Windows.Data.Xml.Dom.XmlDocument; $d.LoadXml($env:KILN_TOAST_XML); \
          [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($d))";
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let _ = std::process::Command::new("powershell.exe")
+    let _ = std::process::Command::new(crate::notify::powershell())
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SCRIPT])
         .env("KILN_TOAST_XML", &xml)
         .creation_flags(CREATE_NO_WINDOW)

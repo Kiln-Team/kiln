@@ -1934,7 +1934,8 @@ extension); notifications need `notify-send` or `gdbus`, not a tray.
   notification's markup; control characters and direction overrides are dropped. The processes that wait for a click
   are bounded: at most 3 wait at once (a newer one ends the oldest's wait, its notification stays without its click),
   each at most 30 minutes (notify-send is ended then: GNOME's list and mako keep a notification until it is dismissed),
-  all ended and reaped at the launcher's exit.
+  all ended and reaped at the launcher's exit and before it restarts in place. Since 1.1.2 the support replies' too: one
+  left on screen kept a closed launcher's AppImage mounted.
 - **No tray, no notifications**: Steam Deck Game Mode (gamescope) has neither, a Linux desktop without a StatusNotifier
   host (GNOME without the AppIndicator extension) or without the appindicator library has no tray, a Linux without
   notify-send and gdbus has no notifications, macOS neither. Then the row says why and its switch is off; closing quits as
