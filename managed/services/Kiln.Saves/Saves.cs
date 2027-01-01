@@ -174,12 +174,14 @@ public sealed class WorldLoadedEvent : KilnEvent
         Data = data;
     }
 
-    /// <summary>The world's GUID as text; null before a new world's first save.</summary>
+    /// <summary>The world's GUID as text; null when it is not known. A new world has its id here already.</summary>
     public string? WorldId { get; }
     /// <summary>The world file's revision at load.</summary>
     public uint Revision { get; }
 
-    /// <summary>No world file existed: a new world (its file and id appear with the first save).</summary>
+    /// <summary>A brand-new world: the game found no world file and gave it its id; the file appears with the first save,
+    /// so the next start reports the same world as new only if it was never saved. False when Kiln cannot tell (a hosted
+    /// client with two Steam accounts, for one).</summary>
     public bool NewWorld { get; }
 
     /// <summary>The world file's path; null when it is not known.</summary>

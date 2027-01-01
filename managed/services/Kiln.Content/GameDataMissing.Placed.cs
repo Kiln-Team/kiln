@@ -186,7 +186,7 @@ internal static unsafe partial class GameDataMissing
             if (_firstLoad is null && HasServerWorld && Content.TryGameDataDefinitions(out var now)) _firstLoad = [.. now.Where(InGame).Select(d => d.Guid)];
             if (!HasServerWorld) return;
             MissingContent.WorldLoaded(e.NewWorld);  // a hosted world's item stand-ins are placed now: which came too late is part of the answer
-            if (e.NewWorld) return;
+            // A new world goes on too: it is compared with nothing (Checked), but it has its id, so its record starts now.
             // Whichever arrives last, the hosted world's record or the registries, places the stand-ins.
             if (Saves.WorldDataReady && Saves.WorldId is { } id && id != _world && TryReadStatus(out var status) && status.Ready != 0)
                 OnReady(false);

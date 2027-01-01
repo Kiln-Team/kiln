@@ -810,6 +810,7 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
     const bool hdr = !file.empty() && read_header(file, &h);
     ksaves::WorldSize size{};
     const bool sized = g_can_buffer && hdr && ksaves::read_world_size(file, &size);
+    bool new_world = false;
     {
         std::lock_guard lk(g_mu);
         if (sized) g_fit = size;
@@ -822,7 +823,8 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
         // Do not pair the in-memory identity with a different world's generation or a stale revision.
         const bool compatible = hdr && (!have || (zero16(guid) ? h.revision == rev : kiln::saves::matches_world(h, guid, rev)));
         ev.world_unix = compatible ? h.unix_s : 0;
-        if (kiln::saves::new_world_file(file, hdr, have, rev, !zero16(guid))) ev.flags |= KILN_SAVE_EVENT_NEW_WORLD;
+        new_world = kiln::saves::new_world_file(file, hdr, have, rev, !zero16(guid));
+        if (new_world) ev.flags |= KILN_SAVE_EVENT_NEW_WORLD;
         if (have && !zero16(guid)) {
             ev.flags |= KILN_SAVE_EVENT_HAS_GUID;
             std::memcpy(ev.world_guid, guid, 16);
@@ -841,10 +843,11 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
         g_st.state = KILN_SAVES_STATE_RUNNING;
     }
     logf(KILN_LOG_INFO, "saves: world loaded: slot 0x%04x (%s), %s, revision %u (memory %s, header %s rev %u), "
-         "step %llu, server thread %lu%s",
+         "step %llu, server thread %lu%s%s",
          slot, file.empty() ? "?" : u8s(file.filename()).c_str(), have ? guid_text(guid).c_str() : "guid ?", rev,
          have ? "ok" : "unreadable", hdr ? "ok" : "missing", h.revision, static_cast<unsigned long long>(g_step.load()),
-         GetCurrentThreadId(), g_api->on_tick_thread() ? " (tick thread)" : " (NOT the tick thread)");
+         GetCurrentThreadId(), g_api->on_tick_thread() ? " (tick thread)" : " (NOT the tick thread)",
+         new_world ? ", a new world" : "");
 }
 
 // ---- what a load needs before the game reads it (KILN_SAVE_EVENT_LOADING; docs/re/saves.md) ----

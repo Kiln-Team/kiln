@@ -28,11 +28,12 @@ fs::path g_world_file, g_save_dir, g_local_dir = "local";
 std::vector<fs::path> g_steam_dirs{"first", "second"};
 uint16_t active_slot = 1;
 uint8_t active_guid = 1;
+uint32_t active_rev = 42;
 template<class T> bool rd(uintptr_t, T* dest) { *dest = 0; return true; }
 uintptr_t save2_of(uintptr_t) { return 1; }
 bool read_save2(uintptr_t, uint8_t* guid, uint32_t* revision, uint16_t* slot) {
     guid[0] = active_guid;
-    *revision = 42;
+    *revision = active_rev;
     *slot = active_slot;
     return true;
 }
@@ -54,8 +55,9 @@ void load(uint16_t slot) {
     g_loaded = false;
     loaded = {};
     on_load_observe({});
-    assert(loaded.world_guid[0] == active_guid && loaded.revision == 42 && loaded.world_unix == g_st.world_unix);
+    assert(loaded.world_guid[0] == active_guid && loaded.revision == active_rev && loaded.world_unix == g_st.world_unix);
 }
+bool loaded_new() { return loaded.flags & KILN_SAVE_EVENT_NEW_WORLD; }
 
 int main() {
     uint8_t saved[16]{1};
@@ -97,7 +99,23 @@ int main() {
     assert(world_file_for(0x101, saved, 42, false).empty());
     g_steam_dirs.resize(1);
     const auto new_slot = world_file_for(0x102, empty, 0, true);
-    assert(new_slot == "first/world1.ksd" && kiln::saves::new_world_file(new_slot, false));
+    assert(new_slot == "first/world1.ksd" && kiln::saves::new_world_file(new_slot, false, true, 0, true));
+    // The load hook itself. A brand-new world has its GUID and revision 0 and no file yet; an existing one whose file
+    // this folder lacks has revision 1 or more.
+    active_rev = 0;
+    load(2);
+    assert(loaded_new() && (loaded.flags & KILN_SAVE_EVENT_HAS_GUID) && !loaded.world_unix);
+    load(0x102);
+    assert(loaded_new() && g_world_file == "first/world1.ksd");
+    active_rev = 42;
+    load(0x102);
+    assert(!loaded_new() && (loaded.flags & KILN_SAVE_EVENT_HAS_GUID));
+    active_rev = 0;
+    g_steam_dirs = {"first", "second"};  // two accounts and a new slot: nobody knows which one gets the file
+    load(0x102);
+    assert(!loaded_new() && g_world_file.empty());
+    g_steam_dirs = {"first"};
+    active_rev = 42;
     // Proton and the registry can point to the same account even before a new slot has a file.
     g_steam_dirs.push_back("first/.");
     deduplicate_steam_dirs(g_steam_dirs);
@@ -115,6 +133,17 @@ int main() {
     assert(g_st.has_guid && g_st.world_guid[0] == 1);
     active_guid = 0;
     load(2);
-    assert(!(loaded.flags & KILN_SAVE_EVENT_HAS_GUID));
+    assert(!(loaded.flags & KILN_SAVE_EVENT_HAS_GUID) && !loaded_new());
     assert(!g_st.has_guid && zero16(g_st.world_guid) && g_world_file == "dedicated/world1.ksd");
+    // Revision 0 without a GUID is not a state the game's load ends in: not a new world either.
+    active_rev = 0;
+    load(2);
+    assert(!loaded_new());
+    active_guid = 1;
+    load(2);
+    assert(loaded_new());
+    put(g_save_dir, {{1}, 1, 905});
+    active_rev = 1;
+    load(1);
+    assert(!loaded_new() && loaded.world_unix == 905);
 }

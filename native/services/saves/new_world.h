@@ -3,11 +3,13 @@
 #include <filesystem>
 #include <cstdint>
 namespace kiln::saves {
-// Only an absent directory entry in a known slot folder proves a new world. Corrupt/unreadable headers,
-// unknown slots and dangling links do not. Called after the game's load reports success.
-inline bool new_world_file(const std::filesystem::path& path, bool header_read, bool identity_read = true,
-                           uint32_t revision = 0, bool has_guid = false) {
-    if (header_read || path.empty() || !identity_read || revision != 0 || has_guid) return false;
+// Asked after the game's load reports success. A world that has no file yet is new, and it already has its identity:
+// the game gives it a GUID and leaves the revision at 0, while every write stores revision + 1. That identity and no
+// directory entry in a known save folder are both needed, because unknown is never new: an unknown slot, an unreadable
+// identity or header, a dangling link, or an existing Steam Cloud world without its local copy (revision 1 or more).
+inline bool new_world_file(const std::filesystem::path& path, bool header_read, bool identity_read, uint32_t revision,
+                           bool has_guid) {
+    if (header_read || path.empty() || !identity_read || revision != 0 || !has_guid) return false;
     std::error_code ec;
     if (!std::filesystem::is_directory(path.parent_path(), ec) || ec) return false;
     const auto st = std::filesystem::symlink_status(path, ec);

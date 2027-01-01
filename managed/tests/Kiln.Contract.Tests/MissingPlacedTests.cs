@@ -310,8 +310,9 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         ((delegate* unmanaged[Cdecl]<uint, void*, void>)_pump)(6, null);
     }
 
+    // Revision 0: a new world. It has no file yet, and it has its id: the game gives it one before the load ends.
     private static void Loaded(Guid world, uint revision) =>
-        SavesRuntime.LabWorldLoaded(revision == 0 ? null : world.ToString("D"), revision, _unix, newWorld: revision == 0);
+        SavesRuntime.LabWorldLoaded(world.ToString("D"), revision, _unix, newWorld: revision == 0);
 
     private static ulong _step = 1000;
 
@@ -1901,6 +1902,27 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Empty(Copies);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_new_world_is_compared_with_nothing_and_its_record_starts_at_the_load(bool hosted)
+    {
+        WorldWithTheChest(WorldA);
+        if (hosted)
+        {
+            StartClient();
+            Host(WorldB, 0);
+        }
+        else StartServer(WorldB, 0);
+
+        // before any step or save
+        Assert.Contains(AllLines(), l => l.Contains($"world {WorldB:D}: 1 new template(s) of placed things recorded", StringComparison.Ordinal));
+        Run(120);
+        Save();
+        NoCopy();
+        Assert.DoesNotContain(AllLines(), l => l.Contains($"world {WorldB:D}: Kiln has no record of its saves", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_load_that_never_ends_makes_no_copy_and_the_next_start_is_judged_by_itself()
     {
@@ -2165,7 +2187,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Host(WorldB, 0);
         Assert.False(Sent(Gem));
         Run(120);
-        Save();  // the first save gives the world its id and its record
+        Save();  // the first save writes the world's file
         Run(120);
         Assert.False(Sent(Gem));
         Leave();

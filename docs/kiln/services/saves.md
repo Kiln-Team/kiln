@@ -1490,8 +1490,9 @@ its writer, the writer each one it has on disk, and the world write waits for th
 resolves no `kiln.internal.*` name; no other name, and no ABI promise behind the pointer.
 
 ## Limits
-- One world per server (the dedicated server's `saveDirectory/world0.ksd`). A brand-new world has no id until its
-  first save; data written before that is kept in memory and written with the first save.
+- One world per server (the dedicated server's `saveDirectory/world0.ksd`). A brand-new world gets its id while it
+  loads (`WorldLoadedEvent.NewWorld` says that it is new) and its file at the first save; write its mod data from
+  `WorldLoadedEvent` on.
 - After a process exit, recovery depends on the world header and the last complete manifests on disk.
   A staging that failed or exceeded the world write's bounded wait can leave only an older generation.
   See [How consistency works](#how-consistency-works) for ambiguous dates and power loss.
