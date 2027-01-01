@@ -131,4 +131,43 @@ public sealed partial class ServerCharacterTests
         Assert.NotNull(SavesRuntime.Store.FindBundle($"character/{Hero.Text}/startup-mark-mod"));
         Assert.Equal("x", Look(Hero, "gift"));
     }
+
+    // one process, one set: an edit of the file while the server starts waits for the next start, as every edit does
+    [Fact]
+    public void AnEditOfTheSettingsBetweenOnLoadAndTheStartChangesNothing()
+    {
+        BeforeStart(ByAccount);
+        OpenWorld();
+        Put(Hero, "gift", "x");
+        File.WriteAllText(Path.Combine(KilnPaths.Config, "server-characters.json"), """{"enabled":false}""");
+        Assert.Equal("x", Look(Other, "gift"));
+        Assert.NotNull(SavesRuntime.Store.FindBundle($"server-character/{new CharacterKey(Hero.Account, Guid.Empty).Text}/startup-mark-mod"));
+    }
+
+    // the file of a server that once ran from the same folder: a game client has no server characters
+    [Fact]
+    public void AGameClientNeverUsesTheServersSet()
+    {
+        var before = ModsBackend.Current;
+        ModsBackend.Current = new ClientMods();
+        try
+        {
+            BeforeStart(On);
+            OpenWorld();
+            Put(Hero, "gift", "x");
+            Assert.NotNull(SavesRuntime.Store.FindBundle($"character/{Hero.Text}/startup-mark-mod"));
+        }
+        finally { ModsBackend.Current = before; }
+    }
+
+    private sealed class ClientMods : IModsBackend
+    {
+        public IReadOnlyList<ModEntry> All => [];
+        public ModSide Side => ModSide.Client;
+        public ModEntry? Get(string id) => null;
+        public ModStats Stats(string id) => throw new NotSupportedException();
+        public bool Send(ModContext? sender, string targetId, string method, object? payload) => false;
+        public Task<ModOperationResult> Request(ModOperation op, string arg) => throw new NotSupportedException();
+        public void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller) => throw new NotSupportedException();
+    }
 }
