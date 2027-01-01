@@ -385,6 +385,15 @@ inline bool pin_module(const void* address) {
                              reinterpret_cast<LPCWSTR>(address), &module) != 0;
 }
 
+// Why a mod made for another loader is not read from `full`, or "". Such a mod may copy its own path into a buffer of MAX_PATH characters:
+// Greeneye's header does (Migrate), with swprintf_s, which ends the game when the text does not fit. Windows itself turned these paths down
+// until Kiln's core lifted that limit for the whole game (core/src/long_paths.h). Wine never had the limit.
+inline std::string path_too_long(const std::filesystem::path& full) {
+    const size_t n = full.native().size();
+    if (n < MAX_PATH || GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) return {};
+    return "its full path is " + std::to_string(n) + " characters long, and mods for other loaders need fewer than 260; a shorter folder helps";
+}
+
 // Path policy (docs/kiln/engines/README.md): keep every component of the path open without delete sharing while
 // validating/loading. From the authorized root (the mod folder, or the engine folder for a scan) down, reject reparse
 // points (symlinks, junctions), alternate streams, "..", device/path aliases and a final path outside the root.
@@ -411,6 +420,7 @@ public:
         if (ec) return fail("invalid DLL path");
         while (base != base.root_path() && base.filename().empty()) base = base.parent_path();
         while (full != full.root_path() && full.filename().empty()) full = full.parent_path();
+        if (const std::string why = path_too_long(full); !why.empty()) return fail(why.c_str());
         // Windows path comparison is case-insensitive. lexically_relative is case-sensitive.
         auto bi = base.begin(), fi = full.begin();
         for (; bi != base.end(); ++bi, ++fi)

@@ -1016,7 +1016,7 @@ static bool site_check(KilnOwner owner, uintptr_t target, std::string* why) {
 
 void boot() {
     snapshot_entry();  // before anything loads a DLL
-    const KilnLongPathsResult long_paths = kiln_enable_long_paths(nullptr);
+    const KilnLongPathsResult long_paths = kiln_enable_long_paths();
     init_paths();
     BootFacts f;
     f.started_ms = now_ms();

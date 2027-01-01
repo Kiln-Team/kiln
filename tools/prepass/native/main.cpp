@@ -487,7 +487,7 @@ int wmain(int argc, wchar_t** argv) {
     // Lock DLL search order to System32 only before loading any dependency (prevents game-folder DLL hijacking).
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     SetDllDirectoryW(L"");
-    (void)kiln_enable_long_paths(nullptr);
+    (void)kiln_enable_long_paths();
 
     fs::path game;
     fs::path runtime_dir;

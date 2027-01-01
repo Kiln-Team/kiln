@@ -4,8 +4,8 @@
 // Like Go's runtime (src/runtime/os_windows.go, initLongPathSupport): on Windows 10.0.15063 (1703) or later,
 // sets PEB->BitField bit 0x80 (IsLongPathAwareProcess, offset 3) for the current process, then verifies it by
 // probing a >260-character path that cannot exist inside an existing directory. Without long-path support,
-// Windows rejects that path with ERROR_PATH_NOT_FOUND (3); with it, Windows reaches the filesystem and returns
-// ERROR_FILE_NOT_FOUND (2). Shared by kiln-core and Kiln's standalone native tools (C and C++).
+// Windows rejects that path with ERROR_PATH_NOT_FOUND (3); with it, the filesystem answers (ERROR_FILE_NOT_FOUND, 2).
+// Shared by kiln-core and Kiln's standalone native tools (C and C++).
 #pragma once
 #include <stddef.h>
 #include <stdio.h>
@@ -25,7 +25,7 @@
 #define KILN_WIN32_MAX_PATH 260u
 
 typedef struct KilnLongPathsResult {
-    int enabled;           /* 1 if paths > 260 characters work in this process (verified by probe), 0 otherwise */
+    int enabled;           /* 0 if Windows refused the probe for its length, else 1 */
     int flag_set;          /* 1 if PEB IsLongPathAwareProcess (0x80) is set after the attempt */
     int already_set;       /* 1 if PEB IsLongPathAwareProcess was already set before we touched it */
     int supported_version; /* 1 if Windows >= 10.0.15063 (or non-Windows), 0 otherwise */
@@ -87,97 +87,48 @@ static inline void kiln_enable_long_paths_flag(KilnLongPathsResult* out) {
     }
 #else
     r.supported_version = 1;
-    r.enabled = 1;
 #endif
     if (out) *out = r;
 }
 
-static inline void kiln_verify_long_paths(const wchar_t* existing_dir, KilnLongPathsResult* out) {
-    if (!out) return;
+/* Whether a Windows error is the refusal of a path for its length: "path not found" (most calls), or "file name or extension too long" (creating a
+ * folder). Every other answer, "access denied" too, comes from behind that check: Windows took the long path. */
+static inline int kiln_long_path_refused(unsigned long win_error) {
 #ifdef _WIN32
-    {
-        wchar_t base[512];
-        size_t base_len = 0u;
-        if (existing_dir && existing_dir[0] != L'\0') {
-            const size_t raw_len = wcslen(existing_dir);
-            if (raw_len >= 15u && raw_len < 480u) {
-                const int is_drive =
-                    (existing_dir[1] == L':' && (existing_dir[2] == L'\\' || existing_dir[2] == L'/'));
-                const int is_unc = (existing_dir[0] == L'\\' && existing_dir[1] == L'\\' &&
-                                    existing_dir[2] != L'?' && existing_dir[2] != L'.');
-                if (is_drive || is_unc) {
-                    size_t n = raw_len;
-                    while (n > 3u && (existing_dir[n - 1u] == L'\\' || existing_dir[n - 1u] == L'/')) --n;
-                    memcpy(base, existing_dir, n * sizeof(wchar_t));
-                    base[n] = L'\0';
-                    {
-                        const DWORD da = GetFileAttributesW(base);
-                        if (da != INVALID_FILE_ATTRIBUTES && (da & FILE_ATTRIBUTE_DIRECTORY) != 0u) {
-                            base_len = n;
-                        }
-                    }
-                }
-            }
-        }
-        if (base_len == 0u) {
-            const UINT sn = GetSystemDirectoryW(base, 512u);
-            if (sn > 0u && sn < 512u) {
-                base_len = (size_t)sn;
-                while (base_len > 3u && (base[base_len - 1u] == L'\\' || base[base_len - 1u] == L'/')) --base_len;
-                base[base_len] = L'\0';
-            }
-        }
-        if (base_len == 0u) {
-            out->probed = 0;
-            out->probe_length = 0u;
-            out->probe_error = (unsigned long)GetLastError();
-            out->enabled = 0;
-            return;
-        }
-        {
-            static const wchar_t kPrefix[] = L"\\kiln_long_path_probe_";
-            static const wchar_t kSuffix[] = L".tmp";
-            const size_t prefix_len = (sizeof(kPrefix) / sizeof(kPrefix[0])) - 1u;
-            const size_t suffix_len = (sizeof(kSuffix) / sizeof(kSuffix[0])) - 1u;
-            const size_t target_len = 265u;
-            wchar_t probe[1024];
-            size_t len = base_len;
-            memcpy(probe, base, len * sizeof(wchar_t));
-            if (len > 0u && probe[len - 1u] == L'\\') --len;
-            if (len < 15u) {
-                while (len < 240u) {
-                    probe[len++] = L'\\';
-                    probe[len++] = L'.';
-                }
-            }
-            memcpy(probe + len, kPrefix, prefix_len * sizeof(wchar_t));
-            len += prefix_len;
-            while (len + suffix_len < target_len) probe[len++] = L'0';
-            memcpy(probe + len, kSuffix, suffix_len * sizeof(wchar_t));
-            len += suffix_len;
-            probe[len] = L'\0';
-
-            SetLastError(0);
-            {
-                const DWORD attr = GetFileAttributesW(probe);
-                const DWORD err = (attr == INVALID_FILE_ATTRIBUTES) ? GetLastError() : 0ul;
-                out->probed = 1;
-                out->probe_length = (unsigned int)len;
-                out->probe_error = (unsigned long)err;
-                out->enabled = (attr != INVALID_FILE_ATTRIBUTES || err == ERROR_FILE_NOT_FOUND) ? 1 : 0;
-            }
-        }
-    }
+    return win_error == ERROR_PATH_NOT_FOUND || win_error == ERROR_FILENAME_EXCED_RANGE;
 #else
-    (void)existing_dir;
-    out->enabled = 1;
+    (void)win_error;
+    return 0;
 #endif
 }
 
-static inline KilnLongPathsResult kiln_enable_long_paths(const wchar_t* existing_dir) {
+/* Asks Windows for a file of 265 characters that is not there, in a folder that is: System32. */
+static inline void kiln_verify_long_paths(KilnLongPathsResult* out) {
+    out->enabled = 1;
+#ifdef _WIN32
+    {
+        static const wchar_t kName[] = L"\\kiln_long_path_probe_";
+        const size_t name_len = sizeof(kName) / sizeof(kName[0]) - 1u;
+        const size_t target_len = KILN_WIN32_MAX_PATH + 5u;
+        wchar_t probe[KILN_WIN32_MAX_PATH + 6u];
+        size_t len = GetSystemDirectoryW(probe, KILN_WIN32_MAX_PATH);
+        if (len == 0u || len + name_len > target_len) return; /* no folder to ask in: nothing says that long paths fail */
+        memcpy(probe + len, kName, name_len * sizeof(wchar_t));
+        len += name_len;
+        while (len < target_len) probe[len++] = L'0';
+        probe[len] = L'\0';
+        out->probed = 1;
+        out->probe_length = (unsigned int)len;
+        out->probe_error = GetFileAttributesW(probe) == INVALID_FILE_ATTRIBUTES ? GetLastError() : 0ul;
+        out->enabled = !kiln_long_path_refused(out->probe_error);
+    }
+#endif
+}
+
+static inline KilnLongPathsResult kiln_enable_long_paths(void) {
     KilnLongPathsResult r;
     kiln_enable_long_paths_flag(&r);
-    kiln_verify_long_paths(existing_dir, &r);
+    kiln_verify_long_paths(&r);
     return r;
 }
 
@@ -188,7 +139,7 @@ static inline int kiln_long_path_read_failed(size_t path_len, unsigned long win_
     {
         KilnLongPathsResult probe;
         memset(&probe, 0, sizeof(probe));
-        kiln_verify_long_paths((const wchar_t*)NULL, &probe);
+        kiln_verify_long_paths(&probe);
         if (!probe.enabled) return 1;
     }
 #else

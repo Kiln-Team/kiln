@@ -673,9 +673,10 @@ std::vector<Mod*> resolve_order() {
             continue;
         }
         std::error_code ec;
-        if (!std::filesystem::exists(m->dll, ec)) {
+        const std::string too_long = kcompat::path_too_long(m->dll);
+        if (!too_long.empty() || !std::filesystem::exists(m->dll, ec)) {
             m->status = EMF_MOD_REJECTED;
-            m->reason = "its DLL " + to_utf8(m->dll.filename().wstring()) + " is missing";
+            m->reason = "its DLL " + to_utf8(m->dll.filename().wstring()) + (too_long.empty() ? " is missing" : ": " + too_long);
         }
     }
     // dependency checks until nothing changes (a rejection can reject the mods that need it)

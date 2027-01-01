@@ -390,7 +390,7 @@ int hash(const Args& a) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    (void)kiln_enable_long_paths(nullptr);
+    (void)kiln_enable_long_paths();
     if (argc < 2) {
         std::fprintf(stderr, "kiln-surfacecook roundtrip | layouts | cook | check | hash: see the top of tools/surfacecook/native/src/main.cpp\n");
         return 2;

@@ -255,9 +255,16 @@ int wmain(int argc, wchar_t** argv) {
     check(f_in_d252.size() >= 260, "setup: file inside >248 dir is >= 260 chars");
     check(write_file_ext(f_in_d252, payload), "setup: write file inside >248 dir");
 
+    // Only these two errors are a refusal; the others come from the file system, after Windows took the path
+    check(kiln_long_path_refused(ERROR_PATH_NOT_FOUND) && kiln_long_path_refused(ERROR_FILENAME_EXCED_RANGE),
+          "path not found and name too long are a refusal");
+    check(!kiln_long_path_refused(0) && !kiln_long_path_refused(ERROR_FILE_NOT_FOUND) && !kiln_long_path_refused(ERROR_ACCESS_DENIED) &&
+              !kiln_long_path_refused(ERROR_SHARING_VIOLATION) && !kiln_long_path_refused(ERROR_INVALID_NAME),
+          "file not found, access denied, in use and invalid name are no refusal");
+
     // ---- Phase A: before setting the PEB flag ----
     KilnLongPathsResult before_probe{};
-    kiln_verify_long_paths(work.c_str(), &before_probe);
+    kiln_verify_long_paths(&before_probe);
     std::printf("before flag: probe len=%u enabled=%d err=%lu\n",
                 before_probe.probe_length, before_probe.enabled, before_probe.probe_error);
 
@@ -323,7 +330,7 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     // ---- Phase B: enable process-wide long paths via the shared helper ----
-    const KilnLongPathsResult after = kiln_enable_long_paths(work.c_str());
+    const KilnLongPathsResult after = kiln_enable_long_paths();
     const unsigned char bf_after = read_peb_bitfield();
     const int rtl_after = query_rtl_are_long_paths_enabled();
     std::printf("after flag: ver=%lu.%lu.%lu supported=%d flag_set=%d already=%d probed=%d len=%u err=%lu enabled=%d | PEB+3=0x%02x RtlAreLongPathsEnabled=%d\n",
@@ -341,10 +348,10 @@ int wmain(int argc, wchar_t** argv) {
         check(rtl_after == 1, "Windows after flag: RtlAreLongPathsEnabled() must return 1");
     }
 
-    // Idempotent second call (using System32 default directory)
-    const KilnLongPathsResult again = kiln_enable_long_paths(nullptr);
+    // Idempotent second call
+    const KilnLongPathsResult again = kiln_enable_long_paths();
     check(again.probed == 1 && again.enabled == 1 && again.probe_error == ERROR_FILE_NOT_FOUND,
-          "second kiln_enable_long_paths(nullptr): probe must still succeed");
+          "second kiln_enable_long_paths(): probe must still succeed");
     if (after.flag_set) check(again.already_set == 1 && again.flag_set == 1, "second call sees flag already set");
 
     const ReadProbe a259 = probe_file(f259, d259, payload);
