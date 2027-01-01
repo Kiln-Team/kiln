@@ -10,6 +10,7 @@ kiln_service(assets
     scan.cpp
     hooks.cpp
     stream_shapes.cpp
+    material_places.cpp
     store.cpp
     carry.cpp
     image.cpp

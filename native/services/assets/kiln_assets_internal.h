@@ -218,6 +218,10 @@ typedef struct KilnAssetsInternalApi {
     uint64_t(KILN_CALL* resource_generation)(void);
     KilnResult(KILN_CALL* resource_owner)(KilnOwner bypass_owner, const KilnAssetKey* key, uint32_t* out_kind,
                                           char* mod_out, size_t mod_cap, size_t* out_len);
+    /* 1.0.5 (check header.size): what Kiln.Ui tells the player once the game refused a material for want of room, one notice
+     * a call, each given once. Lines: "models" (not drawn) or "textures" (blurry); "first" or "more" (mods hit later);
+     * "others" or "" (models no mod of Kiln's brought); then one mod id each. *out_len 0: nothing to say. */
+    KilnResult(KILN_CALL* material_notice)(char* out, size_t cap, size_t* out_len);
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

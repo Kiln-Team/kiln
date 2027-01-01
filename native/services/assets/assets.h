@@ -138,6 +138,11 @@ bool install_resource_hooks(std::string* why);
 bool install_content_hooks(std::string* why);
 bool install_ui_hooks(std::string* why);
 void install_stream_shapes();
+// The game's room for materials, watched (material_places.cpp).
+void install_material_places();
+void stop_material_places();
+// The next notice for the player, taken when it fits into cap with its end; "" when there is none. False: none ever comes.
+bool next_material_notice(size_t cap, std::string* text);
 // A boot-only snapshot for the streamed-texture census. Content blobs identify each mod
 // even when a service packed several mods' images into one building or terrain table.
 struct ShapeSources {
@@ -634,6 +639,10 @@ std::string store_memory_json();
 void store_blob_report(const char* setting);
 void store_restore_blob_memory();
 std::string store_model_mods(std::string_view debug_name);
+// Whose models hang on these keen::RenderMaterialResources (material_places.cpp): the mods whose served models name one, and
+// for a material no mod's model names, the mod it is from. `others`: the game's models may use one too, or those of a mod
+// that changes the game's files, which Kiln does not serve.
+std::set<std::string> store_material_mods(const std::vector<std::array<uint8_t, 16>>& materials, bool* others);
 void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash& hash);
 // An owner the core revoked (the owner-retiring observer, which must not wait): marks it without waiting. From the mark on
 // its registrations are refused (KILN_ERR_REVOKED); what it had registered is reverted, as revert_owner does, by the next

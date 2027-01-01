@@ -1,0 +1,210 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Which material the game refuses for want of a place, and how many places are taken (docs/re/vfx.md 5). MaterialPlaceTake is the only code that gives out a material's place. Its feedback lists come from a room it shares with decals and other world textures. Kiln reads what the game just wrote and changes nothing.",
+  "symbols": {
+    "assets/MaterialPlaceTake": {
+      "find": [
+        {
+          "pattern": "40 55 53 41 55 48 8D AC 24 30 F8 FF FF 48 81 EC D0 08 00 00 4C 8B E9 48 8B DA 48 8B 89 {assets/material.textures:d32} E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 0F B6 43 {assets/material.state:d8}"
+        }
+      ],
+      "comment": "(material system, material). Waiting materials come back here every frame, the others once."
+    },
+    "@assets/MaterialPlaceTake.place": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/MaterialPlaceTake",
+            "size": 1024
+          },
+          "pattern": "41 0F B6 16 48 8D 0C 92 48 C1 E1 04 49 03 CD 48 83 B9 {assets/material.tables:d32} 00 0F 84 ?? ?? ?? ?? 41 8B 46 0C 39 81 90 01 00 00 0F 85 ?? ?? ?? ?? 83 7B {assets/material.place:d8} 00 75 30 88 53 {assets/material.type:d8} 48 8B 91 {assets/material.free:d32} 48 85 D2 0F 84 ?? ?? ?? ?? 48 8D 42 FF 48 89 81 {assets/material.free:d32} 48 8B 81 {assets/material.places:d32} 8B 4C 90 FC FF C1 89 4B {assets/material.place:d8}"
+        }
+      ],
+      "comment": "The type byte is written before the free count is looked at, so a refused material has a type and no place. Tables are 0x50 bytes apart."
+    },
+    "@assets/MaterialPlaceTake.refused": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/MaterialPlaceTake",
+            "size": 1024
+          },
+          "pattern": "C6 43 {assets/material.state:d8} 01 48 8D 73 {assets/material.state:d8} EB 0C C6 06 04 E9"
+        }
+      ],
+      "comment": "State 1 with every list asked for, or 4, where every refusal jumps."
+    },
+    "@assets/MaterialPlaceTake.list_count": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/MaterialPlaceTake",
+            "size": 1024
+          },
+          "pattern": "48 8D 8B 88 00 00 00 33 D2 4E 8D 04 BD 00 00 00 00 48 89 4B {assets/material.lists:d8} E8 ?? ?? ?? ?? 4C 89 BB {assets/material.list_count:d32} 33 FF"
+        }
+      ]
+    },
+    "@assets/MaterialPlaceTake.list": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/MaterialPlaceTake",
+            "size": 1024
+          },
+          "pattern": "49 8B 8D {assets/material.textures:d32} 48 89 44 24 28 E8 {assets/FeedbackListTake:rel32} 48 8B 4B {assets/material.lists:d8} 49 83 C4 0C 42 89 04 B9 49 FF C7"
+        }
+      ],
+      "comment": "The answer is stored as it comes, 0 for no list. The material goes on without it."
+    },
+    "@assets/MaterialPlace.acquire": {
+      "find": [
+        {
+          "pattern": "C7 44 24 30 4B 89 E1 AE 48 89 7C 24 34 89 7C 24 3C 41 89 1F 66 41 C7 47 04 01 00 41 88 7F {assets/material.state:d8} 41 0F 10 06 41 0F 11 47 {assets/material.guid:d8} 48 8B 96 28 01 00 00 41 0F 10 06 0F 11 44 24 40 0F 10 44 24 30 0F 11 44 24 50 E8 ?? ?? ?? ?? 49 8B D7 8B 08 41 89 4F 18 48 8B CE E8 {assets/MaterialPlaceTake:rel32}"
+        }
+      ],
+      "comment": "A new material: its resource id as keen::RenderMaterialResource, then the first call."
+    },
+    "@assets/MaterialPlace.tables": {
+      "find": [
+        {
+          "pattern": "4C 8D 3C 80 45 0F AF 45 40 49 C1 E7 04 4D 03 FE 4C 89 BC 24 ?? ?? ?? ?? 49 8D 9F {assets/material.tables:d32} 48 8B D3 E8 ?? ?? ?? ?? 8B 7F 10 48 83 C3 {assets/material.indexes:d8} 48 8B CB"
+        },
+        {
+          "pattern": "8B 6B {assets/material.array_capacity:d8} 48 89 73 {assets/material.array_count:d8} 85 ED 74 62 0F 1F 40 00"
+        }
+      ],
+      "comment": "One table per type, 0x50 bytes each: its buffer, then the array of free places {items, count, capacity}, filled to its capacity."
+    },
+    "assets/FeedbackListTake": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 56 57 41 56 48 83 EC 30 48 83 B9 {assets/feedback.free:d32} 00 4C 8B F2 48 8B E9 0F 84 ?? ?? ?? ?? 4C 8B 4A 08 BB C5 9D 1C 81"
+        }
+      ],
+      "comment": "(texture cache, image list). Nothing free: 0, also for a list another material has."
+    },
+    "@assets/FeedbackListTake.handle": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/FeedbackListTake",
+            "size": 512
+          },
+          "pattern": "48 8D 8D {assets/feedback.pool:d32} 48 8D 54 24 20 E8 {assets/FeedbackHandleTake:rel32} 48 8B 4C 24 28 48 85 C9 74"
+        }
+      ],
+      "comment": "Every list has a handle from this pool."
+    },
+    "@assets/FeedbackHandleTake.peak": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/FeedbackHandleTake",
+            "size": 256
+          },
+          "pattern": "48 FF 43 58 48 8B 4B 58 48 39 4B {assets/feedback.peak:d8} 48 0F 47 4B {assets/feedback.peak:d8} 48 89 4B {assets/feedback.peak:d8}"
+        }
+      ],
+      "comment": "The pool's own count of handles in use, and the most there ever were."
+    },
+    "@assets/FeedbackListGive": {
+      "find": [
+        {
+          "pattern": "8B 6A 30 48 8D B9 {assets/feedback.lists:d32} 48 8B F2 4C 8D 47 {assets/material.array_capacity:d8} 48 8B 57 {assets/material.array_count:d8}"
+        }
+      ],
+      "comment": "The same kind of array."
+    }
+  },
+  "constants": {
+    "assets/material.textures": {
+      "min_votes": 2
+    },
+    "assets/material.state": {
+      "min_votes": 4
+    },
+    "assets/material.guid": {
+      "min_votes": 1
+    },
+    "assets/material.place": {
+      "min_votes": 2
+    },
+    "assets/material.type": {
+      "min_votes": 1
+    },
+    "assets/material.tables": {
+      "min_votes": 2
+    },
+    "assets/material.places": {
+      "min_votes": 1
+    },
+    "assets/material.free": {
+      "min_votes": 2
+    },
+    "assets/material.lists": {
+      "min_votes": 2
+    },
+    "assets/material.list_count": {
+      "min_votes": 1
+    },
+    "assets/material.indexes": {
+      "min_votes": 1
+    },
+    "assets/material.array_capacity": {
+      "min_votes": 2
+    },
+    "assets/material.array_count": {
+      "min_votes": 2
+    },
+    "assets/feedback.free": {
+      "min_votes": 1
+    },
+    "assets/feedback.lists": {
+      "min_votes": 1
+    },
+    "assets/feedback.pool": {
+      "min_votes": 1
+    },
+    "assets/feedback.peak": {
+      "min_votes": 3
+    }
+  },
+  "features": {
+    "assets.material_places": {
+      "symbols": [
+        "assets/MaterialPlaceTake",
+        "@assets/MaterialPlaceTake.place",
+        "@assets/MaterialPlaceTake.refused",
+        "@assets/MaterialPlaceTake.list_count",
+        "@assets/MaterialPlaceTake.list",
+        "@assets/MaterialPlace.acquire",
+        "@assets/MaterialPlace.tables",
+        "assets/FeedbackListTake",
+        "@assets/FeedbackListTake.handle",
+        "@assets/FeedbackHandleTake.peak",
+        "@assets/FeedbackListGive"
+      ],
+      "constants": [
+        "assets/material.textures",
+        "assets/material.state",
+        "assets/material.guid",
+        "assets/material.place",
+        "assets/material.type",
+        "assets/material.tables",
+        "assets/material.places",
+        "assets/material.free",
+        "assets/material.lists",
+        "assets/material.list_count",
+        "assets/material.indexes",
+        "assets/material.array_capacity",
+        "assets/material.array_count",
+        "assets/feedback.free",
+        "assets/feedback.lists",
+        "assets/feedback.pool",
+        "assets/feedback.peak"
+      ]
+    }
+  }
+}

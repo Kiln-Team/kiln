@@ -11,6 +11,9 @@
       "if (client && !hooks",
       "ServiceCaps.Static(Caps.Catalog, hooks"
     ],
+    "managed/services/Kiln.Ui/MaterialNotice.cs#MaterialNotice.Read": [
+      "internal static string? Read"
+    ],
     "native/core/abi/services/kiln_assets.h#KILN_ASSETS_SERVICE": [
       "#define KILN_ASSETS_SERVICE"
     ],
@@ -144,6 +147,12 @@
       "void loaded_report_capability",
       "const char* write_off"
     ],
+    "native/services/assets/material_places.cpp#on_take": [
+      "uint64_t on_take(const"
+    ],
+    "native/services/assets/material_places.h#look": [
+      "inline Look look(const"
+    ],
     "native/services/assets/resource_room.h#make": [
       "inline Made make(Memory"
     ],
@@ -161,6 +170,9 @@
     ],
     "native/services/assets/store.cpp#store_disk_admit": [
       "bool store_disk_admit(disk::Container* c"
+    ],
+    "native/services/assets/store.cpp#store_material_mods": [
+      "std::set<std::string> store_material_mods"
     ],
     "native/services/assets/store.cpp#store_shape_sources": [
       "ShapeSources store_shape_sources"
@@ -188,6 +200,9 @@
     ],
     "sigdb/symbols/client.d/assets.json#assets.ui_icons": [
       "\"assets.ui_icons\": {"
+    ],
+    "sigdb/symbols/client.d/material-places.json#assets.material_places": [
+      "\"assets.material_places\": {"
     ],
     "sigdb/symbols/client.d/stream-shapes.json#assets.stream_shapes": [
       "\"assets.stream_shapes\": {"

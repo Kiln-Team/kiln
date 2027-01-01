@@ -1700,6 +1700,17 @@
     "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "Kiln no pudo guardar algunos datos de mods; kiln.log indica cuáles."
   },
+  "modelroom": {
+    "models": "Algunos modelos no se pueden mostrar.",
+    "models_why": "El juego no tiene espacio para más materiales.",
+    "textures": "Algunas texturas se quedan borrosas.",
+    "textures_why": "El juego no tiene espacio para más texturas con todo su detalle.",
+    "affected": "Afectados: {names}",
+    "also": "También afectados: {names}",
+    "others": "modelos del juego o de otros mods",
+    "others_too": "{names} y modelos del juego o de otros mods",
+    "hint": "Para liberar espacio, desactiva los mods de los que puedas prescindir y reinicia el juego."
+  },
   "modstart": {
     "title": {
       "one": "Kiln: {count} mod no se inició.",
