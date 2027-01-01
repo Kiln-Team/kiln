@@ -5,10 +5,12 @@
 //   placed    how many different templates were placed, and where
 //   saving / saved    each world save asked for, and its answer
 //   there     after a restart: how many of the placed templates stand there as often as before it, and which don't
+//   cabinets  after a restart: how many of the filled cabinets hold what they held, slot by slot
 //   READY     run.py may stop the server
 // The templates are always the same of the game's own props, then clones of a barrel. Some props bring others along or go
 // away by themselves; with the props first, run.py finds those once, in a small world. All stand in one base, because the
 // game saves a prop only inside one. The base lies across x = 3840, a border of the 128 m cubes the save is sorted by.
+// A dozen cabinets with 48 slots each stand among them, on both sides of it: Kiln writes those into the same save in a way of its own.
 using System.Text.Json;
 using Kiln;
 
@@ -24,6 +26,8 @@ public sealed class TemplateSaveTestConfig
     public int More { get; set; }
     /// <summary>All on one side of x = 3840: one cube.</summary>
     public bool OneCube { get; set; }
+    /// <summary>After a restart, before the save: so many of the placed templates are taken out of the world.</summary>
+    public int TakeAway { get; set; }
 }
 
 public sealed class TemplateSaveTestMod : Mod
@@ -31,10 +35,15 @@ public sealed class TemplateSaveTestMod : Mod
     private const string Tag = "template-save-test";
     private const string Barrel = "Prop_Deco_Steppeprops_Barrel_01";
     private const int Props = 4700;
+    private const string Cabinet = "Prop_Decoration_T1_Cabinet_Carved_Wooden_Large";
+    private const int Cabinets = 12;
+    private const uint IsNew = 1 << 6;  // ItemStateFlag.IsNew, which the game never saves
+    private static readonly BuildOptions InBases = new() { Flags = BuildFlags.InBases };
     private static readonly WorldPosition BaseAt = new(3840, 835, 1500);
 
     private TemplateSaveTestConfig _config = new();
     private string FilePath => Path.Combine(Context.DataDirectory, "placed.json");
+    private string HeldPath => Path.Combine(Context.DataDirectory, "held.json");
 
     private static Guid CloneOf(int i) => Guid.Parse($"7e57ab1e-5a7e-4d1a-8c00-{i:x12}");
 
@@ -43,6 +52,7 @@ public sealed class TemplateSaveTestMod : Mod
         _config = Config.Register<TemplateSaveTestConfig>().Value;
         for (var i = 0; i < _config.Clones; i++)
             Content.Templates.Define(new GameDataClone { Guid = CloneOf(i), Name = $"Kiln_TemplateSave_{i:00000}", Base = Barrel });
+        Blocks.Define("cabinets", new GameFurnitureBlock { Pieces = [Cabinet], Holds = new FurnitureStorage { Slots = 48 } });
         Log.Info($"{Tag}: OnLoad, {_config.Clones} clones, want {_config.Want} more {_config.More} one cube {_config.OneCube}");
         Content.OnReady(e => { _ = Run(); });
     }
@@ -88,6 +98,8 @@ public sealed class TemplateSaveTestMod : Mod
         if (home is null) throw new InvalidOperationException("the altar has no base");
         Log.Info($"{Tag}: altar {altar}, base centre {home.Center} half {home.Half}");
 
+        await PlaceCabinets();
+
         var mine = Enumerable.Range(0, _config.Clones).Select(CloneOf).ToHashSet();
         var order = savable.Where(t => t is { Family: "Prop", Expires: false } && !mine.Contains(t.Id)).OrderBy(t => t.Id).Take(Props)
             .Concat(savable.Where(t => mine.Contains(t.Id))).ToList();
@@ -118,6 +130,44 @@ public sealed class TemplateSaveTestMod : Mod
             File.WriteAllText(FilePath, JsonSerializer.Serialize(await Standing(placed)));
             Log.Info($"{Tag}: placed {placed.Count} different templates ({placed.Count(mine.Contains)} clones), {refused} refused, {order.Count - next} left");
         }
+    }
+
+    private async Task PlaceCabinets()
+    {
+        var item = Content.ItemData.Get(Cabinet) ?? throw new InvalidOperationException("no cabinet");
+        var held = new Dictionary<string, List<string>>();
+        var goods = Items.All.Where(i => !i.IsBlueprint).OrderBy(i => i.Id.Value).ToList();
+        for (var n = 0; n < Cabinets; n++)
+        {
+            var e = Build.PlaceProp(item.Get("equipment.placedEntity").Guid, new WorldPosition(BaseAt.X + (n % 2 == 0 ? 4 : -4) * (1 + n / 2 % 3), BaseAt.Y, BaseAt.Z + (n < 6 ? 5 : -5)), null, item.Id, InBases);
+            if (!await Until(() => Items.Read(e) is { Initialized: true, Slots.Count: 48 }, 600)) throw new InvalidOperationException($"cabinet {n} has no 48 slots");
+            // no two cabinets hold the same stacks
+            for (var i = 0; i < goods.Count && Items.Read(e)!.UsedSlots < 48; i++)
+            {
+                var g = goods[(n * 97 + i) % goods.Count];
+                await Items.Give(e, g.Id, Math.Min(g.MaxStack, 1 + i % 7), options: GiveOptions.NoMerge);
+            }
+            var p = World.Position(e)!.Value;
+            held[$"{p.X:0.0} {p.Y:0.0} {p.Z:0.0}"] = Stacks(e);
+        }
+        File.WriteAllText(HeldPath, JsonSerializer.Serialize(held));
+        Log.Info($"{Tag}: filled {held.Count} cabinets with {held.Values.Sum(h => h.Count)} stacks");
+    }
+
+    private static List<string> Stacks(EntityId e)
+    {
+        var slots = Items.Read(e)?.Slots;
+        return slots is null ? [] : [.. slots.Select((s, i) => s.IsEmpty ? "" : $"{i}: {s.Item.Value} x{s.Count} {s.Level} {s.Rarity} {s.ItemState & ~IsNew}").Where(s => s != "")];
+    }
+
+    private void LookAtCabinets()
+    {
+        if (!File.Exists(HeldPath)) return;
+        var held = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(File.ReadAllText(HeldPath))!;
+        var now = World.Find("UsedItem").Where(e => World.TryRead<uint>(e, "UsedItem", out var item) && item != 0).Where(e => World.Position(e) is not null)
+            .GroupBy(e => World.Position(e) is { } p ? $"{p.X:0.0} {p.Y:0.0} {p.Z:0.0}" : "").ToDictionary(g => g.Key, g => g.ToList());
+        var wrong = held.Where(h => !now.TryGetValue(h.Key, out var there) || there.Count != 1 || !Stacks(there[0]).SequenceEqual(h.Value)).Select(h => h.Key).ToList();
+        Log.Info($"{Tag}: cabinets {held.Count - wrong.Count} of {held.Count} hold what they held, {held.Values.Sum(h => h.Count)} stacks; others: {string.Join(", ", wrong)}");
     }
 
     // 1 m apart, 38 x 38 places to a layer, half of them on each side of the border; or the 19 x 38 on one side of it
@@ -154,6 +204,15 @@ public sealed class TemplateSaveTestMod : Mod
         var now = await Standing(before.Keys);
         var other = before.Where(b => now[b.Key] != b.Value).Select(b => $"{Spawn.Templates.First(t => t.Id == b.Key).Name} {b.Value}->{now[b.Key]}").ToList();
         Log.Info($"{Tag}: there {before.Count - other.Count} of {before.Count} as often as before; others: {string.Join(", ", other)}");
+        LookAtCabinets();
+        if (_config.TakeAway > 0)
+        {
+            var gone = 0;
+            foreach (var t in before.Keys.Reverse().Take(_config.TakeAway))
+                gone += Spawn.Find(t, max: 8).Count(Spawn.Destroy);
+            await Ticks(300);
+            Log.Info($"{Tag}: took {gone} things of {_config.TakeAway} templates away");
+        }
         await Save("again");
     }
 }

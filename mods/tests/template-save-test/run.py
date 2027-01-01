@@ -7,11 +7,17 @@
                                       save_templates.cpp out of saves.cpp for it): it only reports
     run.py kiln [8192] [8193] [cube]  what Kiln makes of it: exits non-zero on a FAIL
                                       Without a name: all of these worlds.
+    run.py older                      a world with 8,193 on a published Kiln from before this (OLDER): on copies of it, as it is,
+                                      with fewer things standing, without the mod; then on this Kiln again. It reports what the
+                                      older one does and exits non-zero when this one can't go on with the world
+
+A dozen cabinets that Kiln gave slots stand in every world, filled; after each restart they are compared slot by slot.
 
 Each world: a new one, its templates placed and saved, then the server started again and the templates counted. The world
 file is read here, without Kiln: every entity container ("S2BH", zstd) begins with its own table of template GUIDs. The
 first world is a small one, which the game saves by itself: it shows which things come along or change without the limit.
 """
+import hashlib
 import json
 import os
 import re
@@ -20,7 +26,9 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.request
 import uuid
+import zipfile
 from pathlib import Path
 
 TAG = "template-save-test"
@@ -29,6 +37,7 @@ KILN, SAVES = LAB / "kiln", LAB / "savegame"
 PROXY = LAB / "dinput8.dll"
 LOG, DATA, WORLD = KILN / "logs/kiln.log", KILN / "data" / TAG, SAVES / "world0.ksd"
 ROOM = 8192
+OLDER = ("https://github.com/Kiln-Team/kiln/releases/download/v1.0.5-beta.1/kiln-server-1.0.5.zip", "d2b223be05e772c571461038cb18d73a58b14a53dc41dc4a09f2f509f83c062b")
 fails = 0
 
 
@@ -64,6 +73,19 @@ def tables():
     return struct.unpack_from("<I", b, 0x1C)[0], found
 
 
+def whole():
+    """The file is put together as every world file (crates/kiln-manage/src/server/save_proof.rs, which judges a server's last save by it)."""
+    b = WORLD.read_bytes()
+    size, at, count = struct.unpack_from("<I", b, 8)[0], 0x28 + struct.unpack_from("<I", b, 0x28)[0], struct.unpack_from("<I", b, 0x2C)[0]
+    end = 0x30
+    for i in range(count):
+        offset, length = struct.unpack_from("<II", b, at + 20 * i + 8)
+        if offset != end:
+            return False
+        end += length
+    return size == len(b) and at == (end + 15) // 16 * 16
+
+
 def start(name, **config):
     (KILN / "config").mkdir(parents=True, exist_ok=True)
     (KILN / f"config/{TAG}.json").write_text(json.dumps(config))
@@ -88,12 +110,15 @@ def start(name, **config):
             print("   " + line[:1500], flush=True)
     revision, found = tables()
     different = len({g for t in found for g in t})
+    for line in re.findall(r"saves: world write #\d+ FAILED.*", text)[:2]:
+        print("   " + line, flush=True)
     print(f"   world file: revision {before_stop[0]} before the stop, {revision} after it, tables {[len(t) for t in found]}, "
           f"{different} different; the server {'ENDED BY ITSELF' if gone else 'was stopped'}", flush=True)
+    cabinets = re.search(rf"{TAG}: cabinets (\d+) of (\d+) hold what they held, (\d+) stacks", text)
     there = re.search(rf"{TAG}: there (\d+) of (\d+) as often as before; others: (.*)", text)
     return {"gone": gone, "ready": f"{TAG}: READY" in text, "revision": revision, "tables": [len(t) for t in found], "different": different,
             "saved": dict(re.findall(rf"{TAG}: saved (\w+) (\w+)", text)), "there": int(there[1]) if there else 0, "changed": set(filter(None, there[3].strip().split(", "))) if there else None,
-            "text": text, "guids": {g for t in found for g in t}}
+            "cabinets": tuple(map(int, cabinets.groups())) if cabinets else None, "whole": WORLD.is_file() and whole(), "text": text, "guids": {g for t in found for g in t}}
 
 
 def without_kiln(name):
@@ -151,6 +176,7 @@ def small():
     SMALL.update(along=placed["different"] - 8000, changed={c.split(" ")[0] for c in again["changed"] or ()})
     print(f"INFO 8000 placed: {SMALL['along']} more templates came along: {others}; changed over the restart: {sorted(SMALL['changed'])}", flush=True)
     check(placed["ready"] and again["ready"] and again["there"] > 7900, "the small world was saved and loaded")
+    check(again["cabinets"] == (12, 12, 576), f"the small world's cabinets hold what they held {again['cabinets']}")
 
 
 def game(*names):
@@ -177,11 +203,13 @@ def kept(name, run, different):
     check(run["saved"] and set(run["saved"].values()) == {"True"}, f"{name}: every save went well ({run['saved']})")
     check(run["different"] == different, f"{name}: {run['different']} different templates in the file, {different} wanted")
     check(run["tables"] and max(run["tables"]) <= ROOM, f"{name}: no table is longer than the game loads ({run['tables']})")
+    check(run["whole"], f"{name}: the world file is put together as every other")
     check(run["text"].count(SAYS) == (different > ROOM), f"{name}: Kiln says it {'once' if different > ROOM else 'not at all'}")
 
 
 def all_there(name, run):
     more = {c.split(" ")[0] for c in run["changed"] or ()} - SMALL["changed"]
+    check(run["cabinets"] == (12, 12, 576), f"{name}: the cabinets hold what they held before the restart {run['cabinets']}")
     check(run["there"] > ROOM - 200 and not more, f"{name}: {run['there']} things stand there as before the restart; changed, but not in the small world: {sorted(more)}")
 
 
@@ -210,6 +238,94 @@ def kiln(*names):
         all_there("one cube", again)
 
 
-{"game": game, "kiln": kiln}[sys.argv[1]](*sys.argv[2:])
+def older_kiln():
+    """The files of the published Kiln in place of this one's; what a server keeps (mods, data, settings) stays. Returns the way back."""
+    url, sha = OLDER
+    aside = LAB / "aside"
+    aside.mkdir()
+    pack = aside / "older.zip"
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "kiln-build"}), timeout=300) as got, pack.open("wb") as f:
+        shutil.copyfileobj(got, f)
+    assert hashlib.sha256(pack.read_bytes()).hexdigest() == sha, "the package isn't the one its checksum names"
+    this = aside / "this"
+    with zipfile.ZipFile(pack) as z:
+        parts = {"/".join(n.split("/")[:2]) for n in z.namelist() if n.startswith("kiln/")} - {"kiln/mods", "kiln/kiln.json", "kiln/"} | {"dinput8.dll"}
+        moved = [p for p in sorted(parts) if (LAB / p).exists()]
+        for p in moved:
+            (this / p).parent.mkdir(parents=True, exist_ok=True)
+            (LAB / p).rename(this / p)
+        z.extractall(LAB, [n for n in z.namelist() if n == "dinput8.dll" or "/".join(n.split("/")[:2]) in parts])
+
+    def back():
+        for p in parts:
+            shutil.rmtree(LAB / p) if (LAB / p).is_dir() else (LAB / p).unlink(missing_ok=True)
+        for p in moved:
+            (this / p).rename(LAB / p)
+    return back
+
+
+def without_the_mod(name):
+    """The older Kiln on the world without the mod that has most of its things, until the world was written. What the file holds then."""
+    before = tables()[0]
+    print(f"== {name}", flush=True)
+    LOG.unlink(missing_ok=True)
+    here, away = KILN / "mods" / TAG, LAB / "aside" / TAG
+    here.rename(away)
+    try:
+        ctl("start")
+        end = time.monotonic() + 420
+        while time.monotonic() < end and tables_safe()[0] in (None, before) and (time.monotonic() < end - 390 or alive()):
+            time.sleep(2)
+        gone = not alive()
+        ctl("stop")
+    finally:
+        away.rename(here)
+    text = LOG.read_text(errors="replace") if LOG.is_file() else ""
+    (OUT / f"kiln-{name}.log").write_text(text)
+    revision, found = tables()
+    print(f"   world file: revision {before} before, {revision} after, tables {[len(t) for t in found]}; the server {'ENDED BY ITSELF' if gone else 'was stopped'}", flush=True)
+    return revision != before and not gone
+
+
+def older():
+    small()
+    placed, again = world("8193", ROOM + 1, More=1)
+    kept("8,193", placed, ROOM + 1)
+    kept("8,193, started again", again, ROOM + 1)
+    all_there("8,193", again)
+    copy = LAB / "world-of-8193"
+    places = (SAVES, DATA, KILN / "data/worlds", KILN / "data/spawn")
+
+    def put_back():
+        for i, p in enumerate(places):
+            shutil.rmtree(p, ignore_errors=True)
+            if (copy / str(i)).exists():
+                shutil.copytree(copy / str(i), p)
+
+    for i, p in enumerate(places):
+        if p.exists():
+            shutil.copytree(p, copy / str(i))
+    made = WORLD.read_bytes()
+    back = older_kiln()
+    version = ""
+    for turn in ("once", "twice"):
+        run = start(f"older-{turn}", More=1)
+        version = (re.search(r"Kiln v?(\d+\.\d+\.\d+[^\s,]*)", run["text"]) or [None, "?"])[1]
+        print(f"INFO Kiln {version}, {turn}: {run['there']} things there, cabinets {run['cabinets']}, saves {run['saved']}, ended by itself {run['gone']}, "
+              f"the world file is {'as it was' if WORLD.read_bytes() == made else 'ANOTHER'}", flush=True)
+    run = start("older-fewer", TakeAway=20)
+    print(f"INFO Kiln {version}, 20 things less before the save: saves {run['saved']}, ended by itself {run['gone']}, {run['different']} different in the file, tables {run['tables']}", flush=True)
+    run = start("older-fewer-again")
+    print(f"INFO Kiln {version}, started again after that: {run['there']} things there, cabinets {run['cabinets']}, saves {run['saved']}, ended by itself {run['gone']}", flush=True)
+    put_back()
+    print(f"INFO Kiln {version} without the mod: {'saved' if without_the_mod('older-without-the-mod') else 'NOT SAVED'}", flush=True)
+    put_back()
+    back()
+    run = start("newer-again", More=1)
+    kept("8,193, on this Kiln again", run, ROOM + 1)
+    all_there("8,193, on this Kiln again", run)
+
+
+{"game": game, "kiln": kiln, "older": older}[sys.argv[1]](*sys.argv[2:])
 print(f"{'FAILED ' + str(fails) if fails else 'ok'}", flush=True)
 sys.exit(1 if fails else 0)
