@@ -168,21 +168,12 @@ inline std::filesystem::path path_from_u8(std::string_view s) {
     return std::filesystem::path(u);
 }
 
-inline bool is_link(const std::filesystem::path& p) {
-#ifdef _WIN32
-    const DWORD attr = GetFileAttributesW(p.c_str());
-    return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-#else
-    std::error_code ec;
-    return std::filesystem::is_symlink(std::filesystem::symlink_status(p, ec));
-#endif
-}
-
 enum class PathKind { Missing, Regular, Directory, Unclear };
 
+// A symbolic link or a junction is Unclear. Other reparse points are not links: every file in a folder that OneDrive keeps
+// in step has one, and the standard library reports it as the plain file it is.
 inline PathKind inspect_path(const std::filesystem::path& p) {
     if (p.empty()) return PathKind::Missing;
-    if (is_link(p)) return PathKind::Unclear;
     std::error_code ec;
     const auto st = std::filesystem::symlink_status(p, ec);
     if (ec == std::errc::no_such_file_or_directory || st.type() == std::filesystem::file_type::not_found)
@@ -192,6 +183,18 @@ inline PathKind inspect_path(const std::filesystem::path& p) {
     if (std::filesystem::is_directory(st)) return PathKind::Directory;
     return PathKind::Unclear;
 }
+
+#ifdef _WIN32
+// A virus scanner or a cloud sync can hold a file for a moment: up to a second of tries.
+inline bool move_file(const std::filesystem::path& from, const std::filesystem::path& to, DWORD flags) {
+    for (int tries = 1;; ++tries) {
+        if (MoveFileExW(from.c_str(), to.c_str(), flags | MOVEFILE_WRITE_THROUGH) != 0) return true;
+        const DWORD e = GetLastError();
+        if (tries == 50 || (e != ERROR_SHARING_VIOLATION && e != ERROR_LOCK_VIOLATION && e != ERROR_ACCESS_DENIED)) return false;
+        Sleep(20);
+    }
+}
+#endif
 
 // Whole and on the disk before it gets its name: after a power cut the record is the old one or the new one.
 inline bool default_write_atomic(const std::filesystem::path& path, std::string_view text) {
@@ -210,7 +213,7 @@ inline bool default_write_atomic(const std::filesystem::path& path, std::string_
 #ifdef _WIN32
     ok = ok && _commit(_fileno(f)) == 0;
     ok = std::fclose(f) == 0 && ok;
-    ok = ok && MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    ok = ok && move_file(tmp, path, MOVEFILE_REPLACE_EXISTING);
 #else
     ok = ok && ::fsync(::fileno(f)) == 0;
     ok = std::fclose(f) == 0 && ok;
@@ -222,13 +225,7 @@ inline bool default_write_atomic(const std::filesystem::path& path, std::string_
 
 inline bool default_rename_no_replace(const std::filesystem::path& from, const std::filesystem::path& to) {
 #ifdef _WIN32
-    for (int tries = 1;; ++tries) {
-        if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH) != 0) return true;  // refuses a name that is taken
-        const DWORD e = GetLastError();
-        // a virus scanner or a cloud sync can hold a file for a moment
-        if (tries == 10 || (e != ERROR_SHARING_VIOLATION && e != ERROR_LOCK_VIOLATION && e != ERROR_ACCESS_DENIED)) return false;
-        Sleep(20);
-    }
+    return move_file(from, to, 0);  // without MOVEFILE_REPLACE_EXISTING a name that is taken is refused
 #else
     return ::syscall(SYS_renameat2, AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), 1u /* RENAME_NOREPLACE */) == 0;
 #endif
