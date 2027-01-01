@@ -36,7 +36,6 @@ void sort_workspace_init();
 // and items/CollectAllPages when items.page_list_growth resolves; at load, after resolve().
 void page_list_init();
 void page_list_world_stop();
-void page_list_lab_tick();
 void xfer_set_step(uint64_t step);      // tick thread, Pre
 KilnResult xfer_add_rule(KilnOwner owner, const KilnItemsTransferRule* rule, uint64_t* handle);
 KilnResult xfer_add_handler(KilnOwner owner, KilnItemsTransferFn fn, void* user, uint64_t* handle);

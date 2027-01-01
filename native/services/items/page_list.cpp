@@ -15,7 +15,6 @@
 
 #include <atomic>
 #include <cstring>
-#include <filesystem>
 #include <type_traits>
 
 #include "game_functions/items.g.h"
@@ -42,8 +41,6 @@ static_assert(std::is_trivially_destructible_v<Runtime>);
 page_list::Layout g_l{};
 uintptr_t g_tagged = 0;
 std::atomic<bool> g_said_used{false};
-bool g_lab_trace = false;
-uint64_t g_last_allocs = 0, g_last_frees = 0, g_last_refused_allocs = 0, g_last_refused_frees = 0;
 
 void* __fastcall alloc_fn(void*, size_t bytes, size_t alignment, uintptr_t, uint8_t) {
     void* p = ba::bounded_alloc(bytes, alignment, page_list::kMaxBufferBytes,
@@ -134,22 +131,13 @@ void page_list_init() {
     auto sub_all = gf::items::collectAllPages::before(items_owner(), &on_collect_all, 0, 0, "items/PageListGrowthAll");
     if (!sub_add || !sub_all) {
         items_log(KILN_LOG_WARN,
-                  "page_list: hooking the game's page collectors failed (add status %d, all status %d)",
+                  "page_list: inventories past 16 pages keep the game's own list: hooking its page collectors failed "
+                  "(add status %d, all status %d)",
                   static_cast<int>(sub_add.status()), static_cast<int>(sub_all.status()));
         return;
     }
     sub_add.detach();  // never removed: an in-flight caller may hold a buffer of Kiln's allocator until it exits
     sub_all.detach();
-
-    char data_buf[1024];
-    size_t data_len = 0;
-    if (api->path(KILN_PATH_DATA, data_buf, sizeof data_buf, &data_len) == KILN_OK) {
-        std::error_code ec;
-        const auto marker =
-            std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(data_buf), data_len)) /
-            "kiln.items" / "page-list-lab";
-        g_lab_trace = std::filesystem::exists(marker, ec);
-    }
 
     items_log(KILN_LOG_INFO,
               "page_list: inventories past %llu pages grow with Kiln's bounded allocator (up to %zu bytes a buffer; "
@@ -170,26 +158,6 @@ void page_list_world_stop() {
                   static_cast<unsigned long long>(live), static_cast<unsigned long long>(ra),
                   static_cast<unsigned long long>(rf));
     }
-}
-
-void page_list_lab_tick() {
-    if (!g_lab_trace) return;
-    const uint64_t allocs = g_rt.stats.total_allocs.load(std::memory_order_acquire);
-    const uint64_t frees = g_rt.stats.total_frees.load(std::memory_order_acquire);
-    const uint64_t live = g_rt.stats.live_blocks.load(std::memory_order_acquire);
-    const uint64_t ra = g_rt.stats.refused_allocs.load(std::memory_order_acquire);
-    const uint64_t rf = g_rt.stats.refused_frees.load(std::memory_order_acquire);
-    if (allocs == g_last_allocs && frees == g_last_frees && ra == g_last_refused_allocs && rf == g_last_refused_frees)
-        return;
-    g_last_allocs = allocs;
-    g_last_frees = frees;
-    g_last_refused_allocs = ra;
-    g_last_refused_frees = rf;
-    items_log(KILN_LOG_INFO,
-              "page_list-lab: allocs=%llu frees=%llu live=%llu refused_allocs=%llu refused_frees=%llu",
-              static_cast<unsigned long long>(allocs), static_cast<unsigned long long>(frees),
-              static_cast<unsigned long long>(live), static_cast<unsigned long long>(ra),
-              static_cast<unsigned long long>(rf));
 }
 
 }  // namespace kitems

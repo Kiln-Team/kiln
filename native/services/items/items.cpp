@@ -1375,7 +1375,6 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     const uintptr_t server_world = sw ? sw : g_api->server_world();
     storage_pre(tick->step);
     xfer_set_step(tick->step);
-    page_list_lab_tick();
     containers::set_step(tick->step);
     upgrades::set_step(tick->step);
     received_set_step(tick->step);
