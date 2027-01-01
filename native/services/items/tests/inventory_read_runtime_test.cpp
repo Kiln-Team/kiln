@@ -138,7 +138,18 @@ int main() {
           !marks[0] && !marks[16] && !marks[23]);
     CHECK(slots[0].item == 123 && !slots[8].item && !slots[16].item);
     link(1202, 0, 102);
+    guards.holder = [](uint32_t e) { return e == 1202; };
+    static uint32_t root = 1202;
+    guards.root = [](uint32_t e) -> uint32_t { return e == 102 || e == 1202 ? root : 0; };
     CHECK(t_read(1202, &info, slots, 8, &n) == KILN_OK && n == 8 && slots[0].count == 5);
+    // Its player has left and it waits for the teardown: no such inventory, and its page is still nobody else's.
+    root = 0;
+    slots[0].count = 99;
+    CHECK(t_read(1202, &info, slots, 8, &n) == KILN_ERR_NOT_FOUND && !n && slots[0].count == 99);
+    CHECK(t_read_marked(1202, &info, slots, marks, 8, &n) == KILN_ERR_NOT_FOUND && !n);
+    CHECK(t_read(1, &info, slots, 24, &n) == KILN_ERR_UNAVAILABLE && !n);
+    root = 1202;
+    slots[0].count = 5;
     // A normal multi-page container with preview and indestructible-while-full flags remains readable.
     link(1210, 0, 101, 4); link(1210, 1, 103, 4);
     setups[1210][kSetupFlags] = 0x0c;
