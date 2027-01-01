@@ -111,7 +111,7 @@ struct Notice {
     uint64_t capacity = 0;
     bool first = true;
     std::vector<std::string> mods;  // the mods named for the first time
-    bool others = false;            // and models no mod of Kiln's brought
+    bool others = false;            // and models nobody can name a mod for
 
     bool textures() const { return room == kFeedback; }
 

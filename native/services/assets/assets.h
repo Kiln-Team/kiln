@@ -185,6 +185,7 @@ struct ShapeSources {
     std::map<uintptr_t, Span> resources;
 };
 void KILN_CALL store_texture_source(KilnStr mod, const KilnContentHash* hash);
+void KILN_CALL store_resource_source(KilnStr mod, const uint8_t* guid, uint32_t created);
 ShapeSources store_shape_sources();
 // Every blob Kiln serves for a mod, replacements too: of several mods' the first by name, the same at every start. Asked only by
 // a start near or over the game's limit on streamed textures (stream_limit.h).
@@ -680,8 +681,9 @@ void store_blob_report(const char* setting);
 void store_restore_blob_memory();
 std::string store_model_mods(std::string_view debug_name);
 // Whose models hang on these keen::RenderMaterialResources (material_places.cpp): the mods whose served models name one, and
-// for a material no mod's model names, the mod it is from. `others`: the game's models may use one too, or those of a mod
-// that changes the game's files, which Kiln does not serve.
+// for a material no mod's model names, the mod it is from. The packages of EML and of Kiln's hosted ShroudForge count too, as far as their
+// record of this start says (store_resource_source); one that only changed the game's own material is named when nobody else is. `others`:
+// the game's models may use one too, or those of a mod that changes the game's files without such a record.
 std::set<std::string> store_material_mods(const std::vector<std::array<uint8_t, 16>>& materials, bool* others);
 void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash& hash);
 // An owner the core revoked (the owner-retiring observer, which must not wait): marks it without waiting. From the mark on

@@ -124,8 +124,9 @@ bool hosted_generation(const std::filesystem::path& game, const std::filesystem:
 // place the text was read from ("kiln-eml", or "shroudforge" for the hosted record): a record whose "writer" is another's
 // (or a hosted one of another dialect or format than 2 of dialect "shroudforge") is unreadable.
 ArchiveJournal parse_archive_journal(const std::string& text, const std::string& live_generation, const std::string& writer = "kiln-eml");
-// Who created each content hash (GUID text). Like parse_archive_journal, only the live generation names packages.
-std::map<std::string, std::string> archive_content_creators(const std::string& text, const std::string& live_generation, const std::string& writer);
+// Who created each content hash (GUID text). Like parse_archive_journal, only the live generation names packages. `read`: the journal too.
+std::map<std::string, std::string> archive_content_creators(const std::string& text, const std::string& live_generation, const std::string& writer,
+                                                            ArchiveJournal* read = nullptr);
 // Like parse_archive_journal, taking whatever generation the record names as the live one (state "read" for a well-formed record): what it
 // lists, without the proof that it is this start's. Effect replay (replay.h) uses it only to see that nothing changed since
 // its last record, which needs no hash of the archive; everything it records or replays comes from parse_archive_journal.

@@ -3206,6 +3206,27 @@ int main(int argc, char** argv) {
             check(store_material_mods({id(kilns)}, &others).empty() && others, "materials: Kiln's own names nobody");
             check(store_material_mods({id(key("a1900000-0000-4000-8000-0000000000ff", material))}, &others).empty() && others, "materials: one nobody put is the game's");
             check(store_material_mods({}, &others).empty() && !others, "materials: none");
+            // And those of the packages that wrote into the game's files, as the record of their pass says (EML, Kiln's hosted ShroudForge).
+            {
+                const auto made = key("a1900000-0000-4000-8000-000000000011", material), made2 = key("a1900000-0000-4000-8000-000000000012", material),
+                           model = key("a1900000-0000-4000-8000-000000000013", model_type), game_model = key("a1900000-0000-4000-8000-000000000014", model_type),
+                           torn = key("a1900000-0000-4000-8000-000000000015", model_type), bare = key("a1900000-0000-4000-8000-000000000016", material);
+                const auto before = g_game;
+                g_game[model] = {901, with({made, games})}, g_game[game_model] = {902, with({bare})}, g_game[torn] = {903, cut};
+                const auto wrote = [&](const char* mod, const Key& k, bool created) { store_resource_source({mod, std::strlen(mod)}, k.g, created); };
+                wrote("eml:doors", made, true), wrote("eml:doors", made2, true), wrote("eml:doors", torn, true);
+                wrote("shroudforge:walls", model, true), wrote("shroudforge:walls", game_model, false), wrote("shroudforge:walls", bare, false);
+                wrote("shroudforge:walls", loose, false), wrote("", made, true);
+                check(store_material_mods({id(made)}, &others) == Mods{"shroudforge:walls"} && !others, "materials: the package whose model names it, as for Kiln's mods");
+                check(store_material_mods({id(made2)}, &others) == Mods{"eml:doors"} && !others, "materials: one no model names is its package's");
+                check(store_material_mods({id(games)}, &others) == Mods{"alpha.mod", "delta.mod", "epsilon.mod", "shroudforge:walls"} && others,
+                      "materials: the game's, on a package's model too");
+                check(store_material_mods({id(bare)}, &others) == Mods{"shroudforge:walls"} && others,
+                      "materials: the game's, which a package changed: that one and the game's models, never for a model it only changed");
+                check(store_material_mods({id(loose)}, &others) == Mods{"alpha.mod"} && !others, "materials: who made it, before who changed it");
+                check(store_material_mods({id(own)}, &others) == Mods{"alpha.mod", "delta.mod", "epsilon.mod"} && !others, "materials: Kiln's mods as before");
+                g_game = before;
+            }
             for (const Key& k : {own, loose, user, broken}) remove(301, k);
             remove(303, kilns), remove(304, user2);
         }

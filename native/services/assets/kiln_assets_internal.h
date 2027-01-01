@@ -103,6 +103,10 @@
  * materials(kind) (appended in 1.0.6; check header.size): the same for the materials of a kind alive at once, by the renderer's
  * number of it: 1 (PBR) 4,096 or 8,192, 6 (grid) 128 or 1,024, any other kind 128 (material_room.cpp). From the
  * renderer's start on it is what the renderer was made with.
+ *
+ * resource_source(mod, guid, created) (appended in 1.0.6; check header.size): a package of EML or of Kiln's hosted ShroudForge created
+ * (1) or changed (0) the resource with this GUID (16 bytes) in the game's files before this start. kiln.content supplies this start's
+ * journal, package by package, before the game runs. Only for the names in material_notice: nothing is served or changed.
  */
 #pragma once
 #include <stddef.h>
@@ -228,10 +232,11 @@ typedef struct KilnAssetsInternalApi {
                                           char* mod_out, size_t mod_cap, size_t* out_len);
     /* 1.0.5 (check header.size): what Kiln.Ui tells the player once the game refused a material for want of room, one notice
      * a call, each given once. Lines: "models" (not drawn) or "textures" (blurry); "first" or "more" (mods hit later);
-     * "others" or "" (models no mod of Kiln's brought); then one mod id each. *out_len 0: nothing to say. */
+     * "others" or "" (models nobody can name a mod for); then one mod id each, "eml:<id>" or "shroudforge:<id>" for those packages. *out_len 0: nothing to say. */
     KilnResult(KILN_CALL* material_notice)(char* out, size_t cap, size_t* out_len);
     uint32_t(KILN_CALL* stream_textures)(void); /* 1.0.6 */
     uint32_t(KILN_CALL* materials)(uint32_t kind); /* 1.0.6 */
+    void(KILN_CALL* resource_source)(KilnStr mod, const uint8_t* guid, uint32_t created); /* 1.0.6 */
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

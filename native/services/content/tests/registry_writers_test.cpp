@@ -186,7 +186,12 @@ int main(int argc, char** argv) {
               "what each package wrote and created, by the GUID text Kiln's id table holds");
         CHECK(archive_content_creators(written, live, "kiln-eml").at("00000004-365d-c510-4862-8533f701d253") == "shroudforge:alpha",
               "the renderer can name a package that created content");
-        CHECK(archive_content_creators(written, std::string(64, 'c'), "kiln-eml").empty(), "no content attribution from a stale journal");
+        ArchiveJournal with_it;
+        archive_content_creators(written, live, "kiln-eml", &with_it);
+        CHECK(with_it.state == "read" && with_it.packages.size() == w.packages.size() && with_it.packages[0].created == w.packages[0].created,
+              "...and the journal itself comes with it, read once");
+        CHECK(archive_content_creators(written, std::string(64, 'c'), "kiln-eml", &with_it).empty() && with_it.state == "stale",
+              "no content attribution from a stale journal");
         CHECK(parse_archive_journal(written, std::string(64, 'c')).state == "stale", "the same record names nobody in another generation");
         // named on the entries of the base whose resources they are
         BaseModel wb;

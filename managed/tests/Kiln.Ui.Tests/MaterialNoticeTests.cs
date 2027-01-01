@@ -138,6 +138,8 @@ public sealed unsafe class MaterialNoticeTests : IDisposable
             new CatalogMod { Engine = "kiln", Id = "nameless", Name = " " },
         ]);
         Assert.Equal("Castle Doors", names("castle-doors"));
+        Assert.Equal("Castle Doors", names("eml:castle-doors"));  // a package that wrote into the game's files
+        Assert.Equal("stone-walls", names("shroudforge:stone-walls"));
         Assert.Equal("Castle Doors", names("Castle-Doors"));
         Assert.Equal("nameless", names("nameless"));
         Assert.Equal("gone", names("gone"));

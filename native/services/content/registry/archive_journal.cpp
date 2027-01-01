@@ -295,9 +295,11 @@ ArchiveJournal parse_archive_journal(const std::string& text, const std::string&
     return parse_doc(json::parse(text, nullptr, false), live_generation, writer, false);
 }
 
-std::map<std::string, std::string> archive_content_creators(const std::string& text, const std::string& live_generation, const std::string& writer) {
+std::map<std::string, std::string> archive_content_creators(const std::string& text, const std::string& live_generation, const std::string& writer,
+                                                            ArchiveJournal* read) {
     const auto doc = json::parse(text, nullptr, false);
     const auto journal = parse_doc(doc, live_generation, writer, false);
+    if (read) *read = journal;
     std::map<std::string, std::string> creators;
     if (journal.state != "read") return creators;
     for (size_t i = 0; i < journal.packages.size(); ++i) {
