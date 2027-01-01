@@ -611,7 +611,7 @@ enum: Unknown, Autosave, Shutdown, PlayerLeft, Request, Backup
 - `static Remove(string key) -> bool` — Removes a key (from the next save on).
 - `static Set<T>(string key, T value) -> void` — Stores `value` under `key` (replacing what was there).
 - `static TryGet<T>(string key, out T? value) -> bool` — Reads the object stored under `key` without creating one.
-- `static WorldId { get; } -> string?` — The world these keys belong to (null before a new world's first save).
+- `static WorldId { get; } -> string?` — The world these keys belong to (null while it has no id yet: a brand-new world before the game loads it).
 
 ## WorldLoadedEvent — Fired on the tick thread once the server finished loading the world save (Forge's `LevelEvent.Load`).
 - `Data { get; } -> DataMatch` — Which sidecar generation was loaded for this world file.
