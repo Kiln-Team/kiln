@@ -1,69 +1,6 @@
 #nullable enable
-Kiln.MaterialBlendBlock
-Kiln.MaterialBlendBlock.<Clone>$() -> Kiln.MaterialBlendBlock!
-Kiln.MaterialBlendBlock.Equals(Kiln.MaterialBlendBlock? other) -> bool
-Kiln.MaterialBlendBlock.HeightRange.get -> float?
-Kiln.MaterialBlendBlock.HeightRange.init -> void
-Kiln.MaterialBlendBlock.Map.get -> string?
-Kiln.MaterialBlendBlock.Map.init -> void
-Kiln.MaterialBlendBlock.MaterialBlendBlock() -> void
-Kiln.MaterialBlendBlock.UvScale.get -> Kiln.MaterialUvScale?
-Kiln.MaterialBlendBlock.UvScale.init -> void
-Kiln.MaterialBlendBlock.VertexChannel.get -> Kiln.VertexChannel?
-Kiln.MaterialBlendBlock.VertexChannel.init -> void
-Kiln.MaterialBlock.Detail.get -> Kiln.MaterialDetailBlock?
-Kiln.MaterialBlock.Detail.init -> void
 Kiln.MaterialBlock.Pictures.get -> System.Collections.Generic.IReadOnlyList<Kiln.MaterialPicture!>?
 Kiln.MaterialBlock.Pictures.init -> void
-Kiln.MaterialBlock.SecondLayer.get -> Kiln.MaterialLayerBlock?
-Kiln.MaterialBlock.SecondLayer.init -> void
-Kiln.MaterialDetailBlock
-Kiln.MaterialDetailBlock.<Clone>$() -> Kiln.MaterialDetailBlock!
-Kiln.MaterialDetailBlock.Equals(Kiln.MaterialDetailBlock? other) -> bool
-Kiln.MaterialDetailBlock.MaterialDetailBlock() -> void
-Kiln.MaterialDetailBlock.Normal.get -> Kiln.NormalMap?
-Kiln.MaterialDetailBlock.Normal.init -> void
-Kiln.MaterialDetailBlock.Occlusion.get -> string?
-Kiln.MaterialDetailBlock.Occlusion.init -> void
-Kiln.MaterialDetailBlock.UvScale.get -> Kiln.MaterialUvScale?
-Kiln.MaterialDetailBlock.UvScale.init -> void
-Kiln.MaterialDetailBlock.VertexChannel.get -> Kiln.VertexChannel?
-Kiln.MaterialDetailBlock.VertexChannel.init -> void
-Kiln.MaterialLayerBlock
-Kiln.MaterialLayerBlock.<Clone>$() -> Kiln.MaterialLayerBlock!
-Kiln.MaterialLayerBlock.Albedo.get -> string?
-Kiln.MaterialLayerBlock.Albedo.init -> void
-Kiln.MaterialLayerBlock.Anisotropy.get -> Kiln.AnisotropyBlock?
-Kiln.MaterialLayerBlock.Anisotropy.init -> void
-Kiln.MaterialLayerBlock.Blend.get -> Kiln.MaterialBlendBlock?
-Kiln.MaterialLayerBlock.Blend.init -> void
-Kiln.MaterialLayerBlock.Comment.init -> void
-Kiln.MaterialLayerBlock.Emissive.get -> Kiln.EmissiveBlock?
-Kiln.MaterialLayerBlock.Emissive.init -> void
-Kiln.MaterialLayerBlock.Equals(Kiln.MaterialLayerBlock? other) -> bool
-Kiln.MaterialLayerBlock.Height.get -> string?
-Kiln.MaterialLayerBlock.Height.init -> void
-Kiln.MaterialLayerBlock.MaterialLayerBlock() -> void
-Kiln.MaterialLayerBlock.Metallic.get -> float?
-Kiln.MaterialLayerBlock.Metallic.init -> void
-Kiln.MaterialLayerBlock.MetallicRoughness.get -> string?
-Kiln.MaterialLayerBlock.MetallicRoughness.init -> void
-Kiln.MaterialLayerBlock.Normal.get -> Kiln.NormalMap?
-Kiln.MaterialLayerBlock.Normal.init -> void
-Kiln.MaterialLayerBlock.Occlusion.get -> string?
-Kiln.MaterialLayerBlock.Occlusion.init -> void
-Kiln.MaterialLayerBlock.Params.get -> string?
-Kiln.MaterialLayerBlock.Params.init -> void
-Kiln.MaterialLayerBlock.Reflectance.get -> Kiln.MaterialReflectance?
-Kiln.MaterialLayerBlock.Reflectance.init -> void
-Kiln.MaterialLayerBlock.Roughness.get -> float?
-Kiln.MaterialLayerBlock.Roughness.init -> void
-Kiln.MaterialLayerBlock.Tint.get -> string?
-Kiln.MaterialLayerBlock.Tint.init -> void
-Kiln.MaterialLayerBlock.TintMask.get -> string?
-Kiln.MaterialLayerBlock.TintMask.init -> void
-Kiln.MaterialLayerBlock.UvScale.get -> Kiln.MaterialUvScale?
-Kiln.MaterialLayerBlock.UvScale.init -> void
 Kiln.MaterialPicture
 Kiln.MaterialPicture.<Clone>$() -> Kiln.MaterialPicture!
 Kiln.MaterialPicture.Color.get -> bool?
@@ -73,38 +10,15 @@ Kiln.MaterialPicture.Equals(Kiln.MaterialPicture? other) -> bool
 Kiln.MaterialPicture.Map.get -> string!
 Kiln.MaterialPicture.Map.init -> void
 Kiln.MaterialPicture.MaterialPicture(string! Map, bool? Color = null) -> void
-Kiln.VertexChannel
-Kiln.VertexChannel.A = 3 -> Kiln.VertexChannel
-Kiln.VertexChannel.B = 2 -> Kiln.VertexChannel
-Kiln.VertexChannel.G = 1 -> Kiln.VertexChannel
-Kiln.VertexChannel.R = 0 -> Kiln.VertexChannel
 Kiln.VfxBlock.Load.get -> Kiln.VfxLoad?
 Kiln.VfxBlock.Load.init -> void
 Kiln.VfxLoad
 Kiln.VfxLoad.Auto = 0 -> Kiln.VfxLoad
 Kiln.VfxLoad.Play = 2 -> Kiln.VfxLoad
 Kiln.VfxLoad.Start = 1 -> Kiln.VfxLoad
-override Kiln.MaterialBlendBlock.Equals(object? obj) -> bool
-override Kiln.MaterialBlendBlock.GetHashCode() -> int
-override Kiln.MaterialBlendBlock.ToString() -> string!
-override Kiln.MaterialDetailBlock.Equals(object? obj) -> bool
-override Kiln.MaterialDetailBlock.GetHashCode() -> int
-override Kiln.MaterialDetailBlock.ToString() -> string!
-override Kiln.MaterialLayerBlock.Equals(object? obj) -> bool
-override Kiln.MaterialLayerBlock.GetHashCode() -> int
-override Kiln.MaterialLayerBlock.ToString() -> string!
 override Kiln.MaterialPicture.Equals(object? obj) -> bool
 override Kiln.MaterialPicture.GetHashCode() -> int
 override Kiln.MaterialPicture.ToString() -> string!
-static Kiln.MaterialBlendBlock.implicit operator Kiln.MaterialBlendBlock!(Kiln.VertexChannel vertexChannel) -> Kiln.MaterialBlendBlock!
-static Kiln.MaterialBlendBlock.implicit operator Kiln.MaterialBlendBlock!(string! mapOrChannel) -> Kiln.MaterialBlendBlock!
-static Kiln.MaterialBlendBlock.operator !=(Kiln.MaterialBlendBlock? left, Kiln.MaterialBlendBlock? right) -> bool
-static Kiln.MaterialBlendBlock.operator ==(Kiln.MaterialBlendBlock? left, Kiln.MaterialBlendBlock? right) -> bool
-static Kiln.MaterialDetailBlock.implicit operator Kiln.MaterialDetailBlock!(string! normalMap) -> Kiln.MaterialDetailBlock!
-static Kiln.MaterialDetailBlock.operator !=(Kiln.MaterialDetailBlock? left, Kiln.MaterialDetailBlock? right) -> bool
-static Kiln.MaterialDetailBlock.operator ==(Kiln.MaterialDetailBlock? left, Kiln.MaterialDetailBlock? right) -> bool
-static Kiln.MaterialLayerBlock.operator !=(Kiln.MaterialLayerBlock? left, Kiln.MaterialLayerBlock? right) -> bool
-static Kiln.MaterialLayerBlock.operator ==(Kiln.MaterialLayerBlock? left, Kiln.MaterialLayerBlock? right) -> bool
 static Kiln.MaterialPicture.implicit operator Kiln.MaterialPicture!(string! map) -> Kiln.MaterialPicture!
 static Kiln.MaterialPicture.operator !=(Kiln.MaterialPicture? left, Kiln.MaterialPicture? right) -> bool
 static Kiln.MaterialPicture.operator ==(Kiln.MaterialPicture? left, Kiln.MaterialPicture? right) -> bool
