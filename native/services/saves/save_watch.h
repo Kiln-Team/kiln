@@ -29,10 +29,17 @@ class SaveWatch {
 public:
     using clock = std::chrono::steady_clock;
 
-    // The game accepted a save (`unix_ms`: when), or tries a failed one again (the same save, its time from now on).
+    // The game accepted a save (`unix_ms`: when).
     void began(uint64_t save, int64_t unix_ms, clock::time_point now) {
-        if (save != save_) since_ = unix_ms, said_ = false;
         save_ = save;
+        since_ = unix_ms;
+        spent_ = clock::duration::zero();
+        last_ = now;
+        said_ = false;
+    }
+    // A try of that save failed and the game gives it another: its time from now on. Nothing for a save that isn't watched.
+    void again(uint64_t save, clock::time_point now) {
+        if (!save || save != save_) return;
         spent_ = clock::duration::zero();
         last_ = now;
     }

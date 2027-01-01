@@ -47,7 +47,7 @@ int main() {
         check(!steps(w, ksaves::kSaveLimit - 50ms) && steps(w, 100ms) == 1, "never done: said when the limit is reached");
         check(w.since() == kFirst && w.finished() == kFirst - 29'000, "... with when it began and the last finished save");
         check(!steps(w, 60min), "... once, not each step");
-        w.began(3, 0, now);  // the game gives the same save another try
+        w.again(3, now);  // the game gives the same save another try
         check(w.since() == kFirst && !steps(w, 60min), "... nor again for another try of the same save");
         w.ended(3, kFirst + 9'000'000);
         check(w.save() == 0 && w.finished() == kFirst + 9'000'000, "done late: it is over, and counts as finished");
@@ -58,9 +58,26 @@ int main() {
         Watch w;
         w.began(3, kFirst, now);
         check(!steps(w, 170s), "a save that fails after 170 s ...");
-        w.began(3, 0, now);
+        w.again(3, now);
         check(!steps(w, 170s), "... and is tried again has the whole time again");
         check(steps(w, 20s) == 1 && w.since() == kFirst, "... but not for ever, and its time is the request's");
+    }
+    {
+        Watch w;
+        w.again(3, now);
+        check(w.save() == 0 && !steps(w, 60min), "a failed try of a save that is not watched starts no watch");
+        w.began(4, kFirst, now);
+        w.ended(4, 0);  // the game's own state said so
+        w.again(4, now);
+        check(w.save() == 0 && !steps(w, 60min), "... nor does one that comes after the save was over");
+        w.began(5, kFirst, now);
+        w.closed();
+        w.again(5, now);
+        check(w.save() == 0 && !steps(w, 60min), "... nor one after the world closed");
+        w.began(6, kFirst, now);
+        check(!steps(w, 170s), "a save runs for 170 s ...");
+        w.again(5, now);
+        check(w.save() == 6 && w.since() == kFirst && steps(w, 20s) == 1, "... and another save's failed try leaves its time and its clock alone");
     }
     {
         Watch w;

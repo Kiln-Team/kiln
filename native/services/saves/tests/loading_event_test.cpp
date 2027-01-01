@@ -214,13 +214,21 @@ int main() {
     g_stopped = {};
     assert(t_next_event(bound, &ev) == KILN_ERR_NOT_FOUND);
 
-    // A save that was never finished: the stop carries when it began, no other stop takes its place, and it can end.
-    assert(note_stop(ksaves::kStopUnfinished, 1234) && !note_stop(KILN_SAVE_STOP_HOOK, 5678));
+    // A save that was never finished: the stop carries when it began. It can end, so a stop that can't takes its place, as
+    // one of its own with its line in the log; nothing takes the place of that one.
+    assert(note_stop(ksaves::kStopUnfinished, 1234) && !note_stop(ksaves::kStopUnfinished, 2345));
     assert(t_next_event(bound, &ev) == KILN_OK && ev.kind == KILN_SAVE_EVENT_STOPPED && ev.result == ksaves::kStopUnfinished &&
            ev.unix_ms == 1234);
+    const auto unfinished = ev.seq;
+    g_log.clear();
+    ksaves::saving_stopped(KILN_SAVE_STOP_HOOK);
+    assert(g_log.size() == 1 && g_log.front().find("a required save hook failed") != std::string::npos);
+    assert(t_next_event(unfinished, &ev) == KILN_OK && ev.kind == KILN_SAVE_EVENT_STOPPED && ev.result == KILN_SAVE_STOP_HOOK &&
+           ev.unix_ms == unix_ms());
+    assert(!note_stop(ksaves::kStopUnfinished, 3456) && !note_stop(KILN_SAVE_STOP_INCOMPLETE, 4567) &&
+           t_next_event(ev.seq, &ev) == KILN_ERR_NOT_FOUND && g_stopped.result == KILN_SAVE_STOP_HOOK);
     g_stopped = {};
-    assert(note_stop(KILN_SAVE_STOP_HOOK, 5678) && g_stopped.result == KILN_SAVE_STOP_HOOK && g_stopped.seq > ev.seq);
-    g_stopped = {};
+    g_log.clear();
 
     put(1, 42, 900);
 

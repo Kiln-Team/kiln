@@ -95,7 +95,8 @@ internal static unsafe partial class SavesRuntime
 
     private static void StopSaving(DateTimeOffset since, uint reason)
     {
-        if (_warning != null) return;
+        // a stop for good takes the place of a save that isn't finished yet, which may still end well
+        if (_warning is { } known && (!known.CanEnd || reason == SavesNative.StopUnfinished)) return;
         var stopped = new WorldSavingStoppedEvent(since, reason switch
         {
             SavesNative.StopIncomplete => KilnText.T("saves.incomplete"),

@@ -437,9 +437,10 @@ uint64_t push_event(KilnSaveEvent ev) {  // g_mu held
     return ev.seq;
 }
 
-// The first stop of saving in this world session, beside the bounded ring; false when one is known. g_mu held.
+// The first stop of saving in this world session, beside the bounded ring; false when one is known. One for good takes the
+// place of a save that isn't finished yet, which may still end well. g_mu held.
 bool note_stop(uint32_t reason, int64_t since) {
-    if (g_stopped.seq) return false;
+    if (g_stopped.seq && (g_stopped.result != ksaves::kStopUnfinished || reason == ksaves::kStopUnfinished)) return false;
     g_stopped.size = sizeof g_stopped;
     g_stopped.kind = KILN_SAVE_EVENT_STOPPED;
     g_stopped.result = reason;
@@ -755,7 +756,7 @@ void on_write_after(gf::saves::save2WriteWorld::AfterEvent& ev) {
             if (g_stopped.seq && g_stopped.result == ksaves::kStopUnfinished) g_stopped = {}, again = true;
         } else {
             ++g_st.failed;
-            g_watch.began(save_seq, 0, SteadyClock::now());  // the retry has its own time; a save already said stays said
+            g_watch.again(save_seq, SteadyClock::now());  // the retry has its own time; a save already said stays said
             g_snapshot_stage.retry(save_seq);  // the retry's snapshot is staged again (snapshot_stage.h)
         }
         n_auto = reason == KILN_SAVE_REASON_AUTOSAVE ? g_autosaves_logged : 0;
