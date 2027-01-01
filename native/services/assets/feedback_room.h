@@ -158,7 +158,9 @@ struct Number {
                       : PatchSite::u32(symbol, instruction + at, from, to);
     }
 };
-// What holds the lists first, then what reads a handle, then what makes one, and last the list of free places that lets more in.
+// What holds the lists first, then what reads a handle, then what makes one, and last the list of free places that lets more in. Should a
+// change stop halfway for good, lists are blurry at worst. FeedbackRelease is the last reader: it alone doesn't ask whether the place a handle
+// names exists, and only FeedbackDrop and FeedbackReleaseAll call it. With those two changed and the maker not, neither finds a list.
 // kiln-game-value: sigdb assets/Feedback*, each with the number its pattern reads there
 constexpr std::array<Number, 18> kNumbers{{
     {"assets/FeedbackMap", 2, Part::Places},
@@ -166,16 +168,16 @@ constexpr std::array<Number, 18> kNumbers{{
     {"assets/FeedbackReadBuffer", 1, Part::Places},
     {"assets/FeedbackReadPart", 4, Part::Places},
     {"assets/FeedbackReadLoop", 3, Part::Places},
-    {"assets/FeedbackRelease", 2, Part::PlaceMask},
-    {"assets/FeedbackRelease", 12, Part::TimesBits},
     {"assets/FeedbackDrop", 1, Part::PlaceMask},
     {"assets/FeedbackDrop", 59, Part::TimesBits},
+    {"assets/FeedbackReleaseAll", 1, Part::PlaceMask},
+    {"assets/FeedbackReleaseAll", 59, Part::TimesBits},
     {"assets/FeedbackIndex", 1, Part::PlaceMask},
     {"assets/FeedbackIndex", 53, Part::TimesBits},
     {"assets/FeedbackUpdate", 1, Part::PlaceMask},
     {"assets/FeedbackUpdate", 59, Part::TimesBits},
-    {"assets/FeedbackReleaseAll", 1, Part::PlaceMask},
-    {"assets/FeedbackReleaseAll", 59, Part::TimesBits},
+    {"assets/FeedbackRelease", 2, Part::PlaceMask},
+    {"assets/FeedbackRelease", 12, Part::TimesBits},
     {"assets/FeedbackMake", 3, Part::TimesMask},
     {"assets/FeedbackMake", 46, Part::PlaceBits},
     {"assets/FeedbackFree", 1, Part::Free},
@@ -262,14 +264,33 @@ public:
     }
 
 private:
+    // Each number is written once as it is and given back, the way the change goes. So whoever refuses one does it before any says 14 bits.
+    static const char* rehearse(PatchTarget& target, const Sites& s) {
+        for (const PatchSite& site : s) {
+            std::array<uint8_t, 4> live{};
+            if (!target.read_bytes(site.address, live.data(), site.width) || std::memcmp(live.data(), site.original.data(), site.width))
+                return "the game's code reads otherwise";
+        }
+        for (const PatchSite& site : s) {
+            KilnHandle handle = 0;
+            if (!target.apply_patch(site.address, site.original.data(), site.width, &handle) || !target.revert_patch(handle)) return "a change was refused";
+        }
+        return nullptr;
+    }
     static const char* raise(PatchTarget& target, const Addresses& at) {
         const Sites s = sites(at);
+        if (const char* why = rehearse(target, s)) return why;
         std::array<KilnHandle, kNumbers.size()> handles{};
         switch (PatchGroup::apply(target, s.data(), s.size(), handles.data(), false).status) {
         case PatchStatus::Installed: return nullptr;
         case PatchStatus::ReadFailed:
         case PatchStatus::ForeignOrDiffers: return "the game's code reads otherwise";
-        case PatchStatus::RollbackFailed: return "a change failed and could not be taken back";
+        case PatchStatus::RollbackFailed: {
+            // While the last number lets more lists in, the others before it do too, and there has to be memory for them.
+            uint32_t most = 0;
+            if (target.read_bytes(s.back().address, &most, sizeof most) && most == value(Part::Free, kLarge)) return nullptr;
+            return "a change failed and could not be taken back";
+        }
         default: return "a change was refused";
         }
     }

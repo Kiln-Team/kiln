@@ -116,9 +116,11 @@ void decision() {
 struct Model final : PatchTarget {
     Bytes code = Bytes(0x4000, 0xcc);
     Addresses at{};
-    std::vector<size_t> written;  // which numbers, in order
+    std::vector<size_t> written;  // which numbers got another value, in order
+    std::vector<size_t> tried;    // ... and which were written as they are
     size_t fail_write = SIZE_MAX, fail_read = SIZE_MAX;
-    bool fail_undo = false, fail_fallback = false;
+    size_t fail_change = SIZE_MAX, lost = SIZE_MAX;  // refused only with another value, and unreadable once all 18 are written
+    bool fail_undo = false, fail_fallback = false, stuck = false;  // stuck: only another value stays
     uintptr_t base = 0x10000;
 
     Model() {
@@ -152,20 +154,27 @@ struct Model final : PatchTarget {
             if (at[i] + kNumbers[i].at == address) return i;
         std::abort();
     }
-    bool read_bytes(uintptr_t a, void* out, size_t n) override { return which(a) != fail_read && (std::memcpy(out, &code[a - base], n), true); }
+    bool read_bytes(uintptr_t a, void* out, size_t n) override {
+        if (which(a) == fail_read || (which(a) == lost && written.size() == kNumbers.size())) return false;
+        return std::memcpy(out, &code[a - base], n), true;
+    }
     bool apply_patch(uintptr_t a, const void* bytes, size_t n, KilnHandle* out) override {
-        if (which(a) == fail_write) return false;
-        written.push_back(which(a));
+        const bool same = !std::memcmp(bytes, &code[a - base], n);
+        if (which(a) == fail_write || (which(a) == fail_change && !same)) return false;
+        (same ? tried : written).push_back(which(a));
         undo.push_back({a, Bytes(&code[a - base], &code[a - base] + n)});
         std::memcpy(&code[a - base], bytes, n);
         return *out = undo.size(), true;
     }
     bool revert_patch(KilnHandle h) override {
-        if (fail_undo) return false;
         const auto& [a, b] = undo[h - 1];
+        if (fail_undo || (stuck && std::memcmp(&code[a - base], b.data(), b.size()))) return false;
+        ++reverted;
         return std::memcpy(&code[a - base], b.data(), b.size()), true;
     }
     bool fallback_restore(uintptr_t a, const void* bytes, size_t n) override { return !fail_fallback && (std::memcpy(&code[a - base], bytes, n), true); }
+
+    size_t reverted = 0;
 
 private:
     std::vector<std::pair<uintptr_t, Bytes>> undo;
@@ -244,6 +253,38 @@ void play(const Model& m, uint32_t setting) {
     }
 }
 
+// A change that stopped halfway and could not be taken back: the cache is made with the game's 4,096 places over what the code says by then.
+// No list may be worse off than blurry. The pool is one block of 4,096 records. Four readers ask whether a handle's block and place exist;
+// the one that gives a place back (b8d80) doesn't, and only two of the four call it (b8ee0, bf190).
+void half_way(const Model& m, bool works) {
+    const auto n = [&](const char* name, bool byte = false) { return m.number(name, byte); };
+    // What holds the lists has room for each, and what goes through them stays inside it.
+    assert(n("assets/FeedbackFree") < kStock && n("assets/FeedbackMap") >= kStock && n("assets/FeedbackCounters") >= kStock * kCounters);
+    assert(n("assets/FeedbackReadLoop") >= kStock && n("assets/FeedbackReadLoop") <= n("assets/FeedbackReadBuffer"));
+    assert(n("assets/FeedbackReadPart") <= n("assets/FeedbackReadBuffer") && n("assets/FeedbackReadLoop") * kCounters <= n("assets/FeedbackCounters"));
+    std::vector<uint32_t> times(kStock);
+    const auto block = [&](const char* name, uint32_t handle) { return (handle & n(name)) >> place_bits(kStock); };
+    const auto find = [&](const char* name, uint32_t handle) -> uint32_t* {
+        uint32_t& r = times[handle & n(name) & place_mask(kStock)];
+        return r == handle >> n(name, true) ? &r : nullptr;
+    };
+    for (uint32_t place : {1u, 2u, 1023u, kStock - 1})
+        for (uint32_t round = 0; round < 9; ++round) {
+            uint32_t& r = times[place];
+            r = (r & n("assets/FeedbackMake")) | 1;
+            const uint32_t handle = r << n("assets/FeedbackMake", true) | place;
+            for (const char* name : {"assets/FeedbackIndex", "assets/FeedbackUpdate", "assets/FeedbackDrop", "assets/FeedbackReleaseAll"}) {
+                uint32_t* found = block(name, handle) ? nullptr : find(name, handle);
+                assert(!found || found == &r);  // its own, or none
+                assert(found || !works);
+                if (!found || (name != std::string_view("assets/FeedbackDrop") && name != std::string_view("assets/FeedbackReleaseAll"))) continue;
+                assert(!block("assets/FeedbackRelease", handle));  // it would read behind the one block
+                assert(!find("assets/FeedbackRelease", handle) || find("assets/FeedbackRelease", handle) == &r);
+            }
+            ++r;
+        }
+}
+
 struct Start {
     Model m;
     Room room;
@@ -264,7 +305,8 @@ void one_moment() {
         play(s.m, kStock);
         s.run();
         assert(!s.why && s.seen == kLarge && s.m.written.size() == 18);
-        for (size_t i = 0; i < 18; ++i) assert(s.m.written[i] == i);
+        assert(s.m.tried.size() == 18 && s.m.reverted == 18);  // each as it is first, and then with the change
+        for (size_t i = 0; i < 18; ++i) assert(s.m.written[i] == i && s.m.tried[i] == i);
         play(s.m, kLarge);
         // Another cache in the same process finds the code as it is, and has to be as large.
         s.run();
@@ -281,14 +323,26 @@ void one_moment() {
     for (size_t i = 0; i < 18; ++i) {
         assert(stays([i](Start& s) { s.m.code[s.m.at[i] - s.m.base + kNumbers[i].at] ^= 1; }, "the game's code reads otherwise") == 0);
         assert(stays([i](Start& s) { s.m.fail_read = i; }, "the game's code reads otherwise") == 0);
-        // A write that fails: what was written before it goes back, one way or the other.
-        for (bool undo : {false, true}) assert(stays([&](Start& s) { s.m.fail_write = i, s.m.fail_undo = undo; }, "a change was refused") == i);
+        // A number nobody may write is found before any gets another value.
+        assert(stays([i](Start& s) { s.m.fail_write = i; }, "a change was refused") == 0);
+        // A change that fails all the same: what was written before it goes back, one way or the other.
+        for (bool stuck : {false, true}) assert(stays([&](Start& s) { s.m.fail_change = i, s.m.stuck = stuck; }, "a change was refused") == i);
+        assert(stays([i](Start& s) { s.m.fail_change = i, s.m.fail_undo = true; }, "a change was refused") == 0);
+        // ... and when it can't go back either, the game runs on with what there is.
+        Start s;
+        s.m.fail_change = i, s.m.stuck = s.m.fail_fallback = true;
+        s.run();
+        assert(s.seen == kStock && s.m.written.size() == i && (i ? s.why == std::string_view("a change failed and could not be taken back") : s.m.is(kStock)));
+        half_way(s.m, !i || i == 17);
+    }
+    {
+        // All 18 are written, and one can't be read again. When the last one, which lets more lists in, doesn't go back, there is memory for them.
+        Start s;
+        s.m.lost = 3, s.m.stuck = s.m.fail_fallback = true;
+        s.run();
+        assert(!s.why && s.seen == kLarge && s.m.is(kLarge));
     }
     assert(stays([](Start& s) { put(s.settings, kPlacesAt, 0x2000u); }, "the game asks for another number than expected") == 0);
-    Start s;
-    s.m.fail_write = 9, s.m.fail_undo = s.m.fail_fallback = true;
-    s.run();
-    assert(std::string_view(s.why) == "a change failed and could not be taken back" && s.seen == kStock);
     Model m;
     const char* why = nullptr;
     Room room;
