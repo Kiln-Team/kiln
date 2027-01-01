@@ -1195,6 +1195,27 @@ fn the_profile_step_says_what_it_does_before_steam_is_asked() {
     assert_eq!(l.steps[1].detail, None);
 }
 
+#[test]
+fn a_canceled_preparing_leaves_no_rows_and_the_bar_goes_forward_only() {
+    let keys = vec!["a@1".to_string(), "b@1".to_string()];
+    let mut l = LauncherStart::new(BASE, Some(keys), Some(KILN.into()), Some(FP.into()));
+    let read = |l: &LauncherStart, now: i64| timeline(&Inputs { launcher: Some(l), now, ..Default::default() }).unwrap();
+    let (a, b) = (cook_job("a", "1", "A"), cook_job("b", "1", "B"));
+    l.cook_parallel_event(BASE + 1_000, 2, 0, 2, 0, &a, None, false);
+    l.cook_parallel_event(BASE + 1_000, 2, 0, 2, 0, &b, None, false);
+    l.cook_parallel_event(BASE + 2_000, 2, 0, 2, 0, &a, Some("modelcook: model 3 of 4"), false);
+    let running = read(&l, BASE + 3_000);
+    assert_eq!(running.steps[0].cook.as_ref().unwrap().mods.len(), 2);
+    // Cancel: preparing ends with its mods not prepared
+    l.cook_done(BASE + 4_000);
+    let after = read(&l, BASE + 5_000);
+    assert!(after.steps[0].cook.is_none() && after.steps[0].took_ms.is_some());
+    assert!(after.estimate.fraction >= running.estimate.fraction, "{} after {}", after.estimate.fraction, running.estimate.fraction);
+    // a line that comes late changes nothing
+    l.cook_parallel_event(BASE + 6_000, 1, 0, 2, 0, &a, Some("modelcook: model 4 of 4"), false);
+    assert!(read(&l, BASE + 7_000).steps[0].cook.is_none());
+}
+
 /// A mod of a cook, as the launcher's cook tells of it.
 fn cook_job(id: &str, identity: &str, name: &str) -> crate::cook::CookJob {
     crate::cook::CookJob { id: id.into(), name: name.into(), folder: std::path::PathBuf::from("no-such-folder"), package: None,
