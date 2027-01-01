@@ -231,6 +231,13 @@ have 14 families instead of 15 and the layout's fields 16 bytes lower). Server a
   whose templates no longer fit the container in use gets a new one, by the game's own way for a full one (the size in `eax`). A single group with more than 8,192
   is cut: its first part keeps the entry, the rest becomes the next entry with the same key. At or under 8,192 the first hook never runs and the second writes nothing.
   The file is the game's own format, and the game reads it without Kiln.
+- **Seen in a lab** (dedicated server 27410843, `mods/tests/template-save-test`). Without the two hooks a world with 8,191 and one with 8,192 different templates are saved and
+  loaded again (one table); with one thing more the server ends during the save, and the world file keeps the save before it. The last world result Kiln sees then is 3, the
+  value the write begins with (`0x7333e6`): the write never came back. With the hooks: 8,193 in tables of 4,111 and 4,082; 8,490 in one 128 m cube in tables of 24, 8,192 and 274;
+  everything is back after a restart, and a save takes as long as before (120 to 310 ms). The game without Kiln loads the file of 8,193, leaves the clones out and saves the 4,721
+  templates it knows, in one table.
+- **How near the game comes.** Of its 12,454 templates, 7,641 can be in a save at all (a family, and no flag that it is never saved), so a world without mods stays below 8,192.
+  The same holds for a modded world once the mods are gone.
 - **The next limits.** A save's number is a u16, and so is a thing's place in the world's template list (`0x65f970`: place + 1): past 65,534 templates in one world
   both would wrap. 16 containers of 1 MiB (estimated) are the game's limit for all things of a world, whatever their templates.
 - **Nowhere else [dis].** Of the maps with a fixed room of 4,096 or more in both programs, this is the only one with a GUID as its key; a container's own map is the

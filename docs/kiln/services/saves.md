@@ -1476,11 +1476,11 @@ will be lost. Character saves can advance separately. See [when world saving sto
 The bytes are in `docs/re/saves.md`.
 
 ## More than 8,192 different things in one world
-Since 1.1.2. The game numbers the different templates that stand in a world each time it saves, and has room for 8,192 of them. With one more it should end during
-that save, and during every later one; the world file keeps the last save before. The game alone comes nowhere near it, but a world with many mods' pieces can.
+Since 1.1.2. The game numbers the different templates that stand in a world each time it saves, and has room for 8,192 of them. With one more the server ends during
+that save; the world file keeps the save before it. The game alone can't get there: only 7,641 of its own templates are ever saved. A world with many mods' pieces can.
 
-kiln.saves lets such a world be saved, for a dedicated server and a hosted world alike. The file stays in the game's own format: the game has room for it in the
-file, it only never uses it. Kiln isn't needed to read it. Without Kiln the pieces of mods are missing then, as always, and what is left is saved by the game again.
+kiln.saves lets such a world be saved: seen on a dedicated server, and it should be the same for a hosted world. The file stays in the game's own
+format: the game has room for it in the file, it only never uses it. Kiln isn't needed to read it. Without Kiln the pieces of mods are missing then, as always, and what is left is saved by the game again.
 
 - It counts what is saved in the whole world: each kind of piece, prop, chest or plant once, however many stand there.
 - There is no setting and nothing to do. In a world with up to 8,192 different things Kiln changes nothing and says nothing. Above that, kiln.log has one line a run:
