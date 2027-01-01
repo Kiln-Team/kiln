@@ -284,6 +284,9 @@ Library import rules; a runtime plugin may already run an engine's mods placed i
 
 ShroudForge can also host itself. If its own proxy loads, Kiln's adapter steps aside and ShroudForge reads its own
 mods folder. Profile switches still update copies Kiln manages. Folders you installed yourself keep their own switches.
+None of this holds for a ShroudForge without its settings file. Up to and including 1.9.0-dev.52829794736 it is then a
+plain EML loader: no switches, every EML mod of its folder runs, and no ShroudForge mod that needs its runtime
+([shroudforge.md](shroudforge.md#standalone-shroudforge-186-and-190)).
 
 Engines shows **own loader installed: <file>** when disk detection finds a loader. Mods on desktop and Deck names the
 detected loader when the loaded profile contains ShroudForge mods, including switched off entries. This says the file

@@ -527,17 +527,88 @@ pub fn skipped_rows(entries: &[Entry]) -> (Vec<Utf8PathBuf>, Vec<String>) {
     entries.iter().filter(|e| is_skipped(e)).map(|e| (Utf8PathBuf::from(&e.path), e.id.clone().unwrap_or_default())).unzip()
 }
 
+/// Nothing ShroudForge wrote says what is switched off (a ShroudForge without its settings file, as unpacked from its
+/// ZIP): what kiln-eml says then. Up to 1.9.0-dev.52829794736 such a loader is plain EML and reads no switch; a later one
+/// (bonsaibauer/shroudforge 558771b2c7) picks ShroudForge and writes the file as it starts, after kiln-eml has looked
+/// (the core loads it last). So the words must hold for both: ShroudForge itself decides what runs.
+const UNSEEN: &str = "Kiln can't see which ones are switched off there";
+const UNSEEN_ONE: &str = "Kiln can't see whether it is switched off there";
+/// How the row of a mod the profile has off starts then ([`unseen_aside_log`] warns about it).
+const UNSEEN_OFF: &str = "off in the profile, but ShroudForge itself decides whether it runs";
+const NO_SF_SETTINGS: &str = "ShroudForge has written no shroudforge/config/modloader-config.json";
+
+/// [`aside_entries`] (without switches) for such a ShroudForge, whose mods folder is `root`: a row of a mod in that folder
+/// says that ShroudForge decides whether it runs and that Kiln cannot see its switch, never that it runs or is off.
+pub fn unseen_rows(entries: &mut [Entry], root: &Utf8Path) {
+    for e in entries.iter_mut().filter(|e| e.state == "own-loader") {
+        let path = Utf8PathBuf::from(&e.path);
+        let what = if kiln_copy_of(&path).is_some() { "Kiln's copy" } else { "hand-installed mod" };
+        e.reason = Some(if runs_off(e) {
+            let stop = if what == "Kiln's copy" {
+                "Press Play in the Kiln launcher (or activate the profile again): Kiln then takes its copy out".to_string()
+            } else {
+                format!("To be sure it does not run, move the folder out of {root}")
+            };
+            format!("{UNSEEN_OFF}: {what} {path} is in its mods folder, and {UNSEEN_ONE} ({NO_SF_SETTINGS}). {stop}")
+        } else {
+            format!("ShroudForge itself decides whether it runs: {UNSEEN_ONE} ({NO_SF_SETTINGS}) ({what} at {path})")
+        });
+    }
+}
+
+/// [`aside_log`] for such a ShroudForge: a warning for each mod of the profile that is not in its folder, or is there
+/// although the profile has it off. No count of what runs.
+pub fn unseen_aside_log(entries: &[Entry]) -> Vec<(i32, String)> {
+    let mut out = Vec::new();
+    for m in entries {
+        let (id, reason) = (m.id.as_deref().unwrap_or("?"), m.reason.as_deref().unwrap_or(""));
+        if m.state == "not-loaded" {
+            out.push((2, format!("kiln-eml: profile EML mod {id} does not load: {reason}")));
+        } else if reason.starts_with(UNSEEN_OFF) {
+            out.push((2, format!("kiln-eml: profile EML mod {id} is {reason}")));
+        }
+    }
+    out
+}
+
+/// The info line of such a ShroudForge: the EML packages of its folder `root`, of which it decides what runs; nothing when
+/// the folder holds none.
+pub fn unseen_log(root: &Utf8Path) -> Option<String> {
+    let ids: Vec<String> = folder_candidates(root, "game-mods").iter().filter_map(|c| classify(&c.path).ok()).map(|m| m.id).collect();
+    let (what, which) = match ids.len() {
+        0 => return None,
+        1 => (format!("whether the EML package in {root} runs"), UNSEEN_ONE),
+        n => (format!("which of the {n} EML packages in {root} run"), UNSEEN),
+    };
+    Some(format!("kiln-eml: ShroudForge itself decides {what} ({}). {which}: {NO_SF_SETTINGS}", named(&ids)))
+}
+
+/// [`aside_dropins`] for such a ShroudForge: nothing of its folder is said to be off. The EML mods of `<kiln>/eml/mods`,
+/// which no other loader reads, still do not load.
+pub fn unseen_dropins(root: &Utf8Path, kiln_dir: &Utf8Path, profile: &[(String, bool)], listed: &[Entry], who: &str) -> Vec<Entry> {
+    let own = kiln_dir.join("eml").join("mods");
+    let mut out = aside_dropins(root, kiln_dir, profile, listed, who, false);
+    out.retain(|e| e.source == "kiln-dropin");
+    for e in &mut out {
+        e.reason = Some(format!("{who} runs this start and reads only {root}; kiln-eml stands aside, so nothing runs the EML \
+            mods of its own drop-in folder {own}. Move this mod to {root}"));
+    }
+    out
+}
+
+/// At most 40 ids by name, then how many more.
+fn named(ids: &[String]) -> String {
+    const NAMED: usize = 40;
+    let mut s = ids.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
+    if ids.len() > NAMED { s.push_str(&format!(" and {} more", ids.len() - NAMED)); }
+    s
+}
+
 /// The info line of [`shroudforge_runs`]: "kiln-eml: 3 of 5 EML packages in <root> run under ShroudForge: a, b, c";
 /// nothing when the folder holds no EML package. At most 40 ids are named, then how many more.
 /// `skipped`: the ids of the packages Kiln had ShroudForge skip this start, named after the ones that run.
 pub fn shroudforge_runs_log(runs: &[String], total: usize, root: &Utf8Path, skipped: &[String]) -> Option<String> {
     if total == 0 { return None; }
-    const NAMED: usize = 40;
-    let named = |ids: &[String]| {
-        let mut s = ids.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
-        if ids.len() > NAMED { s.push_str(&format!(" and {} more", ids.len() - NAMED)); }
-        s
-    };
     let mut line = format!("kiln-eml: {} of {total} EML package{} in {root} run{} under ShroudForge", runs.len(),
         if total == 1 { "" } else { "s" }, if total == 1 { "s" } else { "" });
     if !runs.is_empty() {

@@ -122,6 +122,11 @@ pub struct Outcome {
     /// all the same.
     #[serde(rename = "emfLoader", skip_serializing_if = "Option::is_none")]
     pub emf_loader: Option<String>,
+    /// kiln-eml: ShroudForge's own loader runs the EML mods and no ShroudForge switch counts for them (phase `aside`):
+    /// `unseen`, ShroudForge has written no settings file, so Kiln cannot see which are switched off there; `plain`, its
+    /// settings say `"modloader": "eml"`. Absent: its switches count, or no ShroudForge of its own.
+    #[serde(rename = "sfSwitches", skip_serializing_if = "Option::is_none")]
+    pub sf_switches: Option<&'static str>,
     pub mods: Vec<Entry>,
     // kiln-eml: only in the state file of a run that is going on (`phase: running`): what it is doing (progress.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -166,6 +171,7 @@ impl Outcome {
             aside: None,
             reason: None,
             sf_displaced: Vec::new(),
+            sf_switches: None,
             generation: None,
             loaders: Vec::new(),
             emf_loader: None,

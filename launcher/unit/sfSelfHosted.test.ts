@@ -23,8 +23,10 @@ test("only the loaded profile with SF entries and current disk detection gets a 
 });
 
 import { readFileSync } from "node:fs";
-test("observed native self hosting describes the adapter boundary and keeps managed switches", () => {
+test("observed native self hosting describes the adapter boundary and says switches apply only where it knows", () => {
   const native = readFileSync(new URL("../../native/plugins/shroudforge/src/plugin.cpp", import.meta.url), "utf8");
   expect(native).not.toContain("Kiln's profile does not decide ShroudForge mods this start");
-  expect(native.match(/Managed package switches still apply\./g)).toHaveLength(2);
+  // said once, by own_loader_switches, for a ShroudForge that has written its settings
+  expect(native.match(/Managed package switches still apply\./g)).toHaveLength(1);
+  expect(native).toContain("so Kiln can't see which mods are switched off there.");
 });

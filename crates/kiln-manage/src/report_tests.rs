@@ -8024,3 +8024,20 @@ fn a_kiln_log_that_grows_or_is_replaced_is_read_to_one_length() {
     assert!(start.text.starts_with("[I 11:00:00.000] [host] session line 0000000") && start.text.ends_with('\n'));
     assert!(start.text.len() <= START && !start.text.contains("next line"));
 }
+
+/// ShroudForge's own loader without its settings beside Kiln: its ShroudForge mods with a runtime part run nowhere, and
+/// the report says which.
+#[test]
+fn shroudforge_mods_without_a_runtime_are_a_finding() {
+    let f = Fx::healthy("sf-no-runtime");
+    f.w("shroudforge-loader.dll", crate::pe::build_test_dll(&["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"], b"1.9.0"));
+    f.w("dinput8-chain.ini", "[Kiln]\r\nshroudforge-loader.dll\r\n");
+    f.w("mods/flight/mod.json", r#"{"id":"flight","name":"Flight","version":"1.0.0","capabilities":["runtime"]}"#);
+    f.w("mods/flight/src/mod.lua", "return {}");
+    f.w("mods/flight/extended.mod.json", r#"{"schemaVersion":1,"enabled":true}"#);
+    let r = build(&f.input());
+    let found = finding(&r, "sf-mods-without-runtime");
+    assert!(found.level == Level::Warning && found.text.contains("these ShroudForge mods then do not run: flight."), "{}", found.text);
+    f.w("shroudforge/config/modloader-config.json", r#"{"modloader":"shroudforge"}"#);
+    assert!(!ids(&build(&f.input())).contains(&"sf-mods-without-runtime"));
+}

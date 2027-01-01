@@ -4487,13 +4487,20 @@ pub fn build(input: &ReportInput) -> Report {
                 // what kiln-eml did: the packs it handed over (KR-YNQZ: "handed your 8 EML packs to Kiln's ShroudForge")
                 let n = handed_packs(st);
                 let packs = if n == 0 { "the EML packs".to_string() } else { format!("your {}", plural(n, "EML pack", "EML packs")) };
+                // ShroudForge's own loader without its switches (kiln-eml's "sfSwitches"): no "switched on" to speak of
+                let runs = match jstr(st.get("sfSwitches")).as_deref() {
+                    Some("unseen") => format!("it decides itself which EML packs of its mods folder run. {}", crate::shroudforge::NoSwitches::Unseen.words()),
+                    Some("plain") => format!("it runs the EML packs of its mods folder itself. {}", crate::shroudforge::NoSwitches::Plain.words()),
+                    _ => "it runs the EML packs that are switched on in its mods folder. This is how the two work together".to_string(),
+                };
                 cx.find("eml-under-shroudforge", Level::Info, format!(
-                    "{} handed {packs} to {sf_name} at the last start: ShroudForge alone writes the game data then, and it runs \
-                     the EML packs that are switched on in its mods folder. This is how the two work together.", e.plugin));
+                    "{} handed {packs} to {sf_name} at the last start: ShroudForge alone writes the game data then, and {runs}.", e.plugin));
             } else {
+                // (without its switches only a mod that is not in its folder does not run)
+                let switched = if st.get("sfSwitches").is_some() { "" } else { "switched off in ShroudForge or " };
                 cx.find("eml-under-shroudforge", Level::Warning, format!(
-                    "{} did not run at the last start: {} ShroudForge, which runs the EML mods then, and {} switched off in \
-                     ShroudForge or missing from its mods folder: {}. The lines under {} in \"The last start\" say what to do for each.",
+                    "{} did not run at the last start: {} ShroudForge, which runs the EML mods then, and {} {switched}missing from \
+                     its mods folder: {}. The lines under {} in \"The last start\" say what to do for each.",
                     plural(off.len(), one, many), if kiln_hosted { "Kiln hosted" } else { "kiln-eml handed them to" },
                     if off.len() == 1 { "this one is" } else { "these are" }, off.join(", "), e.plugin));
             }
@@ -4545,8 +4552,15 @@ pub fn build(input: &ReportInput) -> Report {
                 "{} stood aside at the last start: {} hosts the Greeneye mods.", e.plugin, h.name));
         } else if stood_aside(st) {
             let n = kind_name(e.kind);
+            // (a ShroudForge without its switches runs no ShroudForge runtime: sf-mods-without-runtime names what did not run)
+            let server = install.as_ref().is_some_and(|i| i.kind == GameKind::Server);
+            let ran = if e.kind == ModKind::ShroudForge && crate::shroudforge::no_runtime_words(game, server).is_some() {
+                String::new()
+            } else {
+                format!("; only the mods in {n}'s own folder ran")
+            };
             cx.find("own-loader", Level::Problem, format!(
-                "{} stood aside at the last start: {n}'s own loader runs in the game{}. The {n} mods in the profile did not load through Kiln; only the mods in {n}'s own folder ran.",
+                "{} stood aside at the last start: {n}'s own loader runs in the game{}. The {n} mods in the profile did not load through Kiln{ran}.",
                 e.plugin, reason.as_deref().map(|r| format!(" ({r})")).unwrap_or_default()));
         }
     }
@@ -4981,6 +4995,10 @@ pub fn build(input: &ReportInput) -> Report {
     }
 
     check_sf_mod_bundled_newer(&mut cx, game);
+    // ShroudForge mods nothing runs: its own loader without its switches is a plain EML loader (shroudforge.rs)
+    if let Some(words) = crate::shroudforge::no_runtime_words(game, install.as_ref().is_some_and(|i| i.kind == GameKind::Server)) {
+        cx.find("sf-mods-without-runtime", Level::Warning, words);
+    }
 
     // ---- raw files
     let mut state_files: Vec<String> = std::fs::read_dir(game.join(crate::paths::game::STATE))
