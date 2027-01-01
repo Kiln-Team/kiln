@@ -15087,7 +15087,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "1.0.5",
+      "version": "1.0.6",
       "since": "0.1.0",
       "history": [
         {
@@ -15315,6 +15315,9 @@
         },
         {
           "version": "1.0.5"
+        },
+        {
+          "version": "1.0.6"
         }
       ],
       "fields": {
@@ -47660,6 +47663,31 @@
           "stackArgs": 0,
           "tapMasks": [],
           "capability": "content.loot_candidates",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "gamedata.templateMapGrow": {
+          "id": 1364,
+          "since": "1.0.6",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "gamedata/TemplateMapGrow",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "map:opaquePtr@rcx",
+            "slots:u64@rdx"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "gamedata.template_map_grow",
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false

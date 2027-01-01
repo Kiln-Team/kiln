@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Verify the template table and GUID map layout the template room replaces, on supplied, read-only game images."""
+"""Verify the template table and GUID map layout the template room replaces and the map's grow it calls, on supplied, read-only
+game images (--all: every recorded build a copy is found of)."""
 
 import argparse
 import copy
 import json
 import struct
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -18,8 +20,10 @@ from sigdb_check import Resolver  # noqa: E402
 import sides  # noqa: E402
 
 FEATURE = "gamedata.template_table_layout"
+GROW = "gamedata.template_map_grow"  # the map's grow: more than 16,384 templates
 
 NEW_PROBES = [
+    "@gamedata/RegisterTemplateInfo.place",
     "@gamedata/RegisterTemplateInfo.map",
     "@gamedata/RegisterTemplateInfo.map_count",
     "@gamedata/TemplateMapInsert.limit",
@@ -37,6 +41,7 @@ NEW_SYMBOLS = [
 ]
 
 NEW_CONSTANTS = [
+    "gamedata/tinfo.place",
     "gamedata/tmap.map",
     "gamedata/tmap.slots_abs",
     "gamedata/tmap.count_abs",
@@ -48,6 +53,15 @@ NEW_CONSTANTS = [
     "gamedata/tmpl.inline_cap",
     "gamedata/tarr.inline_buf",
 ]
+
+GROW_PROBES = [
+    "@gamedata/TemplateMapGrow.entry",
+    "@gamedata/TemplateMapGrow.move",
+    "@gamedata/TemplateMapGrow.bits_alloc",
+    "@gamedata/TemplateMapCreate.half",
+    "@gamedata/TemplateMapMove.swap",
+]
+GROW_ONLY = [*GROW_PROBES, "gamedata/TemplateMapCreate", "gamedata/TemplateMapMove", "gamedata/tmap.bits_alloc"]
 
 # What older features read through the same patterns' scopes: they must not depend on the new ones.
 OLDER_CONSTANTS = ["gamedata/tmpl.array", "gamedata/tarr.cap", "gamedata/tarr.count", "gamedata/tinfo.size"]
@@ -67,9 +81,9 @@ def layout_holds(c):
     assert c["gamedata/tmap.map"] >= table_end, (hex(c["gamedata/tmap.map"]), hex(table_end))
 
 
-def resolve(image, doc):
+def resolve(image, doc, feature=FEATURE):
     symbols, constants, _ = Resolver(image, doc).run()
-    feature = doc["features"][FEATURE]
+    feature = doc["features"][feature]
     # world.storage is declared and captured by the core's file of the side, not by this one
     missing = [n for n in feature["symbols"] if not symbols.get(n, {}).get("ok")]
     missing += [n for n in feature["constants"] if n != "world.storage" and not constants.get(n, {}).get("ok")]
@@ -98,7 +112,10 @@ def check(path, side, doc):
     assert "world.storage" in merged["constants"], side
     for name in NEW_PROBES + NEW_SYMBOLS + NEW_CONSTANTS:
         users = {f for f, d in merged["features"].items() if name in d.get("symbols", []) + d.get("constants", [])}
-        assert users == {FEATURE}, (side, name, users)
+        assert users - {GROW} == {FEATURE}, (side, name, users)
+    for name in GROW_ONLY:
+        users = {f for f, d in merged["features"].items() if name in d.get("symbols", []) + d.get("constants", [])}
+        assert users == {GROW}, (side, name, users)
     for probe in NEW_PROBES:
         cut = copy.deepcopy(doc)
         del cut["symbols"][probe]
@@ -107,9 +124,19 @@ def check(path, side, doc):
         assert cut_symbols["gamedata/RegisterTemplateInfo"]["ok"], (side, probe)
         assert all(cut_constants[k]["ok"] for k in OLDER_CONSTANTS), (side, probe)
 
+    # The map's grow: resolved on its own, its allocator word where the map's create and destroy have it, and losing one of its
+    # patterns takes only the growth past 16,384 down.
+    assert not resolve(image, doc, GROW)[2], (path.name, resolve(image, doc, GROW)[2])
+    assert c["gamedata/tmap.bits_alloc"] == 0x18, c["gamedata/tmap.bits_alloc"]
+    for probe in GROW_PROBES:
+        cut = copy.deepcopy(doc)
+        del cut["symbols"][probe]
+        assert resolve(image, cut, GROW)[2], (side, probe)
+        assert not resolve(image, cut)[2], (side, probe)
+
     print(
         f"{path.parent.name}: side={side} table={c['gamedata/tmpl.array']:#x} map={c['gamedata/tmap.map']:#x} "
-        f"SetCap={setcap:#x} inline_cap={c['gamedata/tmpl.inline_cap']}"
+        f"SetCap={setcap:#x} inline_cap={c['gamedata/tmpl.inline_cap']} grow={symbols['gamedata/TemplateMapGrow']['rva']:#x}"
     )
 
 
@@ -117,15 +144,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", type=Path, action="append", default=[])
     parser.add_argument("--server", type=Path, action="append", default=[])
+    parser.add_argument("--all", action="store_true", help="every recorded build this machine has a copy of")
     args = parser.parse_args()
-    if not args.client and not args.server:
-        parser.error("supply at least one --client or --server image")
-    client_doc = json.loads((ROOT / "sigdb/symbols/client.d/gamedata.json").read_text())
-    server_doc = json.loads((ROOT / "sigdb/symbols/server.d/gamedata.json").read_text())
-    for p in args.client:
-        check(p, "client", client_doc)
-    for p in args.server:
-        check(p, "server", server_doc)
+    docs = {s: json.loads((ROOT / f"sigdb/symbols/{s}.d/gamedata.json").read_text()) for s in ("client", "server")}
+    jobs = [(p, "client") for p in args.client] + [(p, "server") for p in args.server]
+    if args.all:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import limits_4_ids_sigdb_test as ids  # the recorded builds and where their copies are
+
+        recorded = [("client", b, h) for b, h in ids.CLIENTS.items()] + [("server", b, h) for b, h in ids.SERVERS.items()]
+        found = [(ids.find_exe(*r), r[0]) for r in recorded]
+        print(f"{sum(1 for p, _ in found if p)} of {len(recorded)} recorded builds found")
+        jobs += [(Path(p), side) for p, side in found if p]
+    if not jobs:
+        parser.error("supply at least one --client or --server image, or --all")
+    with ProcessPoolExecutor(min(len(jobs), 6)) as pool:
+        for done in [pool.submit(check, p, side, docs[side]) for p, side in jobs]:
+            done.result()
 
 
 if __name__ == "__main__":

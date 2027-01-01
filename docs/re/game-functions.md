@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 1.0.5, stable
+- Version: 1.0.6, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -320,6 +320,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `gamedata.getBuffType` | Get Buff Type | both | any | service | call | `-` | `gamedata/GetBuffType` | - |
 | `gamedata.perkMapCreate` | Perk Map Create | both | any | internal | call | `gamedata.perk_map_layout` | `gamedata/PerkMapCreate` | - |
 | `gamedata.perkMapDestroy` | Perk Map Destroy | both | any | internal | call | `gamedata.perk_map_free` | `gamedata/PerkMapDestroy` | - |
+| `gamedata.templateMapGrow` | Template Map Grow | both | any | internal | call | `gamedata.template_map_grow` | `gamedata/TemplateMapGrow` | - |
 | `limits.giftRange` | Gift Range Squared | both | any | internal | call, observe, before, after, cancel, override | `-` | `limits/GiftRange` | - |
 | `assets.resourceInit` | Resource Service Init | both | any | service | observe, before, after | `-` | `assets/ResourceInit` | - |
 | `assets.resourceByKey` | Resource By Key | both | any | service | call, observe, before, after, cancel, override | `assets.resources` | `assets/ResourceByKey` | - |
@@ -4226,6 +4227,16 @@ Frees the arrays of an engine HashMap<u32, Perk*> header and zeroes the header: 
 - Stability: internal; capability: `gamedata.perk_map_free`
 - Parameters: map: opaquePtr (rcx)
 - Returns: `void`
+
+### `gamedata.templateMapGrow`
+
+Makes a world's template map bigger: the grow the map's own insert calls at its limit (native/services/content/gamedata_template_room.h, template room).
+
+- Stable id: `0x00360554`
+- Symbol: `gamedata/TemplateMapGrow` (both, any, win64)
+- Stability: internal; capability: `gamedata.template_map_grow`
+- Parameters: map: opaquePtr (rcx), slots: u64 (rdx)
+- Returns: `u8`
 
 ### `limits.giftRange`
 
