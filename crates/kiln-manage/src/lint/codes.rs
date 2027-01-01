@@ -92,6 +92,8 @@ rules! {
     MATERIAL_REF = "KL332", "material-reference", Warning, "a game material the catalog does not have";
     MATERIAL_POOL = "KL334", "material-pool", Error, "a building material pool, or a blueprint's materialPool, that kiln.worldtables refuses";
     SURFACE_TEXTURE = "KL333", "surface-texture", Error, "a building surface's PNG that kiln.surfaces refuses, or reads otherwise than it looks";
+    SCREEN_KILN = "KL335", "screen-kiln", Warning, "a screen effect with a place or a distance in a mod that still loads on a Kiln older than 1.1.1, which refuses the effect";
+    SPRING_KILN = "KL338", "spring-kiln", Warning, "a bone set with followSprings in a mod that still loads on a Kiln older than 1.1.2, which refuses the set";
     RUN_BINDING = "KL340", "run-binding", Error, "an effect's run native with a parameter Blocks cannot bind, or a required one with nothing to bind in that effect";
     LEECH_PLACE = "KL341", "leech-place", Error, "a leech in a spell block: a spell's program reads no hit, so leech works only in a weapon's, armour's, perk's or talent's onHit or onKill";
     PERK_VALUE = "KL342", "perk-value", Warning, "a perk that changes a stat or has an on-hit chance and no value: its tooltip shows no number, as Kiln guesses none";
