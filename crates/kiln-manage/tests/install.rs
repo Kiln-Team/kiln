@@ -3633,7 +3633,7 @@ fn an_install_that_goes_back_past_a_worlds_mark_is_refused_until_told_to_go_on()
     let before = std::fs::read_dir(&game).unwrap().count();
     let e = install::install(&dirs, &inst, &old, &InstallOptions::default(), &mut NoProgress).unwrap_err();
     assert_eq!(e.code, ErrorCode::ConsentRequired);
-    assert!(e.message.contains("6f1c2a3b-0000-4000-8000-00000000000a: 8,490 different things stand in it, and Kiln 0.2.0-dev can save 8,192"), "{}", e.message);
+    assert!(e.message.contains("6f1c2a3b-0000-4000-8000-00000000000a: 8,490 different things stand in it, and Kiln 0.2.0-dev can't save a world with more than 8,192."), "{}", e.message);
     assert_eq!(e.detail.unwrap()["worlds"][0]["reasons"][0]["count"], 8490);
     assert!(!game.join("dinput8.dll").exists() && !game.join("kiln/.install.json").exists() && !game.join("kiln/kiln-core.dll").exists());
     assert_eq!(std::fs::read_dir(&game).unwrap().count(), before, "nothing was changed");

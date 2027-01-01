@@ -189,7 +189,7 @@ no zip.
 ([services/saves.md](services/saves.md#the-oldest-kiln-that-holds-a-world)), and change nothing:
 ```
 Kiln 1.0.5 has no room for a world of this game:
-  Embervale: with its mods it had 9,310 kinds of items, and Kiln 1.0.5 has room for 8,192. Stacks of the others are left out of chests and bags, and the next save makes that final.
+  Embervale: with its mods it had 9,310 kinds of items, and Kiln 1.0.5 has room for 8,192. Stacks of the others can go missing from chests and backpacks, and the next save there makes that final.
 Nothing was changed.
 Make a backup of the worlds first, then run this again with --older-anyway to go back.
 ```

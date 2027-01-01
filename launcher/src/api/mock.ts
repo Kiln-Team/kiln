@@ -1321,7 +1321,7 @@ function tightWorlds(id: string, now: string | null | undefined, target: string)
     const core = (v: string) => v.split(/[-+]/)[0], older = (a: string, b: string) => (compareVersions(core(a), core(b)) ?? 0) < 0;
     return older(target, kiln) && !(now && older(now, kiln));
   };
-  return (mockTightWorlds[id] ?? []).filter((w) => back(w.kiln)).map((w) => ({ ...clone(w), reasons: w.reasons.filter((r) => back(r.kiln)) }));
+  return (mockTightWorlds[id] ?? []).map((w) => ({ ...clone(w), reasons: w.reasons.filter((r) => back(r.kiln)) })).filter((w) => back(w.kiln) || w.reasons.length);
 }
 /** The same over every client game and server on this PC. */
 const tightPlaces = (target: string): OlderKilnPlace[] => [

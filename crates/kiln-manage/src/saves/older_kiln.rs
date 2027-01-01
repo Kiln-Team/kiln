@@ -100,43 +100,58 @@ fn marks(install: &GameInstall) -> BTreeMap<String, (String, Vec<TightReason>)> 
     }).collect()
 }
 
-/// Where the game's worlds are, and whether a place could not be looked at.
+/// Where the game's worlds are, and whether a place could not be looked at. A server whose save folder is gone has no
+/// world (its next start makes a new one), unless the place it was in is gone too: a drive that is not there.
 fn save_folders(install: &GameInstall) -> (Vec<SaveDir>, bool) {
     match install.kind {
         GameKind::Client => super::guard_dirs(install).unwrap_or((Vec::new(), true)),
         GameKind::Server => match crate::server::reset::save_folder(&install.path, install.prefix.as_deref()) {
             Ok(path) if path.is_dir() => (vec![SaveDir { label: "savegame".into(), path, steam_id: None, recursive: true }], false),
-            _ => (Vec::new(), true),
+            Ok(path) => (Vec::new(), path.symlink_metadata().is_ok() || !path.parent().is_some_and(Path::is_dir)),
+            Err(_) => (Vec::new(), true),
         },
     }
 }
 
+/// The first bytes of a world file, [`header`]'s. None: it could not be opened or read.
+fn first_bytes(path: &Path) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    open_plain(path)?.0.take(36).read_to_end(&mut out).ok()?;
+    Some(out)
+}
+
 /// The worlds of this game that `target` has no room for, when that is a step back. `installed`: the Kiln the game has
-/// now (None: none is installed, or nobody knows). Whoever has already gone back past a world's mark is not asked again.
+/// now (None: none is installed, or nobody knows). Whoever has already gone back past a world's mark is not asked again:
+/// of a mark with more than one reason only those that this step is the one to go past.
 pub fn going_back(install: &GameInstall, installed: Option<&str>, target: &str) -> Vec<TightWorld> {
     let back = |needed: &str| older(target, needed) && !installed.is_some_and(|now| older(now, needed));
     let mut marks = marks(install);
-    marks.retain(|_, (kiln, _)| back(kiln));
+    marks.retain(|_, (kiln, reasons)| {
+        let all = back(kiln);
+        reasons.retain(|r| back(&r.kiln));
+        all || !reasons.is_empty()
+    });
     if marks.is_empty() {
         return Vec::new();
     }
     let (folders, unchecked) = save_folders(install);
     let walk = Walk::of(&folders);
     let mut found: BTreeMap<String, (Option<String>, Vec<String>)> = BTreeMap::new();
+    let mut unread = false; // a file that can't be read now may be any world: none is called deleted then
     for path in walk.worlds() {
-        let Some(save) = open_plain(path).and_then(|(mut f, _)| header(&mut f)).filter(|s| marks.contains_key(&s.world)) else { continue };
+        let Some(head) = first_bytes(path) else { unread = true; continue };
+        let Some(save) = header(&mut head.as_slice()).filter(|s| marks.contains_key(&s.world)) else { continue };
         let at = found.entry(save.world).or_default();
         at.0 = at.0.take().or_else(|| world_name(path));
         at.1.push(path.display().to_string());
     }
-    let unchecked = unchecked || walk.incomplete();
-    marks.into_iter().filter_map(|(world, (kiln, mut reasons))| {
+    let unchecked = unchecked || unread || walk.incomplete();
+    marks.into_iter().filter_map(|(world, (kiln, reasons))| {
         let (name, files) = match found.remove(&world) {
             Some(f) => f,
             None if unchecked => (None, Vec::new()),
             None => return None, // deleted, or moved to another computer
         };
-        reasons.retain(|r| back(&r.kiln));
         Some(TightWorld { world, name, files, kiln, reasons })
     }).collect()
 }
@@ -163,12 +178,12 @@ fn thousands(n: u64) -> String {
 fn sentence(r: &TightReason, target: &str) -> String {
     let (count, room) = (thousands(r.count), thousands(r.room));
     match r.kind.as_str() {
-        "items" => format!("with its mods it had {count} kinds of items, and Kiln {target} has room for {room}. Stacks of the others are left out of chests and \
-                            bags, and the next save makes that final"),
+        "items" => format!("with its mods it had {count} kinds of items, and Kiln {target} has room for {room}. Stacks of the others can go missing from chests and \
+                            backpacks, and the next save there makes that final"),
         "templates-placed" => format!("{count} different things stand in it, and Kiln {target} can't save a world with more than {room}. What is in it now stays, but \
                                        nothing done there is kept, and the game or server can stop at its first save. Take things down before you go back, until {room} different ones or fewer are left"),
-        "templates-list" => format!("with its mods it had {count} different things to build and meet, and Kiln {target} has room for {room}. What was made from the others is left out, \
-                                     and the next save makes that final"),
+        "templates-list" => format!("with its mods it had {count} different things to build and meet, and Kiln {target} has room for {room}. What was made from the others can go missing, \
+                                     and the next save there makes that final"),
         _ => format!("it needs Kiln {} or newer", r.kiln),
     }
 }
@@ -326,6 +341,40 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_second_step_back_asks_about_what_it_costs_itself() {
+        let f = Fx::new("second", GameKind::Client);
+        world(f.root.join("saves/world0.ksd"), A, "Embervale");
+        f.mark(A, r#"{"format":1,"kiln":"1.4.0","reasons":[{"kind":"items","count":9000,"room":8192,"kiln":"1.1.2"},{"kind":"bases","count":70,"room":64,"kiln":"1.4.0"}]}"#);
+        // went back from 1.4.0 to 1.2.0, and was asked about the bases then: the items are still whole
+        let worlds = going_back(&f.install, Some("1.2.0"), "1.0.5");
+        assert_eq!(worlds.len(), 1);
+        assert_eq!(worlds[0].reasons.iter().map(|r| r.kind.as_str()).collect::<Vec<_>>(), ["items"]);
+        assert!(going_back(&f.install, Some("1.2.0"), "1.1.2").is_empty());
+        assert!(going_back(&f.install, Some("1.0.5"), "1.0.4").is_empty());
+    }
+
+    /// Another program holds it, or the cloud has it and can't bring it: that is no sign that the world was deleted.
+    #[cfg(unix)]
+    #[test]
+    fn a_world_file_that_cannot_be_opened_is_no_deleted_world() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = Fx::new("closed", GameKind::Client);
+        let file = f.root.join("saves/world0.ksd");
+        world(file.clone(), A, "Embervale");
+        f.mark(A, ITEMS);
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::File::open(&file).is_ok() {
+            eprintln!("this user opens every file: nothing to test");
+            return;
+        }
+        assert_eq!(f.names(Some("1.1.2"), "1.0.5"), [A]);
+        // one that opens and is no world hides none
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::fs::write(&file, b"SV2C").unwrap();
+        assert!(f.names(Some("1.1.2"), "1.0.5").is_empty());
+    }
+
+    #[test]
     fn a_servers_world_is_found_where_its_settings_say() {
         let f = Fx::new("server", GameKind::Server);
         f.mark(A, ITEMS);
@@ -336,5 +385,11 @@ pub(crate) mod tests {
         assert!(f.names(Some("1.1.2"), "1.0.5").is_empty(), "the server plays another world now");
         f.mark(B, ITEMS);
         assert_eq!(f.names(Some("1.1.2"), "1.0.5"), ["Other World"]);
+        std::fs::remove_dir_all(f.install.path.join("elsewhere")).unwrap();
+        assert!(f.names(Some("1.1.2"), "1.0.5").is_empty(), "its save folder was deleted, for a new world");
+        put(f.install.path.join("enshrouded_server.json"), r#"{"saveDirectory":"./unplugged/savegame"}"#);
+        assert_eq!(f.names(Some("1.1.2"), "1.0.5"), [A, B], "nobody can say what is there");
+        put(f.install.path.join("enshrouded_server.json"), "{");
+        assert_eq!(f.names(Some("1.1.2"), "1.0.5"), [A, B], "nor here");
     }
 }
