@@ -48,8 +48,12 @@ def start(name):
     subprocess.run([CTL, "start"], check=True, capture_output=True)
     end = time.monotonic() + 600
     text = ""
+    told = False
     while time.monotonic() < end:
         text = LOG.read_text(errors="replace") if LOG.is_file() else ""
+        if not told and "saves: world loaded: " in text:
+            told = True
+            print(f"   at the world's load: savegame {'present' if SAVES.is_dir() else 'ABSENT'}", flush=True)
         if f"{TAG}: READY" in text or f"{TAG}: threw" in text:
             break
         time.sleep(1)

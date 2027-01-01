@@ -107,6 +107,10 @@ int main() {
     assert(loaded_new() && (loaded.flags & KILN_SAVE_EVENT_HAS_GUID) && !loaded.world_unix);
     load(0x102);
     assert(loaded_new() && g_world_file == "first/world1.ksd");
+    g_local_dir = "local/not-made-yet";  // the game makes its save folder with the first save
+    load(1);
+    assert(loaded_new() && g_world_file == "local/not-made-yet/world0.ksd");
+    g_local_dir = "local";
     active_rev = 42;
     load(0x102);
     assert(!loaded_new() && (loaded.flags & KILN_SAVE_EVENT_HAS_GUID));
