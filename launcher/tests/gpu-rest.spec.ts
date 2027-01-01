@@ -90,6 +90,38 @@ test("a second screen: the launcher in sight without the focus keeps its picture
   await expect.poll(() => bigOnes(page), WAIT).toBe(0);
 });
 
+test("a clip the player started plays on in sight, goes when the window is minimised, and plays again after it", async ({ page }) => {
+  await page.clock.install();
+  await open(page, { path: "/browse/mod/busy-hands", seed, clips: { [clipUrl]: readFileSync(new URL("./fixtures/kiln-clip.webm", import.meta.url)) } });
+  const video = page.getByTestId("browse-tab-about").locator("video");
+  const paused = () => video.evaluate((v: HTMLVideoElement) => v.paused);
+  await video.scrollIntoViewIfNeeded();
+  await game(page, true);
+  await blur(page);
+  await expect.poll(paused, WAIT).toBe(true); // by itself it stands still beside a game
+  await video.evaluate((v: HTMLVideoElement) => v.play());
+  await page.clock.fastForward(61_000);
+  await expect.poll(() => page.evaluate((src) => document.querySelectorAll(`img[src="${src}"]`).length, big), WAIT).toBe(0);
+  await expect(video).toHaveAttribute("src", clipUrl);
+  expect(await paused()).toBe(false);
+
+  await minimise(page);
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => [v.hasAttribute("src"), v.hasAttribute("poster"), v.networkState].join()), WAIT).toBe("false,false,0");
+  await minimise(page, false);
+  await expect(video).toHaveAttribute("src", clipUrl);
+  await expect.poll(paused, WAIT).toBe(false);
+
+  // paused by the player, gone and back: it stays paused
+  await video.evaluate((v: HTMLVideoElement) => v.pause());
+  await minimise(page);
+  await page.clock.fastForward(4_000);
+  await expect(video).not.toHaveAttribute("src");
+  await minimise(page, false);
+  await expect(video).toHaveAttribute("src", clipUrl);
+  await page.clock.fastForward(1_000);
+  expect(await paused()).toBe(true);
+});
+
 test("the admin map: the relief's WebGL context goes, the flat tiles stay, and the relief is made again", async ({ page }) => {
   const TILE = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#302d26"/></svg>';
   await page.route("**/assets-local/map/**", (route) => {

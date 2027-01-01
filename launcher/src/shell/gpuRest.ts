@@ -35,20 +35,6 @@ function letGo() {
     // (another address by now: React gave it a newer picture)
     bringBack.push(() => { if (img.isConnected && img.getAttribute("src") === empty) img.setAttribute("src", src); });
   }
-  for (const video of document.querySelectorAll("video")) {
-    const src = video.getAttribute("src"), poster = video.getAttribute("poster"), at = video.currentTime, playing = !video.paused;
-    if (!src) continue;
-    video.removeAttribute("src");
-    video.removeAttribute("poster");
-    video.load(); // lets go of the file; no "pause" event, which would read as the player's own
-    bringBack.push(() => {
-      if (!video.isConnected || video.hasAttribute("src")) return;
-      if (poster) video.setAttribute("poster", poster);
-      video.setAttribute("src", src);
-      if (at) video.currentTime = at;
-      if (playing) void video.play().catch(() => {});
-    });
-  }
 }
 
 function setResting(on: boolean) {

@@ -5,6 +5,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { appOpenUrl } from "../../../api/commands";
 import { toast } from "../../../ui";
 import { motionAllowed } from "../../../ui/motion";
+import { useGpuRest } from "../../../shell/gpuRest";
+import { usePageHidden } from "../../../shell/pageHidden";
 import { useSiteT } from "../words";
 import { clipSrc, pictureSrc, type Picture } from "./api";
 import { Img } from "./Picture";
@@ -27,21 +29,32 @@ export function GalleryMedia({ item, label, inline, deck }: { item: Picture; lab
   const ref = useRef<HTMLVideoElement>(null);
   const [broken, setBroken] = useState(() => !!src && !canPlay());
   const [playing, setPlaying] = useState(false);
+  const choice = useRef<{ src: string; play: boolean } | null>(null); // the player's own Play or Pause, which counts from then on
+  // a game runs and nobody uses the window: no file and no poster, unless the clip plays where somebody may be watching
+  const hidden = usePageHidden();
+  const away = useGpuRest() && (!playing || hidden);
   useEffect(() => {
     const video = ref.current;
-    if (!video || !src) return;
+    if (!video || !away) return;
+    const at = video.currentTime;
+    video.load(); // its address is gone: lets go of the file
+    setPlaying(false);
+    return () => { if (at) video.currentTime = at; };
+  }, [away]);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || !src || away) return;
     let shown = false;
-    let choice: boolean | null = null; // the player's own Play or Pause, which counts from then on
     let ours = 0; // play and pause events still to come from update()
     const update = () => {
-      const play = shown && !document.hidden && (choice ?? motionAllowed(video));
+      const play = shown && !document.hidden && (choice.current?.src === src ? choice.current.play : motionAllowed(video));
       if (play !== video.paused) return;
       ours++;
       if (!play) video.pause();
       // A webview that refuses leaves the poster and the controls, and fires no event. A broken file fires `error`.
       else void video.play().catch((e) => { if (e.name === "NotAllowedError") ours--; });
     };
-    const changed = () => { if (ours) ours--; else choice = !video.paused; };
+    const changed = () => { if (ours) ours--; else choice.current = { src, play: !video.paused }; };
     const observer = new IntersectionObserver((entries) => { shown = entries.at(-1)!.isIntersecting; update(); }, { threshold: .25 });
     observer.observe(video);
     for (const e of ["play", "pause"]) video.addEventListener(e, changed);
@@ -54,14 +67,15 @@ export function GalleryMedia({ item, label, inline, deck }: { item: Picture; lab
       document.removeEventListener("visibilitychange", update);
       video.pause();
     };
-  }, [src, broken]);
+  }, [src, broken, away]);
 
   if (!poster) return null;
   if (!src) return <Img src={poster} className={inline ? "k-bw-inline-still" : undefined} eager={!inline} alt={alt} />;
   const toggle = () => {
     const video = ref.current;
     if (!video) return;
-    if (video.paused) void video.play().catch(() => {});
+    if (away) choice.current = { src, play: true }; // it has no file yet: it plays when that is back
+    else if (video.paused) void video.play().catch(() => {});
     else video.pause();
   };
   return (
@@ -73,7 +87,7 @@ export function GalleryMedia({ item, label, inline, deck }: { item: Picture; lab
           {st("browse.pictures.browser")}
         </button>
       </> : <>
-        <video ref={ref} controls muted loop playsInline preload="none" poster={poster} src={src} aria-label={alt || st("browse.pictures.play")}
+        <video ref={ref} controls muted loop playsInline preload="none" poster={away ? undefined : poster} src={away ? undefined : src} aria-label={alt || st("browse.pictures.play")}
           onError={() => setBroken(true)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
         {deck && <button type="button" className="k-bw-clip-action" data-deck-id={controlId} data-deck-autofocus={inline ? undefined : ""}
           data-deck-a={playing ? st("browse.pictures.pause") : st("browse.pictures.play")} onClick={toggle}>
