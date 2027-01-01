@@ -371,7 +371,7 @@ check off the overlay never asks: a card that is truly out of memory can then st
 would have switched only the overlay off. Turn it off only if the looser check still switches the overlay off on a card
 that runs the game and the overlay fine without it.
 
-`"ui": {"videoMemoryReturn": false}`: Kiln does not bring the game's memory back onto the graphics card, as
+`"ui": {"videoMemoryReturn": false}` (1.0.5): Kiln does not bring the game's memory back onto the graphics card, as
 `KILN_UI_VIDEO_MEMORY_RETURN=0` (which wins where it is set; `1` turns it on over kiln.json). On by default, read by
 kiln.ui at start, not shown in any settings page. It does something only under Wine or Proton with NVIDIA's own driver,
 with the overlay's Vulkan hooks in place (so not with `KILN_UI_OVERLAY=0`); everywhere else Kiln asks nothing.
