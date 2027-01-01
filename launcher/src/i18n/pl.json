@@ -12648,7 +12648,7 @@
     "noName": "Świat {id}",
     "onServer": "{world}, na serwerze {server}",
     "items": "Rodzaje przedmiotów, które miał z modami: {had:N0}. Kiln {version} ma miejsce na {room:N0}. Stosy pozostałych znikną ze skrzyń i plecaków, a następny zapis sprawi, że nie da się tego cofnąć.",
-    "placed": "Różne rzeczy, które w nim stoją: {had:N0}. Kiln {version} potrafi zapisać {room:N0}. To, co jest w świecie teraz, zostanie, ale nic, co zrobisz tam z tym Kiln, nie zostanie zapisane.",
+    "placed": "Różne rzeczy, które w nim stoją: {had:N0}. Kiln {version} nie potrafi zapisać świata, w którym jest ich więcej niż {room:N0}. To, co jest w nim teraz, zostanie, ale nic, co zrobisz tam z tym Kiln, się nie zachowa, a gra lub serwer może się zatrzymać przy pierwszym zapisie. Aby grać tam dalej, przed powrotem usuń część rzeczy, tak aby różnych zostało najwyżej {room:N0}.",
     "list": "Różne rzeczy do zbudowania i spotkania, które miał z modami: {had:N0}. Kiln {version} ma miejsce na {room:N0}. To, co powstało z pozostałych, zniknie, a następny zapis sprawi, że nie da się tego cofnąć.",
     "needs": "Potrzebuje Kiln {kiln} lub nowszego.",
     "switchGame": "Starszy launcher wstawi do twojej gry Kiln {version} przy następnym Graj.",

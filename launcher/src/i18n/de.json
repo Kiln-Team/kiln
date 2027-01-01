@@ -12026,7 +12026,7 @@
     "noName": "Welt {id}",
     "onServer": "{world}, auf dem Server {server}",
     "items": "Mit ihren Mods hatte sie {had:N0} Arten von Gegenständen, und Kiln {version} hat Platz für {room:N0}. Stapel der übrigen verschwinden aus Truhen und Rucksäcken, und das nächste Speichern macht das endgültig.",
-    "placed": "In ihr stehen {had:N0} verschiedene Dinge, und Kiln {version} kann {room:N0} speichern. Was jetzt in der Welt ist, bleibt, aber nichts, was dort mit diesem Kiln passiert, wird gespeichert.",
+    "placed": "In ihr stehen {had:N0} verschiedene Dinge, und Kiln {version} kann keine Welt mit mehr als {room:N0} speichern. Was jetzt in ihr ist, bleibt, aber nichts, was dort mit diesem Kiln passiert, bleibt erhalten, und das Spiel oder der Server kann beim ersten Speichern stehen bleiben. Um dort weiterzuspielen, baue vor dem Zurückgehen Dinge ab, bis höchstens {room:N0} verschiedene übrig sind.",
     "list": "Mit ihren Mods hatte sie {had:N0} verschiedene Dinge zum Bauen und Antreffen, und Kiln {version} hat Platz für {room:N0}. Was aus den übrigen entstanden ist, verschwindet, und das nächste Speichern macht das endgültig.",
     "needs": "Sie braucht Kiln {kiln} oder neuer.",
     "switchGame": "Der ältere Launcher setzt beim nächsten Spielen Kiln {version} in dein Spiel ein.",

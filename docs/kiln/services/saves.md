@@ -1510,6 +1510,11 @@ Since 1.1.2. A world can need room that an older Kiln doesn't have. Kiln.Saves t
 | `templates-placed` | a save with more than 8,192 different things standing in the world | at a later save with 8,192 or fewer |
 | `templates-list` | the world was saved while the list of templates was past 16,384 | never, for the same reason |
 
+With more than 13,000 templates in the list, Kiln.Saves also makes sure that an older Kiln finds their number in
+`kiln/data/content/template-room.json`. Kiln 0.2.0-dev.33.29 to 1.0.5 goes by that file when it starts: without it, the first start
+of a dedicated server has 13,000 places, and its first save leaves out what was made from the other templates. With it, that start has
+16,384. An entry of such a Kiln that is large enough stays as it is.
+
 - It is written after a save of that world is complete on disk, by a game that hosts it as by a dedicated server, and kiln.log has one line for a new reason.
 - A later Kiln adds a reason of its own with its own version. A reader shows a kind it doesn't know as "needs Kiln X or newer".
 - A file that can't be read counts as no note: nothing is asked then, and the next save that needs one writes it again.

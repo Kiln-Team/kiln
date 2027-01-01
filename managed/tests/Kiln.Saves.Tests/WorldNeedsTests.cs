@@ -13,9 +13,10 @@ namespace Kiln;
 public sealed unsafe class WorldNeedsTests : IDisposable
 {
     private const string World = "11111111-2222-3333-4444-555555555555", Other = "66666666-7777-8888-9999-aaaaaaaaaaaa";
+    private const uint GameHas = 4335;
     private readonly InstanceHarness _h = new(World);
     private readonly FakeSavesTable _table = new(templates: true);
-    private readonly Func<string, uint?> _used = WorldNeeds.Used;
+    private readonly Func<string, WorldNeeds.Held?> _used = WorldNeeds.Used;
     private readonly IKilnBackend _backend = Backend.Current;
     private readonly Lines _log = new();
     private readonly Dictionary<string, uint?> _counts = [];
@@ -24,9 +25,16 @@ public sealed unsafe class WorldNeedsTests : IDisposable
 
     public WorldNeedsTests()
     {
-        WorldNeeds.Used = name => _counts.GetValueOrDefault(name);
+        WorldNeeds.Used = name => _counts.GetValueOrDefault(name) is { } n ? new(Math.Min(n, GameHas), n - Math.Min(n, GameHas)) : null;
         WorldNeeds.WorldOpens();
         Backend.Current = _log;
+        Forget();
+    }
+
+    /// <summary>The older Kiln's number is beside the worlds, so the tests share its place.</summary>
+    private void Forget()
+    {
+        if (File.Exists(Record)) File.Delete(Record);
     }
 
     public void Dispose()
@@ -34,6 +42,7 @@ public sealed unsafe class WorldNeedsTests : IDisposable
         Backend.Current = _backend;
         WorldNeeds.Used = _used;
         WorldNeeds.WorldOpens();
+        Forget();
         _table.Dispose();
         _h.Dispose();
     }
@@ -123,6 +132,39 @@ public sealed unsafe class WorldNeedsTests : IDisposable
         Assert.Equal(written, File.GetLastWriteTimeUtc(Mark));  // nothing changed
         Assert.Equal(3, _log.Of("needs Kiln 1.1.2 or newer"));
         Assert.Empty(Directory.GetFiles(_h.Root, "*.tmp-*"));
+    }
+
+    private string Record => Path.GetFullPath(Path.Combine(_h.Root, "..", "..", "content", "template-room.json"));
+
+    [Fact]
+    public void An_older_Kiln_finds_the_length_of_its_template_list()
+    {
+        _counts["content.templates"] = WorldNeeds.FirstListRoom;
+        Save();
+        Assert.False(File.Exists(Record));
+        _counts["content.templates"] = WorldNeeds.FirstListRoom + 1;
+        Save();
+        // what kiln.content up to 1.0.5 reads: "mods" a string, "templates" the mods' own number
+        var kept = JsonNode.Parse(File.ReadAllText(Record))!;
+        Assert.Equal((1, "", WorldNeeds.FirstListRoom + 1 - GameHas), ((int)kept["format"]!, (string?)kept["mods"], (uint)kept["templates"]!));
+        Assert.False(File.Exists(Mark));  // that Kiln has room for them now
+        Assert.Equal(0, _log.Of("template-room"));
+    }
+
+    [Theory]
+    [InlineData("""{"format":1,"mods":"77","templates":9000}""", false)]  // enough for the longer list, as that Kiln wrote it
+    [InlineData("""{"format":1,"mods":"77","templates":12}""", true)]     // of a start with other mods
+    [InlineData("""{"format":1,"templates":9000}""", true)]
+    [InlineData("{", true)]
+    [InlineData("[1]", true)]
+    public void An_older_Kilns_own_number_stays_where_it_is_enough(string there, bool written)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Record)!);
+        File.WriteAllText(Record, there);
+        _counts["content.templates"] = 14000;
+        Save();
+        if (!written) Assert.Equal(there, File.ReadAllText(Record));
+        else Assert.Equal(14000 - GameHas, (uint)JsonNode.Parse(File.ReadAllText(Record))!["templates"]!);
     }
 
     [Fact]

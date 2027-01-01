@@ -12027,7 +12027,7 @@
     "noName": "Monde {id}",
     "onServer": "{world}, sur le serveur {server}",
     "items": "Avec ses mods, il avait {had:N0} sortes d'objets, et Kiln {version} a de la place pour {room:N0}. Les piles des autres disparaissent des coffres et des sacs à dos, et la prochaine sauvegarde rend cette perte définitive.",
-    "placed": "Il contient {had:N0} choses différentes, et Kiln {version} peut en enregistrer {room:N0}. Ce qui est dans le monde maintenant y reste, mais rien de ce qui s'y passe avec ce Kiln n'est enregistré.",
+    "placed": "Il contient {had:N0} choses différentes, et Kiln {version} ne peut pas enregistrer un monde qui en a plus de {room:N0}. Ce qui y est maintenant reste, mais rien de ce qui s'y passe avec ce Kiln n'est conservé, et le jeu ou le serveur peut s'arrêter au premier enregistrement. Pour continuer à y jouer, retirez des choses avant de revenir en arrière, jusqu'à ce qu'il en reste {room:N0} différentes ou moins.",
     "list": "Avec ses mods, il avait {had:N0} choses différentes à construire et à rencontrer, et Kiln {version} a de la place pour {room:N0}. Ce qui a été fait avec les autres disparaît, et la prochaine sauvegarde rend cette perte définitive.",
     "needs": "Il lui faut Kiln {kiln} ou plus récent.",
     "switchGame": "Le lanceur plus ancien installe Kiln {version} dans votre jeu au prochain Jouer.",

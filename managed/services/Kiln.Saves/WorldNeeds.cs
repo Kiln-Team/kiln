@@ -16,6 +16,10 @@ namespace Kiln;
 /// <para><b>When a reason goes.</b> How many different templates stand in a world is what the save itself held, so a later save with
 /// fewer takes that reason away. Items and the template list follow the mods that are loaded, and a mod can be off for
 /// one start and back at the next: those reasons stay.</para>
+/// <para><b>The template list of an older Kiln.</b> Kiln 0.2.0-dev.33.29 to 1.0.5 has room for 16,384 templates, but makes the game's list
+/// of 13,000 longer only before a world's first template, and a dedicated server loads its C# mods after that. It then goes by the
+/// number it kept of an earlier start (<c>kiln/data/content/template-room.json</c>). A server that never ran with these mods on such a
+/// Kiln has none, and would lose what is made of the templates past the 13,000th. So <see cref="KeepForOlder"/> leaves it that number.</para>
 /// <para><b>Later versions</b> add reasons of their own kind with the Kiln they need. One this Kiln does not know stays as it is.</para>
 /// </remarks>
 internal static class WorldNeeds
@@ -29,6 +33,8 @@ internal static class WorldNeeds
     private const string Grows = "1.1.2";
     // kiln-game-value: not a game value: what Kiln before 1.1.2 has room for (the game's own, and the template list as it was made longer since 33.29).
     internal const uint ItemRoom = 8192, PlacedRoom = 8192, ListRoom = 16384;
+    // kiln-game-value: not a game value: the list of that Kiln's first start, and the places it keeps free in it (kSpare of its gamedata_template_room.h).
+    internal const uint FirstListRoom = 13000, FirstListSpare = 64;
 
     /// <summary>One thing the world was looked at for. <paramref name="Count"/> null: not known now.</summary>
     internal readonly record struct Look(string Kind, uint Room, uint? Count, bool Goes);
@@ -36,15 +42,24 @@ internal static class WorldNeeds
     /// <summary>The world folder that was seen to have no mark: nothing to read again until the next world.</summary>
     private static volatile string? _without;
 
+    /// <summary>What a list of the world holds: the game's own and the mods'.</summary>
+    internal readonly record struct Held(uint Game, uint Mods)
+    {
+        public uint All => Game + Mods;
+    }
+
+    /// <summary>The world folder whose older Kiln was seen to know the length it needs.</summary>
+    private static volatile string? _kept;
+
     /// <summary>Tests: what the limits service and kiln.saves say.</summary>
-    internal static Func<string, uint?> Used = Counted;
+    internal static Func<string, Held?> Used = Counted;
     internal static Func<ulong, uint?> Placed = SavesTemplatesNative.Needed;
 
-    private static uint? Counted(string limit)
+    private static Held? Counted(string limit)
     {
         try
         {
-            return Limits.GetRoom(limit, CapacityWorldKind.Server) is { Ok: true, Budget: var b } ? b.GameUsed + b.KilnUsed + b.Reserved : null;
+            return Limits.GetRoom(limit, CapacityWorldKind.Server) is { Ok: true, Budget: var b } ? new Held(b.GameUsed, b.KilnUsed + b.Reserved) : null;
         }
         catch (KilnUnavailableException)
         {
@@ -53,23 +68,58 @@ internal static class WorldNeeds
     }
 
     /// <summary>Another world, or the same one again: what was seen of the last one does not count.</summary>
-    public static void WorldOpens() => _without = null;
+    public static void WorldOpens() => _without = _kept = null;
 
     /// <summary>The world file of this save is written (the tick thread). The file is the writer's, as the save's own files are.</summary>
     public static void Written(string root, string worldId, ulong saveSeq)
     {
+        var templates = Used("content.templates");
         Look[] now =
         [
-            new(Items, ItemRoom, Used("content.items"), Goes: false),
+            new(Items, ItemRoom, Used("content.items")?.All, Goes: false),
             new(PlacedTemplates, PlacedRoom, Placed(saveSeq), Goes: true),
-            new(ListedTemplates, ListRoom, Used("content.templates"), Goes: false),
+            new(ListedTemplates, ListRoom, templates?.All, Goes: false),
         ];
-        if (!now.Any(l => l.Count > l.Room) && _without == root) return;
+        var longer = templates is { } t && t.All > FirstListRoom && _kept != root;
+        if (!longer && !now.Any(l => l.Count > l.Room) && _without == root) return;
         SaveWriter.Shared.Background(new SaveWriter.FileJob
         {
             Epoch = 0, Root = "", WorldId = worldId, What = $"the world's {FileName}",
-            Work = () => Keep(root, now),
+            Work = () =>
+            {
+                var disk = Keep(root, now);
+                if (longer) KeepForOlder(root, templates!.Value, ref disk);
+                return disk;
+            },
         });
+    }
+
+    /// <summary>The number an older Kiln goes by at its first start, unless the one that is there is enough for the longer list.</summary>
+    private static void KeepForOlder(string root, Held templates, ref DiskTime disk)
+    {
+        var path = Path.Combine(root, "..", "..", "content", "template-room.json");
+        try
+        {
+            path = Path.GetFullPath(path);
+            JsonObject? before = null;
+            if (new FileInfo(path) is { Exists: true, Length: <= MostBytes })
+            {
+                try { before = JsonNode.Parse(File.ReadAllBytes(path)) as JsonObject; }
+                catch (JsonException) { }  // no number for that Kiln either
+            }
+            var mods = before == null ? null : Text(before, "mods");  // that Kiln's name for the mods it counted; without it the number doesn't count
+            if (mods == null || Number(before!, "templates") is not { } n || (ulong)templates.Game + n + FirstListSpare <= FirstListRoom)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                var kept = new JsonObject { ["format"] = 1, ["mods"] = mods ?? "", ["templates"] = templates.Mods };
+                WorldStore.WriteAtomic(path, JsonSerializer.SerializeToUtf8Bytes(kept), ref disk, WorldStore.Durability.Through);
+            }
+            _kept = root;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: {path} could not be written ({e.Message}); the next save tries again");
+        }
     }
 
     private static DiskTime Keep(string root, Look[] now)

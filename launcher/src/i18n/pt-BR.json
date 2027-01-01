@@ -12026,7 +12026,7 @@
     "noName": "Mundo {id}",
     "onServer": "{world}, no servidor {server}",
     "items": "Com seus mods, ele tinha {had:N0} tipos de itens, e o Kiln {version} tem espaço para {room:N0}. As pilhas dos outros somem de baús e mochilas, e o próximo salvamento torna isso definitivo.",
-    "placed": "Há {had:N0} coisas diferentes nele, e o Kiln {version} consegue salvar {room:N0}. O que está no mundo agora fica, mas nada do que for feito lá com esse Kiln é salvo.",
+    "placed": "Há {had:N0} coisas diferentes nele, e o Kiln {version} não consegue salvar um mundo com mais de {room:N0}. O que está nele agora fica, mas nada do que for feito lá com esse Kiln é mantido, e o jogo ou o servidor pode parar no primeiro salvamento. Para continuar jogando lá, remova coisas antes de voltar, até restarem {room:N0} diferentes ou menos.",
     "list": "Com seus mods, ele tinha {had:N0} coisas diferentes para construir e encontrar, e o Kiln {version} tem espaço para {room:N0}. O que foi feito com as outras some, e o próximo salvamento torna isso definitivo.",
     "needs": "Ele precisa do Kiln {kiln} ou mais novo.",
     "switchGame": "O launcher anterior coloca o Kiln {version} no seu jogo no próximo Jogar.",

@@ -19,7 +19,7 @@ describe("the words", () => {
   test("each reason says what that Kiln does to the world, with its numbers", () => {
     expect(reasonLine(reason("items"), "1.0.5+20270103.abc1234", t)).toBe(
       "With its mods it had 9,310 kinds of items, and Kiln 1.0.5 has room for 8,192. Stacks of the others go missing from chests and backpacks, and the next save makes that final.");
-    expect(reasonLine(reason("templates-placed"), "1.0.5", t)).toContain("9,310 different things stand in it, and Kiln 1.0.5 can save 8,192.");
+    expect(reasonLine(reason("templates-placed"), "1.0.5", t)).toContain("9,310 different things stand in it, and Kiln 1.0.5 can't save a world with more than 8,192.");
     expect(reasonLine(reason("templates-list", 17_001, 16_384), "1.0.5", t)).toContain("17,001 different things to build and meet, and Kiln 1.0.5 has room for 16,384.");
   });
 

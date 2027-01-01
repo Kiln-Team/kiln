@@ -165,7 +165,8 @@ fn sentence(r: &TightReason, target: &str) -> String {
     match r.kind.as_str() {
         "items" => format!("with its mods it had {count} kinds of items, and Kiln {target} has room for {room}. Stacks of the others are left out of chests and \
                             bags, and the next save makes that final"),
-        "templates-placed" => format!("{count} different things stand in it, and Kiln {target} can save {room}. Nothing done there is saved"),
+        "templates-placed" => format!("{count} different things stand in it, and Kiln {target} can't save a world with more than {room}. What is in it now stays, but \
+                                       nothing done there is kept, and the game or server can stop at its first save. Take things down before you go back, until {room} different ones or fewer are left"),
         "templates-list" => format!("with its mods it had {count} different things to build and meet, and Kiln {target} has room for {room}. What was made from the others is left out, \
                                      and the next save makes that final"),
         _ => format!("it needs Kiln {} or newer", r.kiln),

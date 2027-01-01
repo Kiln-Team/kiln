@@ -51,7 +51,7 @@ for (const [edition, query] of [["direct build", ""], ["Nexus build", "?dist=nex
     await expect(rows.nth(0)).toContainText("Embervale");
     await expect(rows.nth(0)).toContainText("9,310 kinds of items, and Kiln 1.0.5 has room for 8,192");
     await expect(rows.nth(1)).toContainText("Old Keep");
-    await expect(rows.nth(1)).toContainText("Kiln 1.0.5 can save 8,192");
+    await expect(rows.nth(1)).toContainText("Kiln 1.0.5 can't save a world with more than 8,192");
     await expect(page.getByTestId("older-kiln-note")).toContainText("lose from their backpacks can't be brought back");
     await expect(page.locator(".k-modal-foot button")).toHaveText(["Stay on Kiln 1.1.2", "Back up and go back", "Go back without a backup"]);
 

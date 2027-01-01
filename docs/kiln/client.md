@@ -231,6 +231,8 @@ and leaves them out of chests and bags at its next save. **Make a backup of your
 - The copy of the world that Kiln 1.0.5 makes before that first save ([above](#a-world-that-misses-a-mod-is-copied-first-020-dev3323))
   should bring the chests back, but not a player's own bag: that is in the character, which the copy doesn't hold. This is read in
   the code, not seen in a running game yet.
+- A world with [more than 8,192 different things](services/saves.md#more-than-8192-different-things-in-one-world) standing in it loads
+  there but can't be saved. Nothing in it is lost; take things down on 1.1.2 before you go back.
 - Recipes past the 4,096th are only missing at their station. A craft in progress waits for its recipe; if someone picks another
   recipe there meanwhile, the ingredients of that one craft are gone.
 - **Templates** (creatures, chests, decoration and everything else that stands in a world) are the same story, with more than about

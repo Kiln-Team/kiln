@@ -681,7 +681,7 @@ anything it overwrites.
 **Going back to a Kiln older than 1.1.2** with more than about 3,850 items of mods: it has no room for the items past the 8,192nd and
 leaves them out of chests and bags at its next save. With more than about 3,900 templates of mods (creatures, chests, decoration) it is the
 same for what is placed of them. A world with [more than 8,192 different things](services/saves.md#more-than-8192-different-things-in-one-world)
-standing in it can't be saved by it at all. Make a backup before going back
+standing in it can't be saved by it at all: take things down on 1.1.2 first. Make a backup before going back
 ([client.md](client.md#going-back-to-a-kiln-older-than-112)).
 - The launcher asks before it sets a server on this PC back, and `kilnctl` (1.1.2 or later) refuses it and names the world. `--older-anyway` goes back all the same.
 - Nothing asks when you upload an older server pack by hand, for a rented server or one on another machine that the launcher only controls, and for

@@ -12024,7 +12024,7 @@
     "noName": "Mondo {id}",
     "onServer": "{world}, sul server {server}",
     "items": "Con le sue mod aveva {had:N0} tipi di oggetti, e Kiln {version} ha posto per {room:N0}. Le pile degli altri spariscono da forzieri e zaini, e il prossimo salvataggio rende la perdita definitiva.",
-    "placed": "Ci sono {had:N0} cose diverse, e Kiln {version} può salvarne {room:N0}. Quello che c'è ora nel mondo resta, ma niente di ciò che ci fai con quel Kiln viene salvato.",
+    "placed": "Ci sono {had:N0} cose diverse, e Kiln {version} non può salvare un mondo che ne ha più di {room:N0}. Quello che c'è ora resta, ma niente di ciò che ci fai con quel Kiln viene conservato, e il gioco o il server può fermarsi al primo salvataggio. Per continuare a giocarci, togli delle cose prima di tornare indietro, finché ne restano al massimo {room:N0} diverse.",
     "list": "Con le sue mod aveva {had:N0} cose diverse da costruire e incontrare, e Kiln {version} ha posto per {room:N0}. Ciò che è stato fatto con le altre sparisce, e il prossimo salvataggio rende la perdita definitiva.",
     "needs": "Serve Kiln {kiln} o più recente.",
     "switchGame": "Il launcher precedente mette Kiln {version} nel tuo gioco al prossimo Gioca.",
