@@ -8593,6 +8593,7 @@
       "headBy": "{name} {change} ({by})",
       "line": "{head}: {changes}.",
       "ready": "{head}: 업데이트가 준비되었습니다.",
+      "needsKiln": "새 버전 {version}이(가) 있습니다. Kiln {needs} 이상이 필요하지만 현재 {has}입니다.",
       "seeChanges": "변경 사항 보기"
     },
     "change": {

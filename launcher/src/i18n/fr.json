@@ -8645,6 +8645,7 @@
       "headBy": "{name} {change} par {by}",
       "line": "{head} : {changes}.",
       "ready": "{head} : une mise à jour est prête.",
+      "needsKiln": "Il y a une version plus récente, {version}. Elle nécessite Kiln {needs} ou plus récent, vous avez {has}.",
       "seeChanges": "Voir les changements"
     },
     "change": {

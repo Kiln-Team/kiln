@@ -9149,6 +9149,7 @@
       "headBy": "{name} {change} od {by}",
       "line": "{head}: {changes}.",
       "ready": "{head}: aktualizacja jest gotowa.",
+      "needsKiln": "Jest nowsza wersja, {version}. Wymaga Kiln {needs} lub nowszego, a masz {has}.",
       "seeChanges": "Zobacz zmiany"
     },
     "change": {

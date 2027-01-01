@@ -8593,6 +8593,7 @@
       "headBy": "{name} {change}（{by}）",
       "line": "{head}: {changes}。",
       "ready": "{head}: 更新の準備ができました。",
+      "needsKiln": "新しいバージョン {version} があります。Kiln {needs} 以降が必要ですが、お使いのものは {has} です。",
       "seeChanges": "変更を見る"
     },
     "change": {

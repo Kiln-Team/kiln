@@ -8761,6 +8761,7 @@
       "headBy": "{name} {change} von {by}",
       "line": "{head}: {changes}.",
       "ready": "{head}: Ein Update ist bereit.",
+      "needsKiln": "Es gibt eine neuere Version, {version}. Sie braucht Kiln {needs} oder neuer, du hast {has}.",
       "seeChanges": "Änderungen ansehen"
     },
     "change": {

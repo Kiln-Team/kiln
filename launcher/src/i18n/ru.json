@@ -9147,6 +9147,7 @@
       "headBy": "{name} {change} от {by}",
       "line": "{head}: {changes}.",
       "ready": "{head}: обновление готово.",
+      "needsKiln": "Есть более новая версия, {version}. Ей нужен Kiln {needs} или новее, а у вас {has}.",
       "seeChanges": "Посмотреть изменения"
     },
     "change": {

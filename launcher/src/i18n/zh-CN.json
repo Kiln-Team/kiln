@@ -8550,6 +8550,7 @@
       "headBy": "{name} {change}，来自 {by}",
       "line": "{head}：{changes}。",
       "ready": "{head}：有更新可用。",
+      "needsKiln": "有更新的版本 {version}。它需要 Kiln {needs} 或更新版本，而你的版本是 {has}。",
       "seeChanges": "查看变更"
     },
     "change": {

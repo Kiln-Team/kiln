@@ -42,6 +42,7 @@ struct State {
     patches: Vec<Value>,
     fail_credits: u32,                 // the next PUT /credits calls that answer 503
     gone: std::collections::BTreeSet<String>, // packs that answer 410 (deleted or taken down)
+    held_back: Option<String>,         // the version GET /head names instead of the newest (to a launcher of the stable line)
     limit_search: bool,                // GET /search answers 429 (slow down)
     completes: std::collections::VecDeque<(u16, &'static str)>, // the next answers to /complete: (status, error); 0: none in time
     over_limit: Option<&'static str>,  // a new version is refused with this message (its size)
@@ -298,8 +299,13 @@ impl Fake {
                 None => json(404, serde_json::json!({ "error": "not-found", "message": "This pack is not on Crucible." })),
             },
             (Method::Get, ["packs", id, "head"]) => {
-                let latest = s.packs[*id].3.clone();
+                let latest = s.held_back.clone().or_else(|| s.packs[*id].3.clone());
                 json(200, serde_json::json!({ "pack": id, "title": "x", "version": latest.map(|v| Self::version_view(&s, &v)) }))
+            }
+            (Method::Get, ["packs", id, "versions"]) => {
+                let mut all: Vec<&String> = s.versions.iter().filter(|(_, v)| v.0 == *id).map(|(k, _)| k).collect();
+                all.sort_by_key(|k| std::cmp::Reverse(s.versions[*k].1));
+                json(200, serde_json::json!({ "versions": all.into_iter().map(|k| Self::version_view(&s, k)).collect::<Vec<_>>() }))
             }
             // public packs whose title or latest index names the words (Crucible's FTS over titles and mod names)
             (Method::Get, ["search"]) => {
@@ -1812,6 +1818,17 @@ fn an_update_that_needs_a_newer_kiln_leaves_the_pack_as_it_is() {
     let fit = serde_json::json!({ "needs": ">=999", "ok": false });
     assert_eq!(serde_json::to_value(updates(&b, &cb).unwrap()).unwrap()[0]["kiln"], fit);
     assert_eq!(serde_json::to_value(update_plan(&b, &cb, &pid, &mut NoProgress).unwrap()).unwrap()["plan"]["kiln"], fit);
+
+    // the service names this launcher's line the version it has; the newer one stands in the pack's list all the same
+    let installed = pack::instance(&b, &pid).unwrap().unwrap().crucible.unwrap().version;
+    fake.s.lock().unwrap().held_back = installed;
+    let held = serde_json::to_value(updates(&b, &cb).unwrap()).unwrap();
+    assert_eq!((&held[0]["kiln"], &held[0]["to"]["version"], &held[0]["counts"]["added"]), (&fit, &"1.0.1".into(), &1.into()), "{held}");
+    assert_eq!(update_plan(&b, &cb, &pid, &mut NoProgress).unwrap().version_id, vid);
+    // (one this Kiln can use is not named against the service's word)
+    fake.s.lock().unwrap().versions.get_mut(&vid).unwrap().2["kiln"] = Value::Null;
+    assert!(updates(&b, &cb).unwrap().is_empty());
+    fake.s.lock().unwrap().held_back = None;
 
     // the same version for this Kiln goes in
     fake.s.lock().unwrap().versions.get_mut(&vid).unwrap().2["kiln"] = format!(">={}", crate::version()).into();

@@ -221,6 +221,13 @@ pub struct Head {
     pub version: Option<CrucibleVersion>,
 }
 
+/// `GET /packs/<id>/versions` (the published ones, newest first).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+struct Versions {
+    versions: Vec<CrucibleVersion>,
+}
+
 // ================================================================================================= targets
 
 /// What a player pasted or a link named.
@@ -543,6 +550,24 @@ impl<'a> Crucible<'a> {
     /// The newest version of a pack (the update check, cached 5 minutes by the service).
     pub fn head(&self, pack_id: &str) -> Result<Head> {
         self.get(&format!("/packs/{pack_id}/head"), false)
+    }
+
+    /// A pack's newest version for an instance that has `installed`: what [`Crucible::head`] names, or the newer one this
+    /// Kiln cannot use. The service names a launcher of the stable line the newest version that line can use, so a newer
+    /// one that needs the next Kiln stands only in the pack's list of versions.
+    fn newest(&self, pack_id: &str, installed: Option<&str>) -> Result<Option<(CrucibleVersion, Option<PackIndex>)>> {
+        let head = self.head(pack_id)?.version;
+        if let Some(installed) = installed
+            && head.as_ref().is_none_or(|v| v.id == installed)
+            && let Ok(all) = self.get::<Versions>(&format!("/packs/{pack_id}/versions"), false)
+            && let Some(number) = all.versions.iter().find(|v| v.id == installed).map(|v| v.number)
+            && let Some(newer) = all.versions.into_iter().filter(|v| v.status == "ready" && v.number > number).max_by_key(|v| v.number)
+            && let Ok((ix, _)) = self.index(&newer.id)
+            && !kiln_fit(&ix).ok
+        {
+            return Ok(Some((newer, Some(ix))));
+        }
+        Ok(head.map(|v| (v, None)))
     }
 
     /// A version's signed index, opened and checked (CDN first; the API's copy when the CDN has none yet).
@@ -1489,21 +1514,21 @@ pub struct UpdateTo {
     pub number: u64,
 }
 
-/// Every Crucible instance with a newer version (one `head` call per pack; a pack gone or unreachable is skipped).
+/// Every Crucible instance with a newer version, also one that needs another Kiln (a pack gone or unreachable is skipped).
 pub fn updates(dirs: &DataDirs, c: &Crucible) -> Result<Vec<UpdateAvailable>> {
     let mut out = Vec::new();
     for (pid, inst) in pack::instances(dirs)? {
         let Some(cr) = &inst.crucible else { continue };
         let (Some(pack_id), Some(vid)) = (cr.pack.as_deref(), cr.version.as_deref()) else { continue };
-        let head = match c.head(pack_id) {
-            Ok(h) => h,
+        let (v, index) = match c.newest(pack_id, Some(vid)) {
+            Ok(Some(x)) => x,
+            Ok(None) => continue,
             Err(e) if e.code == ErrorCode::Network => return Err(e),
             Err(_) => continue,
         };
-        let Some(v) = head.version else { continue };
         if v.id != vid {
             let base: Option<PackIndex> = crate::util::read_json(&dirs.profile(&pid).join(pack::INSTANCE_DIR).join("base").join(crate::modpack::MANIFEST)).ok().flatten();
-            let new = c.index(&v.id).ok().map(|(new, _)| new);
+            let new = index.or_else(|| c.index(&v.id).ok().map(|(new, _)| new));
             let kiln = new.as_ref().map(kiln_fit);
             let counts = base.zip(new).map(|(old, new)| {
                 let d = pack::diff(&old, &new);
@@ -1538,8 +1563,8 @@ pub struct CrucibleUpdatePlan {
 pub fn update_plan(dirs: &DataDirs, c: &Crucible, pid: &str, progress: &mut dyn Progress) -> Result<CrucibleUpdatePlan> {
     let inst = pack::instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is no Crucible pack")))?;
     let pack_id = inst.crucible.as_ref().and_then(|x| x.pack.clone()).ok_or_else(|| Error::not_found("this pack was not installed from Crucible"))?;
-    let head = c.head(&pack_id)?;
-    let v = head.version.ok_or_else(|| err(ErrorCode::NotFound, "This pack is no longer on Crucible."))?;
+    let installed = inst.crucible.as_ref().and_then(|x| x.version.as_deref());
+    let (v, _) = c.newest(&pack_id, installed)?.ok_or_else(|| err(ErrorCode::NotFound, "This pack is no longer on Crucible."))?;
     // the screen opens on the index, the layer and the settings only: the mods download when the player says Update
     let thin = fetch_update(dirs, c, &v.id, false, progress)?;
     let planned = same_crucible_pack(&inst, &thin.index)
