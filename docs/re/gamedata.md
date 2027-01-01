@@ -151,11 +151,11 @@ templates.
     (`in_its_pre`). Asked for anywhere else, the template waits for the world's next `Pre`, and so does what is made from it. The one
     exception is Kiln's own stand-ins for placed things of missing mods: in a hosted world they can come from the game's load step, after
     Kiln waited for the world's jobs ([saves.md](saves.md)), and the game reads the placed things next (`stand_in_at_rest`).
-  - *Teardown.* `DestroyTemplateStorage` destroys the span arena, then calls `SetCapacity(table, 0)`: with `cap <= 13000` it
-    zeroes three words, above it frees through `alloc`, which is 0. So Kiln puts `cap`, `count` and `data` back before the
-    destructor runs, from the span arena's hook. The map's arrays go before that, in the world's end (server `0x641ae0`, client
-    `0x9a8ce0`), through the allocators in the map, which the bigger ones came from too; the other way there, the end of the object
-    that holds the storage (server `0x5ed536`, client `0x954c46`), has the same order.
+  - *Teardown.* `DestroyTemplateStorage` destroys the GUID map, then the span arena, then calls `SetCapacity(table, 0)`: with
+    `cap <= 13000` it zeroes three words, above it frees through `alloc`, which is 0. So Kiln puts `cap`, `count` and `data` back
+    before the destructor runs, from the span arena's hook. The map's arrays are freed through the allocators in the map, which the
+    bigger ones came from too: at a world's end (server `0x641ae0`, client `0x9a8ce0`) before the destructor, which then finds the
+    map empty; at the end of the object that holds the storage (server `0x5ed536`, client `0x954c46`) inside it.
   - *When it does not work.* A table that is not as the game made it, a build without the signatures, no memory: the world keeps
     the room it has, `kiln.log` says why once per world, and the row `gamedata.template_room` too. Without the map's grow alone
     the list stops at 16,384. The loop that fills a world does not look at what `RegisterTemplateInfo` returns, so leaving a

@@ -1992,7 +1992,7 @@ void test_a_table_that_grows() {
     fake::tstorage.count = fake::tstorage.cap;
     grow::next = grow::tr::Growth::Later;
     kc::g_warned.clear();
-    const std::string a = id(), b = id(), c = id(), d = id(), e = id();
+    const std::string a = id(), b = id(), c = id(), d = id(), e = id(), f = id();
     r = define(a, "herd.a", "Donor_Door");
     check(r.value("ok", false) && r.value("state", "") == "waiting" && r.value("error", "").find("grows at the world's next step") != std::string::npos,
           "it waits: " + r.dump());
@@ -2007,7 +2007,13 @@ void test_a_table_that_grows() {
           "a clone of it waits too: " + r.dump());
     r = define(c, "herd.c", a);
     check(r.value("state", "") == "waiting", "by its GUID as well: " + r.dump());
-    fake::tstorage.count -= 5;  // (a place has become free meanwhile: what waits for another still does)
+    char a_id[16];
+    uint8_t a_guid[16];
+    kc::guid_parse(a, a_guid);
+    std::snprintf(a_id, sizeof a_id, "0x%08X", kc::fnv1a(a_guid, 16));
+    r = define(f, "herd.f", a_id);
+    check(r.value("ok", false) && r.value("state", "") == "waiting", "and by its id: " + r.dump());
+    fake::tstorage.count -= 6;  // (a place has become free meanwhile: what waits for another still does)
     r = define(d, "herd.d", "Base_Bare", {{"copyComponents", {{"Destructible", "HERD.A"}}}});
     check(r.value("ok", false) && r.value("state", "") == "waiting" && r.value("error", "").find("gets its place") != std::string::npos,
           "one that takes a component from it: " + r.dump());
@@ -2020,7 +2026,7 @@ void test_a_table_that_grows() {
     check(r.value("ok", false) && r.value("state", "") == "waiting", "one made from an item that places it: " + r.dump());
     r = define(id(), "herd.wrong", "No_Such_Base");
     check(!r.value("ok", true) && r.value("error", "").find("unknown base template") != std::string::npos, "a base that is nowhere is an error as before");
-    fake::tstorage.count += 5;
+    fake::tstorage.count += 6;
     check(kc::g_warned.size() == 1, "the log has the error and no word of what waits");
     check(tick_plan(4).retry && !tick_plan(4).full, "the very next Pre tries them, not the next full pass");
     {
@@ -2033,7 +2039,7 @@ void test_a_table_that_grows() {
         clones_tick(4);
     }
     check(grow::asked_quiet == 1, "the table grew once for all of them");
-    for (const std::string& g : {a, b, c, d, e}) check(registered(g), "and they are in, in the order they were defined: " + g);
+    for (const std::string& g : {a, b, c, d, e, f}) check(registered(g), "and they are in, in the order they were defined: " + g);
     const GEntry* copied = greg(KILN_GD_TEMPLATES).lookup("herd.d");
     check(copied && read_str_field(*copied, "Destructible.tag") == "wood_wall", "with what they took from each other");
     check(!tick_plan(5).retry, "nothing waits any more");
