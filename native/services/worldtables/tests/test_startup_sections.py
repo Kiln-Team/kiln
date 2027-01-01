@@ -60,6 +60,12 @@ class StartupSections(unittest.TestCase):
         self.assertNotIn("resource_put(", before_move)
         self.assertIn("pools_published = true", after_move)
 
+    def test_shape_menu_stays_once_its_list_is_served(self):
+        # A failure after the put would take the wrapper off while the game has the longer list: its 17th shape on a page stops the game.
+        puts = startup.split("// Served as a whole or not at all.", 1)[1].split("g_tables = ojson::array();", 1)[0]
+        self.assertLess(puts.index("resource_put("), puts.index("if (o.key.type == kTypeItemRegistry) shape_menu::served();"))
+        self.assertLess(puts.index("shape_menu::served();"), puts.index("put.push_back("))
+
 
 if __name__ == "__main__":
     unittest.main()

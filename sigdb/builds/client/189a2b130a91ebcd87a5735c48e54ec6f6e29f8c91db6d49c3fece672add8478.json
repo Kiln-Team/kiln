@@ -109,9 +109,9 @@
     }
   },
   "declared": {
-    "symbols": 4340,
+    "symbols": 4353,
     "constants": 3877,
-    "features": 727
+    "features": 728
   },
   "features": {
     "abilities.attributes": true,
@@ -746,6 +746,7 @@
     "ui.screen_rows.FlameAltar": true,
     "ui.screens": true,
     "ui.self_invisible": true,
+    "ui.shape_menu": true,
     "ui.shield_bars": true,
     "ui.shield_overhead": true,
     "ui.slots.click": true,
@@ -3214,6 +3215,12 @@
     "ui/ScrollParamsInit": "0xa45d00",
     "ui/ScrollbarParamsInit": "0xa44d70",
     "ui/SettingOptionBool": "0xae5230",
+    "ui/ShapeListRead": "0xead160",
+    "ui/ShapeListReadReturn": "0xd2c859",
+    "ui/ShapeMenuClose": "0xc4f125",
+    "ui/ShapeMenuPages": "0xc4d369",
+    "ui/ShapePageFill": "0xd2c7f0",
+    "ui/ShapePageResize": "0xda0b30",
     "ui/ShroudSounds": "0xdb0420",
     "ui/ShroudSounds.DeadlyCall": "0xdb05ad",
     "ui/ShroudSounds.EnterCall": "0xdb0607",
@@ -16005,6 +16012,30 @@
         "settings.resend": "static",
         "settings.world": "static",
         "settings.world_save": "static"
+      }
+    },
+    "shape-menu": {
+      "level": "static",
+      "date": "2027-01-01",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@ui/ShapeListRead.list": "static",
+        "@ui/ShapePageFill.full": "static",
+        "@ui/ShapePageFill.item": "static",
+        "@ui/ShapePageFill.pool": "static",
+        "@ui/ShapePageFill.row": "static",
+        "@ui/ShapePageFill.size": "static",
+        "@ui/ShapePageResize.none": "static",
+        "ui/ShapeListRead": "static",
+        "ui/ShapeListReadReturn": "static",
+        "ui/ShapeMenuClose": "static",
+        "ui/ShapeMenuPages": "static",
+        "ui/ShapePageFill": "static",
+        "ui/ShapePageResize": "static"
+      },
+      "constants": {},
+      "features": {
+        "ui.shape_menu": "static"
       }
     },
     "shape-preview": {

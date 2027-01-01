@@ -34,6 +34,9 @@
       "const size_t at = next",
       "std::memcpy(next.data()+dst"
     ],
+    "native/services/worldtables/merge.cpp#merge_shape_list": [
+      "bool merge_shape_list"
+    ],
     "native/services/worldtables/merge.cpp#pool_rows": [
       "// The writer's checks"
     ],
@@ -93,6 +96,24 @@
     "native/services/worldtables/reflect.cpp#read_terrain_tables": [
       "if (r.ok && (r.size_of(be"
     ],
+    "native/services/worldtables/shape_menu.cpp#arm": [
+      "bool arm(const KilnApi"
+    ],
+    "native/services/worldtables/shape_menu.cpp#arrange": [
+      "void arrange(Page* page"
+    ],
+    "native/services/worldtables/shape_menu.cpp#fill": [
+      "void __fastcall fill"
+    ],
+    "native/services/worldtables/shape_menu.cpp#lend": [
+      "Room* lend(Page* page"
+    ],
+    "native/services/worldtables/shape_menu.h#Page": [
+      "struct Page {"
+    ],
+    "native/services/worldtables/shape_menu.h#Row": [
+      "struct Row {"
+    ],
     "native/services/worldtables/worldtables.cpp#decide_shape_rows": [
       "void decide_shape_rows",
       "if (!g_preview_probed"
@@ -115,6 +136,9 @@
       "\"features\": {"
     ],
     "sigdb/symbols/client.d/material-pool-room.json#features": [
+      "\"features\": {"
+    ],
+    "sigdb/symbols/client.d/shape-menu.json#features": [
       "\"features\": {"
     ],
     "sigdb/symbols/client.d/shape-preview.json": [

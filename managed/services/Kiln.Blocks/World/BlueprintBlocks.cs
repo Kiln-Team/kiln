@@ -11,7 +11,7 @@ using System.Text.Json.Serialization;
 
 namespace Kiln;
 
-/// <summary>A new shape on the game's building materials: in the build menu beside the walls and floors, and uses their materials unless MaterialPool selects an opt-in pool. The cells are a picture of it, half a metre
+/// <summary>A new shape on the game's building materials: in the build menu behind the game's walls, or its roofs with <see cref="Roof"/>, and uses their materials unless MaterialPool selects an opt-in pool. The cells are a picture of it, half a metre
 /// each. The game reads its shapes once at start: a shape new to this game is there from the next start, see <see cref="TableBlockHandle{T}.Status"/>. Every player needs the mod: each game merges its
 /// shapes' table from the mods' files at its own start.</summary>
 [BlockClients(ClientsLevel.Mod)]
@@ -26,7 +26,7 @@ public sealed record BlueprintBlock : IBlock, ITweakable
     /// <c>.</c> or a space is none. Rows and layers may be short: what is missing is empty.</summary>
     public required IReadOnlyList<IReadOnlyList<string>> Cells { get; init; }
 
-    /// <summary>A roof shape: it cycles through the roof materials, not the walls'.</summary>
+    /// <summary>A roof shape: on the build menu's roof page, and built from roof materials. A player who has wall materials only can't place it.</summary>
     public bool Roof { get; init; }
 
     /// <summary>An opt-in custom pool. Null keeps the shape's ordinary wall/roof pool. Vanilla shapes are unchanged.</summary>

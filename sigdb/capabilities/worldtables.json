@@ -414,6 +414,59 @@
         "sigdb/symbols/client.d/material-orders.json#features"
       ],
       "confidence": "checked"
+    },
+    "worldtables.shape_menu": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.worldtables",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "ui.shape_menu"
+        ],
+        "capabilities": [
+          "kiln.hooks",
+          "kiln.assets"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/ShapePageFill",
+          "mode": "steer",
+          "at": "native/services/worldtables/shape_menu.cpp#arm"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the rows, count and capacity of a shape page while the building menu is drawn: rows lie in a buffer of Kiln's, the game's shapes first, then the mods'",
+          "literals": [
+            "native/services/worldtables/shape_menu.h#Page a BaseDynamicArray with 16 places: rows +0, count +8, capacity +0x10, allocator +0x20, places +0x28, pinned by the bytes of ui/ShapePageFill and ui/ShapePageResize",
+            "native/services/worldtables/shape_menu.h#Row 72 bytes: item id +8, size +0x40 and +0x44, pinned by ui/ShapePageFill's own bytes"
+          ],
+          "at": "native/services/worldtables/shape_menu.cpp#fill"
+        }
+      ],
+      "evidence": [
+        "native/services/worldtables/shape_menu.cpp#lend",
+        "native/services/worldtables/shape_menu.cpp#arrange",
+        "native/services/worldtables/merge.cpp#merge_shape_list"
+      ],
+      "confidence": "checked",
+      "note": "The menu lists ItemRegistryResource.blueprints. A page of it has 16 places and no allocator, so the mods' shapes are only put in that list when this row's hook is in (kiln#541). Nothing is hooked or served at a start without a mod's shape."
+    },
+    "ui.shape_menu": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/client.d/shape-menu.json#features"
+      ],
+      "confidence": "checked"
     }
   }
 }

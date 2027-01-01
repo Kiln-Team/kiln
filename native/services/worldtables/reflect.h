@@ -30,6 +30,9 @@ struct ItemModelRefs {
 bool read_item_model_refs(const uint8_t* image_base, size_t image_size, ItemModelRefs* out, std::string* why);
 // Where the game's table of crafting props is (merge.h CraftingPropLayout). false: crafting props are left out on this build; the rest is unaffected.
 bool read_crafting_prop_layout(const uint8_t* image_base, size_t image_size, CraftingPropLayout* C, std::string* why);
+// Where the building menu's list of shapes is in keen::ItemRegistryResource ("blueprints", item ids of 4 bytes; merge.h merge_shape_list).
+// false: the menu doesn't list mods' shapes on this build; the rest is unaffected.
+bool read_shape_list_layout(const uint8_t* image_base, size_t image_size, uint32_t* array, std::string* why);
 // Where the per-id terrain tables are (terrain.h). false: terrain materials get no particle class or look on this build; the rest is unaffected.
 bool read_terrain_tables(const uint8_t* image_base, size_t image_size, TerrainTables* T, std::string* why);
 // "keen::X" -> its layout hash, for the status report. 0 when not found.

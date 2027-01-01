@@ -28,6 +28,7 @@
 #include "kiln_boot_collector.hpp"
 #include "merge.h"
 #include "material_orders.h"
+#include "shape_menu.h"
 #include "pool_pager.h"
 #include "pool_lists.h"
 #include "pool_room.h"
@@ -60,6 +61,7 @@ constexpr uint32_t kTypeVoxelModel = 0xe53afbafu; // keen::VoxelModelResource
 constexpr uint32_t kTypeVfx = 0x293464a1u;       // keen::VoxelMaterialVfxDataResource
 constexpr uint32_t kTypeBlend2 = 0xdbfc162cu;    // keen::WorldMaterialBlending2Resource (client)
 constexpr uint32_t kTypeSimple = 0xebdb76f1u;    // keen::SimpleWorldMaterialResource (client)
+constexpr uint32_t kTypeItemRegistry = 0x72ab1cb6u; // keen::ItemRegistryResource: its "blueprints" are what the building menu lists (client)
 constexpr uint32_t kTypeWorkshops = 0xa8ea5924u; // keen::WorkshopRegistryResource: workshops, NPCs and the crafting props recipes can ask for
 
 const KilnApi* g_api = nullptr;
@@ -201,6 +203,23 @@ void arm_material_orders() {
     }
     WT_W("worldtables: %s: a 65th kind of wall, roof or terrain material in them stops the game", why.c_str());
     report_material_orders(KILN_CAP_REASON_SYMBOL_MISSING, why);
+}
+
+// ---- the mods' shapes in the building menu (kiln#541) ------------------------------------------------------------------
+// worldtables.shape_menu (client): the building menu lists the shapes of mods. Its list and its hook go in only at a start with a shape.
+struct ShapeMenuRow {
+    uint32_t state = KILN_CAP_PENDING, reason = KILN_CAP_REASON_SESSION;
+    std::string text = "decided when the game's resources are ready";
+};
+ShapeMenuRow g_shape_menu_row;
+size_t g_shape_menu_listed = 0;  // the mods' shapes in the served list
+void report_shape_menu(uint32_t state, uint32_t reason, const std::string& text) {
+    if (!g_client) return;
+    g_shape_menu_row = ShapeMenuRow{state, state == KILN_CAP_AVAILABLE ? KILN_CAP_REASON_NONE : reason, text};
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    if (!caps || caps->header.size < sizeof(KilnCapsApi)) return;
+    constexpr char name[] = "worldtables.shape_menu";
+    caps->report(g_self, KilnStr{name, sizeof name - 1}, state, g_shape_menu_row.reason, KilnStr{text.data(), text.size()});
 }
 
 // ---- scaled game shapes and their previews (K11) ---------------------------------------------------------------------
@@ -1022,6 +1041,7 @@ std::string status_text() {
         shapes.push_back(std::move(m));
     }
     o["shapes"] = std::move(shapes);
+    if (g_client) o["shapeMenu"] = {{"listed", g_shape_menu_listed}, {"text", g_shape_menu_row.text}};
     // the client's room for a shape's ghost (WorldTables.ShapePreviewCapacity)
     if (g_preview_probed) {
         ojson p = ojson::object();
@@ -1070,6 +1090,8 @@ void go_off(const std::string& why) {
     g_budgets_ready=false;g_budget_cap=false;g_pool_cap=false;
     report_pool_caps(KILN_CAP_REASON_FAULTED,why);
     shape_rows_off(KILN_CAP_REASON_FAULTED, why);
+    report_shape_menu(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+    g_shape_menu_listed = 0;
     g_off_reason = why;
     g_placed.clear();
     g_pool_served.clear();
@@ -1106,6 +1128,38 @@ bool ensure_pool_catalog() {
     if(!one(kTypeRegistry,"registry",&registry) || !one(kTypePools,"pools",&pools) || !read_registry(registry.game,g_layouts,&info,&why))return false;
     read_pool_catalog(registry.game,info,pools.game);return true;
 }
+// The building menu's list with the mods' shapes in it, on a client (kiln#541). "" and *out with the list, or why the menu keeps the game's: the
+// shapes then place from the hotbar as before, and everything else is served.
+template <class One>
+std::string shape_menu_list(std::unique_lock<std::mutex>& lock, const One& one, const std::map<uint32_t, std::string>& pool_names, Output* out) {
+    std::string why;
+    uint32_t array = 0;
+    shape_menu::Menu menu;
+    if (!shape_menu::supported(g_api)) return "the building menu's shape pages were not recognized on this build";
+    if (!read_shape_list_layout(own_base(), own_size(), &array, &why)) return why;
+    if (!one(kTypeItemRegistry, "shape menu", out)) return "the game's item registry isn't there";
+    if (!merge_shape_list(out->game, array, g_shapes_in, &out->merged, &menu.listed, &menu.game, &why)) return why;
+    // A shape with a material pool of a mod's own belongs to the pages of the game's pool it was made with.
+    for (const Shape& sh : g_shapes_in) {
+        if (sh.pool.zero() || std::any_of(menu.pools.begin(), menu.pools.end(), [&](const auto& p) { return p.pool == sh.pool.b; })) continue;
+        for (const GameShape& g : g_game_shapes) {
+            const auto pool = pool_names.find(item_id_of(g.pool));
+            if (pool == pool_names.end() || pool->second != (sh.roof ? kRoofPool : kWallPool)) continue;
+            menu.pools.push_back({sh.pool.b, g.pool.b});
+            break;
+        }
+    }
+    const size_t added = menu.listed.size() - menu.game;
+    {
+        OutsideMerge unlocked(lock);
+        if (!shape_menu::arm(g_api, g_self, std::move(menu), &why)) return why;
+    }
+    g_shape_menu_listed = added;
+    return "";
+}
+
+bool any_building_shape() { return std::any_of(g_shapes_in.begin(), g_shapes_in.end(), [](const Shape& sh) { return sh.building(); }); }
+
 void merge_locked(std::unique_lock<std::mutex>& lock, bool& pools_published) {
     if (!g_layouts_ok) {
         std::string why;
@@ -1441,6 +1495,20 @@ void merge_locked(std::unique_lock<std::mutex>& lock, bool& pools_published) {
             }
         }
     }
+    // The building menu lists the mods' shapes too, each on the page of the shape it is made from.
+    Output shape_list;
+    bool shapes_listed = false;
+    if (g_client && any_building_shape()) {
+        const std::string mwhy = shape_menu_list(lock, one, pool_names, &shape_list);
+        shapes_listed = mwhy.empty();
+        if (shapes_listed) {
+            report_shape_menu(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, std::to_string(g_shape_menu_listed) + " shape(s) of mods listed");
+            WT_I("worldtables: the building menu lists %zu shape(s) of mods", g_shape_menu_listed);
+        } else {
+            report_shape_menu(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, mwhy);
+            WT_W("worldtables: %s: the building menu doesn't list mods' shapes this session. They place from the hotbar", mwhy.c_str());
+        }
+    }
     const size_t building_n = g_placed.size();
     g_placed.insert(g_placed.end(), ta.placed.begin(), ta.placed.end());
     for (Output& w : worlds)
@@ -1454,6 +1522,7 @@ void merge_locked(std::unique_lock<std::mutex>& lock, bool& pools_published) {
     outputs.push_back(std::move(blueprints));
     for (Output& w : worlds) outputs.push_back(std::move(w));
     if (craft_merged) outputs.push_back(std::move(workshops));
+    if (shapes_listed) outputs.push_back(std::move(shape_list));
     // A terrain material's particle class (both sides) and look (a client's tables): the entries of the game material it looks like. A table that
     // doesn't read costs that much: the material still digs and saves.
     if (!ta.placed.empty()) {
@@ -1487,6 +1556,7 @@ void merge_locked(std::unique_lock<std::mutex>& lock, bool& pools_published) {
             return;
         }
         if (&o == &outputs[pools_output_idx]) pools_published = true;
+        if (o.key.type == kTypeItemRegistry) shape_menu::served();
         put.push_back(&o);
         any = true;
     }
@@ -1572,7 +1642,11 @@ void merge_locked(std::unique_lock<std::mutex>& lock, bool& pools_published) {
 // After the merge: the scaled shapes' row, and on a client the large-preview row; the preview hooks go in when a shape of this start
 // has a ghost past the game's own room (at most kMaxPreviewCells).
 void decide_shape_rows() {
-    if (g_state.load() == KILN_WT_OFF) return;  // go_off reported both
+    if (g_state.load() == KILN_WT_OFF) return;  // go_off reported them
+    if (g_client && !any_building_shape()) {
+        if (shape_menu::supported(g_api)) report_shape_menu(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "no mod has a shape: the menu's list is the game's");
+        else report_shape_menu(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, "the building menu's shape pages were not recognized on this build");
+    }
     ShapeRows r;
     if (g_game_shapes_read && g_game_shapes_why.empty()) {
         r.shapes = KILN_CAP_AVAILABLE;
@@ -1650,6 +1724,7 @@ void KILN_CALL on_resources_ready(void*) {
     // A later failure cannot withdraw a span already handed to the game.
     if (g_state.load() != KILN_WT_OFF) observe_pool_limits();
     else if (!pools_published && pool_pager::armed()) pool_pager::disarm();
+    if (g_state.load() == KILN_WT_OFF) shape_menu::disarm();  // only when its list was not served
     // a required boot mod's blocks that could not be applied: kiln.boot stops the start (the call does not return then)
     for (const auto& [mod, why] : faults) kiln::boot::activation_fault(g_api, g_self, mod, "worldtables", "", "kiln.worldtables: " + why);
     for (const Writer& w : writers)
@@ -2522,6 +2597,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_WORLDTABLES_SERVICE, sizeof(KILN_WORLDTABLES_SERVICE) - 1}, &kTable);
     if (rc != KILN_OK) return rc;
     report_shape_caps();  // pending until the game's resources are ready
+    report_shape_menu(KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, g_shape_menu_row.text);
     KilnBuildInfo bi{sizeof bi};
     api->build_info(&bi);
     if (!cfg.enabled) {
@@ -2529,6 +2605,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         report_pool_caps(KILN_CAP_REASON_POLICY,g_off_reason);
         shape_rows_off(KILN_CAP_REASON_POLICY,g_off_reason);
         report_material_orders(KILN_CAP_REASON_POLICY,g_off_reason);
+        report_shape_menu(KILN_CAP_UNAVAILABLE,KILN_CAP_REASON_POLICY,g_off_reason);
         WT_I("worldtables: off by kiln/config/worldtables.json: the game's tables are untouched");
         return KILN_OK;
     }
@@ -2537,6 +2614,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         report_pool_caps(KILN_CAP_REASON_POLICY,g_off_reason);
         shape_rows_off(KILN_CAP_REASON_POLICY,g_off_reason);
         report_material_orders(KILN_CAP_REASON_POLICY,g_off_reason);
+        report_shape_menu(KILN_CAP_UNAVAILABLE,KILN_CAP_REASON_POLICY,g_off_reason);
         WT_I("worldtables: hooks disabled (safe idle): the game's tables are untouched");
         return KILN_OK;
     }

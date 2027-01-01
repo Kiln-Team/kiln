@@ -127,6 +127,20 @@ The lists stay at 64 on purpose: the game reads a saved list back into 64 places
 without Kiln. The row `worldtables.material_orders` says whether it is on; on a build where the game's code was not recognized, nothing is hooked and kiln.log warns.
 Evidence: [docs/re/building.md](../../re/building.md) 10.
 
+### Shapes of mods in the menu
+Since 1.0.6 (kiln#541). The Construction Hammer's menu lists the items in `ItemRegistryResource.blueprints` and nothing else, so a shape of a mod worked in the hand and was in no
+menu. On a game client whose mods have a `BlueprintBlock` or a `ScaledShapeBlock`, two things happen at the start:
+- The list is served with the mods' shapes behind the game's: mod by mod, and a mod's own in the order its files name them.
+- `shape_menu.cpp` wraps the one function that fills the menu's pages. A page has 16 places without a way to grow, and a 17th shape would stop the game, so the wrapper lends
+  the page room while the menu is drawn. It also puts shapes with a custom material pool on the pages of the pool they were made with.
+
+The longer list is served only when the wrapper is on. On a build where the menu's code was not recognized, the list stays the game's, the shapes work from the action bar and
+the row `worldtables.shape_menu` says `symbol-missing`. Once the game has the longer list, the wrapper stays, also when a later step of the start fails. Without a shape of a
+mod nothing is served and nothing is hooked; the brushes of a mod's own tool (`toolBrushShapes`) are no such shapes and are not listed. A page shows at most 127 shapes, because the mouse wheel
+counts them in a signed byte; kiln.log says once that some were left out. A scaled shape of a game shape that has no page itself (both stair corners and an old wood
+foundation) has none either. Not proven in a game: how a long page looks.
+Evidence: [docs/re/building.md](../../re/building.md) 11.
+
 ## Terrain materials
 A terrain material is a cell's low byte 1..127, as the game's dirt, stone and ores are. The game uses 1..116, so 117..127 are free: 11 for every mod together,
 a room of their own (`TerrainMaterialBlock`, section `terrainMaterials`). Evidence: [docs/re/building.md](../../re/building.md) 1.6.
@@ -342,6 +356,8 @@ other part-filled shape scales by repeating each cell, so its slope is stepped `
 
 - **1.0.6:** a 65th kind of wall, roof or terrain material on the build menu's Last Used or Favorites page no longer stops the game
   ([above](#last-used-and-favorites), kiln#538).
+- **1.0.6:** the shapes of mods are in the Construction Hammer's own menu ([above](#shapes-of-mods-in-the-menu), kiln#541). `status.json` has `shapeMenu` on a client
+  (`listed`, `text`).
 - **0.2.0-dev.30.7:** a blocks file holding only `toolBrushShapes` or `toolMaterialPools`, as `KilnBakeWorldTables` writes
   `blocks.tables.json` for a mod whose only world-table block is a building tool, is read at startup. Before, such a file was
   skipped unless it also had another section, so the tool's items and recipe were missing. Thanks bisdat (kiln#129).
