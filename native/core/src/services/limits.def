@@ -371,7 +371,7 @@ KILN_LIMIT(51, "content.template.spans", "Template component spans",
 KILN_LIMIT(52, "content.templates", "Template records and GUID map",
     Both, World, World, Records, 0, ClassC, AlreadyGood, ReplaceFixedLayout,
     "content", "entity_template_guid", Live, "gamedata_template_room", "policy:content.template_room", "",
-    13000ULL, 32ULL, 1ULL, 16384ULL, 0, 0, DescNone,
+    13000ULL, 32ULL, 1ULL, 65534ULL, 0, 0, DescNone,
     "", "content.template.spans", "template", 12454LL, "12,454 later census / 12,269 older")
 
 KILN_LIMIT(53, "ecs.component_masks", "ECS component mask pool",

@@ -350,8 +350,45 @@ void test_concurrent_hosted_tsan() {
 
 }  // namespace
 
+// The table moved (gamedata_template_room.h): the world goes on using the entries that were in the game's block, so their flags are
+// written there and not into the copies; those that came after the move are only in the new block.
+uintptr_t g_left_storage = 0, g_left_at = 0;
+uint64_t g_left = 0;
+void test_table_that_moved() {
+    std::puts("-- test_table_that_moved");
+    FakeTemplateTable w;
+    const Guid g_old = make_guid(1), g_new = make_guid(2);
+    uint8_t* old_entry = w.add(g_old, 0, 0, 0);
+    CountingMem mem;
+    Manager mgr;
+    mgr.configure(make_layout(), nullptr, nullptr, mem.ops());
+    assert(mgr.ready());
+    Change both[2] = {{g_old, kFlagFarCulling, 1, 0}, {g_new, kFlagFarCulling, 1, 0}};
+    assert(mgr.sync_world(w.world(), both, 2) == 1 && old_entry[0xA5] == 1);
+
+    // the move: a copy of everything in a new block, and one more entry there
+    alignas(16) static uint8_t moved[FakeTemplateTable::kCap * FakeTemplateTable::kRecordSize];
+    std::memcpy(moved, w.records, sizeof moved);
+    std::memcpy(moved + FakeTemplateTable::kRecordSize, g_new.data(), g_new.size());
+    moved[FakeTemplateTable::kRecordSize + 0xA5] = 0;
+    w.count = 2;
+    w.sync();
+    const uintptr_t data = reinterpret_cast<uintptr_t>(moved);
+    std::memcpy(w.storage + 0x100, &data, sizeof data);
+    g_left_storage = w.storage_ptr, g_left_at = reinterpret_cast<uintptr_t>(w.records), g_left = 1;
+    auto& bridge = kc::gd::template_flags::left_in_game_block;
+    bridge.store([](uintptr_t storage, uintptr_t* at) -> uint64_t { return *at = g_left_at, storage == g_left_storage ? g_left : 0; });
+    both[0].far_culling = 0;
+    assert(mgr.sync_world(w.world(), both, 2) == 2);
+    assert(old_entry[0xA5] == 0);                                  // the one the game reads
+    assert(moved[0xA5] == 1);                                      // its copy is nobody's
+    assert(moved[FakeTemplateTable::kRecordSize + 0xA5] == 1);     // the new one
+    bridge.store(nullptr);
+}
+
 int main() {
     test_sync_revert_and_untouched_bytes();
+    test_table_that_moved();
     test_hosted_client_queue_and_world_lifecycle();
     test_fail_closed_and_validation();
     test_concurrent_hosted_tsan();

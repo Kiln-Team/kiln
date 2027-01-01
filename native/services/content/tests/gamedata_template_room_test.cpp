@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT
-// Host unit test (ASan/UBSan + TSan) for the template room (gamedata_template_room.h, 0.2.0-dev.33.29): the real Manager over a
-// made-up world that keeps the game's layout and code path (read in server 27410843 and client 27410447,
-// docs/re/gamedata.md "Templates"): the storage constructor, the GUID map's slot finder that cannot grow, RegisterTemplateInfo,
-// the table's SetCapacity with the allocator that is not there, DestroyTemplateStorage and the savegame's number-to-GUID read.
-// A game fault (reading address 0, freeing through the null allocator) throws here. Covers: the threshold, the switch and
-// 16,384 templates, a full table with and without the guard, a re-registration into a full table, every write of the switch
-// failing, tables and maps that are not as the game made them, the setting off, no memory, teardown with and without the
-// put-back, a put-back that cannot be written, two worlds at once, a reused block, and two threads building worlds. Then the
-// real gamedata_template_room.cpp over that world, a folder on disk and a made-up kiln.assets: mods that fit (no file, no line,
-// no write), the need kept for the next start with the same, other and fewer mods and with a damaged file, a refusal that ends
-// with its world, and what kiln.log and the capability row say.
+// Host unit test (ASan/UBSan + TSan) for the template room (gamedata_template_room.h): the real Manager over a made-up world
+// that keeps the game's layout and code path (read in server 27410843 and client 27410447, docs/re/gamedata.md "Templates"): the
+// storage constructor, the GUID map's slot finder that cannot grow, the map's own grow (which frees the arrays it replaces),
+// RegisterTemplateInfo, the table's SetCapacity with the allocator that is not there, the teardown of a world (the map's arrays,
+// then DestroyTemplateStorage) and the savegame's number-to-GUID read. A game fault (reading address 0, freeing through the null
+// allocator, growing an empty map) throws here. Covers: 13,000 to 65,535 templates in one world, each also as two halves, the
+// second of which comes while the world runs; no write while the game's table is enough; every write and every allocation of
+// both steps failing; tables and maps that are not as the game made them; teardown with and without the put-back, and one that
+// cannot be written; two worlds at once, torn down in both orders; a next world with fewer templates in a reused block; two
+// threads building worlds. Then the real gamedata_template_room.cpp over that world: mods that fit (no line, no write), mods
+// that define late, a game build without the map's grow or without the layout, the player's switch, a growth that failed and
+// ends with its world, and what kiln.log and the capability row say.
 #include <windows.h>
 
 #include <cstdint>
@@ -44,15 +45,16 @@ int g_failed = 0;
         if (!(cond)) ++g_failed, std::printf("FAILED %s:%d: %s\n", __FILE__, __LINE__, what); \
     } while (0)
 
-// The values sigdb gives on every supported build (the study's appendix C).
-constexpr int64_t kInlineCap = 13000, kRecord = 0xa8, kTmplArray = 0x280, kMapAt = 0x745810;
-constexpr uint64_t kSlots = 32768;
+// The values sigdb gives on every supported build.
+constexpr int64_t kInlineCap = 13000, kRecord = 0xa8, kTmplArray = 0x280, kMapAt = 0x745810, kBitsAlloc = 0x18;
+constexpr uint64_t kSlots = 32768, kHalf = kSlots / 2, kMost = tr::kMostPlaces;
+static_assert(kMost == 65534);
 
 tr::Layout layout() {
     tr::Layout l;
     l.tmpl_array = kTmplArray, l.map = kMapAt, l.count = 8, l.cap = 16, l.grow = 24, l.alloc = 32, l.inline_buf = 40;
     l.slots = 0x10, l.limit = 0x50, l.map_count = 0x54, l.slots_abs = kMapAt + 0x10, l.count_abs = kMapAt + 0x54;
-    l.inline_cap = kInlineCap, l.record = kRecord;
+    l.inline_cap = kInlineCap, l.record = kRecord, l.bits_alloc = kBitsAlloc;
     return l;
 }
 
@@ -69,6 +71,9 @@ tr::Guid guid(uint32_t n) {
 }
 
 // ---- the made-up game ------------------------------------------------------------------------------------------------------
+std::atomic<bool> g_no_map_memory{false};  // the game's allocator has nothing for a bigger map
+std::atomic<int> g_map_grows{0};
+
 struct World {
     struct Table {
         uint8_t* data;
@@ -80,22 +85,24 @@ struct World {
         uint64_t alloc;
         uint64_t* bits;
         uint64_t slots;
-        uint8_t pad0[0x10];
-        tr::Guid* keys;  // +0x28
-        uint8_t pad1[0x10];
-        uint8_t** values;  // +0x40
-        uint8_t pad2[0x8];
+        uint64_t bits_alloc, keys_alloc;  // +0x18, +0x20
+        tr::Guid* keys;                   // +0x28
+        uint64_t pad0, values_alloc;      // +0x38
+        uint8_t** values;                 // +0x40
+        uint64_t pad1;
         uint32_t limit, count;  // +0x50, +0x54
     };
-    static_assert(offsetof(Map, slots) == 0x10 && offsetof(Map, keys) == 0x28 && offsetof(Map, values) == 0x40);
-    static_assert(offsetof(Map, limit) == 0x50 && offsetof(Map, count) == 0x54 && offsetof(Table, alloc) == 0x20);
+    static_assert(offsetof(Map, slots) == 0x10 && offsetof(Map, bits_alloc) == kBitsAlloc && offsetof(Map, keys) == 0x28);
+    static_assert(offsetof(Map, values_alloc) == 0x38 && offsetof(Map, values) == 0x40 && offsetof(Map, limit) == 0x50);
+    static_assert(offsetof(Map, count) == 0x54 && offsetof(Table, alloc) == 0x20);
+    static constexpr uint64_t kAllocator = 0x7ff6deadbee0;
 
     std::vector<uint64_t> raw;  // the storage, 8-byte aligned
-    std::vector<uint64_t> bits;
-    std::vector<tr::Guid> keys;
-    std::vector<uint8_t*> values;
 
-    World() : raw((kMapAt + sizeof(Map)) / 8 + 1), bits(kSlots / 64), keys(kSlots), values(kSlots) { create(); }
+    World() : raw((kMapAt + sizeof(Map)) / 8 + 1) { create(); }
+    ~World() { free_map(*map()); }
+    World(const World&) = delete;
+    World& operator=(const World&) = delete;
 
     uintptr_t storage() { return reinterpret_cast<uintptr_t>(raw.data()); }
     uintptr_t table_at() { return storage() + kTmplArray; }
@@ -103,15 +110,49 @@ struct World {
     Map* map() { return reinterpret_cast<Map*>(storage() + kMapAt); }
     uint8_t* inline_block() { return reinterpret_cast<uint8_t*>(table_at() + 40); }
 
-    // The storage constructor and world create: the table over its inline block, the map with 13,000 as its limit and no
-    // allocator (halfLimit 0: it cannot grow).
+    // The map's create with `slots` slots: its arrays, every one with the allocator it came from; the header's first word stays 0
+    // when it is not to grow (halfLimit 0).
+    static void make_map(Map* m, uint64_t slots, uint32_t limit, bool grows) {
+        *m = {};
+        m->alloc = grows ? kAllocator : 0;
+        m->bits = new uint64_t[slots / 64](), m->keys = new tr::Guid[slots](), m->values = new uint8_t*[slots]();
+        m->bits_alloc = m->keys_alloc = m->values_alloc = kAllocator;
+        m->slots = slots, m->limit = limit;
+    }
+    static void free_map(Map& m) {
+        delete[] m.bits, delete[] m.keys, delete[] m.values;
+        m = {};
+    }
+
+    // The storage constructor and world create: the table over its inline block, the map with 13,000 as its limit.
     void create() {
+        free_map(*map());
         std::fill(raw.begin(), raw.end(), 0);
-        std::fill(bits.begin(), bits.end(), 0);
         *table() = {inline_block(), 0, kInlineCap, 0x140060b020ull, 0};
-        Map* m = map();
-        m->bits = bits.data(), m->slots = kSlots, m->keys = keys.data(), m->values = values.data();
-        m->limit = kInlineCap, m->count = 0, m->alloc = 0;
+        make_map(map(), kSlots, kInlineCap, false);
+    }
+
+    // The map's grow (server 0x6b9820): nothing without an allocator; the arrays it replaces are freed at once. The branch for an
+    // empty map throws the old arrays away first: nobody may ever get there.
+    static bool grow_map(uintptr_t at, uint64_t slots) {
+        Map* m = reinterpret_cast<Map*>(at);
+        if (!m->alloc) return false;
+        if (!m->count) throw GameFault("grew an empty map");
+        if (g_no_map_memory) return false;
+        Map n;
+        make_map(&n, slots, static_cast<uint32_t>(slots / 2), true);
+        for (uint64_t i = 0; i < m->slots; ++i)
+            if ((m->bits[i >> 6] >> (i & 63)) & 1) {
+                uint32_t h;
+                std::memcpy(&h, m->keys[i].data(), 4);
+                uint64_t to = h & (slots - 1);
+                while ((n.bits[to >> 6] >> (to & 63)) & 1) to = (to + 1) & (slots - 1);
+                n.bits[to >> 6] |= 1ull << (to & 63), n.keys[to] = m->keys[i], n.values[to] = m->values[i], ++n.count;
+            }
+        free_map(*m);
+        *m = n;
+        ++g_map_grows;
+        return true;
     }
 
     // The GUID map's slot finder: the existing slot, or a free one while count < limit; else grow, which fails without an
@@ -126,6 +167,11 @@ struct World {
             i = (i + 1) & (m->slots - 1);
         }
         return m->count < m->limit ? i : m->slots;
+    }
+    // What createEntity, the save loader and the replication find. nullptr: not there.
+    uint8_t* find(const tr::Guid& g) {
+        const uint64_t i = slot_of(g);
+        return i < map()->slots && ((map()->bits[i >> 6] >> (i & 63)) & 1) ? map()->values[i] : nullptr;
     }
 
     // SetCapacity(table, n), as the game's: the inline fast path, else move and free through the allocator that is not there.
@@ -159,26 +205,32 @@ struct World {
             throw GameFault("read address 0: the table cannot grow");
         }
         uint8_t* e = t->data + t->count * kRecord;
-        std::memset(e, 0, kRecord);
+        for (size_t i = 16; i < static_cast<size_t>(kRecord); ++i)
+            if (e[i]) throw GameFault("an entry that is not zeroed");  // the game's constructor zeroes the block, Register counts on it
         std::memcpy(e, g.data(), 16);
-        const uint16_t number = static_cast<uint16_t>(t->count + 1);
-        std::memcpy(e + 0x98, &number, 2);
+        const uint16_t place = static_cast<uint16_t>(t->count);
+        std::memcpy(e + 0x98, &place, 2);
         ++t->count;
         m->values[s] = e;
         return e;
     }
 
-    // The savegame's reader: number (index + 1) -> GUID through the live data pointer.
+    // What a save writes for a thing of this template (place + 1 in 16 bits), and the save's way back.
+    static uint16_t number_of(const uint8_t* entry) {
+        uint16_t place = 0;
+        std::memcpy(&place, entry + 0x98, 2);
+        return static_cast<uint16_t>(place + 1);
+    }
     tr::Guid guid_of_number(uint16_t n) {
         tr::Guid g{};
         std::memcpy(g.data(), table()->data + static_cast<size_t>(n - 1) * kRecord, 16);
         return g;
     }
 
-    // DestroyTemplateStorage(table): the map first, then SetCapacity(table, 0), then grow and allocator zeroed.
+    // The world's end: the map's arrays through their own allocators, then DestroyTemplateStorage(table): SetCapacity(table, 0),
+    // then grow and allocator zeroed.
     void destroy() {
-        map()->count = 0;
-        std::fill(bits.begin(), bits.end(), 0);
+        free_map(*map());
         set_capacity(0);
         table()->grow = 0, table()->alloc = 0;
     }
@@ -217,27 +269,27 @@ struct Rig {
         Rig& r = *static_cast<Rig*>(user);
         if (r.no_memory) return nullptr;
         ++r.allocs;
-        void* p = std::malloc(bytes);
-        std::memset(p, 0xcc, bytes);  // the manager zeroes it
+        void* p = std::calloc(bytes, 1);  // zeroed, as Windows gives it
         r.blocks.push_back(p);
         return p;
     }
     static void no_free(void*, size_t, size_t, void*) {}
 
-    explicit Rig(const tr::Layout& l = layout()) {
-        m = std::make_unique<tr::Manager>(l, MemoryOps{&read, &write, this}, SlabAllocator{&alloc, &no_free, this});
+    explicit Rig(const tr::Layout& l = layout(), tr::GrowMap grow_map = &World::grow_map) {
+        m = std::make_unique<tr::Manager>(l, grow_map, MemoryOps{&read, &write, this}, SlabAllocator{&alloc, &no_free, this});
     }
     ~Rig() {
         for (void* p : blocks) std::free(p);
     }
 
-    // The hook before RegisterTemplateInfo. nullptr: the template was left out.
-    uint8_t* add(World& w, const tr::Guid& g, uint64_t need, const std::string& off = {}, tr::Outcome* seen = nullptr) {
-        if (w.table()->count == 0) {
-            const tr::Outcome o = m->first_template(w.storage(), need, off);
-            if (seen) *seen = o;
+    // The hook before RegisterTemplateInfo. nullptr: the template was left out. `quiet`: nothing else of the world runs.
+    uint8_t* add(World& w, const tr::Guid& g, bool quiet = true, tr::Outcome* seen = nullptr) {
+        if (w.table()->count >= w.table()->cap && m->full_for(w.storage(), g)) {
+            tr::Outcome o = m->grow(w.storage(), quiet);
+            const bool grown = o.growth == tr::Growth::Grown;
+            if (seen) *seen = std::move(o);
+            if (!grown) return nullptr;
         }
-        if (w.table()->count >= w.table()->cap && m->full_for(w.storage(), g)) return nullptr;
         return w.register_template(g);
     }
     // The wrapper around DestroyTemplateStorage.
@@ -246,12 +298,13 @@ struct Rig {
     }
 };
 
-// Fills `w` with templates 1..n; returns how many were left out.
-size_t fill(Rig& r, World& w, uint32_t n, uint64_t need, const std::string& off = {}) {
+// Templates from..to into `w`; returns how many were left out.
+size_t fill(Rig& r, World& w, uint32_t from, uint32_t to, bool quiet = true) {
     size_t left = 0;
-    for (uint32_t i = 1; i <= n; ++i) left += r.add(w, guid(i), need, off) ? 0 : 1;
+    for (uint32_t i = from; i <= to; ++i) left += r.add(w, guid(i), quiet) ? 0 : 1;
     return left;
 }
+size_t fill(Rig& r, World& w, uint32_t n) { return fill(r, w, 1, n); }
 
 bool faults(const std::function<void()>& f) {
     try {
@@ -270,9 +323,19 @@ std::vector<uint8_t> snapshot(World& w) {
     return out;
 }
 
+// Whether templates 1..n are all there: found by GUID, numbered for a save, and the number leads back.
+bool all_there(World& w, uint32_t n) {
+    if (w.table()->count != n || w.map()->count != n) return false;
+    for (uint32_t i = 1; i <= n; ++i) {
+        const uint8_t* e = w.find(guid(i));
+        if (!e || World::number_of(e) != i || w.guid_of_number(World::number_of(e)) != guid(i)) return false;
+    }
+    return true;
+}
+
 // ---- the tests ---------------------------------------------------------------------------------------------------------------
 void layouts() {
-    check(layout().valid(), "the values of every supported build");
+    check(layout().valid() && layout().map_grows(), "the values of every supported build");
     const auto bad = [](auto change) {
         tr::Layout l = layout();
         change(l);
@@ -280,98 +343,155 @@ void layouts() {
     };
     check(bad([](tr::Layout& l) { l.count = 16; }), "a header that is not five words");
     check(bad([](tr::Layout& l) { l.inline_buf = 48; }), "an inline block somewhere else");
-    check(bad([](tr::Layout& l) { l.inline_cap = tr::kPlaces; }), "a game table as large as Kiln's");
+    check(bad([](tr::Layout& l) { l.inline_cap = tr::kMostPlaces; }), "a game table as large as Kiln's");
     check(bad([](tr::Layout& l) { l.map_count = 0x58; }), "limit and count that are not one word");
     check(bad([](tr::Layout& l) { l.slots_abs += 8; }), "RegisterTemplateInfo reads another map");
     check(bad([](tr::Layout& l) { l.count_abs += 4; }), "RegisterTemplateInfo counts another map");
     check(bad([](tr::Layout& l) { l.map = 0x1000, l.slots_abs = 0x1010, l.count_abs = 0x1054; }), "a map inside the table");
     check(bad([](tr::Layout& l) { l.record = 8; }), "a record smaller than a GUID");
     check(bad([](tr::Layout& l) { l.inline_cap = -1; }), "a value sigdb did not give");
+    tr::Layout no_grow = layout();
+    for (const int64_t v : {int64_t{-1}, int64_t{0}, int64_t{0x1c}, int64_t{0x58}}) {
+        no_grow.bits_alloc = v;
+        check(no_grow.valid() && !no_grow.map_grows(), "without the map's allocator the map does not grow, the rest does");
+    }
 
     World w;
     tr::Layout odd = layout();
     odd.map_count = 0x58;
     Rig r(odd);
     const auto before = snapshot(w);
-    check(r.m->first_template(w.storage(), 13100, {}).decision == tr::Decision::Refused, "an unknown layout refuses what is needed");
-    check(r.m->first_template(w.storage(), 12500, {}).decision == tr::Decision::Game, "... and says nothing when it is not");
+    check(r.m->grow(w.storage(), true).growth == tr::Growth::Refused && !r.m->grows(w.storage()), "an unknown layout does not grow");
     check(snapshot(w) == before && !r.writes && !r.allocs, "... without a write");
 }
 
-void threshold() {
-    // 64 spare places or more in the game's table: nothing changes, nothing is allocated
-    Rig r;
-    World a, b;
-    const auto before = snapshot(a);
-    check(r.m->first_template(a.storage(), kInlineCap - 64, {}).decision == tr::Decision::Game, "exactly 64 places spare");
-    check(snapshot(a) == before && !r.writes && !r.allocs, "the game's table is not touched");
-    check(r.m->first_template(b.storage(), kInlineCap - 63, {}).decision == tr::Decision::Larger, "63 places spare");
-    check(r.writes == 3 && r.allocs == 1, "three words, one block");
-    check(b.table()->cap == tr::kPlaces && b.map()->limit == tr::kPlaces && b.map()->count == 0, "the table and the map's limit");
-    r.destroy(b);
-}
-
-void larger_table() {
+void nothing_while_it_fits() {
     Rig r;
     World w;
-    check(fill(r, w, 16384, 16384) == 0, "16,384 templates into the larger table");
-    check(r.m->larger(w.storage()) && w.table()->data != w.inline_block(), "they are in Kiln's block");
-    check(w.table()->count == 16384 && w.map()->count == 16384, "table and map hold them");
-    for (const uint32_t n : {1u, 12455u, 13000u, 13001u, 16384u}) check(w.guid_of_number(static_cast<uint16_t>(n)) == guid(n), "the save's number to GUID");
-    check(r.m->holds(w.storage(), guid(13001)) && !r.m->holds(w.storage(), guid(20000)), "what is in the table");
-    check(r.add(w, guid(16385), 16385) == nullptr, "one more than the larger table holds is left out");
-    check(r.add(w, guid(13001), 16385) != nullptr, "one that is in it is found again");
-    check(w.table()->count == 16384, "nothing moved");
-    // teardown: without the put-back the game faults, with it the world goes as any other
-    check(faults([&] { w.destroy(); }), "RED: teardown without the put-back frees through the null allocator");
-    World v;
-    fill(r, v, 13100, 13100);
-    r.destroy(v);
-    check(v.table()->count == 0 && v.table()->cap == 0, "with the put-back the game destroys it");
+    const auto before = snapshot(w);
+    check(fill(r, w, kInlineCap) == 0 && all_there(w, kInlineCap), "13,000 templates into the game's own table");
+    check(r.add(w, guid(77)) == w.find(guid(77)), "one of them again, with the table full");
+    check(!r.writes && !r.allocs && r.m->blocks() == 0 && !r.m->larger(w.storage()), "not one byte written, no block");
+    w.table()->count = 0, w.map()->count = 0;
+    check(snapshot(w) == before, "both headers as the game made them");
+    uintptr_t at = 0;
+    check(r.m->left_in_game_block(w.storage(), &at) == 0, "no entry has a copy");
+    w.map()->count = kInlineCap, w.table()->count = kInlineCap;
+    r.destroy(w);
+    check(!r.writes && w.table()->data == nullptr, "nor at its end");
 }
 
-void game_table_full() {
-    // RED: the game alone faults on the 13,001st template
+void sizes() {
+    for (const uint32_t n : {13001u, 16384u, 16385u, 24000u, 65534u, 65535u}) {
+        Rig r;
+        World w;
+        const int grown = g_map_grows;
+        const size_t left = fill(r, w, n);
+        const uint32_t in = std::min<uint32_t>(n, kMost);
+        check(left == n - in && all_there(w, in), "every template up to 65,534 is in, each under its own number");
+        check(r.m->larger(w.storage()) && w.table()->data != w.inline_block() && r.allocs == 1, "in Kiln's one block");
+        const bool two = n > kHalf;
+        check(w.table()->cap == (two ? kMost : kHalf) && w.map()->slots == (two ? 4 * kSlots : kSlots), "no more steps than it takes");
+        check(w.map()->limit == w.map()->slots / 2 && w.map()->alloc == 0 && g_map_grows == grown + (two ? 1 : 0), "the map's limit, and it grows by itself as little as before");
+        // the entries that were there when the table moved stay where the game's map points, in the game's own block
+        uintptr_t at = 0;
+        const uint64_t stayed = r.m->left_in_game_block(w.storage(), &at);
+        check(stayed == kInlineCap && at == reinterpret_cast<uintptr_t>(w.inline_block()), "the first 13,000");
+        check(w.find(guid(1)) == w.inline_block() && w.find(guid(13000)) == w.inline_block() + 12999 * kRecord, "are found there");
+        check(w.find(guid(13001)) == w.table()->data + 13000 * kRecord, "the next in Kiln's");
+        check(r.m->holds(w.storage(), guid(13001)) && !r.m->holds(w.storage(), guid(70000)), "what is in the table");
+        check(r.m->grows(w.storage()) == (w.table()->cap < kMost), "whether it takes more");
+        if (n > kMost) {
+            tr::Outcome o;
+            const size_t writes = r.writes;
+            check(r.add(w, guid(70000), true, &o) == nullptr && o.bound && o.why.find("16 bits") != std::string::npos, "one past a save's numbers is refused, and why");
+            check(r.add(w, guid(13001)) != nullptr && r.add(w, guid(5)) == w.inline_block() + 4 * kRecord, "those that are in it are found again");
+            check(r.writes == writes && all_there(w, kMost), "nothing moved");
+        }
+        r.destroy(w);
+        check(w.table()->count == 0 && w.table()->cap == 0 && !r.m->blocks_busy(), "the game destroys it as its own");
+    }
+    Rig r;
+    World w;
+    fill(r, w, 13100);
+    check(faults([&] { w.destroy(); }), "RED: without the put-back the game frees Kiln's block through the null allocator");
+    World v;
+    fill(r, v, 13100);
+    v.table()->data = v.inline_block(), v.table()->cap = kInlineCap;  // what a put-back without the map's limit would leave
+    check(!faults([&] { v.destroy(); }), "the map needs no put-back: its arrays are the game's");
+}
+
+// The templates come while the world runs: a mod that defines late, a joining player. The table moves at once, the map's arrays
+// only when nothing else of the world runs.
+void while_it_runs() {
+    Rig r;
+    World w;
+    fill(r, w, 12454);
+    check(fill(r, w, 12455, 16384, false) == 0, "up to 16,384 at any time");
+    tr::Outcome o;
+    const size_t writes = r.writes;
+    const auto before = snapshot(w);
+    for (int i = 0; i < 3; ++i) check(r.add(w, guid(16385), false, &o) == nullptr && o.growth == tr::Growth::Later, "the next waits");
+    check(r.writes == writes && snapshot(w) == before && r.m->grows(w.storage()), "without a write");
+    check(r.add(w, guid(16385), true, &o) != nullptr && o.growth == tr::Growth::Grown && o.places == kMost, "until the world stands still");
+    check(fill(r, w, 16386, 24000, false) == 0 && all_there(w, 24000), "then there is room at any time");
+    r.destroy(w);
+    // asked for before the table is full (nobody does today): the same table, with what was in it
+    World v;
+    fill(r, v, 500);
+    check(r.m->grow(v.storage(), false).places == kHalf && fill(r, v, 501, 20000) == 0 && all_there(v, 20000), "a table that is not full grows too");
+    uintptr_t at = 0;
+    check(r.m->left_in_game_block(v.storage(), &at) == 500, "500 of it in the game's block");
+    r.destroy(v);
+    World e;
+    check(r.m->grow(e.storage(), true).growth == tr::Growth::Grown && fill(r, e, 13500) == 0 && all_there(e, 13500), "and an empty one");
+    r.destroy(e);
+}
+
+void the_game_alone() {
     World plain;
     for (uint32_t i = 1; i <= kInlineCap; ++i) plain.register_template(guid(i));
     check(faults([&] { plain.register_template(guid(kInlineCap + 1)); }), "RED: the game reads address 0 at one more than full");
-    // the setting off: the game's table, and the hook keeps the game from that
-    Rig r;
-    World w;
-    tr::Outcome o;
-    r.add(w, guid(1), 14000, "\"expandedRoom\" is false in kiln/config/content.json", &o);
-    check(o.decision == tr::Decision::Refused && o.why.find("expandedRoom") != std::string::npos, "the setting off is the reason");
-    for (uint32_t i = 2; i <= kInlineCap; ++i) check(r.add(w, guid(i), 14000) != nullptr, "exactly full: all go in");
-    check(!r.writes && !r.allocs && w.table()->data == w.inline_block() && w.map()->limit == kInlineCap, "the game's table as it was");
-    check(r.add(w, guid(kInlineCap + 1), 14000) == nullptr, "one more than full is left out");
-    check(r.add(w, guid(kInlineCap + 2), 14000) == nullptr, "and the next");
-    uint8_t* again = r.add(w, guid(5), 14000);
-    check(again && again == w.table()->data + 4 * kRecord, "one that is in a full table is found again");
-    check(w.table()->count == kInlineCap && w.map()->count == kInlineCap, "nothing moved");
-    r.destroy(w);
-    check(w.table()->count == 0, "destroyed as the game's own");
     Rig mine;
     World x;
     x.table()->data = nullptr, x.table()->cap = 7, x.table()->count = 7;
     check(!mine.m->full_for(x.storage(), guid(1)), "a table that is neither the game's nor Kiln's is not judged");
 }
 
+// Each write of each step fails, with and without its word landing. What the world has stays, and it goes on.
 void failed_writes() {
-    // each of the three writes fails, with and without its word landing: the game's table is as before and works
-    for (int which = 0; which < 3; ++which)
+    for (int which = 0; which < 3; ++which)  // the table's data, the map's limit, the table's capacity
         for (const bool lands : {false, true}) {
             Rig r;
             World w;
+            fill(r, w, kInlineCap);
             const auto before = snapshot(w);
             const uintptr_t at[3] = {w.table_at(), w.storage() + kMapAt + 0x50, w.table_at() + 16};
             r.fail = {at[which], 0, lands, 1};
-            const tr::Outcome o = r.m->first_template(w.storage(), 13100, {});
-            check(o.decision == tr::Decision::Refused && o.why.find("could not be written") != std::string::npos, "a failed write refuses");
-            check(snapshot(w) == before, "a failed write is undone");
-            check(r.m->blocks_busy() == 0, "the block is free for the next world");
-            // the game registers on: the decision was taken at the first template (here: not taken again)
-            check(fill(r, w, kInlineCap + 1, 13100, "failed") == 1, "the game's table takes 13,000 and no more");
+            tr::Outcome o;
+            check(r.add(w, guid(13001), true, &o) == nullptr && !o.bound, "the first step: a failed write refuses");
+            check(o.why == "the game's table could not be written", "and says so");
+            check(snapshot(w) == before && r.m->blocks_busy() == 0, "and is undone");
+            check(all_there(w, kInlineCap), "the game's table is as good as before");
             r.destroy(w);
+        }
+    for (int which = 0; which < 2; ++which)  // the map's allocator for the call, the table's capacity
+        for (const bool lands : {false, true}) {
+            Rig r;
+            World w;
+            fill(r, w, kHalf);
+            const auto before = snapshot(w);
+            const uintptr_t at[2] = {w.storage() + kMapAt, w.table_at() + 16};
+            r.fail = {at[which], 0, lands, 1};
+            tr::Outcome o;
+            check(r.add(w, guid(16385), true, &o) == nullptr && !o.bound && !o.why.empty(), "the second step: a failed write refuses");
+            check(w.map()->alloc == 0 && w.table()->cap == kHalf && all_there(w, kHalf), "16,384 stay");
+            if (which == 0) check(snapshot(w) == before, "the map was not touched");
+            check(r.m->blocks_busy() == 1, "the block stays the world's");
+            // (nobody asks again in that world: gamedata_template_room.cpp) a second try finds a good table and a good map
+            check(r.add(w, guid(16385), true, &o) != nullptr && all_there(w, kHalf + 1), "and could grow another time");
+            r.destroy(w);
+            check(!r.m->blocks_busy(), "the world ends as any other");
         }
     // the capacity cannot be written and then the data cannot be put back: the block stays with that world, which destroys cleanly
     struct Stuck {
@@ -386,53 +506,91 @@ void failed_writes() {
         }
         static bool read(uintptr_t at, void* out, size_t n, void*) { return Rig::read(at, out, n, nullptr); }
         static void* alloc(size_t bytes, size_t, void* user) {
-            void* p = std::malloc(bytes);
+            void* p = std::calloc(bytes, 1);
             static_cast<Stuck*>(user)->made.push_back(p);
             return p;
         }
     };
     World w;
+    for (uint32_t i = 1; i <= 100; ++i) w.register_template(guid(i));
     Stuck stuck{w.table_at(), w.table_at() + 16};
-    tr::Manager m(layout(), MemoryOps{&Stuck::read, &Stuck::write, &stuck}, SlabAllocator{&Stuck::alloc, &Rig::no_free, &stuck});
-    const tr::Outcome o = m.first_template(w.storage(), 13100, {});
-    check(o.decision == tr::Decision::Refused && o.why.find("not all of it undone") != std::string::npos, "said");
+    tr::Manager m(layout(), &World::grow_map, MemoryOps{&Stuck::read, &Stuck::write, &stuck}, SlabAllocator{&Stuck::alloc, &Rig::no_free, &stuck});
+    const tr::Outcome o = m.grow(w.storage(), true);
+    check(o.growth == tr::Growth::Refused && o.why.find("not all of it undone") != std::string::npos, "said");
     check(m.blocks_busy() == 1, "the block the world still points at stays its");
     check(w.table()->cap == kInlineCap, "the capacity never rose");
-    for (uint32_t i = 1; i <= 100; ++i) w.register_template(guid(i));
+    for (uint32_t i = 101; i <= 200; ++i) w.register_template(guid(i));
+    check(all_there(w, 200), "the world works with it");
     check(!faults([&] { w.destroy(); }), "at the game's capacity it destroys without a free");
     for (void* p : stuck.made) std::free(p);
 }
 
-void not_as_the_game_made_it() {
-    const auto refused = [](const char* what, const std::function<void(World&)>& change) {
-        Rig r;
-        World w;
-        change(w);
-        const auto before = snapshot(w);
-        const tr::Outcome o = r.m->first_template(w.storage(), 13100, {});
-        check(o.decision == tr::Decision::Refused && o.why.find("another loader?") != std::string::npos, what);
-        check(snapshot(w) == before && !r.writes && !r.allocs, what);
-    };
-    refused("data that is not the inline block", [](World& w) { w.table()->data += kRecord; });
-    refused("another capacity", [](World& w) { w.table()->cap = 14000; });
-    refused("an allocator", [](World& w) { w.table()->alloc = 1; });
-    refused("templates already there", [](World& w) { w.table()->count = 3; });
-    refused("another map limit", [](World& w) { w.map()->limit = 20000; });
-    refused("entries in the map", [](World& w) { w.map()->count = 1; });
-    refused("other map slots", [](World& w) { w.map()->slots = 65536; });
+void no_memory() {
     Rig r;
     World w;
+    fill(r, w, kInlineCap);
     r.no_memory = true;
     const auto before = snapshot(w);
-    const tr::Outcome o = r.m->first_template(w.storage(), 13100, {});
-    check(o.decision == tr::Decision::Refused && o.why.find("memory") != std::string::npos, "no memory");
+    tr::Outcome o;
+    check(r.add(w, guid(13001), true, &o) == nullptr && o.why == "no memory for the larger table", "no memory for the block");
     check(snapshot(w) == before && !r.writes, "... without a write");
+    r.no_memory = false;
+    fill(r, w, kHalf);
+    g_no_map_memory = true;
+    const auto at_half = snapshot(w);
+    check(r.add(w, guid(16385), true, &o) == nullptr && o.why.find("no memory?") != std::string::npos, "no memory for the bigger map");
+    check(snapshot(w) == at_half && all_there(w, kHalf), "16,384 stay, the map is the old one");
+    g_no_map_memory = false;
+    r.destroy(w);
+    // a build on which the map's grow was not found
+    for (const bool symbol : {false, true}) {
+        tr::Layout l = layout();
+        if (symbol) l.bits_alloc = -1;
+        Rig b(l, symbol ? &World::grow_map : nullptr);
+        World v;
+        check(fill(b, v, 16400) == 16 && all_there(v, kHalf), "without the map's grow: 16,384");
+        check(b.add(v, guid(20000), true, &o) == nullptr && o.bound && o.why.find("not find on this game build") != std::string::npos, "and why");
+        check(!b.m->grows(v.storage()), "and it takes no more");
+        b.destroy(v);
+    }
+}
+
+void not_as_the_game_made_it() {
+    const auto refused = [](uint32_t n, const char* what, const std::function<void(World&)>& change, const std::function<void(World&)>& back) {
+        Rig r;
+        World w;
+        fill(r, w, n);
+        const size_t writes = r.writes, allocs = r.allocs;
+        change(w);
+        const auto before = snapshot(w);
+        const tr::Outcome o = r.m->grow(w.storage(), true);
+        check(o.growth == tr::Growth::Refused && !o.bound && o.why.find("another loader?") != std::string::npos, what);
+        check(snapshot(w) == before && r.writes == writes && r.allocs == allocs, what);
+        back(w);
+        r.destroy(w);
+    };
+    const auto none = [](World&) {};
+    refused(20, "data that is not the inline block", [](World& w) { w.table()->data += kRecord; }, none);
+    refused(20, "another capacity", [](World& w) { w.table()->cap = 12000; }, none);
+    refused(20, "an allocator", [](World& w) { w.table()->alloc = 1; }, none);
+    refused(20, "another map limit", [](World& w) { w.map()->limit = 12999; }, none);
+    refused(20, "a map that counts other than the table", [](World& w) { w.map()->count = 19; }, none);
+    refused(20, "slots that are no power of two", [](World& w) { w.map()->slots = 40000; }, none);
+    refused(20, "a map that is too small", [](World& w) { w.map()->slots = 16384; }, none);
+    refused(20, "a map that grows by itself", [](World& w) { w.map()->alloc = World::kAllocator; }, none);
+    refused(kHalf, "a larger table with another map limit", [](World& w) { w.map()->limit = 16000; }, [](World& w) { w.map()->limit = kHalf; });
+    Rig r;
+    World w;
+    fill(r, w, kHalf);
+    w.map()->bits_alloc = 0;
+    check(r.m->grow(w.storage(), true).growth == tr::Growth::Refused && all_there(w, kHalf), "a map without the allocator of its arrays");
+    r.destroy(w);
 }
 
 void put_back_fails() {
     Rig r;
     World w;
-    fill(r, w, 13100, 13100);
+    fill(r, w, 24000);
     r.fail = {w.table_at() + 16, 0, false, 1 << 30};
     check(!r.m->before_destroy(w.table_at()), "a capacity that cannot go back: the destructor must not run");
     r.fail = {};
@@ -440,52 +598,59 @@ void put_back_fails() {
     check(!faults([&] { w.destroy(); }), "... cleanly");
     // a write that reports failure although it landed is no failure
     World v;
-    fill(r, v, 13100, 13100);
+    fill(r, v, 13100);
     r.fail = {v.table_at() + 16, 0, true, 1};
     check(r.m->before_destroy(v.table_at()) && !faults([&] { v.destroy(); }), "read back: it is there");
 }
 
 void two_worlds_and_reuse() {
-    Rig r;
-    auto server = std::make_unique<World>(), client = std::make_unique<World>();
-    fill(r, *server, 13200, 13200);
-    fill(r, *client, 13300, 13300);
-    check(r.allocs == 2 && server->table()->data != client->table()->data, "hosting: a block each");
-    r.destroy(*client);
-    check(server->guid_of_number(13200) == guid(13200) && r.m->larger(server->storage()), "the other world is untouched");
-    check(r.m->blocks_busy() == 1, "one block is free again");
-    client->create();
-    uint8_t* const old_block = server->table()->data;
-    fill(r, *client, 13050, 13050);
-    check(r.allocs == 2 && client->table()->data != old_block, "the next world reuses the free block");
-    check(client->guid_of_number(13050) == guid(13050), "with its own templates");
-    bool clean = true;
-    for (size_t i = 13050 * kRecord; i < tr::kPlaces * kRecord; ++i) clean = clean && client->table()->data[i] == 0;
-    check(clean, "a reused block holds nothing of the world before");
-    r.destroy(*client);
-    r.destroy(*server);
-    check(r.m->blocks_busy() == 0 && r.m->blocks() == 2, "both kept for the next world, none freed");
-    // a world that went without its destructor: a new one at its address takes its block over
-    World w;
-    r.m->first_template(w.storage(), 13100, {});
-    w.create();
-    check(r.m->first_template(w.storage(), 13100, {}).decision == tr::Decision::Larger && r.m->blocks() == 2 && r.m->blocks_busy() == 1,
-          "the same address again");
-    r.destroy(w);
+    for (const bool server_first : {true, false}) {
+        Rig r;
+        auto server = std::make_unique<World>(), client = std::make_unique<World>();
+        fill(r, *server, 24000);
+        fill(r, *client, 30000);
+        check(r.allocs == 2 && server->table()->data != client->table()->data, "hosting: a block each");
+        World &gone = server_first ? *server : *client, &stays = server_first ? *client : *server;
+        uint8_t* const old_block = gone.table()->data;
+        r.destroy(gone);
+        check(all_there(stays, server_first ? 30000 : 24000) && r.m->larger(stays.storage()), "the other world is untouched");
+        check(r.m->blocks_busy() == 1, "one block is free again");
+        // the next world with fewer mods: as many as need more room, in the block that is free; then none
+        gone.create();
+        check(fill(r, gone, 13050) == 0 && r.allocs == 2 && gone.table()->data == old_block, "the next world reuses the free block");
+        check(all_there(gone, 13050) && gone.table()->cap == kHalf && gone.map()->slots == kSlots, "with its own templates, in the first step");
+        bool clean = true;
+        for (size_t i = 13050 * kRecord; i < kMost * kRecord; ++i) clean = clean && gone.table()->data[i] == 0;
+        check(clean, "a reused block holds nothing of the world before");
+        r.destroy(gone);
+        gone.create();
+        const size_t writes = r.writes;
+        check(fill(r, gone, 12454) == 0 && r.writes == writes && gone.table()->data == gone.inline_block(), "without mods: the game's own table");
+        r.destroy(gone);
+        r.destroy(stays);
+        check(r.m->blocks_busy() == 0 && r.m->blocks() == 2, "both kept for the next world, none freed");
+        // a world that went without its destructor: a new one at its address takes its block over
+        World w;
+        fill(r, w, 13100);
+        w.create();
+        check(fill(r, w, 17000) == 0 && all_there(w, 17000) && r.m->blocks() == 2 && r.m->blocks_busy() == 1, "the same address again");
+        r.destroy(w);
+    }
     // never more blocks than kMaxBlocks
     Rig many;
     std::vector<std::unique_ptr<World>> worlds;
     for (size_t i = 0; i < tr::kMaxBlocks + 1; ++i) {
         worlds.push_back(std::make_unique<World>());
-        const tr::Outcome o = many.m->first_template(worlds.back()->storage(), 13100, {});
-        check((o.decision == tr::Decision::Larger) == (i < tr::kMaxBlocks), "blocks are bounded");
+        const tr::Outcome o = many.m->grow(worlds.back()->storage(), true);
+        check((o.growth == tr::Growth::Grown) == (i < tr::kMaxBlocks), "blocks are bounded");
     }
+    for (auto& w : worlds) many.destroy(*w);
 }
 
 void two_threads() {
     struct Shared {
         static void* alloc(size_t bytes, size_t, void* user) {
-            auto* p = std::malloc(bytes);
+            auto* p = std::calloc(bytes, 1);
             auto& s = *static_cast<std::pair<std::mutex, std::vector<void*>>*>(user);
             std::lock_guard lock(s.first);
             s.second.push_back(p);
@@ -497,16 +662,20 @@ void two_threads() {
         }
     };
     std::pair<std::mutex, std::vector<void*>> made;
-    tr::Manager m(layout(), MemoryOps{&Rig::read, &Shared::write, nullptr}, SlabAllocator{&Shared::alloc, &Rig::no_free, &made});
+    tr::Manager m(layout(), &World::grow_map, MemoryOps{&Rig::read, &Shared::write, nullptr}, SlabAllocator{&Shared::alloc, &Rig::no_free, &made});
     std::atomic<int> bad{0};
     const auto run = [&](uint32_t base) {
         World w;
-        for (int round = 0; round < 4; ++round) {
+        for (int round = 0; round < 3; ++round) {
             w.create();
-            if (m.first_template(w.storage(), 13100, {}).decision != tr::Decision::Larger) ++bad;
-            for (uint32_t i = 1; i <= 2000; ++i) w.register_template(guid(base + i));
-            if (!m.holds(w.storage(), guid(base + 7)) || m.full_for(w.storage(), guid(base + 9999))) ++bad;
-            if (w.guid_of_number(2000) != guid(base + 2000)) ++bad;
+            for (uint32_t i = 1; i <= 17000; ++i) {
+                const tr::Guid g = guid(base + i);
+                if (w.table()->count >= w.table()->cap && m.full_for(w.storage(), g) && m.grow(w.storage(), true).growth != tr::Growth::Grown) ++bad;
+                w.register_template(g);
+            }
+            uintptr_t at = 0;
+            if (!m.holds(w.storage(), guid(base + 7)) || m.full_for(w.storage(), guid(base + 99999))) ++bad;
+            if (m.left_in_game_block(w.storage(), &at) != kInlineCap || w.guid_of_number(17000) != guid(base + 17000)) ++bad;
             if (!m.before_destroy(w.table_at())) ++bad;
             w.destroy();
         }
@@ -524,15 +693,13 @@ constexpr size_t kGame = 12454;  // the game's own templates
 
 struct Kiln {
     std::filesystem::path root;
-    std::vector<std::filesystem::path> mods;
-    size_t served = 0;            // new templates kiln.assets serves
-    size_t defs = 0, built = 0;   // Kiln's definitions, and how many of them are among those
-    bool verified = true, listable = true;
+    size_t served = 0;  // templates of mods that are in kiln.assets' list: the game's own loop registers them
+    bool verified = true, map_verified = true;
     std::vector<std::string> log;
     uint32_t row_state = 0, row_reason = 0;
     std::string row_text;
-    KilnAssetsApi assets{};
     KilnCapsApi caps{};
+    KilnGateFunctionsApi gate{};
     KilnApi api{};
     std::vector<tr::Manager*> old;  // of the starts before: their blocks live as long as a process
 } * g_kiln = nullptr;
@@ -543,28 +710,14 @@ bool logged(const char* part) {
     return false;
 }
 
-KilnResult KILN_CALL fake_list(uint32_t, KilnAssetKey* out, size_t capacity, size_t* n) {
-    *n = 0;
-    if (!g_kiln->listable) return KILN_ERR_UNAVAILABLE;
-    *n = kGame + g_kiln->served;
-    if (capacity < *n) return KILN_ERR_BUFFER_TOO_SMALL;
-    for (size_t i = 0; i < *n; ++i) {
-        out[i] = {};
-        std::memcpy(out[i].guid, guid(static_cast<uint32_t>(i + 1)).data(), 16);
-    }
-    return KILN_OK;
-}
-int32_t KILN_CALL fake_is_new(const KilnAssetKey* key) {
-    uint32_t n = 0;
-    std::memcpy(&n, key->guid + 4, 4);
-    return n > kGame;
-}
 KilnResult KILN_CALL fake_find(KilnStr, KilnCapRow*) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL fake_report(KilnOwner, KilnStr, uint32_t state, uint32_t reason, KilnStr text) {
     g_kiln->row_state = state, g_kiln->row_reason = reason, g_kiln->row_text.assign(text.ptr, text.len);
     return KILN_OK;
 }
-bool KILN_CALL fake_feature(KilnStr) { return g_kiln->verified; }
+bool KILN_CALL fake_feature(KilnStr name) {
+    return std::string(name.ptr, name.len) == "gamedata.template_map_grow" ? g_kiln->map_verified : g_kiln->verified;
+}
 KilnResult KILN_CALL fake_constant(KilnStr name, int64_t* out) {
     const tr::Layout l = layout();
     const std::pair<const char*, int64_t> all[] = {
@@ -572,7 +725,7 @@ KilnResult KILN_CALL fake_constant(KilnStr name, int64_t* out) {
         {"gamedata/tarr.grow", l.grow}, {"gamedata/tarr.alloc", l.alloc}, {"gamedata/tarr.inline_buf", l.inline_buf},
         {"gamedata/tmap.slots", l.slots}, {"gamedata/tmap.limit", l.limit}, {"gamedata/tmap.count", l.map_count},
         {"gamedata/tmap.slots_abs", l.slots_abs}, {"gamedata/tmap.count_abs", l.count_abs}, {"gamedata/tmpl.inline_cap", l.inline_cap},
-        {"gamedata/tinfo.size", l.record}};
+        {"gamedata/tinfo.size", l.record}, {"gamedata/tmap.bits_alloc", l.bits_alloc}};
     for (const auto& [n, v] : all)
         if (std::string(name.ptr, name.len) == n) return *out = v, KILN_OK;
     return KILN_ERR_NOT_FOUND;
@@ -581,32 +734,33 @@ const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
     return std::string(name.ptr, name.len) == KILN_CAPS_SERVICE ? &g_kiln->caps : nullptr;
 }
 KilnResult KILN_CALL fake_path(int32_t, char* out, size_t capacity, size_t* n) {
-    const std::string dir = (g_kiln->root / "config").string();
+    const std::string dir = g_kiln->root.string();
     if (dir.size() >= capacity) return KILN_ERR_BUFFER_TOO_SMALL;
     std::memcpy(out, dir.data(), dir.size());
     *n = dir.size();
     return KILN_OK;
 }
-
-// The record as Kiln names it (one file name with backslashes on this host).
-std::filesystem::path record_file() { return (g_kiln->root / "data").string() + "\\content\\template-room.json"; }
-uint64_t recorded() {
-    std::ifstream f(record_file());
-    const auto j = nlohmann::json::parse(f, nullptr, false);
-    return j.is_object() ? j.value("templates", uint64_t{0}) : 0;
+uint32_t KILN_CALL gate_state(uint32_t id) {
+    return id == kiln::gate::functions::gamedata::templateMapGrow::kStableId ? KILN_GF_STATE_RESOLVED : uint32_t{0};
+}
+KilnResult KILN_CALL gate_call(KilnOwner, uint32_t id, KilnCallFrame* f) {
+    if (id != kiln::gate::functions::gamedata::templateMapGrow::kStableId) return KILN_ERR_NOT_FOUND;
+    f->rax = World::grow_map(static_cast<uintptr_t>(f->gpr[0]), f->gpr[1]) ? 1 : 0;
+    return KILN_OK;
 }
 
-// The game starts again: what a process keeps is gone, the folder stays.
-void new_start(size_t defs) {
+// The game starts again: what a process keeps is gone.
+void new_start(size_t served = 0) {
     tr::State& s = tr::state();
     if (s.manager) g_kiln->old.push_back(s.manager);
     s.~State();
     new (&s) tr::State;
     tr::Bridge& b = tr::bridge();
-    b.before_register = nullptr, b.before_destroy = nullptr, b.holds = nullptr, b.full_reason = nullptr;
-    b.held_back = nullptr, b.world_registered = nullptr, b.larger = nullptr;
+    b.before_register = nullptr, b.before_destroy = nullptr, b.holds = nullptr, b.grow = nullptr;
+    b.held_back = nullptr, b.world_registered = nullptr, b.larger = nullptr, b.grows = nullptr;
+    kc::gd::template_flags::left_in_game_block = nullptr;
     g_kiln->log.clear();
-    g_kiln->served = g_kiln->built = 0, g_kiln->defs = defs;
+    g_kiln->served = served;
     g_kiln->row_state = 99, g_kiln->row_text.clear();
     tr::arm(&g_kiln->api, 1);
 }
@@ -623,17 +777,21 @@ size_t load(World& w) {
     }
     return left;
 }
-// The definitions as gamedata_clones.cpp registers them after that loop; returns how many were held back.
-size_t define(World& w) {
+// `n` definitions as gamedata_clones.cpp registers them in a world that is there; returns how many did not get a place, and the
+// answer to the last that did not.
+size_t define(World& w, size_t n, bool quiet, tr::Growth* last = nullptr, std::string* why = nullptr) {
     size_t held = 0;
-    for (; g_kiln->built < g_kiln->defs; ++g_kiln->built, ++g_kiln->served) {
-        if (w.table()->count >= w.table()->cap) {
-            tr::bridge().full_reason.load()(w.storage());
-            held = g_kiln->defs - g_kiln->built;
-            for (size_t i = 0; i < held; ++i) tr::bridge().held_back.load()("a creature mod");
-            break;
+    for (size_t i = 0; i < n; ++i) {
+        std::string reason;
+        const tr::Growth g = w.table()->count < w.table()->cap ? tr::Growth::Grown : tr::bridge().grow.load()(w.storage(), quiet, &reason);
+        if (g == tr::Growth::Grown) {
+            w.register_template(guid(static_cast<uint32_t>(w.table()->count + 1)));
+            continue;
         }
-        w.register_template(guid(static_cast<uint32_t>(kGame + g_kiln->served + 1)));
+        ++held;
+        if (last) *last = g;
+        if (why) *why = reason;
+        if (g == tr::Growth::Refused) tr::bridge().held_back.load()("a creature mod");
     }
     tr::bridge().world_registered.load()();
     return held;
@@ -650,21 +808,22 @@ struct Use {
         std::string dir = (std::filesystem::temp_directory_path() / "template-room-XXXXXX").string();
         if (!mkdtemp(dir.data())) throw std::runtime_error("no temporary folder");
         k.root = dir;
-        k.mods = {"mods/creatures", "mods/spells"};
-        k.assets.header = {sizeof(KilnAssetsApi), 1};
-        k.assets.resource_list = &fake_list, k.assets.resource_is_new = &fake_is_new;
         k.caps.header = {sizeof(KilnCapsApi), KILN_CAPS_VERSION};
         k.caps.find = &fake_find, k.caps.report = &fake_report;
+        k.gate.header = {sizeof(KilnGateFunctionsApi), KILN_GATE_FUNCTIONS_VERSION};
+        k.gate.state = &gate_state, k.gate.call = &gate_call;
+        kiln::gate::functions::bind(&k.gate);
         k.api.size = sizeof(KilnApi);
         k.api.feature = &fake_feature, k.api.constant = &fake_constant, k.api.service = &fake_service, k.api.path = &fake_path;
         kc::g_api = &k.api;
         kc::gd::span_arena::runtime_bridge().active = true;
     }
     ~Use() {
-        new_start(0);
+        new_start();
         for (tr::Manager* m : k.old) kept_managers().push_back(m);
         std::error_code ec;
         std::filesystem::remove_all(k.root, ec);
+        kiln::gate::functions::bind(nullptr);
     }
     static std::vector<tr::Manager*>& kept_managers() {
         static auto* all = new std::vector<tr::Manager*>;  // reachable to the end: a process never frees its blocks
@@ -672,126 +831,136 @@ struct Use {
     }
 };
 
-void kept_number() {
-    tr::Kept k;
-    check(!tr::keep(&k, "a", 482, 546) && k.mods.empty(), "mods that fit leave no record");
-    check(!tr::keep(&k, "a", 600, 0) && k.mods.empty(), "nor does a start that does not know the game's room");
-    check(tr::keep(&k, "a", 483, 546) && k.mods == "a" && k.templates == 483, "fewer than 64 places spare: kept");
-    check(tr::keep(&k, "a", 900, 546) && k.templates == 900, "more with the same mods: raised");
-    check(!tr::keep(&k, "a", 900, 546) && !tr::keep(&k, "a", 100, 546) && k.templates == 900, "less with the same mods: as it was");
-    check(tr::keep(&k, "b", 100, 546) && k.mods == "b" && k.templates == 100, "other mods: this start's own number");
-    check(tr::keep(&k, "b", 99999, 546) && k.templates == tr::kPlaces, "never more than a table holds");
-}
-
 void mods_that_fit() {
     Use u;
-    new_start(482);  // exactly 64 places spare
-    World w;
-    const auto before = snapshot(w);
-    uintptr_t storage = w.storage();
-    const tr::Guid first = guid(1);
-    check(!tr::bridge().before_register.load()(reinterpret_cast<uintptr_t>(&storage), reinterpret_cast<uintptr_t>(first.data())), "registered");
-    check(snapshot(w) == before, "mods that fit: the game's table is not written");
-    check(load(w) == 0 && define(w) == 0 && w.table()->count == kGame + 482, "every template is in");
-    end(w);
-    check(u.k.log.empty(), "mods that fit: no line");
-    check(!std::filesystem::exists(record_file()), "mods that fit: no file");
-    check(tr::state().manager->blocks() == 0, "mods that fit: no block");
-    check(u.k.row_state == KILN_CAP_AVAILABLE, "the row says it works");
-    // a game build Kiln has not verified: no line either as long as the mods fit
-    u.k.verified = false;
-    new_start(482);
-    World v;
-    check(load(v) == 0 && define(v) == 0, "the game's own way");
-    end(v);
-    check(u.k.log.empty(), "an unverified build and mods that fit: no line");
-    check(u.k.row_state == KILN_CAP_UNAVAILABLE && u.k.row_reason == KILN_CAP_REASON_SYMBOL_MISSING, "the row says why it is off");
-    new_start(600);
-    World x;
-    check(load(x) == 0 && define(x) == 54, "more than fits is held back");
-    check(logged("54 mod templates are held back") && logged("a creature mod 54") && logged("not found on this game build"),
-          "and the line says how many, whose and why");
-    x.destroy();
+    for (const bool verified : {true, false}) {
+        u.k.verified = verified;
+        new_start(300);
+        World w;
+        const auto before = snapshot(w);
+        uintptr_t storage = w.storage();
+        const tr::Guid first = guid(1);
+        const auto hook = tr::bridge().before_register.load();
+        check(!hook || !hook(reinterpret_cast<uintptr_t>(&storage), reinterpret_cast<uintptr_t>(first.data())), "registered");
+        check(snapshot(w) == before, "mods that fit: the game's table is not written");
+        check(load(w) == 0 && define(w, kInlineCap - kGame - 300, false) == 0 && all_there(w, kInlineCap), "13,000: every template is in");
+        check(w.table()->data == w.inline_block() && w.map()->limit == kInlineCap, "the game's own");
+        end(w);
+        check(u.k.log.empty(), "mods that fit: no line");
+        check(std::filesystem::is_empty(u.k.root), "mods that fit: no file");
+        if (verified) check(tr::state().manager->blocks() == 0, "mods that fit: no block");
+        check(u.k.row_state == (verified ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE), "the row says whether it works");
+    }
+    check(u.k.row_reason == KILN_CAP_REASON_SYMBOL_MISSING, "and why it does not");
 }
 
-void next_start() {
+void mods_that_define_late() {
     Use u;
-    // mods that define late: the first world is made before Kiln knows
-    new_start(100);
-    {
-        World w;
-        load(w);
-        u.k.defs = 700;
-        check(define(w) == 154, "the first world is short");
-        check(logged("154 mod templates are held back") && logged("load it again"), "and says what helps");
-        end(w);
-    }
-    check(recorded() == 700, "the need is kept");
-    const auto start = [&](size_t early, size_t late, size_t held, bool larger, const char* what) {
-        new_start(early);
-        World w;
-        load(w);
-        check(tr::bridge().larger.load()(w.storage()) == larger, what);
-        u.k.defs = late;
-        check(define(w) == held, what);
-        end(w);
-    };
-    start(100, 700, 0, true, "the next start has room for all");
-    check(logged("as at the last start"), "from the record");
-    start(100, 100, 0, true, "a session that needed less still gets the larger table");
-    check(recorded() == 700, "and does not lower the number");
-    start(100, 700, 0, true, "so the one after it is not short");
-    u.k.mods.push_back("mods/hats");
-    start(100, 700, 0, true, "one more mod installed: the others still have their places");
-    check(recorded() == 700, "kept for the new set");
-    u.k.mods = {"mods/hats"};
-    start(20, 20, 0, true, "the creature mod is gone: once more the larger table");
-    check(recorded() == 20, "and the number is this start's own");
-    start(20, 20, 0, false, "then the game's own");
-    check(u.k.log.empty(), "without a line");
-    for (const char* text : {"", "{\"format\":1,\"mods\":", "[]", "{\"mods\":3,\"templates\":700}", "{\"mods\":\"1\",\"templates\":-5}"}) {
-        std::ofstream(record_file(), std::ios::trunc) << text;
-        start(20, 20, 0, false, "a damaged record counts for nothing");
-    }
-    std::ofstream(record_file(), std::ios::trunc) << "{\"mods\":\"1\",\"templates\":18446744073709551615}";
-    start(20, 700, 0, true, "a number no table holds");
-    check(recorded() == 700, "a damaged record is written anew");
+    new_start(0);  // the first world of a start: no mod template is in the list yet
+    check(u.k.row_text.find("up to 65534") != std::string::npos, "the row says how far it goes");
+    World w;
+    check(load(w) == 0 && u.k.log.empty(), "the game's own templates");
+    check(define(w, kHalf - kGame, false) == 0 && w.table()->cap == kHalf, "a world that runs takes 16,384 at once");
+    check(u.k.log.size() == 1 && logged("it takes 16384 now (13000 without Kiln)"), "one line");
+    tr::Growth last = tr::Growth::Refused;
+    check(define(w, 5, false, &last) == 5 && last == tr::Growth::Later && u.k.log.size() == 1, "more wait for the world's next step, without a line");
+    check(define(w, 24000 - kHalf, true) == 0 && all_there(w, 24000), "and are in then");
+    check(u.k.log.size() == 2 && logged("it takes 65534 now"), "one more line");
+    uintptr_t at = 0;
+    check(kc::gd::template_flags::left_in_game_block.load()(w.storage(), &at) == kInlineCap && tr::bridge().larger.load()(w.storage()) &&
+              tr::bridge().grows.load()(w.storage()) == false, "what the other parts ask");
+    end(w);
+    // the next world of this process, or the next start: they are all in the list its loop walks
+    u.k.served = 24000 - kGame;
+    World v;
+    check(load(v) == 0 && all_there(v, 24000), "the game's own loop brings them in");
+    end(v);
+    // fewer mods
+    u.k.served = 1000;
+    World f;
+    check(load(f) == 0 && f.table()->cap == kHalf && all_there(f, kGame + 1000), "fewer: the first step");
+    end(f);
+    u.k.log.clear();
+    u.k.served = 10;
+    World g;
+    check(load(g) == 0 && g.table()->data == g.inline_block() && u.k.log.empty(), "fewer still: the game's own table, and no line");
+    end(g);
 }
 
-void refusal_ends_with_its_world() {
+void bounds_of_a_build() {
+    Use u;
+    std::string why;
+    {
+        new_start(65600 - kGame);  // more than a save can number
+        World w;
+        check(load(w) == 66 && all_there(w, kMost), "65,534 and no more");
+        check(logged("is full (65534 of 65534): the mod templates past it are left out, the first") && logged("16 bits, so no world takes more"), "the line");
+        const size_t lines = u.k.log.size();
+        check(define(w, 3, true, nullptr, &why) == 3 && why.find("16 bits") != std::string::npos, "definitions past it are refused with the reason");
+        check(u.k.log.size() == lines + 1 && logged("3 mod templates are held back") && logged("a creature mod 3; a save numbers"), "and named by mod");
+        check(u.k.row_state == KILN_CAP_AVAILABLE, "nothing is broken");
+        end(w);
+    }
+    {
+        u.k.map_verified = false;
+        new_start(16400 - kGame);
+        check(u.k.row_state == KILN_CAP_AVAILABLE && u.k.row_text.find("not found on this game build") != std::string::npos, "the row: as far as it goes");
+        World w;
+        check(load(w) == 16 && all_there(w, kHalf) && logged("is full (16384 of 16384)") && logged("did not find on this game build"), "16,384 and why");
+        check(!tr::bridge().grows.load()(w.storage()), "the table takes no more");
+        end(w);
+        u.k.map_verified = true;
+    }
+    {
+        u.k.verified = false;
+        new_start(0);
+        World w;
+        load(w);
+        check(define(w, 600, true, nullptr, &why) == 54 && all_there(w, kInlineCap), "an unverified build: the game's 13,000");
+        check(why.find("the larger table is off: the game's template table was not found on this game build") != std::string::npos, "and why");
+        check(u.k.log.size() == 1 && logged("54 mod templates are held back") && logged("a creature mod 54"), "one line: how many and whose");
+        w.destroy();
+        u.k.verified = true;
+    }
+}
+
+void a_growth_that_failed() {
     Use u;
     new_start(700);
-    const auto reason = [](World& w) { return tr::bridge().full_reason.load()(w.storage()); };
+    std::string why;
     World odd;
-    odd.map()->limit = 12999;  // another loader wrote it
-    uintptr_t storage = odd.storage();
-    const tr::Guid first = guid(1);
-    tr::bridge().before_register.load()(reinterpret_cast<uintptr_t>(&storage), reinterpret_cast<uintptr_t>(first.data()));
-    check(reason(odd).find("another loader?") != std::string::npos, "a refused world says why");
+    odd.map()->bits_alloc = 0;
+    odd.map()->limit = 13000;
+    odd.table()->alloc = 2;  // another loader wrote it
+    check(load(odd) == 154 && all_there(odd, kInlineCap), "what the world has, it keeps");
+    check(logged("it did not grow: the game's table is not as Kiln expects it (another loader?)"), "the line says why");
     check(u.k.row_state == KILN_CAP_UNAVAILABLE && u.k.row_reason == KILN_CAP_REASON_FAULTED, "so does the row");
+    const size_t lines = u.k.log.size();
+    odd.table()->alloc = 0;  // not tried again in this world
+    check(define(odd, 2, true, nullptr, &why) == 2 && why.find("another loader?") != std::string::npos, "once per world");
+    check(!tr::bridge().grows.load()(odd.storage()) && u.k.log.size() == lines + 1, "it takes no more");
     end(odd);
     World good;
-    check(load(good) == 0 && tr::bridge().larger.load()(good.storage()), "the next world gets the larger table");
-    check(reason(good).empty(), "nothing is left of the refusal");
-    check(u.k.row_state == KILN_CAP_AVAILABLE, "the row neither");
+    check(load(good) == 0 && tr::bridge().larger.load()(good.storage()), "the next world grows");
+    check(u.k.row_state == KILN_CAP_AVAILABLE && u.k.row_text.find("grows when mods need") != std::string::npos, "and the row works again");
+    g_no_map_memory = true;
+    check(define(good, 4000, true, nullptr, &why) == kGame + 700 + 4000 - kHalf && why.find("no memory?") != std::string::npos, "no memory for the map: 16,384");
+    g_no_map_memory = false;
+    check(all_there(good, kHalf) && u.k.row_state == KILN_CAP_UNAVAILABLE, "said");
     end(good);
-    u.k.listable = false;
-    World blind;
-    load(blind);
-    check(reason(blind).find("could not be counted") != std::string::npos, "templates that cannot be counted are the reason");
-    end(blind);
 }
 
-void full_line() {
+void the_switch() {
     Use u;
-    std::ofstream((u.k.root / "config").string() + "\\content.json") << "{\"expandedRoom\": false}";
-    new_start(0);
-    check(u.k.log.empty(), "the switch off: no line at the start");
-    u.k.served = 600;  // resource files of a mod
+    std::ofstream(u.k.root.string() + "\\content.json") << "{\"expandedRoom\": false}";
+    new_start(600);
+    check(u.k.log.empty() && u.k.row_reason == KILN_CAP_REASON_POLICY && !tr::expanded_room(), "the switch off: no line at the start");
     World w;
-    check(load(w) == 54 && w.table()->count == kInlineCap, "the game's table holds what it holds");
-    check(logged("the mod templates past it are left out") && logged("\"expandedRoom\" is false in kiln/config/content.json"),
-          "whose they are and what to change");
+    const auto before = snapshot(w);
+    check(load(w) == 54 && w.table()->count == kInlineCap && !tr::bridge().grows.load()(w.storage()), "the game's table holds what it holds");
+    check(logged("the mod templates past it are left out") && logged("\"expandedRoom\" is false in kiln/config/content.json"), "and the line says what to change");
+    check(w.table()->data == w.inline_block() && w.map()->limit == kInlineCap, "nothing is written");
+    (void)before;
     end(w);
 }
 
@@ -827,32 +996,25 @@ bool rd(uintptr_t at, void* out, size_t n) {
     std::memcpy(out, reinterpret_cast<const void*>(at), n);
     return true;
 }
-std::string data_dir() { return (g_kiln->root / "data").string(); }
-std::vector<std::filesystem::path> mod_folder_list() { return g_kiln->mods; }
-const KilnAssetsApi* assets_api() { return &g_kiln->assets; }
-namespace gd {
-size_t clones_template_defs(size_t* built) {
-    if (built) *built = g_kiln->built;
-    return g_kiln->defs;
-}
-}  // namespace gd
 }  // namespace kc
 
 int main() {
     layouts();
-    threshold();
-    larger_table();
-    game_table_full();
+    nothing_while_it_fits();
+    sizes();
+    while_it_runs();
+    the_game_alone();
     failed_writes();
+    no_memory();
     not_as_the_game_made_it();
     put_back_fails();
     two_worlds_and_reuse();
     two_threads();
-    kept_number();
     mods_that_fit();
-    next_start();
-    refusal_ends_with_its_world();
-    full_line();
+    mods_that_define_late();
+    bounds_of_a_build();
+    a_growth_that_failed();
+    the_switch();
     if (g_failed) {
         std::printf("gamedata-template-room-test: %d FAILED\n", g_failed);
         return 1;

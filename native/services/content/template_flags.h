@@ -34,6 +34,11 @@ namespace kc::gd::template_flags {
 
 using Guid = std::array<uint8_t, 16>;
 
+// The entries a world's table that moved left in the game's own block: how many, and in *at where that block begins. The world goes
+// on using those and not their copies, so their flags are written there (gamedata_template_room.h Manager::left_in_game_block;
+// gamedata_template_room.cpp sets it: that header would bring <windows.h> in here).
+inline std::atomic<uint64_t (*)(uintptr_t storage, uintptr_t* at)> left_in_game_block{nullptr};
+
 constexpr uint8_t kFlagFarCulling = 1u << 0;
 constexpr uint8_t kFlagOmitTransform = 1u << 1;
 
@@ -375,8 +380,11 @@ private:
             c.by_guid.reserve(static_cast<size_t>(count));
         }
         const uint64_t stride = static_cast<uint64_t>(lay_.tinfo_size);
+        uintptr_t left_at = 0;
+        const auto left_of = left_in_game_block.load(std::memory_order_acquire);
+        const uint64_t left = left_of ? left_of(storage, &left_at) : 0;
         for (uint64_t i = c.count; i < count; ++i) {
-            const uintptr_t info = data + static_cast<uintptr_t>(i * stride);
+            const uintptr_t info = (i < left ? left_at : data) + static_cast<uintptr_t>(i * stride);
             Guid g{};
             if (!mem_.read(info, g.data(), g.size(), mem_.user)) {
                 c.count = i;

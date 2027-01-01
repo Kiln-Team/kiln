@@ -371,9 +371,9 @@ void doctor(const char* file) {
     made += room::warning(sequences({{2171, 1800, "War Horse"}}, 1800)) + "\n";
     one(12999, 13000, {}, kUnknown);
     one(13000, 13000, {{12455, 400, "War Horse"}, {12855, 100, "More Spells"}, {12955, 30, "Bears"}, {12985, 16, "Ants"}}, kRecorded);
-    {  // Kiln's larger table (gamedata.template_room): its room is not the game's
+    {  // a template table Kiln made bigger and cannot again (gamedata.template_room): the room is that table's
         room::Room r = room::tally(table(12454 + 3540, 16384), owners({{12455, 3540, "War Horse"}}), kRecorded);
-        r.larger = true;
+        r.grown = true;
         made += room::warning(r) + "\n";
     }
     {  // an action sequence list Kiln made bigger and then could not again: the room is that list's
@@ -422,12 +422,51 @@ void grows() {
          "the game's own not known");
 }
 
-// Both lists bigger in one world (a start with many creature mods): Kiln's template table of 16,384 places and an action
-// sequence list Kiln has grown.
+// What a world with mods says on a build where both lists grow: what mods use, and that nothing runs out.
+void both_grow() {
+    room::Room t = room::tally(table(12454 + 312, 13000), owners(example()), kRecorded);
+    room::Room s = sequences({{2171, 1020, "War Horse"}, {3191, 96, "More Spells"}, {3287, 88, "Bears"}}, 1204);
+    t.grows_to = 65534, s.grows_to = 8388608;
+    same(room::line(t, &s),
+         "creature room: mods use 312 templates and 1,204 action sequences (templates / action sequences: War Horse 190 / 1,020, More "
+         "Spells 80 / 96, 4 others 42 / 88); Kiln makes both lists bigger when they need more",
+         "both lists grow: one sentence for both");
+    room::Room one = room::tally(table(12455, 13000), owners({{12455, 1, "Ants"}}), kRecorded), none = sequences({}, 0);
+    one.grows_to = 65534, none.grows_to = 8388608;
+    same(room::line(one, &none),
+         "creature room: mods use 1 template and 0 action sequences (templates / action sequences: Ants 1 / 0); Kiln makes both lists "
+         "bigger when they need more",
+         "one template");
+    same(room::line(t),
+         "creature room: mods use 312 templates (War Horse 190, More Spells 80, 4 others 42); Kiln makes the list bigger when they need more",
+         "the sequences could not be measured");
+    // full as it is now, and no warning: the next one makes it bigger
+    room::Room full = room::tally(table(16384, 16384), owners({{12455, 3930, "War Horse"}}), kRecorded);
+    full.grown = true, full.grows_to = 65534;
+    check(!room::low(full), "a full table that grows is not low");
+    const std::vector<std::string> rows = room::report(full, &s);
+    same(rows.size() > 2 ? rows[rows.size() - 2] : "", "templates: 16,384 places now (more when needed), 12,454 the game's own, 16,384 used, 0 left",
+         "kiln.templates");
+    const room::Counts c = room::counts(full);
+    check(c.known && c.capacity == 65534 && c.game == 12454 && c.mods == 3930, "the budget is what it can grow to");
+    // as big as it gets
+    room::Room most = room::tally(table(65534, 65534), owners({{12455, 53080, "War Horse"}}), kRecorded);
+    most.grown = true;
+    check(room::low(most) && room::counts(most).capacity == 65534, "65,534: nothing is left");
+    room::Voice voice;
+    const room::Said said = voice.say(most, &s);
+    check(said.warnings.size() == 1, "which is said");
+    same(said.warnings.empty() ? "" : said.warnings[0],
+         "creature room: almost full: 0 templates left of the 53,080 the larger table leaves free; most used by War Horse 53,080. A template "
+         "that does not fit is refused",
+         "with the same words as ever");
+}
+
+// Both lists bigger in one world, the template table as big as it gets on that build, and an action sequence list Kiln has grown.
 void both_bigger() {
     const auto templates = [](uint32_t bears, uint32_t ants, bool recorded = kRecorded) {
         room::Room r = room::tally(table(12454 + bears + ants, 16384), owners({{12455, bears, "Bears"}, {12455 + bears, ants, "Ants"}}), recorded);
-        r.larger = true;
+        r.grown = true;
         return r;
     };
     // a list of 16,384 slots has room for 8,192; grows_to 0: the next growth was refused
@@ -508,6 +547,7 @@ int main(int argc, char** argv) {
     saying();
     budget();
     grows();
+    both_grow();
     both_bigger();
     doctor(argc > 1 ? argv[1] : "");
     if (g_failed) {
