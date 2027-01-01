@@ -738,7 +738,7 @@ pub fn runtime_build(dirs: &DataDirs, receipt: &crate::install::InstallReceipt) 
 }
 
 /// Kiln.Mods.ApiVersion of this Kiln (managed/Kiln.Api/Mods.cs; a test keeps them equal).
-pub const KILN_API: &str = "1.1.0";
+pub const KILN_API: &str = "1.1.1";
 pub const META: &str = "meta.json";
 
 use crate::library::LibraryRef;
