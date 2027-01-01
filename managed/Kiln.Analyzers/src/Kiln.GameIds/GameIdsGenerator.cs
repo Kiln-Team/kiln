@@ -18,6 +18,9 @@ namespace Kiln.GameIds;
 /// (<see cref="GameFieldsEmitter"/>). Input: the AdditionalFiles item with metadata <c>KilnCatalog=true</c> (added by
 /// Kiln.Sdk's Kiln.GameIds.targets) and the build property <c>KilnGameIds</c> (sections: <c>Items;Perks;...</c>,
 /// <c>Fields</c> or <c>Fields.Items</c>, <c>All</c>, <c>None</c>; default <see cref="DefaultSections"/>).
+/// <para>An editor gets every name (<see cref="EditorKey"/>). A build gets the names the source uses (<see cref="UsedNames"/>),
+/// without their docs, so the dll does not depend on which catalog the machine has; <c>KilnGameIdsKeepUnused=true</c> asks for
+/// all of them there too.</para>
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class GameIdsGenerator : IIncrementalGenerator
@@ -53,6 +56,10 @@ public sealed class GameIdsGenerator : IIncrementalGenerator
         "The game-data catalog {0} was made by an older Kiln and lacks what GameFields need (template fields, configs, field kinds). Run `kiln catalog build`, then rebuild.",
         "Kiln.GameIds", DiagnosticSeverity.Warning, isEnabledByDefault: true,
         helpLinkUri: "docs/kiln/modding/analyzers.md#kiln198");
+
+    /// <summary>Set by Kiln.GameIds.Editor.globalconfig, which Kiln.GameIds.targets adds to an editor's design-time build only. Not a
+    /// build property: those go through one file in obj/ that the editor and the real build both write.</summary>
+    internal const string EditorKey = "kiln_game_ids_editor";
 
     /// <summary>The catalog recipe that has everything <see cref="GameFieldsEmitter"/> uses.</summary>
     private const int FieldsRecipe = 3;
@@ -106,7 +113,9 @@ public sealed class GameIdsGenerator : IIncrementalGenerator
             if (!p.GlobalOptions.TryGetValue("build_property.KilnGameIdsList", out var v) || string.IsNullOrWhiteSpace(v))
                 p.GlobalOptions.TryGetValue("build_property.KilnGameIds", out v);
             p.GlobalOptions.TryGetValue("build_property.UsingKilnSdk", out var sdk);
-            return (Sections: string.IsNullOrWhiteSpace(v) ? DefaultSections : v!.Trim(), Sdk: sdk == "true");
+            var whole = p.GlobalOptions.TryGetValue(EditorKey, out var editor) && IsTrue(editor) ||
+                        p.GlobalOptions.TryGetValue("build_property.KilnGameIdsKeepUnused", out var keep) && IsTrue(keep);
+            return (Sections: string.IsNullOrWhiteSpace(v) ? DefaultSections : v!.Trim(), Sdk: sdk == "true", Whole: whole);
         });
         var catalogs = context.AdditionalTextsProvider
             .Combine(context.AnalyzerConfigOptionsProvider)
@@ -115,14 +124,20 @@ public sealed class GameIdsGenerator : IIncrementalGenerator
             .Select(static (pair, ct) => (Path: pair.Left.Path, Text: pair.Left.GetText(ct)?.ToString()))
             .Collect();
         var hasFieldType = context.CompilationProvider.Select(static (c, _) => c.GetTypeByMetadataName("Kiln.Field`1") is not null);
-        context.RegisterSourceOutput(catalogs.Combine(sections).Combine(hasFieldType), static (spc, input) =>
+        // null: every name. An editor stays there, so typing neither walks the source nor runs the generator again.
+        var used = context.CompilationProvider.Combine(sections.Select(static (o, _) => o.Whole))
+            .Select(static (pair, ct) => pair.Right ? null : UsedNames.Of(pair.Left, ct));
+        context.RegisterSourceOutput(catalogs.Combine(sections).Combine(hasFieldType).Combine(used), static (spc, input) =>
         {
-            var ((files, opts), fieldType) = input;
-            Run(spc, files, opts.Sections, opts.Sdk, fieldType);
+            var (((files, opts), fieldType), names) = input;
+            Run(spc, files, opts.Sections, opts.Sdk, fieldType, names);
         });
     }
 
-    private static void Run(SourceProductionContext spc, ImmutableArray<(string Path, string? Text)> files, string sectionsProp, bool sdk, bool fieldType)
+    private static bool IsTrue(string? v) => string.Equals(v?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+
+    /// <param name="names">The names to write; null: all of them.</param>
+    private static void Run(SourceProductionContext spc, ImmutableArray<(string Path, string? Text)> files, string sectionsProp, bool sdk, bool fieldType, UsedNames? names)
     {
         if (string.Equals(sectionsProp, "none", StringComparison.OrdinalIgnoreCase) || sectionsProp == "false") return;
         var wanted = new List<Spec>();
@@ -173,11 +188,16 @@ public sealed class GameIdsGenerator : IIncrementalGenerator
             spc.ReportDiagnostic(Diagnostic.Create(BadCatalog, Location.None, file.Path, e.Message));
             return;
         }
-        spc.AddSource("Kiln.GameIds.GameCatalog.g.cs", SourceText.From(CatalogInfo(cat, file.Path), Encoding.UTF8));
+        // `using Kiln.GameIds;` compiles whether or not a name of it is used
+        if (names is not null && names.Has("GameIds"))
+            spc.AddSource("Kiln.GameIds.g.cs", SourceText.From(Header().AppendLine("namespace Kiln.GameIds { }").ToString(), Encoding.UTF8));
+        if (names is null || names.Has("GameCatalog"))
+            spc.AddSource("Kiln.GameIds.GameCatalog.g.cs", SourceText.From(CatalogInfo(cat, names), Encoding.UTF8));
         foreach (var spec in wanted)
         {
+            if (names is not null && !names.Has(spec.Class)) continue;
             if (!cat.Sections.TryGetValue(spec.Section, out var entries)) continue;
-            spc.AddSource($"Kiln.GameIds.{spec.Class}.g.cs", SourceText.From(Section(spec, entries, cat), Encoding.UTF8));
+            spc.AddSource($"Kiln.GameIds.{spec.Class}.g.cs", SourceText.From(Section(spec, entries, names), Encoding.UTF8));
         }
         if (!fields) return;
         if (cat.Recipe < FieldsRecipe) spc.ReportDiagnostic(Diagnostic.Create(OldCatalog, Location.None, file.Path));
@@ -190,16 +210,8 @@ public sealed class GameIdsGenerator : IIncrementalGenerator
                 if (fieldCatalog.Fields.ContainsKey(name.ToLowerInvariant())) only.Add(name);
                 else spc.ReportDiagnostic(Diagnostic.Create(UnknownSection, Location.None, FieldsSection + "." + name, string.Join(", ", fieldCatalog.Fields.Keys.OrderBy(k => k, StringComparer.Ordinal).Select(k => FieldsSection + "." + GameFieldsEmitter.Pascal(k)))));
         }
-        foreach (var (hint, source) in new GameFieldsEmitter(fieldCatalog, only).Emit(Header, BuildText(cat)))
+        foreach (var (hint, source) in new GameFieldsEmitter(fieldCatalog, only, names).Emit(Header))
             spc.AddSource(hint, SourceText.From(source, Encoding.UTF8));
-    }
-
-    private static string BuildText(Catalog cat)
-    {
-        cat.Game.TryGetValue("side", out var side);
-        cat.Game.TryGetValue("steamBuild", out var steam);
-        cat.Game.TryGetValue("svn", out var svn);
-        return (side ?? "game") + (steam is { Length: > 0 } ? " " + steam : "") + (svn is { Length: > 0 } ? " (data " + svn + ")" : "");
     }
 
     // ---------------------------------------------------------------- the catalog (only what the generator needs)
@@ -266,7 +278,7 @@ public sealed class GameIdsGenerator : IIncrementalGenerator
 
     private static string? Str(Dictionary<string, object?> e, string k) => e.TryGetValue(k, out var v) ? v as string : null;
 
-    private static string CatalogInfo(Catalog cat, string path)
+    private static string CatalogInfo(Catalog cat, UsedNames? names)
     {
         var sb = Header();
         sb.AppendLine("namespace Kiln.GameIds");
@@ -276,6 +288,7 @@ public sealed class GameIdsGenerator : IIncrementalGenerator
         sb.AppendLine("    {");
         void C(string name, string? v, string doc)
         {
+            if (names is not null && !names.Has(name)) return;
             sb.Append("        /// <summary>").Append(Xml(doc)).AppendLine("</summary>");
             sb.Append("        public const string ").Append(name).Append(" = ").Append(Lit(v ?? "")).AppendLine(";");
         }
@@ -302,9 +315,13 @@ public sealed class GameIdsGenerator : IIncrementalGenerator
         return sb;
     }
 
-    internal static string Section(Spec spec, List<Dictionary<string, object?>> entries, Catalog cat)
+    /// <param name="names">The names to write; null: all of them, with docs. A build's subset has none and is sorted: the game's
+    /// texts and the order of the entries differ between a client's and a server's catalog, and the pdb (and through its
+    /// checksum the dll) holds this source.</param>
+    internal static string Section(Spec spec, List<Dictionary<string, object?>> entries, UsedNames? names)
     {
         var used = new HashSet<string>(StringComparer.Ordinal) { spec.Class, "Ids", "Guids" };
+        bool hasIds = false, hasGuids = false;
         var rows = new List<(string Ident, string Value, string? Id, string? Guid, string Doc, string? Remarks)>();
         foreach (var e in entries)
         {
@@ -321,6 +338,13 @@ public sealed class GameIdsGenerator : IIncrementalGenerator
             if (baseIdent is null) continue;
             var ident = baseIdent;
             for (var n = 2; !used.Add(ident); n++) ident = baseIdent + "_" + n.ToString(CultureInfo.InvariantCulture);
+            hasIds |= id is { Length: 10 };
+            hasGuids |= guid is not null;
+            if (names is not null)
+            {
+                if (names.Has(ident)) rows.Add((ident, value, id, guid, "", null));
+                continue;
+            }
             var facts = new List<string>();
             foreach (var k in new[] { "kind", "rarity", "family", "slot", "type", "scene" })
                 if (Str(e, k) is { Length: > 0 } f) facts.Add(f);
@@ -336,19 +360,19 @@ public sealed class GameIdsGenerator : IIncrementalGenerator
             rows.Add((ident, value, id, guid, doc, Str(e, "description")));
         }
         var sb = Header();
-        var build = BuildText(cat);
+        if (names is not null) rows.Sort(static (a, b) => string.CompareOrdinal(a.Ident, b.Ident));
         sb.AppendLine("namespace Kiln.GameIds");
         sb.AppendLine("{");
-        sb.Append("    /// <summary>").Append(Xml($"{rows.Count} {spec.What}, from the local catalog of {build}.")).AppendLine("</summary>");
+        sb.Append("    /// <summary>").Append(Xml($"The game's {spec.What}, from the local catalog.")).AppendLine("</summary>");
         sb.Append("    public static partial class ").AppendLine(spec.Class);
         sb.AppendLine("    {");
         foreach (var r in rows)
         {
-            sb.Append("        /// <summary>").Append(Xml(r.Doc)).AppendLine("</summary>");
+            if (r.Doc.Length > 0) sb.Append("        /// <summary>").Append(Xml(r.Doc)).AppendLine("</summary>");
             if (r.Remarks is { Length: > 0 }) sb.Append("        /// <remarks>").Append(Xml(r.Remarks)).AppendLine("</remarks>");
             sb.Append("        public const string ").Append(r.Ident).Append(" = ").Append(Lit(r.Value)).AppendLine(";");
         }
-        if (rows.Any(r => r.Id is { Length: 10 }))
+        if (hasIds && (names is null || names.Has("Ids")))
         {
             sb.Append("        /// <summary>The numeric ids (`0x` selectors) of <see cref=\"").Append(spec.Class).AppendLine("\"/>.</summary>");
             sb.AppendLine("        public static class Ids");
@@ -357,7 +381,7 @@ public sealed class GameIdsGenerator : IIncrementalGenerator
                 sb.Append("            public const uint ").Append(r.Ident).Append(" = ").Append(r.Id).AppendLine("u;");
             sb.AppendLine("        }");
         }
-        if (rows.Any(r => r.Guid is not null))
+        if (hasGuids && (names is null || names.Has("Guids")))
         {
             sb.Append("        /// <summary>The GUIDs (resource and reference keys) of <see cref=\"").Append(spec.Class).AppendLine("\"/>.</summary>");
             sb.AppendLine("        public static class Guids");

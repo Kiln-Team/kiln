@@ -13,6 +13,9 @@ namespace Kiln.GameIds;
 /// which lets a list give out elements (<c>Tags[2].Tag</c>, <c>Tags.All.Tag</c>) and keeps the types cheap: nothing is
 /// stored in static fields and a property is only a string concatenation. Enum and flag fields use <c>GameEnums</c>, made
 /// from the same catalog. Config values go by the names the game's Impact programs give them.
+/// <para>Given <see cref="UsedNames"/>, it writes the members whose names the source uses, the structures those lead to or the
+/// source names, and the enums any of them needs. Every name is still worked out over all paths, so a member is called the same
+/// in the editor and in the build. An enum is always whole: its values are read by name when the mod runs.</para>
 /// </summary>
 internal sealed class GameFieldsEmitter
 {
@@ -26,7 +29,9 @@ internal sealed class GameFieldsEmitter
     private readonly FieldCatalog _cat;
     private readonly HashSet<string>? _only;
     private readonly Dictionary<string, EnumDef> _enums = new(StringComparer.Ordinal);
-    private readonly StringBuilder _nodes = new();
+    private readonly UsedNames? _names;
+    private readonly List<KeyValuePair<string, StringBuilder>> _nodes = new();
+    private bool _configsUsed;
     private readonly HashSet<string> _nodeNames = new(StringComparer.Ordinal) { "ConfigValues" };
 
     private sealed class EnumDef
@@ -44,58 +49,72 @@ internal sealed class GameFieldsEmitter
         public List<string> Names { get; }
         public List<double>? Numbers { get; }
         public string Ident { get; set; } = "";
+        public bool Used { get; set; }
     }
 
     /// <param name="only">The sections to emit; null: all of them.</param>
-    public GameFieldsEmitter(FieldCatalog cat, HashSet<string>? only = null)
+    /// <param name="names">The names to write; null: all of them, with docs.</param>
+    public GameFieldsEmitter(FieldCatalog cat, HashSet<string>? only = null, UsedNames? names = null)
     {
         _cat = cat;
         _only = only;
+        _names = names;
         CollectEnums();
     }
+
+    private bool Uses(string ident) => _names is null || _names.Has(ident);
 
     private IEnumerable<KeyValuePair<string, List<FieldRow>>> Sections =>
         _cat.Fields.Where(k => k.Value.Count > 0 && (_only is null || _only.Contains(k.Key))).OrderBy(k => k.Key, StringComparer.Ordinal);
 
-    /// <summary>The generated files: (hint name, source).</summary>
-    public IEnumerable<(string Hint, string Source)> Emit(Func<StringBuilder> header, string build)
+    /// <summary>The generated files: (hint name, source). A file with nothing in it that is used is left out.</summary>
+    public IEnumerable<(string Hint, string Source)> Emit(Func<StringBuilder> header)
     {
         var fields = header();
         fields.AppendLine("namespace Kiln.GameIds");
         fields.AppendLine("{");
-        fields.Append("    /// <summary>").Append(GameIdsGenerator.Xml($"Typed paths of the game's data structures, from the local catalog of {build}. Use them with Content.Items.Get(...).Set(field, value) and the other typed overloads; a field's Path is the string a data pack writes."))
+        fields.Append("    /// <summary>").Append(GameIdsGenerator.Xml("Typed paths of the game's data structures, from the local catalog. Use them with Content.Items.Get(...).Set(field, value) and the other typed overloads; a field's Path is the string a data pack writes."))
             .AppendLine("</summary>");
         fields.AppendLine("    public static partial class GameFields");
         fields.AppendLine("    {");
+        var root = Uses("GameFields");
         foreach (var kv in Sections)
         {
             var cls = Pascal(kv.Key);
+            var keep = root && Uses(cls);
             var tree = FieldNode.Build(kv.Value);
-            fields.Append("        /// <summary>").Append(GameIdsGenerator.Xml($"The paths of `{kv.Key}` entries.")).AppendLine("</summary>");
-            fields.Append("        public static partial class ").AppendLine(cls);
-            fields.AppendLine("        {");
-            var used = Reserved(cls);
-            foreach (var child in tree.Children)
-                Member(fields, "            ", child, kv.Key, cls, null, used);
-            fields.AppendLine("        }");
+            var section = new StringBuilder();
+            section.Append("        /// <summary>").Append(GameIdsGenerator.Xml($"The paths of `{kv.Key}` entries.")).AppendLine("</summary>");
+            section.Append("        public static partial class ").AppendLine(cls);
+            section.AppendLine("        {");
+            Members(section, "            ", tree, kv.Key, cls, null, Reserved(cls), keep);
+            section.AppendLine("        }");
+            if (keep) fields.Append(section);
         }
         fields.AppendLine("    }");
         fields.AppendLine("}");
-        yield return ("Kiln.GameIds.GameFields.g.cs", fields.ToString());
+        if (root) yield return ("Kiln.GameIds.GameFields.g.cs", fields.ToString());
 
-        var nodes = header();
-        nodes.AppendLine("namespace Kiln.GameIds");
-        nodes.AppendLine("{");
-        nodes.AppendLine("    /// <summary>The structures of <see cref=\"GameFields\"/>: reached through it, not named by hand.</summary>");
-        nodes.AppendLine("    public static partial class GameFieldNodes");
-        nodes.AppendLine("    {");
-        ConfigStruct(nodes);
-        nodes.Append(_nodes);
-        nodes.AppendLine("    }");
-        nodes.AppendLine("}");
-        yield return ("Kiln.GameIds.GameFieldNodes.g.cs", nodes.ToString());
+        var configs = _names is null || _configsUsed || Uses("ConfigValues");
+        if (configs || _nodes.Count > 0 || Uses("GameFieldNodes"))
+        {
+            var nodes = header();
+            nodes.AppendLine("namespace Kiln.GameIds");
+            nodes.AppendLine("{");
+            nodes.AppendLine("    /// <summary>The structures of <c>GameFields</c>: reached through it, not named by hand.</summary>");
+            nodes.AppendLine("    public static partial class GameFieldNodes");
+            nodes.AppendLine("    {");
+            if (configs) ConfigStruct(nodes);
+            if (_names is not null) _nodes.Sort(static (a, b) => string.CompareOrdinal(a.Key, b.Key));
+            foreach (var n in _nodes) nodes.Append(n.Value);
+            nodes.AppendLine("    }");
+            nodes.AppendLine("}");
+            yield return ("Kiln.GameIds.GameFieldNodes.g.cs", nodes.ToString());
+        }
 
-        yield return ("Kiln.GameIds.GameEnums.g.cs", EnumsSource(header(), build));
+        // last: the members above have marked the enums they need
+        if (Uses("GameEnums") || _enums.Values.Any(e => e.Used || Uses(e.Ident)))
+            yield return ("Kiln.GameIds.GameEnums.g.cs", EnumsSource(header()));
     }
 
     // ---------------------------------------------------------------- members
@@ -114,13 +133,35 @@ internal sealed class GameFieldsEmitter
     private static string PathExpr(string? at, string suffix) =>
         at is null ? GameIdsGenerator.Lit(suffix) : at + " + " + GameIdsGenerator.Lit("." + suffix);
 
-    private void Member(StringBuilder sb, string indent, FieldNode n, string section, string prefix, string? at, HashSet<string> used)
+    /// <summary>One member per child of <paramref name="parent"/>.</summary>
+    /// <param name="keep">False: nothing leads here. The children are still walked, for the names of their structures.</param>
+    private void Members(StringBuilder sb, string indent, FieldNode parent, string section, string prefix, string? at, HashSet<string> used, bool keep)
     {
-        var ident = Unique(used, Pascal(n.Name));
-        Doc(sb, indent, n.Row, at is null ? n.Name : null);
+        var sorted = _names is null ? null : new List<KeyValuePair<string, StringBuilder>>();   // a build: not the catalog's order
+        foreach (var child in parent.Children)
+        {
+            var ident = Unique(used, Pascal(child.Name));
+            if (!keep || !Uses(ident))
+            {
+                if (!child.IsLeaf && child.Row?.EffectiveKind != "configs") Struct(child, section, prefix + "_" + ident, false);
+                continue;
+            }
+            var to = sorted is null ? sb : new StringBuilder();
+            Member(to, indent, child, ident, section, prefix, at);
+            sorted?.Add(new KeyValuePair<string, StringBuilder>(ident, to));
+        }
+        if (sorted is null) return;
+        sorted.Sort(static (a, b) => string.CompareOrdinal(a.Key, b.Key));
+        foreach (var m in sorted) sb.Append(m.Value);
+    }
+
+    private void Member(StringBuilder sb, string indent, FieldNode n, string ident, string section, string prefix, string? at)
+    {
+        if (_names is null) Doc(sb, indent, n.Row, at is null ? n.Name : null);
         var path = PathExpr(at, n.Name);
         if (n.Row?.EffectiveKind == "configs")
         {
+            _configsUsed = true;
             sb.Append(indent).Append(at is null ? "public static " : "public ").Append(Nodes).Append("ConfigValues ").Append(ident)
                 .Append(" => new(").Append(GameIdsGenerator.Lit(section)).Append(", ").Append(path).AppendLine(");");
             return;
@@ -131,15 +172,17 @@ internal sealed class GameFieldsEmitter
                 .Append(" => new(").Append(GameIdsGenerator.Lit(section)).Append(", ").Append(path).AppendLine(");");
             return;
         }
-        var type = Struct(n, section, prefix + "_" + ident);
+        var type = Struct(n, section, prefix + "_" + ident, true);
         sb.Append(indent).Append(at is null ? "public static " : "public ").Append(Nodes).Append(type).Append(' ').Append(ident)
             .Append(" => new(").Append(path).AppendLine(");");
     }
 
     /// <summary>The struct of a structure or list node, written into the nodes file. Returns its name.</summary>
-    private string Struct(FieldNode n, string section, string wanted)
+    /// <param name="reached">A member that is written has this type. If not, it is written only when the source names it.</param>
+    private string Struct(FieldNode n, string section, string wanted, bool reached)
     {
         var name = Unique(_nodeNames, GameIdsGenerator.Ident(wanted).TrimStart('@'));
+        var keep = reached || Uses(name);
         var sb = new StringBuilder();
         sb.Append("        public readonly struct ").AppendLine(name);
         sb.AppendLine("        {");
@@ -148,32 +191,33 @@ internal sealed class GameFieldsEmitter
         sb.AppendLine("            /// <summary>The path of this structure.</summary>");
         sb.AppendLine("            public string Path => _p;");
         sb.AppendLine("            public override string ToString() => _p;");
-        var used = Reserved(name);
-        if (n.Row is not null)
+        if (keep && n.Row is not null)
         {
             sb.AppendLine("            /// <summary>This structure or list as one value (JSON, as in a data pack).</summary>");
             sb.Append("            public ").Append(Leaf(n.Row)).Append(" Self => new(").Append(GameIdsGenerator.Lit(section)).AppendLine(", _p);");
         }
-        foreach (var c in n.Children)
-            Member(sb, "            ", c, section, name, "_p", used);
+        Members(sb, "            ", n, section, name, "_p", Reserved(name), keep);
         if (n.Element is { } el)
-            ListMembers(sb, n, el, section, name);
+            ListMembers(sb, n, el, section, name, keep);
         sb.AppendLine("        }");
-        _nodes.Append(sb);
+        if (keep) _nodes.Add(new KeyValuePair<string, StringBuilder>(name, sb));
         return name;
     }
 
-    private void ListMembers(StringBuilder sb, FieldNode list, FieldNode el, string section, string owner)
+    private void ListMembers(StringBuilder sb, FieldNode list, FieldNode el, string section, string owner, bool keep)
     {
         string type, make;
         if (el.IsLeaf || el.Row?.EffectiveKind == "configs")
         {
+            if (!keep) return;
+            _configsUsed |= !el.IsLeaf;
             type = el.IsLeaf ? Leaf(el.Row) : Nodes + "ConfigValues";
             make = "new " + type + "(" + GameIdsGenerator.Lit(section) + ", {0})";
         }
         else
         {
-            type = Nodes + Struct(el, section, owner + "_Element");
+            type = Nodes + Struct(el, section, owner + "_Element", keep);
+            if (!keep) return;
             make = "new " + type + "({0})";
         }
         sb.Append("            /// <summary>Element ").Append(list.FixedCount > 0 ? "0 to " + (list.FixedCount - 1).ToString(CultureInfo.InvariantCulture) : "by index").AppendLine(".</summary>");
@@ -226,10 +270,16 @@ internal sealed class GameFieldsEmitter
             case "ref": case "string": return "string";
             case "enum":
             case "flags":
-                return type is not null && enumNames is not null && _enums.TryGetValue(type, out var e) ? Enums + e.Ident : JsonNodeType;
+                return type is not null && enumNames is not null && _enums.TryGetValue(type, out var e) ? EnumType(e) : JsonNodeType;
             default:
                 return JsonNodeType;
         }
+    }
+
+    private static string EnumType(EnumDef e)
+    {
+        e.Used = true;
+        return Enums + e.Ident;
     }
 
     // ---------------------------------------------------------------- configs
@@ -257,10 +307,11 @@ internal sealed class GameFieldsEmitter
         {
             var name = g.First().Names[0];
             var ident = Unique(used, Pascal(name));
+            if (!Uses(ident)) continue;
             var type = ConfigValueType(g.ToList());
             var ids = string.Join(", ", g.Select(c => c.Id));
             var others = g.SelectMany(c => c.Names).Where(n => !string.Equals(n, name, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToList();
-            sb.Append("            /// <summary>").Append(GameIdsGenerator.Xml((g.First().Type ?? "a value") + ", " + ids + (others.Count > 0 ? "; also called " + string.Join(", ", others) : "") + "."))
+            if (_names is null) sb.Append("            /// <summary>").Append(GameIdsGenerator.Xml((g.First().Type ?? "a value") + ", " + ids + (others.Count > 0 ? "; also called " + string.Join(", ", others) : "") + "."))
                 .AppendLine("</summary>");
             sb.Append("            public ").Append(FieldType).Append('<').Append(type).Append("> ").Append(ident).Append(" => new(_s, _p + ")
                 .Append(GameIdsGenerator.Lit(name.IndexOf('.') >= 0 ? "[" + name + "]" : "." + name)).AppendLine(");");   // a name with a dot goes in brackets
@@ -315,15 +366,16 @@ internal sealed class GameFieldsEmitter
         return i < 0 ? type : type.Substring(i + 2);
     }
 
-    private string EnumsSource(StringBuilder sb, string build)
+    private string EnumsSource(StringBuilder sb)
     {
         sb.AppendLine("namespace Kiln.GameIds");
         sb.AppendLine("{");
-        sb.Append("    /// <summary>").Append(GameIdsGenerator.Xml($"The game's enums and flag sets, from the local catalog of {build}.")).AppendLine("</summary>");
+        sb.Append("    /// <summary>").Append(GameIdsGenerator.Xml("The game's enums and flag sets, from the local catalog.")).AppendLine("</summary>");
         sb.AppendLine("    public static partial class GameEnums");
         sb.AppendLine("    {");
         foreach (var e in _enums.Values.OrderBy(x => x.Ident, StringComparer.Ordinal))
         {
+            if (!e.Used && !Uses(e.Ident)) continue;
             sb.Append("        /// <summary>").Append(GameIdsGenerator.Xml((e.Flags ? "Flags of " : "") + e.Type)).AppendLine("</summary>");
             if (e.Flags) sb.AppendLine("        [global::System.Flags]");
             var underlying = e.Flags || (e.Numbers?.Any(n => n > int.MaxValue) ?? false) ? " : ulong" : "";

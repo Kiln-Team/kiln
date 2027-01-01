@@ -269,4 +269,32 @@ public sealed class RefKindTests
         Ids(d, "KILN111");
         Assert.Contains("Iron_Swrod", d[0].GetMessage());
     }
+
+    [Fact]
+    public async Task A_builds_short_game_ids_do_not_make_the_games_names_unknown()
+    {
+        // a build's GameItems holds only the names the source uses: the catalog says which the game has
+        const string catalog = """
+            { "kind": "kiln.catalog", "sections": { "loca": [ { "text": "Iron_Swrod" } ],
+              "items": [ { "name": "Iron_Sword", "id": "0x00000001" }, { "name": "Stone_Axe" }, { "name": "torch" } ], "perks": [ { "name": "Perk_Frost_Damage" } ], "templates": [ { "name": "Wolf" } ] } }
+            """;
+        const string body = """
+            var r = new RecipeBlock { Needs = new Dictionary<ItemRef, int> { ["Stone_Axe"] = 1, ["torch"] = 1, ["Iron_Swrod"] = 1, ["trch"] = 1 } };
+            IReadOnlyList<PerkRef> perks = ["Perk_Frost_Damage"];
+            Blocks.Define("a", new EffectBlock { Spawns = "Wofl" });
+            """;
+        foreach (var gameIds in new[] { true, false })   // with a class that lacks the names, and with none at all
+        {
+            var d = await Run(A, Mod(body, gameIds), Props(("KilnGameIdsList", "Items,Perks,GameTemplates")), catalog: catalog);
+            Ids(d, "KILN111", "KILN111", "KILN111");
+            Assert.Contains("Iron_Swrod", d[0].GetMessage());
+            Assert.Equal(DiagnosticSeverity.Info, d[0].Severity);
+            Assert.Contains("trch", d[1].GetMessage());
+            Assert.Equal(DiagnosticSeverity.Warning, d[1].Severity);
+            Assert.Contains("template \"Wofl\"", d[2].GetMessage());
+        }
+        // a section KilnGameIds leaves out is not checked, and an unreadable catalog says nothing
+        Ids(await Run(A, Mod(body, gameIds: false), Props(("KilnGameIdsList", "Perks")), catalog: catalog));
+        Ids(await Run(A, Mod(body, gameIds: false), Props(("KilnGameIdsList", "All")), catalog: "{ \"sections\": { \"items\": ["));
+    }
 }
