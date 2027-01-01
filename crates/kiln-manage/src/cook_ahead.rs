@@ -631,16 +631,12 @@ impl Ahead {
         on_prepass: &mut dyn FnMut(&crate::prepass::ProgressEvent),
         prepass_failed: &mut bool,
     ) -> Option<Stop> {
-        let (low, settled_fp) = {
-            let s = self.lock();
-            let fp = s.prepass_settled.as_ref().and_then(|(fp, b)| (b == build).then_some(*fp));
-            (!s.joined, fp)
-        };
+        let settled_fp = self.lock().prepass_settled.as_ref().and_then(|(fp, b)| (b == build).then_some(*fp));
         let res = crate::prepass::run_after_cooks(
             dirs,
             install,
             here,
-            low,
+            &|| !self.lock().joined, // from the moment Play waits for it: normal priority
             settled_fp,
             &|fp| self.lock().prepass_failed.contains(&(fp, build.to_owned())),
             asked_to_end,

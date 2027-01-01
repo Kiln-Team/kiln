@@ -381,7 +381,7 @@ if mode == 'hung-mid-commit':
         &client,
         &due,
         &cmd_for("applied"),
-        true,
+        &|| true,
         Duration::from_secs(30),
         &mut |ev| {
             if prepass::active_runtime_versions().iter().any(|v| v == "0.2.0-dev.33.30-run-client") {
@@ -400,11 +400,11 @@ if mode == 'hung-mid-commit':
 
     // 2. Busy & disk-full failure.
     assert_eq!(
-        prepass::run_command(&client, &due, &cmd_for("busy"), true, Duration::from_secs(10), &mut |_| {}, &|| false),
+        prepass::run_command(&client, &due, &cmd_for("busy"), &|| true, Duration::from_secs(10), &mut |_| {}, &|| false),
         Outcome::Busy
     );
     assert!(matches!(
-        prepass::run_command(&client, &due, &cmd_for("disk-full"), true, Duration::from_secs(10), &mut |_| {}, &|| false),
+        prepass::run_command(&client, &due, &cmd_for("disk-full"), &|| true, Duration::from_secs(10), &mut |_| {}, &|| false),
         Outcome::Failed(ref msg) if msg.contains("no space")
     ));
 
@@ -414,7 +414,7 @@ if mode == 'hung-mid-commit':
         &client,
         &due,
         &cmd_for("coop-stop"),
-        true,
+        &|| true,
         Duration::from_secs(10),
         &mut |_| stop_now.store(true, Ordering::SeqCst),
         &|| stop_now.load(Ordering::SeqCst),
@@ -429,7 +429,7 @@ if mode == 'hung-mid-commit':
         &client,
         &due,
         &cmd_for("hung-mid-commit"),
-        true,
+        &|| true,
         Duration::from_secs(15),
         &mut |_| stop_hung.store(true, Ordering::SeqCst),
         &|| stop_hung.load(Ordering::SeqCst),
@@ -442,6 +442,78 @@ if mode == 'hung-mid-commit':
     assert_eq!(std::fs::read(client.path.join("enshrouded.kfc")).unwrap(), b"ORIGINAL-KFC");
     assert_eq!(std::fs::read(client.path.join("enshrouded.kfc_resources")).unwrap(), b"ORIGINAL-RES");
     assert!(!client.path.join(".enshrouded.shroudforge-stage").exists());
+}
+
+/// Play is pressed while the helper runs: it and what it started go on at normal priority.
+#[test]
+fn a_helper_that_runs_goes_on_at_normal_priority_when_play_waits_for_it() {
+    let Some(py) = python_bin() else {
+        eprintln!("skipped: no python3");
+        return;
+    };
+    let s = scratch("raise");
+    let client = setup_install(&s.0, "raise-client", GameKind::Client, Platform::Proton);
+    let Plan::Due(due) = prepass::plan(&client) else { panic!("expected Due") };
+    let fake = s.0.join("fake_raise.py");
+    // writes "<before> <after>": low, normal, or refused (an ordinary account under Linux may not take a niceness back)
+    put(
+        fake.clone(),
+        r#"import json, os, pathlib, subprocess, sys, time
+other = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+if os.name == 'nt':
+    import ctypes
+    k = ctypes.WinDLL('kernel32')
+    k.GetCurrentProcess.restype = ctypes.c_void_p
+    k.GetPriorityClass.argtypes = [ctypes.c_void_p]
+    look = lambda: [k.GetPriorityClass(k.GetCurrentProcess()), k.GetPriorityClass(int(other._handle))]
+    low, normal = [0x4000] * 2, [0x20] * 2
+else:
+    look = lambda: [os.getpriority(os.PRIO_PROCESS, 0), os.getpriority(os.PRIO_PROCESS, other.pid)]
+    low, normal = [10] * 2, [int(sys.argv[2])] * 2
+word = lambda p: 'low' if p == low else 'normal' if p == normal else str(p)
+before = word(look())
+print(json.dumps({"type":"progress","stage":"mod","modId":"alpha","modName":"Alpha","current":1,"total":1}), flush=True)
+end = time.time() + 5
+while look() != normal and time.time() < end:
+    time.sleep(0.02)
+after = word(look())
+if after == 'low' and os.name != 'nt':
+    try:
+        os.setpriority(os.PRIO_PROCESS, 0, normal[0])
+    except OSError:
+        after = 'refused'
+other.kill()
+pathlib.Path(sys.argv[1]).write_text(f'{before} {after}')
+print(json.dumps({"type":"result","status":"done","applied":True,"tookMs":1,"mods":1}), flush=True)
+"#,
+    );
+    let said = s.0.join("said");
+    #[cfg(unix)]
+    let own = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
+    #[cfg(not(unix))]
+    let own = 0;
+    let cmd = PrepassCmd {
+        program: py,
+        args: vec![fake.into(), said.clone().into(), own.to_string().into()],
+        env: Vec::new(),
+        env_remove: Vec::new(),
+        cwd: client.path.clone(),
+        platform: "test",
+    };
+    let play_waits = AtomicBool::new(false);
+    let out = prepass::run_command(
+        &client,
+        &due,
+        &cmd,
+        &|| !play_waits.load(Ordering::SeqCst),
+        Duration::from_secs(60),
+        &mut |_| play_waits.store(true, Ordering::SeqCst),
+        &|| false,
+    );
+    assert_eq!(out, Outcome::Applied { took_ms: 1, mods: Some(1) });
+    let said = std::fs::read_to_string(said).unwrap();
+    eprintln!("the helper's priority: {said}");
+    assert!(said == "low normal" || (cfg!(unix) && said == "low refused"), "{said}");
 }
 
 #[test]
@@ -814,7 +886,7 @@ time.sleep(60)
             &client,
             &due,
             &cmd,
-            true,
+            &|| true,
             Duration::from_secs(10),
             &mut |_| panic!("simulated callback panic"),
             &|| false,
@@ -930,7 +1002,7 @@ sys.exit(0)
         &client,
         &due,
         &cmd,
-        true,
+        &|| true,
         stall_limit,
         &mut |ev| events.push(ev.clone()),
         &|| false,
@@ -1020,7 +1092,7 @@ if mode == 'exit-same-round':
         &client,
         &due,
         &cmd_for("one-step-then-still"),
-        true,
+        &|| true,
         stall_limit,
         &mut |ev| events.push(ev.clone()),
         &|| false,
@@ -1043,7 +1115,7 @@ if mode == 'exit-same-round':
         &client,
         &due,
         &cmd_for("repeat-same-line"),
-        true,
+        &|| true,
         stall_limit,
         &mut |ev| repeated.push(ev.clone()),
         &|| false,
@@ -1065,7 +1137,7 @@ if mode == 'exit-same-round':
         &client,
         &due,
         &cmd_for("stop-wins"),
-        true,
+        &|| true,
         stall_limit,
         &mut |_| {
             std::thread::sleep(stall_limit + Duration::from_millis(150));
@@ -1080,7 +1152,7 @@ if mode == 'exit-same-round':
         &client,
         &due,
         &cmd_for("exit-same-round"),
-        true,
+        &|| true,
         stall_limit,
         &mut |_| std::thread::sleep(stall_limit + Duration::from_millis(150)),
         &|| false,

@@ -838,7 +838,7 @@ pub enum Outcome {
 pub fn run(
     dirs: &DataDirs,
     install: &GameInstall,
-    low_priority: bool,
+    low_priority: &dyn Fn() -> bool,
     on_progress: &mut dyn FnMut(&ProgressEvent),
     should_stop: &dyn Fn() -> bool,
 ) -> Outcome {
@@ -853,14 +853,15 @@ pub fn run(
     run_command(install, &due, &cmd, low_priority, STALL_LIMIT, on_progress, should_stop)
 }
 
-/// Executes a prepared [`PrepassCmd`] with [`RuntimeHold`], low priority, streaming progress, cooperative stop,
+/// Executes a prepared [`PrepassCmd`] with [`RuntimeHold`], low priority (asked again while the helper runs: false, and it
+/// goes on at normal priority, as far as the system allows that), streaming progress, cooperative stop,
 /// forced process-tree cleanup, and interrupted-stage recovery. Stops the helper as failed if it reports no new
 /// progress for `stall_limit`, with no total wall-clock cap while progress keeps advancing.
 pub fn run_command(
     install: &GameInstall,
     due: &Due,
     spec: &PrepassCmd,
-    low_priority: bool,
+    low_priority: &dyn Fn() -> bool,
     stall_limit: Duration,
     on_progress: &mut dyn FnMut(&ProgressEvent),
     should_stop: &dyn Fn() -> bool,
@@ -884,7 +885,8 @@ pub fn run_command(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    let mut tree = ChildTree::configure(&mut cmd, low_priority);
+    let mut low = low_priority();
+    let mut tree = ChildTree::configure(&mut cmd, low);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return Outcome::Failed(format!("could not start {}: {e}", spec.program.display())),
@@ -957,6 +959,10 @@ pub fn run_command(
                 guard.tree.kill(&mut guard.child);
                 break None;
             }
+        }
+        if low && !low_priority() {
+            low = false;
+            guard.tree.raise(&guard.child);
         }
         if stopping_since.is_none() {
             if should_stop() {
@@ -1097,7 +1103,7 @@ pub fn run_after_cooks(
     dirs: &DataDirs,
     install: &GameInstall,
     here: &crate::give_way::Background,
-    low_priority: bool,
+    low_priority: &dyn Fn() -> bool,
     settled_sf_fp: Option<u64>,
     failed_sf_fp: &dyn Fn(u64) -> bool,
     asked_to_end: &dyn Fn() -> bool,
@@ -1241,6 +1247,22 @@ impl ChildTree {
         Ok(())
     }
 
+    /// The helper and what it started go on at normal priority. Linux lets only some accounts take a niceness back
+    /// (`RLIMIT_NICE`): refused, the helper stays as it is, which costs something only beside other work.
+    fn raise(&self, child: &Child) {
+        #[cfg(unix)]
+        {
+            // SAFETY: plain system calls: this process's own niceness, for every thread of the child's process group
+            // (process_group(0)).
+            unsafe { libc::setpriority(libc::PRIO_PGRP, child.id() as libc::id_t, libc::getpriority(libc::PRIO_PROCESS, 0)) };
+        }
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.raise();
+        }
+        let _ = child;
+    }
+
     fn kill(&self, child: &mut Child) {
         #[cfg(unix)]
         {
@@ -1270,7 +1292,7 @@ mod win_job {
         QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
     };
     use windows_sys::Win32::System::Threading::{
-        BELOW_NORMAL_PRIORITY_CLASS, OpenProcess, OpenThread, PROCESS_SYNCHRONIZE, ResumeThread,
+        BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, OpenProcess, OpenThread, PROCESS_SYNCHRONIZE, ResumeThread,
         THREAD_SUSPEND_RESUME, WaitForSingleObject,
     };
 
@@ -1291,24 +1313,33 @@ mod win_job {
                 if job.is_null() {
                     return None;
                 }
+                let job = Self(job);
+                let set = job.limit(low.then_some(BELOW_NORMAL_PRIORITY_CLASS));
+                (set && AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) != 0).then_some(job)
+            }
+        }
+
+        /// Every process of the job ends with it, and runs in the priority class given.
+        fn limit(&self, class: Option<u32>) -> bool {
+            unsafe {
                 let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
                 info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-                if low {
+                if let Some(class) = class {
                     info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PRIORITY_CLASS;
-                    info.BasicLimitInformation.PriorityClass = BELOW_NORMAL_PRIORITY_CLASS;
+                    info.BasicLimitInformation.PriorityClass = class;
                 }
-                let set = SetInformationJobObject(
-                    job,
+                SetInformationJobObject(
+                    self.0,
                     JobObjectExtendedLimitInformation,
                     &info as *const _ as *const _,
                     std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-                );
-                if set == 0 || AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) == 0 {
-                    CloseHandle(job);
-                    return None;
-                }
-                Some(Self(job))
+                ) != 0
             }
+        }
+
+        /// The processes that run in the job go on at normal priority.
+        pub fn raise(&self) {
+            self.limit(Some(NORMAL_PRIORITY_CLASS));
         }
 
         pub fn terminate(&self, wait: Duration) {
