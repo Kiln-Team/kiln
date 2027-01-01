@@ -15,6 +15,8 @@ namespace kui::mesh {
 namespace game = kiln::gate::functions::render;
 struct EarlyFields {
     uint32_t selector{}, viewport{}, render{}, exposure{}, motion{}, half{};
+    // Optional. scene_jitter 0: this client has no record of this frame's offset, and models are drawn without one.
+    uint32_t scene_scope{}, scene_jitter{}, view_aa{}, view_output{};
     bool resolve() {
         auto feature = [](const char* k) { return g_api->feature({k,std::strlen(k)}); };
         auto field = [](const char* k,uint32_t& at) {
@@ -25,6 +27,9 @@ struct EarlyFields {
         };
         if (feature("render.mesh_half")) field("mesh/state.half",half);
         if (feature("render.mesh_motion")) field("mesh/input.motion",motion);
+        if (!(field("stages/scene.scope",scene_scope) && field("stages/scene.jitter",scene_jitter) &&
+              field("stages/view.aa",view_aa))) scene_jitter=0;
+        field("stages/view.output",view_output);
         return feature("render.mesh_depth") && game::meshDepth::is_resolved() &&
                field("mesh/state.depth_index",selector) && field("mesh/state.viewport",viewport) &&
                field("upscale/client.in.render",render) && field("mesh/input.exposure",exposure);
@@ -71,6 +76,34 @@ template<class T> bool fetch(Word p, Word offset, T& out) {
     if (!p || offset > UINTPTR_MAX - sizeof out || p > UINTPTR_MAX - sizeof out - offset) return false;
     __try { std::memcpy(&out,reinterpret_cast<void*>(p+offset),sizeof out); return true; }
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+// A pair as the game keeps it at `at`.
+inline JitterCheck::Read read_jitter(Word at) {
+    float pair[2]{};
+    uint8_t there{};
+    JitterCheck::Read r;
+    // kiln-game-value: sigdb @stages/Jitter: two floats, then the byte that says they are there
+    r.ok=fetch(at,0,pair) && fetch(at,sizeof pair,there) && jitter_pair(pair,there,r.pair);
+    return r;
+}
+// This frame's offset for the early stage `s`. SceneRender keeps its pair on its own stack, at one place for all stages;
+// at BeforeAA PassRecord's input has the copy that proves the place (`check`).
+inline Jitter frame_offset(JitterCheck& check, const EarlyFields& e, const stages::Frame& f, const stages::Stage& s) {
+    JitterCheck::Setting setting{f.session};
+    // kiln-game-value: sigdb @stages/Predicate: the upscaler's mode, then at +40 its four enable bytes
+    if (!e.scene_jitter || !fetch(f.state,e.view_aa,setting.mode) ||
+        !fetch(f.state,e.view_aa+40,setting.enabled)) return {};
+    const Word scope=Word(s.scope);
+    const auto stack=read_jitter(scope>e.scene_scope ? scope-e.scene_scope+e.scene_jitter : 0);
+    JitterCheck::Read truth;
+    const bool aa=s.bit==KILN_RENDER_BEFORE_AA;
+    if (aa) truth=read_jitter(Word(s.description));
+    bool differs{};
+    const auto offset=check.at(f.number,setting,stack,aa ? &truth : nullptr,differs);
+    if (differs) logf(KILN_LOG_WARN,"render: mesh: the camera offset read for the world's stages (%d: %.3f, %.3f) is not "
+        "the upscaler's (%d: %.3f, %.3f); models are drawn without it in this world with this upscaler setting",
+        int(stack.ok),stack.pair.x,stack.pair.y,int(truth.ok),truth.pair.x,truth.pair.y);
+    return offset;
 }
 struct Graphics {
     const Fields& l;
@@ -128,7 +161,25 @@ struct Graphics {
         target.writable = true;
         return true;
     }
-    Reason early(const EarlyFields& e, const stages::Frame& f, const stages::Stage& s, float previous) {
+    // The size of a pixel of the upscaler's output in render pixels (Target::output_pixel). 0: no upscaler writes a bigger
+    // picture, or its output can't be read. Only at BeforeAA is the output surely this frame's.
+    uint32_t output_pixel(const EarlyFields& e, Word state) {
+        uint8_t mode{}, enabled[4]{};
+        Word backend[4]{}, backing{};
+        Image out{};
+        uint32_t w{}, h{};
+        // kiln-game-value: sigdb @stages/Predicate: stages/view.output is written when the mode is set and one of the four
+        // backends (at +8) is enabled (at +40)
+        if (!e.view_aa || !e.view_output || !fetch(state,e.view_aa,mode) || !mode ||
+            !fetch(state,e.view_aa+8,backend) || !fetch(state,e.view_aa+40,enabled) ||
+            !((backend[0] && enabled[0]) || (backend[1] && enabled[1]) || (backend[2] && enabled[2]) ||
+              (backend[3] && enabled[3])) ||
+            !fetch(state,e.view_output,out) || !texture(out,0,0,backing,w,h) || w<=target.width || h<=target.height)
+            return 0;
+        return uint32_t(std::lround(65536. * std::max(double(target.width)/w, double(target.height)/h)));
+    }
+    Reason early(const EarlyFields& e, const stages::Frame& f, const stages::Stage& s, float previous,
+                 const Jitter& offset = {}) {
         auto& p = target.camera.projection.v;
         const auto w = target.width, h = target.height;
         struct Size { uint32_t x,y; } size{};
@@ -137,9 +188,9 @@ struct Graphics {
              size.x!=w || size.y!=h))) return Reason::viewport;
         if (p[0]<=0 || p[5]==0 || p[10]>0 || p[11]!=1 || p[14]<=0 || p[15]!=0 ||
             std::abs(p[8])*w>2.01f || std::abs(p[9])*h>2.01f) return Reason::projection;
-        // The temporal offset is the frame before's too, and up to a pixel away from this frame's. None is nearer, and it is
-        // the same at every stage: a later pass of a model needs the very camera of its colour.
-        p[8] = p[9] = 0;
+        // The state's temporal offset is the frame before's too: this frame's takes its place, where it is known for certain
+        // (frame_offset). It is the same at every stage: a later pass of a model needs the very camera of its colour.
+        add_jitter(target.camera,offset,w,h);
         target.exposure = previous;
         if (s.bit==KILN_RENDER_BEFORE_AA &&
             !fetch(Word(s.description),e.exposure,target.exposure)) return Reason::exposure;

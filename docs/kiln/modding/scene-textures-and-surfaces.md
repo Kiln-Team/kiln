@@ -216,6 +216,10 @@ They need exposure from the preceding frame, so allow one frame to warm up.
 back to `AfterScene`, the default, which ignores walls and requires `MeshDepth.Off`.
 An update replaces all options. Use `flag.Move(matrix)` to change just the pose.
 
+A picture shown smaller than it is gets averaged, so fine lines should not break
+into blocks or dots. Before the upscaler it should also stay sharp with DLSS and
+FSR, where Kiln can tell how the game shifts its camera in that frame.
+
 `TestAndWrite` also writes the depth of opaque pixels for later effects.
 With a depth test, `motion: true` requests motion vectors for opaque pixels.
 Call `Move(matrix, cut: true)` on a teleport or camera cut. Missing history,

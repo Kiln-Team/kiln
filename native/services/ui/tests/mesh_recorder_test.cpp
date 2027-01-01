@@ -253,6 +253,15 @@ void upright() {
         const float x = m.tint[0] / m.tint[2] * .5f + .5f, y = m.tint[1] / m.tint[2] * -.5f + .5f;
         assert(std::abs(x - (m.clip[0] / m.clip[3] * .5f + .5f)) < 1e-5f && std::abs(y - row(m) / float(t.height)) < 1e-5f);
     }
+    // Each frame has its own temporal offset. mesh.frag takes the pixel it shades from the previous position it is given,
+    // and both carry this frame's offset, so the motion of a still model stays 0: motion without the offset.
+    auto shaken = still;
+    add_jitter(shaken.camera, {.375f, -.25f}, t.width, t.height);
+    add_jitter(shaken.previous, {-.5f, .4375f}, t.width, t.height);
+    for (const auto& m : drawn(shaken)) {
+        const float x = m.tint[0] / m.tint[2] * .5f + .5f, y = m.tint[1] / m.tint[2] * -.5f + .5f;
+        assert(std::abs(x - (m.clip[0] / m.clip[3] * .5f + .5f)) < 1e-5f && std::abs(y - row(m) / float(t.height)) < 1e-5f);
+    }
     std::puts("mesh: models stand upright, move with the world and keep still in the motion picture");
 }
 // kiln#528: the state's matrices are the frame before's while the game draws, so a picture trailed as the camera turned. With
@@ -313,6 +322,71 @@ void this_frames_camera() {
     map.kind = 1;
     assert(this_frame(map, kept) && !std::memcmp(&kept.projection, &state.projection, sizeof kept.projection));
 }
+// The frame's temporal offset (docs/re/client-upscale.md): where it lands on the screen, what of the game's pair is taken,
+// and when it is used at all.
+void frame_offset_check() {
+    constexpr float width = 1280, height = 720;
+    Projection camera{};
+    camera.projection = {};   // all zeros, not the identity
+    auto& p = camera.projection.v;
+    p[0] = 1.5f * height / width; p[5] = 1.5f; p[10] = -.0001f; p[11] = 1; p[14] = .1f;
+    // pixels from the top left, as the pass's viewport has them after Recorder turns y over
+    const auto place = [&](const Projection& c) {
+        Vertex v{{.4f, .3f, 3, 1}, {}, {}}, out{};
+        assert(c.project(Matrix::identity(), v, out));
+        return std::array<float,2>{(out.clip[0] / out.clip[3] * .5f + .5f) * width, (-out.clip[1] / out.clip[3] * .5f + .5f) * height};
+    };
+    auto moved = camera;
+    add_jitter(moved, {.25f, -.375f}, 1280, 720);
+    assert(std::abs(place(moved)[0] - place(camera)[0] - .25f) < 1e-3f);    // x right
+    assert(std::abs(place(moved)[1] - place(camera)[1] + .375f) < 1e-3f);   // y down
+    add_jitter(moved, {}, 1280, 720);
+    assert(!std::memcmp(&moved, &camera, sizeof camera));   // none is plus zero: later passes compare cameras by their bytes
+
+    Jitter j;
+    assert(jitter_pair({.5f, -1}, 1, j) && j.x == .5f && j.y == -1);
+    assert(jitter_pair({7, NAN}, 0, j) && !j.x && !j.y);    // "there is none": the floats may be anything
+    assert(!jitter_pair({.5f, .5f}, 2, j) && !j.x && !j.y);
+    assert(!jitter_pair({1.5f, 0}, 1, j) && !jitter_pair({0, NAN}, 1, j) && !jitter_pair({0, -INFINITY}, 1, j));
+
+    JitterCheck check;
+    const JitterCheck::Setting dlss{7, 2, {0, 1, 0, 0}}, fsr{7, 3, {0, 0, 1, 0}};
+    bool differs{};
+    const auto pair = [](float x, float y) { return JitterCheck::Read{true, {x, y}}; };
+    const auto ask = [&](uint64_t frame, const JitterCheck::Setting& s, JitterCheck::Read stack,
+                         const JitterCheck::Read* truth = nullptr) { return check.at(frame, s, stack, truth, differs); };
+    const auto is = [](const Jitter& a, float x, float y) { return a.x == x && a.y == y; };
+    const auto one = pair(.1f, .2f), near_one = pair(.105f, .195f), two = pair(.3f, -.4f), far_two = pair(.3f, -.38f);
+    // Nothing is used before a frame of this setting has agreed with the upscaler's pair, to a hundredth of a pixel.
+    assert(is(ask(1, dlss, one), 0, 0) && !check.on());
+    assert(is(ask(1, dlss, one, &near_one), 0, 0) && !differs);
+    assert(is(ask(2, dlss, two), .3f, -.4f) && check.on());
+    assert(is(ask(2, dlss, one), .3f, -.4f));   // read once a frame: every pass gets the same camera
+    assert(is(ask(2, dlss, two, &two), .3f, -.4f) && !differs);
+    // Two hundredths off: this frame keeps the camera it drew its colour with, from the next on there is none.
+    assert(is(ask(3, dlss, two), .3f, -.4f));
+    assert(is(ask(3, dlss, two, &far_two), .3f, -.4f) && differs);
+    assert(is(ask(4, dlss, two), 0, 0) && !check.on());
+    assert(is(ask(4, dlss, two, &two), 0, 0) && !differs);
+    assert(is(ask(5, dlss, two), 0, 0) && !check.on());   // agreeing again does not bring it back
+    // Another upscaler setting proves itself, and so does the same one in another world.
+    ask(6, fsr, one, &one);
+    assert(!differs && is(ask(7, fsr, two), .3f, -.4f));
+    auto later = dlss;
+    later.session = 8;
+    ask(8, later, one, &one);
+    assert(is(ask(9, later, two), .3f, -.4f));
+    // BeforeAA the first stage of a frame: nothing has drawn with the wrong pair yet, so nothing does.
+    assert(is(ask(10, later, two, &far_two), 0, 0) && differs);
+    // A pair that can't be read is not the upscaler's pair.
+    auto other = fsr;
+    other.session = 9;
+    ask(11, other, one, &one);
+    assert(is(ask(12, other, {}), 0, 0) && !check.on());
+    assert(is(ask(12, other, {}, &one), 0, 0) && differs);
+    assert(is(ask(13, other, one), 0, 0));
+    std::puts("mesh: this frame's offset moves x right and y down, is used once it matched and dropped when it differs");
+}
 void replacement() {
     Fake g;
     Recorder r;
@@ -334,10 +408,14 @@ void replacement() {
         auto want = m->geometry->vertices[2];
         want.clip[1] = -want.clip[1];
         assert(!std::memcmp(g.memory,&want,sizeof want));
+        uint32_t instance{};
+        std::memcpy(&instance,g.out+120,sizeof instance);
+        assert(instance==t.output_pixel);  // vkCmdDraw's firstInstance, which mesh.vert reads
     };
     q.each(t.number,run);
     assert((ids==std::vector<unsigned>{71,72}));
     ++t.number;
+    t.output_pixel=21845;
     q.each(t.number,[&](const Draw& d){
         if (d.id==a) {
             std::thread update([&]{ assert(q.submit(11,triangle(1),1,a)==a); });
@@ -359,6 +437,6 @@ void replacement() {
 }
 }
 int main() {
-    idle(); check_inputs(); upright(); this_frames_camera(); faults(); replacement(); final_frame();
+    idle(); check_inputs(); upright(); this_frames_camera(); frame_offset_check(); faults(); replacement(); final_frame();
     std::puts("mesh: 128 byte draw, 18 failure sites, concurrent replacement, ordered owners and completion passed");
 }

@@ -368,6 +368,9 @@ struct Target {
     Projection previous{};
     Matrix before{Matrix::identity()};
     uint32_t stage{};
+    // Under an upscaler, the size of a pixel of its output in render pixels, in 1/65536: mesh.frag filters a picture over
+    // that area. 0: the render pixel is the screen's pixel.
+    uint32_t output_pixel{};
     bool samples_depth() const { return pass == Pass::test || pass == Pass::motion; }
 };
 struct Objects {
@@ -613,6 +616,7 @@ public:
         p.sets.layout = o.layout; p.sets.sets[0] = set;
         p.bind.buffer = buffer; p.bind.offset = range.offset; p.bind.bytes = bytes;
         p.draw.vertices = uint32_t(indices.size());
+        p.draw.base = t.output_pixel;  // vkCmdDraw's firstInstance: mesh.vert reads it (docs/re/client-upscale.md)
         if (!g.current(t)) return Reason::device;
         if (!draw.live) return Reason::dead;
         o.last = std::max(o.last, t.number);

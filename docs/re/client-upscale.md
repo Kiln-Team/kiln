@@ -182,8 +182,28 @@ What `native/services/ui/faces_depth.cpp` and `scene_picture.cpp` rely on (sigdb
   place): `native/services/ui/mesh_camera.h`. This frame's offset lies on the draw's stack until PassRecord's third argument
   carries it in pixels at `+0` (2x/width, -2y/height in the matrix); its index is
   `+0xf68`, 0 to 63 (`0x11cad0`; the first of the three upscalers makes its own).
+  Where it lies on the stack: below.
 - The game's own scene depth is described at `0x14b8b0` to `0x14b958`: format 126 (D32), usage bits 4 and 2, and the word
   `0x0104` at description `+0x2d` (sigdb `client.d/view-target.json`).
+
+### This frame's offset inside the scene draw (client 27410447, static, nothing run)
+What models drawn before the upscaler read (`native/services/ui/mesh_device.h` `frame_offset`). Sigdb `@stages/WaterCall`,
+`@stages/Jitter`, `@stages/JitterAgain` and the constants `stages/scene.scope` and `stages/scene.jitter`
+(`client.d/frame-stages.json`, record of 27410447).
+- SceneRender (`0x12dd40`) keeps the pair at `rbp+0x260`: two floats in render pixels, x right and y down, then at `+8` a
+  byte that says there is one. `0x11cad0` writes it (call at `0x12e726`); with temporal drawing and the byte still 0,
+  `0x120bc0` does (call at `0x12e75a`). The function takes the slot's address at no other place.
+- With the byte set and temporal drawing on, `0x12ed38..0x12ee4d` moves this frame's projection by the pair, `2x/width` and
+  `-2y/height` in clip space.
+- The calls of the stages Kiln hooks inside the draw all take the same pass scope, `rbp+0x84f0`: PreWater `0x13c9cc`, the
+  three VfxPass calls `0x13da59`, `0x13e252` and `0x13e3df`, GlowPre `0x13ed88`, PassRecord `0x13eef9`. So the pair lies at
+  the scope `- 0x84f0 + 0x260` at every one of them. `0x13edf0` and `0x13edfa` copy it into PassRecord's third argument.
+- The patterns give the same two numbers in the five older archived clients, which were not traced. On every client Kiln
+  compares the pair a frame drew with against PassRecord's at BeforeAA and stops using it for an upscaler setting where one
+  differs.
+- The size of the upscaler's output pixel reaches the model's shader as the draw's first instance. The game's command 13
+  is `vkCmdDraw` (dispatch slot `0x3b0`) with the packet's `+4`, `+8`, `+0xc` and `+0x10` as vertex count, instance count,
+  first vertex and first instance: read in the five archived clients from 27054636 to 27410447.
 
 ### The frame's time stamps (client 27410447)
 Sigdb `client.d/frame-stamps.json`; read by `native/services/ui/work_time.cpp`; static, nothing run.

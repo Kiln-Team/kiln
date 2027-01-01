@@ -17,7 +17,13 @@ struct Mem {
     }
     Word ptr() { return Word(data); }
 };
-Mem scope, graph, container, writer, backend, graphics, methods, camera, texture, picture, vertices, heap, ring, memory;
+// SceneRender's stack as far as Kiln looks: the frame's offset, and above it the pass scope every stage is handed.
+struct { Mem offset, pass; } stack;
+static_assert(sizeof(Mem)==512);  // stages/scene.scope below
+Mem& scope=stack.pass;
+Mem graph, container, writer, backend, graphics, methods, camera, texture, picture, vertices, heap, ring, memory;
+Mem upscale_output;
+bool no_offset_record{};
 Mem inputs, z[2], small, vectors;
 Mem material_vertices;
 int material_builds{}, projections{};
@@ -63,8 +69,10 @@ KilnResult field(KilnStr key,int64_t* out) {
         {"preview/texture.layers",14},{"preview/texture.mips",16},{"preview/texture.samples",17},{"preview/texture.usage",18},
         {"preview/texture.image",24},{"mesh/vertices.stride",34},
         {"mesh/state.depth_index",160},{"mesh/state.viewport",168},{"mesh/state.half",184},
-        {"upscale/client.in.render",112},{"mesh/input.exposure",160},{"mesh/input.motion",48},{"second/input.camera",56}
+        {"upscale/client.in.render",112},{"mesh/input.exposure",160},{"mesh/input.motion",48},{"second/input.camera",56},
+        {"stages/scene.scope",512},{"stages/scene.jitter",16},{"stages/view.aa",200},{"stages/view.output",256}
     };
+    if (no_offset_record && n=="stages/scene.jitter") return KILN_ERR_NOT_FOUND;
     for (const auto& [name,v] : table) if (n == name) { *out=v; return KILN_OK; }
     return KILN_ERR_NOT_FOUND;
 }
@@ -83,7 +91,7 @@ KilnResult dispatch(KilnOwner owner,uint32_t id,KilnCallFrame* f) {
         const auto& h = *reinterpret_cast<const Image*>(first);
         assert(h.graph == graph.ptr());
         ret = h.id == 2 || feedback ? texture.ptr() : h.id==4 || h.id==5 ? z[h.id-4].ptr() :
-              h.id==6 ? small.ptr() : h.id==7 ? vectors.ptr() : picture.ptr();
+              h.id==6 ? small.ptr() : h.id==7 ? vectors.ptr() : h.id==8 ? upscale_output.ptr() : picture.ptr();
         break;
     }
     case game::bindingLayoutCreate::kStableId: assert(first == graphics.ptr()); ret=100; break;
@@ -528,6 +536,88 @@ void run() {
         step(); aa(); assert(std::abs(first()-before)<1e-4f);  // no camera: as before, and still drawn
         f.input=nullptr;
         step(); aa();
+    }
+    // This frame's temporal offset: SceneRender's pair from its stack, used once BeforeAA's has agreed, and the same in
+    // every pass of the frame.
+    {
+        // an upscaler that writes three times the render size: mode at +0, a backend at +8, its enable byte at +40
+        camera.put(200,uint8_t{3}); camera.put(216,Word(1)); camera.put(241,uint8_t{1}); camera.put(256,Image{graph.ptr(),8});
+        upscale_output=texture; upscale_output.put(4,3840); upscale_output.put(8,2160); upscale_output.put(24,upscale_output.ptr());
+        const auto pairs=[&](float x,float y,float tx,float ty,uint8_t there=1) {
+            stack.offset.put(16,x); stack.offset.put(20,y); stack.offset.put(24,there);
+            inputs.put(0,tx); inputs.put(4,ty); inputs.put(8,uint8_t{1});
+        };
+        const auto first=[&]{ Vertex v{}; std::memcpy(&v,memory.data,sizeof v); return v; };
+        const auto instance=[&](unsigned packet){ Packet p{}; std::memcpy(&p,bytes+128*packet,sizeof p); return p.draw.base; };
+        // the model's vertices 2 m ahead: w = 2, and an offset of j pixels moves clip x by 2 j / 1280 * w
+        const auto moved=[&](float jx,float jy){
+            const Vertex v=first();
+            return v.clip[3]==2 && std::abs(v.clip[0]-2*jx/1280*2)<1e-7f && std::abs(v.clip[1]-2*jy/720*2)<1e-7f;
+        };
+        const auto still=[&]{  // the motion pass: the previous position it is given is where the model is now
+            const Vertex v=first();
+            return std::abs(v.tint[0]/v.tint[2]-v.clip[0]/v.clip[3])<1e-6f && std::abs(v.tint[1]/v.tint[2]+v.clip[1]/v.clip[3])<1e-6f;
+        };
+        d.stage=0; d.depth=KILN_MESH_DEPTH_WRITE; d.motion=1; d.move=d.cut=0; d.transform[12]=0; d.transform[14]=2;
+        assert(submit(11,a,&d,&next)==KILN_OK);
+        pairs(.25f,-.375f,.25f,-.375f);
+        step(); stage(KILN_RENDER_BEFORE_WATER,Place::water);
+        assert(passes=="CZ" && moved(0,0) && !instance(0) && !instance(1));  // nothing has agreed yet
+        aa(); assert(passes=="CZ" && moved(0,0));
+        const int said=messages;
+        pairs(.5f,.25f,.5f,.25f);
+        step(); stage(KILN_RENDER_BEFORE_WATER,Place::water);
+        assert(passes=="CZ" && moved(.5f,.25f) && instance(0)==21845 && instance(1)==21845);  // 65536 / 3
+        stage(KILN_RENDER_BEFORE_GLOW,Place::glow);
+        aa(); assert(passes=="CZM" && status.motion && moved(.5f,.25f) && still() && instance(2)==21845);
+        pairs(-.25f,.125f,-.25f,.125f);  // another frame, another offset: a still model keeps still in the motion picture
+        step(); stage(KILN_RENDER_BEFORE_WATER,Place::water); assert(moved(-.25f,.125f));
+        aa(); assert(passes=="CZM" && status.motion && moved(-.25f,.125f) && still() && messages==said);
+        // After the scene: never an offset, and a pixel of the picture drawn into.
+        KilnRenderMesh after=d;
+        after.stage=KILN_RENDER_AFTER_SCENE; after.depth=0; after.motion=0;
+        KilnHandle late_mesh{};
+        assert(submit(22,0,&after,&late_mesh)==KILN_OK);
+        step(); s.bit=KILN_RENDER_AFTER_SCENE; s.place=Place::record; visit(f,s);
+        assert(passes=="C" && first().clip[0]==0 && first().clip[1]==0 && !instance(0));
+        retire(22);
+        // The upscaler's pair is another by two hundredths: this frame keeps its camera, later ones have none.
+        pairs(.5f,.25f,.5f,.25f); step(); stage(KILN_RENDER_BEFORE_WATER,Place::water); aa();
+        pairs(.5f,.25f,.5f,.27f); step(); stage(KILN_RENDER_BEFORE_WATER,Place::water); assert(moved(.5f,.25f));
+        const int before_differs=messages;
+        aa(); assert(passes=="CZM" && moved(.5f,.25f) && messages==before_differs+1);
+        pairs(.1f,.1f,.1f,.1f);
+        step(); stage(KILN_RENDER_BEFORE_WATER,Place::water); assert(moved(0,0) && !instance(0));
+        aa(); assert(passes=="CZM" && moved(0,0) && messages==before_differs+1);
+        // Another upscaler setting proves itself again, and a pair that can't be read ends it.
+        camera.put(241,uint8_t{0}); camera.put(224,Word(1)); camera.put(242,uint8_t{1});
+        step(); stage(KILN_RENDER_BEFORE_WATER,Place::water); assert(moved(0,0)); aa();
+        step(); stage(KILN_RENDER_BEFORE_WATER,Place::water); assert(moved(.1f,.1f) && instance(0)==21845); aa();
+        pairs(.1f,.1f,.1f,.1f,7);
+        step(); stage(KILN_RENDER_BEFORE_WATER,Place::water); assert(moved(0,0) && !instance(0));
+        aa(); assert(messages==before_differs+2);
+        // A client without the record: no offset, whatever lies on the stack.
+        no_offset_record=true;
+        EarlyFields bare, full;
+        assert(bare.resolve() && !bare.scene_jitter);
+        no_offset_record=false;
+        assert(full.resolve() && full.scene_jitter==16 && full.scene_scope==512 && full.view_output==256);
+        JitterCheck fresh;
+        pairs(.1f,.1f,.1f,.1f);
+        s.bit=KILN_RENDER_BEFORE_AA; s.description=inputs.data;
+        for (int turn=0;turn<2;++turn) {
+            ++f.number;
+            const Jitter none=frame_offset(fresh,bare,f,s);
+            assert(!none.x && !none.y && !fresh.on());
+        }
+        ++f.number; frame_offset(fresh,full,f,s); ++f.number;
+        s.bit=KILN_RENDER_BEFORE_WATER; s.description=nullptr;
+        const Jitter found=frame_offset(fresh,full,f,s);
+        assert(found.x==.1f && found.y==.1f && fresh.on());
+        camera.put(200,uint8_t{0}); camera.put(216,Word(0)); camera.put(224,Word(0)); camera.put(242,uint8_t{0});
+        stack.offset.put(24,uint8_t{0}); inputs.put(8,uint8_t{0}); inputs.put(0,0.f); inputs.put(4,0.f);
+        d.transform[14]=0; d.stage=KILN_RENDER_BEFORE_AA;
+        step(); aa();  // the next stages take their exposure from this frame
     }
     d.stage=0; assert(submit(11,a,&d,&next)==KILN_OK);
     step(); stage(KILN_RENDER_BEFORE_WATER,Place::water); assert(passes=="CZ");
