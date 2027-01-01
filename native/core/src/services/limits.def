@@ -326,6 +326,12 @@ KILN_LIMIT(46, "items.sort.stacks", "Inventory sort scratch stacks",
     128ULL, 0ULL, 1ULL, 16384ULL, 0, 0, DescPeakOnly,
     "", "items.sort.pages", "sort", -1LL, "")
 
+KILN_LIMIT(46, "items.add.pages", "Inventory add and transfer scratch pages",
+    Both, Instance, Frame, Pages, 16, ClassB, AlreadyGood, GrowOwnedStorage,
+    "items", "pages_in_one_add", Peak, "items_page_list", "policy:items.page_list", "",
+    16ULL, 0ULL, 1ULL, 64ULL, 0, 0, DescPeakOnly,
+    "", "", "add", -1LL, "")
+
 KILN_LIMIT(47, "quests.summon.rows", "Summoning roster lists",
     Client, Instance, Menu, Rows, 72, ClassB, AlreadyGood, GrowOwnedStorage,
     "quests", "summon_choices_per_roster", Peak, "quests_summon_room", "sigdb:quests/npcsumlist.room", "quests.npc_summon_room",
