@@ -457,7 +457,7 @@ def first():
     keep("world-of-first")
     again = start("first-again", **clones)
     itself = {c.split(" ")[0] for c in again["changed"] or ()}
-    check(again["there"] > 4800 and "clones" not in itself, f"this Kiln again: {again['there']} there as before, changed by itself {sorted(itself)}")
+    check(again["changed"] is not None and again["there"] > 4800 and "clones" not in itself, f"this Kiln again: {again['there']} there as before, changed by itself {sorted(itself)}")
     back = older_kiln()
 
     def on_the_older(name, number_there):
@@ -471,16 +471,20 @@ def first():
               f"cabinets {run['cabinets']}, saves {run['saved']}, {run['different']} different in the file, ended by itself {run['gone']}", flush=True)
         return run
 
+    def besides(run):
+        """What changed that did not on this Kiln's own restart; a start that never looked counts as a change."""
+        return {"nothing was looked at"} if run["changed"] is None else {c.split(" ")[0] for c in run["changed"]} - itself
+
     lost = on_the_older("first-older-without", False)
-    check(lost["gone"] or any(c.startswith("clones") for c in lost["changed"] or ("clones",)), "without the number the older Kiln loses some of them, so this test sees it")
+    check(lost["gone"] or "clones" in besides(lost), "without the number the older Kiln loses some of them, so this test sees it")
     run = on_the_older("first-older", True)
-    more = {c.split(" ")[0] for c in run["changed"] or ("nothing was looked at",)} - itself
+    more = besides(run)
     check(run["ready"] and not run["gone"] and run["list"][2:] == (700, 700), f"the older Kiln's first start there: each of the 700 is in its list {run['list']}")
     check(run["there"] > 4800 and not more, f"the older Kiln's first start there: {run['there']} there as before; changed, but not on this Kiln: {sorted(more)}")
     check(run["cabinets"] == (12, 12, 576) and run["saved"] == {"again": "True"}, f"the older Kiln's first start there: cabinets {run['cabinets']}, saves {run['saved']}")
     back()
     run = start("first-newer-again", **clones)
-    more = {c.split(" ")[0] for c in run["changed"] or ("nothing was looked at",)} - itself
+    more = besides(run)
     check(run["ready"] and run["there"] > 4800 and not more, f"on this Kiln again: {run['there']} there; changed besides: {sorted(more)}")
 
 
