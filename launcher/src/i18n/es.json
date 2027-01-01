@@ -2895,7 +2895,7 @@
       "openFilesFailed": "No se pudieron abrir los archivos",
       "libraryRefused": "La Biblioteca no aceptó {name}",
       "isOn": "{name} está activado",
-      "alsoOn": "Otros mods activados: {mods}",
+      "alsoOn": "Kiln también activó: {mods}",
       "writtenToGame": "Escrito en el juego.",
       "addFailed": "No se pudo añadir {name}",
       "loadDropins": "Cargar los mods de {kind} de la carpeta del juego",
@@ -12001,7 +12001,7 @@
     },
     "row": "{world}: {mods}",
     "note": "Las cosas de un mod desactivado pueden faltar o verse distintas. Algunas pueden perderse si juegas en el mundo donde están.",
-    "also": "“{button}” también activa: {mods}",
+    "also": "«{button}» también activa: {mods}",
     "switchOn": "Activar y jugar",
     "quiet": {
       "one": "No volver a preguntar por este mundo",

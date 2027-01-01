@@ -2895,7 +2895,7 @@
       "openFilesFailed": "Não foi possível abrir os arquivos",
       "libraryRefused": "A Biblioteca não aceitou {name}",
       "isOn": "{name} está ativado",
-      "alsoOn": "Outros mods ativados: {mods}",
+      "alsoOn": "O Kiln também ativou: {mods}",
       "writtenToGame": "Gravado no jogo.",
       "addFailed": "Não foi possível adicionar {name}",
       "loadDropins": "Carregar os mods {kind} da pasta do jogo",

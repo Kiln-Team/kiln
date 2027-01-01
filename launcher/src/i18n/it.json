@@ -2895,7 +2895,7 @@
       "openFilesFailed": "Impossibile aprire i file",
       "libraryRefused": "La Libreria non ha accettato {name}",
       "isOn": "{name} è accesa",
-      "alsoOn": "Altre mod accese: {mods}",
+      "alsoOn": "Kiln ha acceso anche: {mods}",
       "writtenToGame": "Scritto nel gioco.",
       "addFailed": "Impossibile aggiungere {name}",
       "loadDropins": "Carica le mod {kind} della cartella del gioco",
@@ -11999,7 +11999,7 @@
     },
     "row": "{world}: {mods}",
     "note": "Le cose di una mod spenta possono mancare o avere un altro aspetto. Alcune potrebbero andare perse se giochi nel mondo in cui si trovano.",
-    "also": "“{button}” accende anche: {mods}",
+    "also": "«{button}» accende anche: {mods}",
     "switchOn": "Accendi e gioca",
     "quiet": {
       "one": "Non chiedere più per questo mondo",
