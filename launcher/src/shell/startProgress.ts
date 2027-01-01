@@ -146,6 +146,8 @@ export function cookLine(s: StartStep): string | null {
       return t("shell.startProgress.modList");
     case "tools":
       return t("shell.startProgress.tools");
+    case "updating":
+      return t("shell.startProgress.updating");
     case "waiting":
       return t("shell.cook.taskWaiting");
     case "preparing": {
@@ -173,7 +175,7 @@ export const LONG_COOK_MS = 20_000;
  *  it or it takes long. Null otherwise: a later start is not slow because of this. */
 export function calmText(tl: StartTimeline): string | null {
   const c = cooking(tl);
-  if (!c || c.cook.doing !== "preparing" || !c.cook.firstTime) return null;
+  if (!c || c.cook.doing !== "preparing" || !c.cook.firstTime || !c.cook.mods.length) return null;
   const long = tl.atMs - (c.step.ms ?? 0) >= LONG_COOK_MS;
   return tl.estimate.leftMs === null || long ? t("shell.startProgress.calm") : null;
 }

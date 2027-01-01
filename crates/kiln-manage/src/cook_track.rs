@@ -23,6 +23,8 @@ pub enum Doing {
     Tools,
     /// Mods are being prepared.
     Preparing,
+    /// Updates that waited for the game go in before preparing (Play's first step).
+    Updating,
 }
 
 /// What a tool's counter counts.
@@ -217,6 +219,10 @@ impl Board {
         }
         self.now.total = self.now.total.max(total);
         self.now.first_time |= first;
+        // the check is over: what comes before preparing (a part installed, say) is not said as "Checking 13 of 13"
+        if self.now.doing == Doing::Checking {
+            self.now.doing = Doing::Preparing;
+        }
     }
 
     pub fn began(&mut self, job: &CookJob, key: &str, ms: u64) {

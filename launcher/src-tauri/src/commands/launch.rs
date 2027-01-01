@@ -589,6 +589,12 @@ pub(crate) fn prune(game_id: &str, running: bool) {
     }
 }
 
+/// Updates that waited for the game go in now, before Play's preparing: said on the start's screen. Nothing without a
+/// start of this game.
+pub fn say_updating(game_id: &str) {
+    track(game_id, |t| t.cook_doing(now_ms(), kiln_manage::cook_track::Doing::Updating));
+}
+
 /// Changes the record of `game_id`'s start, when there is one.
 pub(crate) fn track(game_id: &str, f: impl FnOnce(&mut kiln_manage::start_progress::LauncherStart)) {
     if let Some(t) = STARTS.lock().unwrap_or_else(|e| e.into_inner()).get_mut(game_id) {

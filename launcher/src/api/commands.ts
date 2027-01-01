@@ -1509,7 +1509,7 @@ export interface CookCount { unit: "model" | "clip"; n: number; of: number }
 /** What the running `cook` step is busy with (kiln_manage::cook_track). */
 export interface CookNow {
   /** Before the first mod: waiting for another work, the mod list, checking the mods, the tools; then preparing. */
-  doing: "waiting" | "list" | "checking" | "tools" | "preparing";
+  doing: "waiting" | "list" | "checking" | "tools" | "preparing" | "updating";
   checked: number;
   checks: number;
   done: number;

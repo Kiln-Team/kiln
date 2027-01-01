@@ -119,6 +119,8 @@ test("preparing mods says what is done before the first mod, how far one mod is,
   expect(stepLine(cookStep("Preparing mods", { doing: "checking" }))).toBe("Checking your mods");
   expect(stepLine(cookStep("Preparing mods", { doing: "list" }))).toBe("Updating the game's mod list");
   expect(stepLine(cookStep("Preparing mods", { doing: "tools" }))).toBe("Getting the tools ready");
+  expect(stepLine(cookStep("Preparing mods", { doing: "updating" }))).toBe("Updating your mods");
+  expect(stepLine(cookStep("Preparing mods", {}))).toBe("Preparing mods");
   const one = cookStep("Preparing Kiln Equipment", { mods: [{ name: "Kiln Equipment", unit: "model", n: 3, of: 14, ms: 0 }] }, "modelcook: model 3 of 14");
   expect(stepLine(one)).toBe("Preparing Kiln Equipment: model 3 of 14");
   expect(stepName(one)).toBe("Preparing Kiln Equipment: model 3 of 14");
@@ -133,11 +135,14 @@ test("preparing mods says what is done before the first mod, how far one mod is,
 
 test("the sentence about large mods comes only when it is true for what runs", () => {
   const tl = (atMs: number, leftMs: number | null, o: Partial<CookNow>): StartTimeline => ({
-    phase: "launcher", started: "2027-01-01T17:30:00.000Z", atMs, launcher: true, running: 0, steps: [cookStep("Preparing mods", o)],
+    phase: "launcher", started: "2027-01-01T17:30:00.000Z", atMs, launcher: true, running: 0,
+    steps: [cookStep("Preparing mods", { mods: [{ name: "Mod", n: 0, of: 0, ms: 0 }], ...o })],
     estimate: { leftMs, starts: leftMs === null ? 0 : 1, same: true, slow: null, fraction: 0.1, byTime: leftMs !== null, stepsDone: 0, stepsPlanned: 14, usual: [] },
   });
   const calm = "Large mods can take several minutes the first time. Later starts are quicker.";
   expect(calmText(tl(1_000, null, {}))).toBe(calm);
+  // nothing is being prepared yet (a part installed first): no sentence
+  expect(calmText(tl(1_000, null, { mods: [] }))).toBeNull();
   expect(calmText(tl(5_000, 60_000, {}))).toBeNull();
   expect(calmText(tl(20_000, 60_000, {}))).toBe(calm);
   expect(calmText(tl(60_000, null, { firstTime: false }))).toBeNull();

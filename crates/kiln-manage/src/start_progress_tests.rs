@@ -1216,6 +1216,21 @@ fn a_canceled_preparing_leaves_no_rows_and_the_bar_goes_forward_only() {
     assert!(read(&l, BASE + 7_000).steps[0].cook.is_none());
 }
 
+#[test]
+fn what_follows_the_check_at_play_is_not_said_as_checking() {
+    use crate::cook_track::Doing;
+    let mut l = LauncherStart::new(BASE, Some(vec![]), Some(KILN.into()), Some(FP.into()));
+    let doing = |l: &LauncherStart| timeline(&Inputs { launcher: Some(l), now: BASE + 5_000, ..Default::default() }).unwrap().steps[0].cook.clone().unwrap().doing;
+    l.cook_checking(BASE + 1_000, 13, 13);
+    assert_eq!(doing(&l), Doing::Checking);
+    l.cook_planned(&[cook_job("a", "1", "A")]);
+    assert_eq!(doing(&l), Doing::Preparing);
+    l.cook_doing(BASE + 2_000, Doing::Updating);
+    assert_eq!(doing(&l), Doing::Updating);
+    l.cook_checking(BASE + 3_000, 1, 13);
+    assert_eq!(doing(&l), Doing::Checking);
+}
+
 /// A mod of a cook, as the launcher's cook tells of it.
 fn cook_job(id: &str, identity: &str, name: &str) -> crate::cook::CookJob {
     crate::cook::CookJob { id: id.into(), name: name.into(), folder: std::path::PathBuf::from("no-such-folder"), package: None,

@@ -734,8 +734,8 @@ still takes (0.2.0-dev.27; `kiln_manage::start_progress`, commands `launch_begin
   which starts it comes from.
 - **Preparing mods, from the first second** (1.0.6-beta.2, `kiln_manage::cook_track`). `launch_begin` records the
   start before anything is read, then checks the mods with a count ("Checking your mods, 12 of 41"). Before the first
-  mod the line also says "Updating the game's mod list", "Getting the tools ready" or that it waits for the launcher's
-  other work. One mod: its name and the number its tool prints ("model 3 of 14", a clip cook's "animation 2 of 7"); a
+  mod the line also says "Updating your mods" (updates that waited for the game go in), "Updating the game's mod
+  list", "Getting the tools ready" or that it waits for the launcher's other work. One mod: its name and the number its tool prints ("model 3 of 14", a clip cook's "animation 2 of 7"); a
   tool that prints no number keeps its own line. Several side by side: the line keeps the count of finished mods, and
   a row for each mod that runs says its number and how long it has run, in the order they began; at most five rows on
   the desktop and four on the Deck, the last then "and 8 more". At heights below 900 px the step list steps aside for
