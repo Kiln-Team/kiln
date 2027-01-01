@@ -4,19 +4,26 @@
 of the game's room, just full, one over, and far over with a lab player who gets, keeps and finds items from past the room.
 
     tools/run lab <worktree> --name item-room --build --no-start --mod mods/tests/labbot-test --mod mods/tests/item-room-test \\
-        --out <dir> -- python3 -I mods/tests/item-room-test/run.py edges|many
+        --out <dir> -- python3 -I mods/tests/item-room-test/run.py edges|many|older [...]
 
 edges  4,095 and 8,191; 4,096 and 8,192; 4,097 and 8,193 entries, each in a new world, and two more during play of the first
 many   12,000 items (all random loot) and 8,000 recipes of a mod; the same world again; with 100 and 50; with all again
+older  a chest with items from past the game's own room, opened and saved twice by the published Kiln 1.0.5 (downloaded here),
+       then opened by this one again
 Prints PASS and FAIL lines; exit 1 on a FAIL.
 """
+import gzip
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.request
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools/labbot"))
@@ -24,9 +31,10 @@ import labbot  # noqa: E402
 
 TAG = "item-room-test"
 LAB, OUT, CTL = Path(os.environ["KILN_LAB_DIR"]), Path(os.environ["KILN_LAB_OUT"]), os.environ["KILN_LAB_CTL"]
-LOG, SAVES, DATA = LAB / "kiln/logs/kiln.log", LAB / "savegame", LAB / "kiln/data"
+LOG, SAVES, DATA, GAME_LOG = LAB / "kiln/logs/kiln.log", LAB / "savegame", LAB / "kiln/data", LAB / "logs/enshrouded_server.log"
+OLDER = "https://github.com/Kiln-Team/kiln/releases/download/v1.0.5-beta.1/"  # kiln-server-1.0.5.zip and its SHA256SUMS
 ABOUT = re.compile(r"list grew from room|could not make it longer|stays allocated|not registered in the|has no random-loot entry|"
-                   r"missing content: \d+ item|world \S+: \d+ new item|maxContentKiB|workshop list|\[E ")
+                   r"missing content: \d+ item|world \S+: \d+ new item|maxContentKiB|workshop list|recipe room|random loot: |the sync of the|\[E ")
 fails = 0
 
 
@@ -58,6 +66,22 @@ def told(what, seconds=300, since=0):
     return None
 
 
+def running():
+    return bool(subprocess.run([CTL, "pid"], capture_output=True, text=True).stdout.strip())
+
+
+def last_words():
+    """What the server said last, when it is gone."""
+    if running():
+        return False
+    game = GAME_LOG.read_text(errors="replace").splitlines() if GAME_LOG.is_file() else []
+    code = LAB / "kiln/state/exit-code.txt"
+    say(f"   THE SERVER IS GONE, exit code {code.read_text().strip() if code.is_file() else '?'}; the game's log and kiln.log end with")
+    for line in game[-8:] + text().splitlines()[-5:]:
+        say("     " + line[:300])
+    return True
+
+
 def start(name, items, recipes, later=0, loot=False, new=False):
     if new:
         shutil.rmtree(SAVES, ignore_errors=True)
@@ -67,7 +91,9 @@ def start(name, items, recipes, later=0, loot=False, new=False):
     LOG.unlink(missing_ok=True)
     say(f"== {name}: {items} items and {recipes} recipes of a mod, {'a new world' if new else 'the same world'}")
     began = time.monotonic()
-    subprocess.run([CTL, "start"], check=True, capture_output=True)
+    began_up = subprocess.run([CTL, "start"], capture_output=True, text=True)
+    if began_up.returncode:
+        raise RuntimeError(f"{name} did not start: {began_up.stdout[-3000:]}{began_up.stderr[-1000:]}")
     up = time.monotonic() - began
     state = told("READY")
     say(f"   start command {up:.1f} s, ready told at {time.monotonic() - began:.1f} s; registering: {json.dumps(told('DEFINED', 1))}")
@@ -75,10 +101,11 @@ def start(name, items, recipes, later=0, loot=False, new=False):
     return state or {}
 
 
-def stop(name):
+def stop(name, own=True):
+    last_words()
     subprocess.run([CTL, "stop"], check=True, capture_output=True)
     log = text()
-    (OUT / f"kiln-{name}.log").write_text(log)
+    (OUT / f"kiln-{name}.log.gz").write_bytes(gzip.compress(log.encode()))
     seen = {}
     for line in log.splitlines():
         if ABOUT.search(line):
@@ -89,7 +116,8 @@ def stop(name):
     for kind, n in seen.items():
         if n > 2:
             say(f"   ... {n} lines like: {kind}")
-    check(" stays allocated" not in log and "could not make it longer" not in log, f"{name}: no list failed to grow, every old table was freed")
+    if own:
+        check(" stays allocated" not in log and "could not make it longer" not in log, f"{name}: no list failed to grow, every old table was freed")
     return log
 
 
@@ -142,7 +170,7 @@ def player():
             bot.ready()
             return bot
         except (labbot.LabBotError, OSError) as e:
-            if time.monotonic() > end:
+            if last_words() or time.monotonic() > end:
                 check(False, f"a lab player joins ({e})")
                 return None
             time.sleep(3)
@@ -154,11 +182,19 @@ def chest(bot, word):
     return told("CHEST", 90, since) or {"failed": re.findall(rf"{TAG}: FAILED .*", text())[-1:]}
 
 
+def stacks(c):
+    return sorted((s["name"], s["count"]) for s in c.get("holds") or [])
+
+
+def held(items):
+    """What irt chest puts in: the first, the middle and the last item."""
+    return [(f"Kiln_Room_Item_{i:05}", n) for i, n in ((0, 3), (items // 2, 4), (items - 1, 5))]
+
+
 def many():
     items, recipes = 12000, 8000
-    first, middle, last = (f"Kiln_Room_Item_{i:05}" for i in (0, items // 2, items - 1))
-    holds = [(first, 3), (middle, 4), (last, 5)]
-    stacks = lambda c: sorted((s["name"], s["count"]) for s in c.get("holds") or [])  # noqa: E731
+    holds = held(items)
+    last = holds[2][0]
 
     for name, new in (("many", True), ("many-again", False)):
         s = start(name, items, recipes, later=3 if new else 0, loot=True, new=new)
@@ -176,6 +212,7 @@ def many():
             check(bot.count(last) == 7, f"{name}: the player has 7 of the last item")
             bot.stay(5)
             bot.leave()
+            check("its list grows" in text() and running(), f"{name}: a roll had more than 1,024 items to choose from, and the server lives")
         log = stop(name)
         check(set(grew(log)) == {"item", "recipe", "random-loot"} and log.count("list grew") == 3, f"{name}: each list grew once ({grew(log)})")
 
@@ -199,10 +236,93 @@ def many():
     stop("back")
 
 
-try:
-    {"edges": edges, "many": many}[sys.argv[1]]()
-except Exception as e:  # noqa: BLE001
-    check(False, f"the test stopped: {type(e).__name__}: {e}")
-    (OUT / "kiln-last.log").write_text(text())
+def other_kiln(store, name):
+    """Puts the other Kiln's files into the server's folder, as unpacking its package over this one does: what belongs to the
+    world, the mods and the owner (data, config, state, mods, kiln.json) stays."""
+    here = {"kiln": LAB / "kiln", "dll": LAB / "dinput8.dll"}
+    now = (store / "now").read_text()
+    for k, p in here.items():
+        p.rename(store / now / k)
+        (store / name / k).rename(p)
+    for stays in ("data", "config", "state", "mods", "kiln.json"):
+        old, new = store / now / "kiln" / stays, here["kiln"] / stays
+        if old.exists():
+            shutil.rmtree(new) if new.is_dir() else new.unlink(missing_ok=True)
+            old.rename(new)
+    (here["kiln"] / "logs").mkdir(exist_ok=True)
+    (store / "now").write_text(name)
+    say(f"   the server's folder has {name}")
+
+
+def older():
+    items, recipes = 12000, 8000
+    store = Path(tempfile.mkdtemp(prefix=".older-", dir=LAB.parent))
+    try:
+        for n in ("this Kiln", "Kiln 1.0.5"):
+            (store / n).mkdir()
+        (store / "now").write_text("this Kiln")
+        package = "kiln-server-1.0.5.zip"
+        for n in (package, "SHA256SUMS"):
+            urllib.request.urlretrieve(OLDER + n, store / n)
+        sha = hashlib.sha256((store / package).read_bytes()).hexdigest()
+        if not check(re.search(rf"^{sha}\s+\*?(\S*/)?{re.escape(package)}$", (store / "SHA256SUMS").read_text(), re.M), f"{package} is the published one ({sha})"):
+            return
+        with zipfile.ZipFile(store / package) as z:
+            z.extractall(store / "unpacked")
+        (store / package).unlink()
+        (store / "unpacked/kiln").rename(store / "Kiln 1.0.5/kiln")
+        (store / "unpacked/dinput8.dll").rename(store / "Kiln 1.0.5/dll")
+        # the lab players' service is in no release: this tree's own
+        shutil.copy2(LAB / "kiln/services/kiln-labbot.dll", store / "Kiln 1.0.5/kiln/services")
+
+        def look(name, word="look"):
+            c = {}
+            if bot := player():
+                c = chest(bot, word)
+                say(f"   the chest: {json.dumps(c)}")
+                bot.leave()
+            return c
+
+        whole(start("grown", items, recipes, new=True), items, recipes, "grown")
+        holds = held(items)
+        put = look("grown", "chest")
+        check(stacks(put) == holds, "grown: the chest holds the first, the middle and the last item, and the world is saved")
+        ids = sorted((x["id"], x["count"]) for x in put.get("holds") or [])
+        check({"item", "recipe"} == set(grew(stop("grown"))), "grown: both lists grew")
+
+        other_kiln(store, "Kiln 1.0.5")
+        for name in ("1.0.5", "1.0.5-again"):
+            s = start(name, items, recipes)
+            registered = s.get("items", {}).get("registered", 0)
+            check(0 < registered < items // 2 and s.get("item_room", {}).get("room") == 8192, f"{name}: the list does not grow, {registered} of the mod's items fit")
+            c = look(name, "save")
+            check(sorted((x["id"], x["count"]) for x in c.get("holds") or []) == ids, f"{name}: the three stacks stay, same items and counts")
+            log = stop(name, own=False)
+            check("list grew" not in log and "Kiln 1.0.5" in log, f"{name}: it was Kiln 1.0.5")
+
+        other_kiln(store, "this Kiln")
+        whole(start("newer", items, recipes), items, recipes, "newer")
+        c = look("newer")
+        check(stacks(c) == holds and not any(x["placeholder"] for x in c["holds"]), "newer: the three stacks are the mod's items again, same counts")
+        stop("newer")
+
+        # not about the world above: what 1.0.5 does when a roll has more than 1,024 items to choose from
+        other_kiln(store, "Kiln 1.0.5")
+        start("1.0.5-loot", 3000, 1, loot=True, new=True)
+        if player():
+            time.sleep(15)
+        say(f"   with 3,000 items that are random loot, Kiln 1.0.5's server {'runs on' if running() else 'stops'}")
+        stop("1.0.5-loot", own=False)
+    finally:
+        shutil.rmtree(store, ignore_errors=True)
+
+
+for part in sys.argv[1:]:
+    try:
+        {"edges": edges, "many": many, "older": older}[part]()
+    except Exception as e:  # noqa: BLE001
+        check(False, f"{part} stopped: {type(e).__name__}: {e}")
+        (OUT / f"kiln-{part}-last.log.gz").write_bytes(gzip.compress(text().encode()))
+        subprocess.run([CTL, "stop"], capture_output=True)
 say("RESULT", f"FAILED {fails}" if fails else "passed")
 sys.exit(1 if fails else 0)

@@ -14,6 +14,7 @@ namespace ItemRoomTest;
 ///   LATER    the same after "later" more of each were registered while the world ran, one per step
 ///   irt chest   a chest beside the player with stacks of the first, a middle and the last item; the world is saved
 ///   irt look    what that chest holds now
+///   irt save    the same, and the world is saved
 /// </summary>
 public sealed class ItemRoomTestMod : Mod
 {
@@ -43,7 +44,7 @@ public sealed class ItemRoomTestMod : Mod
             _ran = true;
             _ = Run();
         });
-        Commands.Register("irt", ctx => _ = Asked(ctx.Args.FirstOrDefault(), ctx.Source.Player), usage: "<chest|look>", description: "Item room lab");
+        Commands.Register("irt", ctx => _ = Asked(ctx.Args.FirstOrDefault(), ctx.Source.Player), usage: "<chest|look|save>", description: "Item room lab");
     }
 
     private void AddItem(int i) => Content.Items.Register(new ItemDefinition
@@ -51,9 +52,10 @@ public sealed class ItemRoomTestMod : Mod
         Guid = ItemGuid(i), Name = ItemName(i), BaseOn = Base, Loot = _loot ? new ItemLoot() : null,
     });
 
+    // 400 at each workshop, all of the mod's own: one workshop's list holds 512 recipes that come after the game's start.
     private static void AddRecipe(int i) => Content.Recipes.Register(new RecipeDefinition
     {
-        Guid = RecipeGuid(i), Name = $"Kiln_Room_Recipe_{i:00000}", Station = "hand", Inputs = [("Material_T1_Wood_Logs", 1)], Outputs = [(Base, 1)],
+        Guid = RecipeGuid(i), Name = $"Kiln_Room_Recipe_{i:00000}", Station = $"workshop:17e3b00b-0003-4000-8000-{i / 400:x12}", Inputs = [("Material_T1_Wood_Logs", 1)], Outputs = [(Base, 1)],
     });
 
     private async Task Steps(int n)
@@ -119,6 +121,11 @@ public sealed class ItemRoomTestMod : Mod
         try
         {
             if (what == "chest") await PutChest(player);
+            if (what is "chest" or "save")
+            {
+                var saved = await Saves.Request();
+                if (!saved.Success) throw new InvalidOperationException($"not saved: {saved}");
+            }
             Look();
         }
         catch (Exception e)
@@ -142,8 +149,6 @@ public sealed class ItemRoomTestMod : Mod
         var p = World.Position(chest)!.Value;
         Directory.CreateDirectory(Context.DataDirectory);
         File.WriteAllText(Place, JsonSerializer.Serialize(new[] { p.X, p.Y, p.Z }));
-        var saved = await Saves.Request();
-        if (!saved.Success) throw new InvalidOperationException($"not saved: {saved}");
     }
 
     private void Look()
@@ -159,6 +164,7 @@ public sealed class ItemRoomTestMod : Mod
             {
                 ["name"] = all.GetValueOrDefault(s.Item.Value)?.Name ?? $"0x{s.Item.Value:x8}", ["count"] = s.Count,
                 ["placeholder"] = all.GetValueOrDefault(s.Item.Value)?.IsPlaceholder,
+                ["id"] = $"0x{s.Item.Value:x8}", ["state"] = all.GetValueOrDefault(s.Item.Value)?.State,
             })]),
         });
     }
