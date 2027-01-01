@@ -10,6 +10,9 @@
                                       older: the world with 8,193 on a published Kiln from before this (OLDER), on copies of it, as
                                       it is, with fewer things standing, without the mod; then on this Kiln again. It reports what
                                       the older one does and fails only when this one can't go on with the world
+    run.py many                       24,000 templates in the list and 9,000 of them standing, the mod's from its end; with a lab
+                                      player (needs the mod labbot-test too), with a mod that has fewer, with the game alone, and
+                                      on copies of it the published Kiln and this one after it
 
 A dozen cabinets that Kiln gave slots stand in every world, filled; after each restart they are compared slot by slot.
 
@@ -31,12 +34,16 @@ import uuid
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools/labbot"))
+import labbot  # noqa: E402
+
 TAG = "template-save-test"
 LAB, OUT, CTL = Path(os.environ["KILN_LAB_DIR"]), Path(os.environ["KILN_LAB_OUT"]), os.environ["KILN_LAB_CTL"]
 KILN, SAVES = LAB / "kiln", LAB / "savegame"
 PROXY = LAB / "dinput8.dll"
 LOG, DATA, WORLD = KILN / "logs/kiln.log", KILN / "data" / TAG, SAVES / "world0.ksd"
 ROOM = 8192
+LIST, STANDING = 24000, 9000
 OLDER = ("https://github.com/Kiln-Team/kiln/releases/download/v1.0.5-beta.1/kiln-server-1.0.5.zip", "d2b223be05e772c571461038cb18d73a58b14a53dc41dc4a09f2f509f83c062b")
 fails = 0
 
@@ -86,13 +93,14 @@ def whole():
     return size == len(b) and at == (end + 15) // 16 * 16
 
 
-def start(name, **config):
+def start(name, during=None, **config):
+    """One start of the server until the mod is READY, and `during` after that. What was seen then."""
     (KILN / "config").mkdir(parents=True, exist_ok=True)
     (KILN / f"config/{TAG}.json").write_text(json.dumps(config))
     LOG.unlink(missing_ok=True)
     print(f"== {name}: {config}", flush=True)
     ctl("start")
-    end, text, gone = time.monotonic() + 420, "", False
+    end, text, gone = time.monotonic() + 900, "", False
     while time.monotonic() < end:
         text = LOG.read_text(errors="replace") if LOG.is_file() else ""
         if f"{TAG}: READY" in text or f"{TAG}: threw" in text:
@@ -101,12 +109,15 @@ def start(name, **config):
             gone = True
             break
         time.sleep(1)
+    if during and not gone:
+        during()
+        gone = not alive()
     before_stop = tables()
     ctl("stop")
     text = LOG.read_text(errors="replace") if LOG.is_file() else ""
     (OUT / f"kiln-{name}.log").write_text(text)
     for line in text.splitlines():
-        if f"{TAG}:" in line or "different templates" in line or re.search(r"saves: .*(FAILED|world loaded)|crash|exception", line, re.I):
+        if f"{TAG}:" in line or "different templates" in line or re.search(r"saves: .*(FAILED|world loaded)|crash|exception|template table|held back|missing content|mod templates|\[E ", line, re.I) and "is not made: the world's template table" not in line:
             print("   " + line[:1500], flush=True)
     revision, found = tables()
     different = len({g for t in found for g in t})
@@ -116,7 +127,8 @@ def start(name, **config):
           f"{different} different; the server {'ENDED BY ITSELF' if gone else 'was stopped'}", flush=True)
     cabinets = re.search(rf"{TAG}: cabinets (\d+) of (\d+) hold what they held, (\d+) stacks", text)
     there = re.search(rf"{TAG}: there (\d+) of (\d+) as often as before; others: (.*)", text)
-    return {"gone": gone, "ready": f"{TAG}: READY" in text, "revision": revision, "tables": [len(t) for t in found], "different": different,
+    listed = re.search(rf"{TAG}: list (\d+) of (\d+), clones (\d+) of (\d+)", text)
+    return {"list": tuple(map(int, listed.groups())) if listed else (0, 0, 0, 0), "gone": gone, "ready": f"{TAG}: READY" in text, "revision": revision, "tables": [len(t) for t in found], "different": different,
             "saved": dict(re.findall(rf"{TAG}: saved (\w+) (\w+)", text)), "there": int(there[1]) if there else 0, "changed": set(filter(None, there[3].strip().split(", "))) if there else None,
             "cabinets": tuple(map(int, cabinets.groups())) if cabinets else None, "whole": WORLD.is_file() and whole(), "text": text, "guids": {g for t in found for g in t}}
 
@@ -169,11 +181,10 @@ SMALL = {"along": 0}
 def small():
     """What comes along with the things the test places, and what changes by itself over a restart."""
     new_world()
-    start("warm-up")  # a server makes its first world before the mods are there: the larger template table comes with the next start
     placed, again = world("small", 8000)
     mine = set(json.loads((DATA / "placed.json").read_text())) if (DATA / "placed.json").is_file() else set()
     others = sorted({str(uuid.UUID(bytes_le=g)) for g in placed["guids"]} - mine)
-    SMALL.update(along=placed["different"] - 8000, changed={c.split(" ")[0] for c in again["changed"] or ()})
+    SMALL.update(along=placed["different"] - 8000, rest=placed["list"][0] - placed["list"][2], changed={c.split(" ")[0] for c in again["changed"] or ()})
     print(f"INFO 8000 placed: {SMALL['along']} more templates came along: {others}; changed over the restart: {sorted(SMALL['changed'])}", flush=True)
     check(placed["ready"] and again["ready"] and again["there"] > 7900, "the small world was saved and loaded")
     check(again["cabinets"] == (12, 12, 576), f"the small world's cabinets hold what they held {again['cabinets']}")
@@ -290,20 +301,24 @@ def without_the_mod(name):
     return revision != before and not gone
 
 
+PLACES = (SAVES, DATA, KILN / "data/worlds", KILN / "data/spawn")
+
+
+def keep(copy):
+    """The world as it is now, aside in the lab's folder."""
+    for i, p in enumerate(PLACES):
+        if p.exists():
+            shutil.copytree(p, LAB / copy / str(i))
+
+
+def put_back(copy):
+    for i, p in enumerate(PLACES):
+        shutil.rmtree(p, ignore_errors=True)
+        if (LAB / copy / str(i)).exists():
+            shutil.copytree(LAB / copy / str(i), p)
+
+
 def older():
-    places = (SAVES, DATA, KILN / "data/worlds", KILN / "data/spawn")
-
-    def keep(copy):
-        for i, p in enumerate(places):
-            if p.exists():
-                shutil.copytree(p, LAB / copy / str(i))
-
-    def put_back(copy):
-        for i, p in enumerate(places):
-            shutil.rmtree(p, ignore_errors=True)
-            if (LAB / copy / str(i)).exists():
-                shutil.copytree(LAB / copy / str(i), p)
-
     keep("world-of-8193")
     made = WORLD.read_bytes()
     fewer = start("fewer", TakeAway=20)
@@ -334,6 +349,95 @@ def older():
     all_there("8,193, on this Kiln again", run)
 
 
-{"game": game, "kiln": kiln}[sys.argv[1]](*sys.argv[2:])
+def player():
+    """A lab player joins, stands among the things for a while, leaves and comes back."""
+    end = time.monotonic() + 180
+    for turn in ("joined", "came back"):
+        while True:
+            try:
+                bot = labbot.Lab(int(os.environ["KILN_LAB_PORT"]), name="labbot", props=labbot.server_handshake_props(LAB)).spawn("Ro Ashford")
+                bot.ready()
+                break
+            except (labbot.LabBotError, OSError) as e:
+                if not alive() or time.monotonic() > end:
+                    return check(False, f"the lab player {turn} ({e})")
+                time.sleep(3)
+        bot.move_to(3840, 836, 1522)
+        bot.stay(20)
+        check(alive(), f"the lab player {turn} and stood at {bot.position()} beside all of it")
+        bot.leave()
+
+
+def gone(run):
+    """The share of the placed things that are not in the world file any more. A player near the base, which stands in the air, makes some of them go: others each time."""
+    mine = {uuid.UUID(g).bytes_le for g in json.loads((DATA / "placed.json").read_text())}
+    lost = mine - run["guids"]
+    clones = {g for g in lost if g[:4] == bytes.fromhex("1eab577e")}
+    print(f"INFO of {len(mine)} placed, {len(lost)} are not in the file any more, {len(clones)} of them clones", flush=True)
+    return len(lost) / len(mine)
+
+
+def many():
+    small()
+    # what a player near them makes of the things, where the list is not long
+    control = start("small-player", during=player)
+    SMALL.update(player=gone(control))
+    clones = {"Clones": LIST - SMALL["rest"], "Last": True}
+    name = f"{LIST:,}"
+
+    def whole_list(what, run):
+        check(run["list"][0] == LIST and run["list"][2] == run["list"][3], f"{what}: the list has {run['list'][0]} templates, {run['list'][2]} of the mod's {run['list'][3]}")
+        check(run["text"].count("template table grew") == 2, f"{what}: the log says of both steps that the list grew")
+
+    new_world()
+    placed = start("many-placed", Want=STANDING - SMALL["along"], **clones)
+    whole_list(name, placed)
+    kept(name, placed, STANDING)
+    again = start("many-again", **clones)
+    whole_list(f"{name}, started again", again)
+    kept(f"{name}, started again", again, STANDING)
+    all_there(name, again)
+    keep("world-of-many")
+
+    fewer = start("many-fewer", Clones=2000)
+    check(fewer["list"][0] == LIST and "get no stand-in" not in fewer["text"] and re.search(rf"{LIST - SMALL['rest'] - 2000} stand-in\(s\)", fewer["text"]),
+          f"{name}, then a mod with fewer: each of its templates that is gone has a stand-in ({fewer['list'][0]} in the list)")
+    kept(f"{name}, then a mod with fewer", fewer, STANDING)
+    all_there(f"{name}, then a mod with fewer", fewer)
+    back = start("many-all-back", **clones)
+    kept(f"{name}, the whole mod again", back, STANDING)
+    all_there(f"{name}, the whole mod again", back)
+
+    visited = start("many-player", during=player, **clones)
+    all_there(f"{name}, before the player", visited)
+    more = gone(visited)
+    check(more < 1.5 * SMALL["player"] + 0.02, f"{name}, with a player beside them: {more:.1%} of the things went, {SMALL['player']:.1%} in the small world")
+
+    put_back("world-of-many")
+    left = without_kiln("many-without-kiln")
+    missing = own(again["guids"]) - left
+    check(len(own(again["guids"])) > 1000 and not missing, f"{name}: the game alone kept each of the {len(own(again['guids']))} different things it knows ({len(missing)} missing)")
+
+    put_back("world-of-many")
+    made = WORLD.read_bytes()
+    this_kiln = older_kiln()
+    before = set((KILN / "backups/new-build").glob("*"))
+    for turn in ("once", "twice"):
+        run = start(f"many-older-{turn}", **clones)
+        version = (re.search(r"Kiln v?(\d+\.\d+\.\d+[^\s,]*)", run["text"]) or [None, "?"])[1]
+        print(f"INFO Kiln {version}, {turn}: list {run['list']}, {run['there']} things there, others {sorted(run['changed'] or ())[:40]}, cabinets {run['cabinets']}, saves {run['saved']}, "
+              f"{run['different']} different in the file, ended by itself {run['gone']}, the world file is {'as it was' if WORLD.read_bytes() == made else 'ANOTHER'}", flush=True)
+        if turn == "once":
+            copies = [p for p in set((KILN / "backups/new-build").glob("*-missing-mods")) - before if any(w.read_bytes() == made for w in p.rglob(WORLD.name))]
+            check(copies, f"Kiln {version} copied the world as it was before it saved it ({[p.name for p in copies]})")
+    this_kiln()
+    run = start("many-newer-again", **clones)
+    whole_list(f"{name}, on this Kiln again", run)
+    print(f"INFO on this Kiln again: {run['there']} things there, others {sorted(run['changed'] or ())[:40]}", flush=True)
+    check(run["ready"] and not run["gone"] and set(run["saved"].values()) == {"True"}, f"{name}, on this Kiln again: the world goes on")
+    check(run["cabinets"] == (12, 12, 576), f"{name}, on this Kiln again: the cabinets hold what they held {run['cabinets']}")
+
+
+{"game": game, "kiln": kiln, "many": many}[sys.argv[1]](*sys.argv[2:])
 print(f"{'FAILED ' + str(fails) if fails else 'ok'}", flush=True)
 sys.exit(1 if fails else 0)

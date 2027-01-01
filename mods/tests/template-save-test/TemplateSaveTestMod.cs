@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // More than 8,192 different templates standing in one world, on a lab server, player free (run.py drives it). Prints
 // "template-save-test: ..." lines to kiln.log:
+//   list      how long the world's template list is, and how many of the clones are in it
 //   savable   how many templates of this start the game can save at all, by family
 //   placed    how many different templates were placed, and where
 //   saving / saved    each world save asked for, and its answer
@@ -20,6 +21,8 @@ namespace TemplateSaveTest;
 public sealed class TemplateSaveTestConfig
 {
     public int Clones { get; set; } = 3800;
+    /// <summary>Take the clones to place from the end of the world's template list instead of from its start.</summary>
+    public bool Last { get; set; }
     /// <summary>Different templates to place, before the first save.</summary>
     public int Want { get; set; }
     /// <summary>More of them, placed after the first save and followed by a second one.</summary>
@@ -77,6 +80,9 @@ public sealed class TemplateSaveTestMod : Mod
             if (!await Until(() => Spawn.Available && Spawn.WorldRunning && Build.Available, 6000)) throw new InvalidOperationException("no world");
             await Until(() => Content.GameDataDefinitions().All(d => d.State is "registered" or "error"), 3000);
             await Ticks(60);
+            var clones = Content.GameDataDefinitions().Where(d => d.Name.StartsWith("Kiln_TemplateSave_", StringComparison.Ordinal)).ToList();
+            var room = Content.Templates.GetCreatureBudget().Budget;
+            Log.Info($"{Tag}: list {room.GameUsed + room.KilnUsed} of {room.Capacity}, clones {clones.Count(d => d.State == "registered")} of {clones.Count}");
             if (File.Exists(FilePath)) await Look();
             else await Place();
             Log.Info($"{Tag}: READY");
@@ -104,7 +110,7 @@ public sealed class TemplateSaveTestMod : Mod
 
         var mine = Enumerable.Range(0, _config.Clones).Select(CloneOf).ToHashSet();
         var order = savable.Where(t => t is { Family: "Prop", Expires: false } && !mine.Contains(t.Id)).OrderBy(t => t.Id).Take(Props)
-            .Concat(savable.Where(t => mine.Contains(t.Id))).ToList();
+            .Concat(_config.Last ? savable.Where(t => mine.Contains(t.Id)).Reverse() : savable.Where(t => mine.Contains(t.Id))).ToList();
         var placed = new List<Guid>();
         var next = 0;
         await PlaceMore(_config.Want);
@@ -236,8 +242,10 @@ public sealed class TemplateSaveTestMod : Mod
         }
         await Ticks(300);
         var now = await Standing(before.Keys);
-        var other = before.Where(b => now[b.Key] != b.Value).Select(b => $"{Spawn.Templates.First(t => t.Id == b.Key).Name} {b.Value}->{now[b.Key]}").ToList();
-        Log.Info($"{Tag}: there {before.Count - other.Count} of {before.Count} as often as before; others: {string.Join(", ", other)}");
+        var changed = before.Where(b => now[b.Key] != b.Value).ToLookup(b => b.Key.ToString().StartsWith("7e57ab1e", StringComparison.Ordinal));
+        var other = changed[false].Select(b => $"{Spawn.Template(b.Key)?.Name ?? b.Key.ToString()} {b.Value}->{now[b.Key]}")
+            .Concat(changed[true].GroupBy(b => $"{b.Value}->{now[b.Key]}").Select(g => $"clones {g.Count()} times {g.Key}"));
+        Log.Info($"{Tag}: there {before.Count - changed.Sum(c => c.Count())} of {before.Count} as often as before; others: {string.Join(", ", other)}");
         await LookAtCabinets();
         await Save("again");
     }
