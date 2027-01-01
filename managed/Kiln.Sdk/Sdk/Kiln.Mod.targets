@@ -44,6 +44,7 @@
       KilnPackExclude    ;-list of globs (relative to the mod folder) KilnPack leaves out (default assets/cooked/**)
       KilnAnalyzers      false: no Kiln analyzers (KILN1xx; Kiln.Analyzers.targets)
       KilnGameIds        game-id constants from the local catalog (Kiln.GameIds.targets, docs/kiln/modding/catalogs.md)
+      KilnGameIdsKeepUnused  true: the dll holds all of them, not only the ones the source uses
       KilnGameTypes      false: no layout stamp kiln.gametypes.json (Kiln.GameTypes.targets)
     Items:
       <KilnDependency Include="other-mod" Version="^1.2" Optional="false" />

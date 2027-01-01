@@ -1,0 +1,5 @@
+# Added to an editor's design-time build only (Kiln.GameIds.targets): completion gets every name of the local catalog,
+# a real build only the names the mod's source uses. A file of its own, because the editor and the real build share the
+# generated .editorconfig in obj/, where the last one to write would decide for both.
+is_global = true
+kiln_game_ids_editor = true
