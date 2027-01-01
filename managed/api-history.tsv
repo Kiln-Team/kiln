@@ -10831,6 +10831,18 @@ managed	Kiln.Blocks	Kiln.MarkerBlock.Waypoint.init -> void	<=0.2.0-dev.26	<=0.2.
 managed	Kiln.Blocks	Kiln.MaterialAlphaTest	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialAlphaTest.Equals(Kiln.MaterialAlphaTest other) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialAlphaTest.MaterialAlphaTest() -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	Kiln.MaterialBlendBlock	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialBlendBlock.<Clone>$() -> Kiln.MaterialBlendBlock!	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialBlendBlock.Equals(Kiln.MaterialBlendBlock? other) -> bool	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialBlendBlock.HeightRange.get -> float?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialBlendBlock.HeightRange.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialBlendBlock.Map.get -> string?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialBlendBlock.Map.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialBlendBlock.MaterialBlendBlock() -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialBlendBlock.UvScale.get -> Kiln.MaterialUvScale?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialBlendBlock.UvScale.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialBlendBlock.VertexChannel.get -> Kiln.VertexChannel?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialBlendBlock.VertexChannel.init -> void	1.1.0	1.1.0
 managed	Kiln.Blocks	Kiln.MaterialBlock	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialBlock.<Clone>$() -> Kiln.MaterialBlock!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialBlock.Albedo.get -> string?	<=0.2.0-dev.26	<=0.2.1
@@ -10842,6 +10854,8 @@ managed	Kiln.Blocks	Kiln.MaterialBlock.Anisotropy.init -> void	0.2.0-dev.33.42	0
 managed	Kiln.Blocks	Kiln.MaterialBlock.Comment.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialBlock.ContactShadows.get -> bool?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialBlock.ContactShadows.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	Kiln.MaterialBlock.Detail.get -> Kiln.MaterialDetailBlock?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialBlock.Detail.init -> void	1.1.0	1.1.0
 managed	Kiln.Blocks	Kiln.MaterialBlock.Dissolve.get -> Kiln.DissolveBlock?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialBlock.Dissolve.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialBlock.DoubleSided.get -> bool?	<=0.2.0-dev.26	<=0.2.1
@@ -10878,6 +10892,8 @@ managed	Kiln.Blocks	Kiln.MaterialBlock.Replaces.get -> string?	<=0.2.0-dev.26	<=
 managed	Kiln.Blocks	Kiln.MaterialBlock.Replaces.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialBlock.Roughness.get -> float?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialBlock.Roughness.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	Kiln.MaterialBlock.SecondLayer.get -> Kiln.MaterialLayerBlock?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialBlock.SecondLayer.init -> void	1.1.0	1.1.0
 managed	Kiln.Blocks	Kiln.MaterialBlock.Shader.get -> string?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialBlock.Shader.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialBlock.ShaderConstants.get -> System.Collections.Generic.IReadOnlyList<float>?	1.0.4	1.0.0
@@ -10906,6 +10922,18 @@ managed	Kiln.Blocks	Kiln.MaterialBlock.Wetness.get -> bool?	<=0.2.0-dev.26	<=0.2
 managed	Kiln.Blocks	Kiln.MaterialBlock.Wetness.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialBlockHandle	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialBlockHandle.Status.get -> Kiln.VfxBlockStatus	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	Kiln.MaterialDetailBlock	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialDetailBlock.<Clone>$() -> Kiln.MaterialDetailBlock!	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialDetailBlock.Equals(Kiln.MaterialDetailBlock? other) -> bool	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialDetailBlock.MaterialDetailBlock() -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialDetailBlock.Normal.get -> Kiln.NormalMap?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialDetailBlock.Normal.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialDetailBlock.Occlusion.get -> string?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialDetailBlock.Occlusion.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialDetailBlock.UvScale.get -> Kiln.MaterialUvScale?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialDetailBlock.UvScale.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialDetailBlock.VertexChannel.get -> Kiln.VertexChannel?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialDetailBlock.VertexChannel.init -> void	1.1.0	1.1.0
 managed	Kiln.Blocks	Kiln.MaterialKind	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialKind.Cloth = 4 -> Kiln.MaterialKind	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialKind.Cutout = 2 -> Kiln.MaterialKind	<=0.2.0-dev.26	<=0.2.1
@@ -10915,6 +10943,41 @@ managed	Kiln.Blocks	Kiln.MaterialKind.Foliage = 3 -> Kiln.MaterialKind	<=0.2.0-d
 managed	Kiln.Blocks	Kiln.MaterialKind.Metal = 1 -> Kiln.MaterialKind	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialKind.Opaque = 0 -> Kiln.MaterialKind	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialKind.Transparent = 7 -> Kiln.MaterialKind	1.0.4	1.0.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.<Clone>$() -> Kiln.MaterialLayerBlock!	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Albedo.get -> string?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Albedo.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Anisotropy.get -> Kiln.AnisotropyBlock?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Anisotropy.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Blend.get -> Kiln.MaterialBlendBlock?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Blend.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Comment.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Emissive.get -> Kiln.EmissiveBlock?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Emissive.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Equals(Kiln.MaterialLayerBlock? other) -> bool	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Height.get -> string?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Height.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.MaterialLayerBlock() -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Metallic.get -> float?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Metallic.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.MetallicRoughness.get -> string?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.MetallicRoughness.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Normal.get -> Kiln.NormalMap?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Normal.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Occlusion.get -> string?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Occlusion.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Params.get -> string?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Params.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Reflectance.get -> Kiln.MaterialReflectance?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Reflectance.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Roughness.get -> float?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Roughness.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Tint.get -> string?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.Tint.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.TintMask.get -> string?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.TintMask.init -> void	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.UvScale.get -> Kiln.MaterialUvScale?	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.MaterialLayerBlock.UvScale.init -> void	1.1.0	1.1.0
 managed	Kiln.Blocks	Kiln.MaterialRef	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialRef.Deconstruct(out string! Name) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.MaterialRef.Equals(Kiln.MaterialRef other) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -14870,6 +14933,11 @@ managed	Kiln.Blocks	Kiln.VendorBlock.Sells.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.VendorBlock.VendorBlock() -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.VendorBlock.Workshop.get -> string?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.VendorBlock.Workshop.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	Kiln.VertexChannel	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.VertexChannel.A = 3 -> Kiln.VertexChannel	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.VertexChannel.B = 2 -> Kiln.VertexChannel	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.VertexChannel.G = 1 -> Kiln.VertexChannel	1.1.0	1.1.0
+managed	Kiln.Blocks	Kiln.VertexChannel.R = 0 -> Kiln.VertexChannel	1.1.0	1.1.0
 managed	Kiln.Blocks	Kiln.VfxBlock	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.VfxBlock.<Clone>$() -> Kiln.VfxBlock!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.VfxBlock.Comment.init -> void	<=0.2.0-dev.26	<=0.2.1
@@ -16568,9 +16636,18 @@ managed	Kiln.Blocks	override Kiln.MarkerBlock.Equals(object? obj) -> bool	<=0.2.
 managed	Kiln.Blocks	override Kiln.MarkerBlock.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	override Kiln.MarkerBlock.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	override Kiln.MaterialAlphaTest.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	override Kiln.MaterialBlendBlock.Equals(object? obj) -> bool	1.1.0	1.1.0
+managed	Kiln.Blocks	override Kiln.MaterialBlendBlock.GetHashCode() -> int	1.1.0	1.1.0
+managed	Kiln.Blocks	override Kiln.MaterialBlendBlock.ToString() -> string!	1.1.0	1.1.0
 managed	Kiln.Blocks	override Kiln.MaterialBlock.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	override Kiln.MaterialBlock.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	override Kiln.MaterialBlock.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	override Kiln.MaterialDetailBlock.Equals(object? obj) -> bool	1.1.0	1.1.0
+managed	Kiln.Blocks	override Kiln.MaterialDetailBlock.GetHashCode() -> int	1.1.0	1.1.0
+managed	Kiln.Blocks	override Kiln.MaterialDetailBlock.ToString() -> string!	1.1.0	1.1.0
+managed	Kiln.Blocks	override Kiln.MaterialLayerBlock.Equals(object? obj) -> bool	1.1.0	1.1.0
+managed	Kiln.Blocks	override Kiln.MaterialLayerBlock.GetHashCode() -> int	1.1.0	1.1.0
+managed	Kiln.Blocks	override Kiln.MaterialLayerBlock.ToString() -> string!	1.1.0	1.1.0
 managed	Kiln.Blocks	override Kiln.MaterialRef.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	override Kiln.MaterialReflectance.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	override Kiln.MaterialTweakBlock.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -18114,8 +18191,17 @@ managed	Kiln.Blocks	static Kiln.MaterialAlphaTest.implicit operator Kiln.Materia
 managed	Kiln.Blocks	static Kiln.MaterialAlphaTest.implicit operator Kiln.MaterialAlphaTest(float cutoff) -> Kiln.MaterialAlphaTest	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	static Kiln.MaterialAlphaTest.operator !=(Kiln.MaterialAlphaTest left, Kiln.MaterialAlphaTest right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	static Kiln.MaterialAlphaTest.operator ==(Kiln.MaterialAlphaTest left, Kiln.MaterialAlphaTest right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	static Kiln.MaterialBlendBlock.implicit operator Kiln.MaterialBlendBlock!(Kiln.VertexChannel vertexChannel) -> Kiln.MaterialBlendBlock!	1.1.0	1.1.0
+managed	Kiln.Blocks	static Kiln.MaterialBlendBlock.implicit operator Kiln.MaterialBlendBlock!(string! mapOrChannel) -> Kiln.MaterialBlendBlock!	1.1.0	1.1.0
+managed	Kiln.Blocks	static Kiln.MaterialBlendBlock.operator !=(Kiln.MaterialBlendBlock? left, Kiln.MaterialBlendBlock? right) -> bool	1.1.0	1.1.0
+managed	Kiln.Blocks	static Kiln.MaterialBlendBlock.operator ==(Kiln.MaterialBlendBlock? left, Kiln.MaterialBlendBlock? right) -> bool	1.1.0	1.1.0
 managed	Kiln.Blocks	static Kiln.MaterialBlock.operator !=(Kiln.MaterialBlock? left, Kiln.MaterialBlock? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	static Kiln.MaterialBlock.operator ==(Kiln.MaterialBlock? left, Kiln.MaterialBlock? right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	static Kiln.MaterialDetailBlock.implicit operator Kiln.MaterialDetailBlock!(string! normalMap) -> Kiln.MaterialDetailBlock!	1.1.0	1.1.0
+managed	Kiln.Blocks	static Kiln.MaterialDetailBlock.operator !=(Kiln.MaterialDetailBlock? left, Kiln.MaterialDetailBlock? right) -> bool	1.1.0	1.1.0
+managed	Kiln.Blocks	static Kiln.MaterialDetailBlock.operator ==(Kiln.MaterialDetailBlock? left, Kiln.MaterialDetailBlock? right) -> bool	1.1.0	1.1.0
+managed	Kiln.Blocks	static Kiln.MaterialLayerBlock.operator !=(Kiln.MaterialLayerBlock? left, Kiln.MaterialLayerBlock? right) -> bool	1.1.0	1.1.0
+managed	Kiln.Blocks	static Kiln.MaterialLayerBlock.operator ==(Kiln.MaterialLayerBlock? left, Kiln.MaterialLayerBlock? right) -> bool	1.1.0	1.1.0
 managed	Kiln.Blocks	static Kiln.MaterialRef.implicit operator Kiln.MaterialRef(Kiln.BlockHandle<Kiln.MaterialBlock!>! handle) -> Kiln.MaterialRef	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	static Kiln.MaterialRef.implicit operator Kiln.MaterialRef(string! name) -> Kiln.MaterialRef	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	static Kiln.MaterialRef.operator !=(Kiln.MaterialRef left, Kiln.MaterialRef right) -> bool	<=0.2.0-dev.26	<=0.2.1
