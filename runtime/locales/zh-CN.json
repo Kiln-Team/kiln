@@ -1683,14 +1683,14 @@
   },
   "modelroom": {
     "models": "部分模型无法显示。",
-    "models_why": "游戏没有空间容纳更多材料。",
+    "models_why": "游戏中已没有空间容纳更多材质。",
     "textures": "部分纹理会一直模糊。",
-    "textures_why": "游戏没有空间以完整清晰度加载更多纹理。",
+    "textures_why": "游戏中已没有空间以完整清晰度加载更多纹理。",
     "affected": "受影响：{names}",
-    "also": "另外受影响：{names}",
+    "also": "同样受影响：{names}",
     "others": "游戏本体或其他模组的模型",
     "others_too": "{names}，以及游戏本体或其他模组的模型",
-    "hint": "要腾出空间，请关闭不需要的模组并重启游戏。"
+    "hint": "要腾出空间，请停用不需要的模组并重启游戏。"
   },
   "modstart": {
     "title": {
