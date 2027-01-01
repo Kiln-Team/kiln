@@ -1876,6 +1876,10 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Same(second, all.Find($"0X{second.Id:X8}"));
         Assert.Same(second, all.Find(Bench.ToString("N")));
         Assert.Same(second, all.Find(Bench.ToString("D")));
+        // the GUID written in another way is no name: one that is called like it does not come first
+        all = new GameDataMissing.TemplatesByName([perk, named, first, second]);
+        Assert.Same(second, all.Find(Bench.ToString("N")));
+        Assert.Same(named, all.Find(Bench.ToString("D")));
         Assert.Null(all.Find("m.other"));
         Assert.Null(all.Find(Guid.NewGuid().ToString("D")));
         Assert.Null(new GameDataMissing.TemplatesByName([]).Find("m.same"));

@@ -474,22 +474,23 @@ internal static unsafe partial class GameDataMissing
     internal sealed class TemplatesByName(IReadOnlyList<GameDataDefinition> defs)
     {
         private Dictionary<string, int>? _at;
+        private readonly Dictionary<Guid, int> _byGuid = [];
 
         internal GameDataDefinition? Find(string name)
         {
             if (_at is null)
             {
-                _at = new(defs.Count * 3, StringComparer.OrdinalIgnoreCase);
+                _at = new(defs.Count * 2, StringComparer.OrdinalIgnoreCase);
                 for (var i = 0; i < defs.Count; i++)
                 {
                     if (defs[i].Section != GameDataSection.Templates) continue;
                     _at.TryAdd(defs[i].Name, i);
-                    _at.TryAdd(defs[i].Guid.ToString("D"), i);
                     _at.TryAdd($"0x{defs[i].Id:x8}", i);
+                    _byGuid.TryAdd(defs[i].Guid, i);
                 }
             }
             var at = _at.GetValueOrDefault(name, int.MaxValue);
-            if (Guid.TryParse(name, out var g)) at = Math.Min(at, _at.GetValueOrDefault(g.ToString("D"), int.MaxValue));
+            if (Guid.TryParse(name, out var g)) at = Math.Min(at, _byGuid.GetValueOrDefault(g, int.MaxValue));
             return at < defs.Count ? defs[at] : null;
         }
     }
