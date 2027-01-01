@@ -524,6 +524,7 @@ void test_wild() {
         std::vector<float> sizes(c.set.own() * 3, 1.f), thickness(kGame, float(any(0.5, 2)));
         for (float& f : sizes) f = float(any(0.5, 2));
         w.frame.shape_sizes = sizes.data(), w.frame.thickness = thickness.data();
+        std::vector<kop::SpringTuning> tunings;
         V at{any(-5000, 5000), any(0, 500), any(-5000, 5000)};
         V speed{};
         for (int i = 0; i < 120; ++i) {
@@ -539,6 +540,11 @@ void test_wild() {
                                   turn_of(bind[j]) * about({any(-1, 1), any(-1, 1), 1}, any(-40, 40)),
                                   {any(0.5, 2), any(0.5, 2), any(0.5, 2)});
             w.frame.strength = float(i % 13 ? any(0, 4) : 1);
+            if (round % 2 && i % 5 == 0) {  // tuned as wildly as the C table lets anybody
+                tunings.assign(springs.size(), {});
+                for (kop::SpringTuning& by : tunings) by.each(by, [](float& f, float) { f = any(0, 1) < 0.2 ? 0.f : float(std::pow(10, any(-2, 2))); });
+                w.frame.tunings = tunings.data();
+            }
             w.frame.jumped = i % 29 == 28;
             for (float& f : w.frame.wind) f = float(any(-20, 20));
             if (!w.step(dt)) {
@@ -613,8 +619,9 @@ void test_wild() {
         CHECK(!w.step(t) && w.at_rest());
     }
     settle();
-    w.frame.strength = nan;
-    CHECK(w.step(1.0 / 60) && w.at_rest());
+    w.frame.strength = nan;  // as 0: back in its place within 0.15 s
+    for (int i = 0; i < 11; ++i) CHECK(w.step(1.0 / 60));
+    CHECK(w.at_rest() && w.motion.at_rest());
 }
 
 // ---- the spring frame ----
@@ -719,12 +726,17 @@ void test_no_kick() {
     Spring s = c.spring(c.add(17, {0.1, 1.7, 0}));
     Worn w(c, {s});
     V at{};
+    double before = 0;
     for (int i = 0; i < 90; ++i) {
         at = at + (i < 20 ? V{} : speed) * dt;
         c.stand(at);
-        w.frame.strength = i >= 22 && i < 60 ? 0.f : 1.f;
+        w.frame.strength = i >= 26 && i < 60 ? 0.f : 1.f;
         CHECK(w.step(dt));
-        CHECK(w.at_rest() == !(i == 20 || i == 21));
+        if (i < 34) CHECK(w.at_rest() == (i < 20));  // on its way for 0.15 s
+        if (i >= 36) CHECK(w.at_rest() && w.motion.at_rest() == (i < 60));
+        const double now = len(w.offset());
+        if (i >= 26 && i < 60) CHECK(before - now < 0.25 * 0.035);  // in steps, not at once
+        before = now;
     }
 
     // a new shape in the middle of a swing: the swing goes on, without a jump and without a kick
@@ -1006,6 +1018,223 @@ void test_strength() {
     CHECK(none.at_rest());
 }
 
+// ---- tuning ----
+
+// Each factor by itself: a name for what fails, where it is, and what it does to a cooked spring.
+struct Factor {
+    const char* name;
+    float kop::SpringTuning::*of;
+};
+constexpr Factor kFactors[] = {{"strength", &kop::SpringTuning::strength}, {"stiffness", &kop::SpringTuning::stiffness},
+                               {"damping", &kop::SpringTuning::damping},   {"gravity", &kop::SpringTuning::gravity},
+                               {"inertia", &kop::SpringTuning::inertia},   {"tilt", &kop::SpringTuning::tilt},
+                               {"squash", &kop::SpringTuning::squash}};
+
+void test_tuned_as_cooked() {
+    // A tuned spring moves exactly as one cooked with the products, each within what may be cooked; the strength as the frame's.
+    int held = 0;
+    for (int round = 0; round < 200; ++round) {
+        Character c;
+        const uint16_t j = c.add(17, {0.1, 1.7, 0});
+        Spring s = c.spring(j);
+        s.min_offset = {-0.2f, -0.2f, -0.2f}, s.max_offset = {0.2f, 0.2f, 0.2f};
+        s.omega = float(any(4, 40)), s.damping = float(any(0.1, 1.5)), s.gravity = float(any(-1, 2)), s.drag = float(any(0, 2));
+        s.inertia = {float(any(0, 2)), float(any(0, 2)), float(any(0, 2))};
+        s.tilt = float(any(0, 5)), s.squash = float(any(0, 0.05));
+        kop::SpringTuning by;
+        for (const Factor& f : kFactors) by.*f.of = round % 7 == 0 ? 1.f : float(std::pow(10, any(-2, 2)));
+        if (round % 5 == 0) by.gravity = by.damping = by.tilt = 0;
+        by.strength = std::min(by.strength, 4.f);
+        Spring twin = s;
+        const auto product = [&](float& v, float f, int range) {
+            const float full = v * f;
+            v = std::clamp(full, kRanges[range].first, kRanges[range].second);
+            held += v != full;
+        };
+        product(twin.omega, by.stiffness, 0), product(twin.damping, by.damping, 1);
+        product(twin.inertia.x, by.inertia, 2), product(twin.inertia.y, by.inertia, 3), product(twin.inertia.z, by.inertia, 4);
+        product(twin.gravity, by.gravity, 5), product(twin.tilt, by.tilt, 8), product(twin.squash, by.squash, 10);
+        Character d = c;
+        Worn tuned(c, {s}), cooked(d, {twin});
+        tuned.frame.tunings = &by;
+        cooked.frame.strength = by.strength;
+        V at{};
+        double most = 0;
+        for (int i = 0; i < 60; ++i) {
+            at = at + V{any(-0.05, 0.05), any(-0.02, 0.02), i % 20 < 10 ? 0.08 : 0.0};
+            const Q nods = turn_of(c.pose[17]) * about({1, 0, 0}, any(-3, 3));
+            c.pose[17] = d.pose[17] = joint(place_of(c.pose[17]), nods);
+            c.stand(at), d.stand(at);
+            const double dt = any(0.004, 0.04);
+            CHECK(tuned.step(dt) && cooked.step(dt));
+            CHECK(std::memcmp(tuned.out.data(), cooked.out.data(), tuned.out.size() * sizeof(kop::Joint)) == 0);
+            most = std::max(most, len(tuned.offset()));
+        }
+        CHECK(most > 0);
+    }
+    CHECK(held > 50);
+}
+
+void test_tuning_eases() {
+    // At its rest nothing moves, whatever is turned: standing, and on a run at one speed.
+    Character c;
+    Spring s = c.spring(c.add(17, {0.1, 1.7, 0}));
+    s.gravity = 1, s.tilt = 5, s.squash = 0.05f;
+    Worn w(c, {s});
+    kop::SpringTuning by;
+    w.frame.tunings = &by;
+    V at{};
+    for (int i = 0; i < 400; ++i) {
+        at = at + V{0, 0, i < 200 ? 0.0 : 0.1};
+        if (i >= 200 && i < 300) {  // the start of the run swings: let it end
+            c.stand(at), w.step(1.0 / 60);
+            continue;
+        }
+        if (i % 7 == 0) by.*kFactors[i % std::size(kFactors)].of = float(any(0, 1) < 0.3 ? 0 : std::pow(10, any(-1.5, 2)));
+        if (i % 7 == 0 && by.strength == 0) by.strength = 1;
+        c.stand(at);
+        CHECK(w.step(1.0 / 60) && len(w.offset()) < 1e-6);
+    }
+
+    // In the middle of a swing: the picture of the change is close to the one without it, and nothing is flung about after it.
+    for (const Factor& f : kFactors)
+        for (float to : {0.f, 0.1f, 0.5f, 2.f, 10.f}) {
+            Character a, b(a);
+            const uint16_t j = a.add(17, {0.1, 1.7, 0});
+            b = a;
+            Spring t = a.spring(j);
+            t.min_offset = {-0.1f, -0.1f, -0.1f}, t.max_offset = {0.1f, 0.1f, 0.1f};
+            t.omega = 12, t.gravity = 0.5f, t.tilt = 2, t.squash = 0.02f, t.max_squash = 0.3f, t.max_tilt = 40;
+            Worn plain(a, {t}), changed(b, {t});
+            kop::SpringTuning factors;
+            changed.frame.tunings = &factors;
+            V walks{};
+            double reach = 0, aside = 0, leans = 0, grows = 0;
+            for (int i = 0; i < 90; ++i) {
+                walks = walks + V{0, i < 10 ? 0.02 : 0, i < 10 ? 0.05 : 0};
+                a.stand(walks), b.stand(walks);
+                if (i == 14) factors.*f.of = to;
+                CHECK(plain.step(1.0 / 60) && changed.step(1.0 / 60));
+                if (i < 14) {
+                    CHECK(std::memcmp(plain.out.data(), changed.out.data(), plain.out.size() * sizeof(kop::Joint)) == 0);
+                    reach = std::max(reach, len(plain.offset()));
+                }
+                if (i == 14) {
+                    aside = len(plain.offset() - changed.offset());
+                    leans = between(turn_of(plain.out[j]), turn_of(changed.out[j]));
+                    grows = std::fabs(plain.out[j].size[1] - changed.out[j].size[1]);
+                }
+                CHECK(len(changed.offset()) < 0.1 * std::sqrt(3.0) + 1e-6);
+            }
+            // a ninth of the way of what is drawn, at some 10 cm aside: 20 degrees and 0.2 in size
+            const double way = 1.1 * std::fabs(to - 1) / 9;
+            const bool close = aside < 0.35 * reach && leans < 21 * way + 1 && grows < 0.2 * way + 0.01;
+            if (!(reach > 0.02 && close))
+                std::fprintf(stderr, "     %s to %g: %.4f of %.4f m aside, %.2f degrees, %.3f in size\n", f.name, to, aside, reach, leans, grows);
+            CHECK(reach > 0.02 && close);
+            if (f.of != &kop::SpringTuning::stiffness && f.of != &kop::SpringTuning::damping) CHECK(len(changed.offset()) < 0.02);
+        }
+
+    // It takes 0.15 s in pictures of any length: a bone that hangs aside is drawn in between on the way to its double.
+    for (double hz : {20.0, 30.0, 60.0, 144.0, 240.0, 500.0}) {
+        Character side;
+        Spring hangs = side.spring(side.add(17, {0.1, 1.7, 0}));
+        wide(hangs);
+        hangs.gravity = 1, hangs.omega = 20;
+        side.pose[17] = joint(place_of(side.pose[17]), turn_of(side.pose[17]) * about({0, 0, 1}, 90));
+        Worn x(side, {hangs});
+        kop::SpringTuning twice;
+        x.frame.tunings = &twice;
+        for (int i = 0; i < 4 * hz; ++i) x.step(1 / hz);
+        const double was = len(x.offset());
+        CHECK(was > 0.01);
+        twice.strength = 2;
+        double t = 0;
+        while (t < 0.3) {
+            x.step(1 / hz), t += 1 / hz;
+            NEAR(len(x.offset()) / was, 1 + std::min(1.0, t / 0.15), 2e-3);
+        }
+        // Changed in every frame, as by a slider being dragged: at most 0.15 s behind, and there 0.15 s after the last change.
+        for (int i = 1; i <= 1.4 * hz; ++i) {
+            const double asked = 2 + 2 * std::min(1.0, i / hz);
+            twice.strength = float(asked);
+            x.step(1 / hz);
+            const double drawn = len(x.offset()) / was;
+            CHECK(drawn < asked + 2e-3 && drawn > asked - 2 * 0.15 - 2e-3);
+            if (i > 1.2 * hz) NEAR(drawn, 4, 2e-3);
+        }
+    }
+}
+
+// Changed together with a teleport, a pause or a way no frame has: from rest, and from there on as if it had never been otherwise.
+void test_tuning_from_rest() {
+    for (int how = 0; how < 3; ++how) {
+        Character c;
+        Spring s = c.spring(c.add(17, {0.1, 1.7, 0}));
+        wide(s);
+        s.gravity = 0.5f, s.tilt = 2;
+        Worn changed(c, {s}), always(c, {s});
+        kop::SpringTuning by;
+        const kop::SpringTuning fresh{.strength = 2, .stiffness = 0.5f, .damping = 0.3f, .tilt = 3};
+        changed.frame.tunings = &by, always.frame.tunings = &fresh;
+        V at{};
+        for (int i = 0; i < 60; ++i) {
+            const bool now = i == 20;
+            if (now) by = fresh;
+            at = at + V{0, 0, now && how == 2 ? 4.0 : i % 15 < 6 ? 0.05 : 0.0};
+            c.stand(at);
+            changed.frame.jumped = always.frame.jumped = now && how == 0;
+            const double dt = now && how == 1 ? 0.3 : 1.0 / 60;
+            CHECK(changed.step(dt) && always.step(dt));
+            const bool same = std::memcmp(changed.out.data(), always.out.data(), always.out.size() * sizeof(kop::Joint)) == 0;
+            if (i == 19) CHECK(!same);
+            if (i >= 20) CHECK(same);
+        }
+        CHECK(!always.at_rest());
+    }
+}
+
+void test_tuning_of_one_bone() {
+    // Two bones side by side, moved alike: one's own strength and stiffness are its own.
+    Character c;
+    const Q up{};
+    const uint16_t a = c.add(17, {0.1, 1.7, 0}, 0, &up), b = c.add(17, {-0.1, 1.7, 0}, 0, &up);
+    Spring s = c.spring(a), t = c.spring(b);
+    wide(s), wide(t);
+    Worn w(c, {s, t});
+    std::vector<kop::SpringTuning> by;
+    const auto swing = [&](std::vector<kop::TuningRow> rows) {
+        w.style->tunings(rows, by);
+        CHECK(by.size() == (rows.empty() ? 0 : 2));
+        w.frame.tunings = by.empty() ? nullptr : by.data();
+        w.motion.start_from_rest();
+        std::pair<double, double> m{};
+        V at{};
+        for (int i = 0; i < 30; ++i) {
+            at = at + V{0, 0, i > 3 && i < 9 ? 0.03 : 0};
+            c.stand(at), w.step(1.0 / 60);
+            m.first = std::max(m.first, len(w.offset(a))), m.second = std::max(m.second, len(w.offset(b)));
+        }
+        return m;
+    };
+    const auto cooked = swing({});
+    CHECK(cooked.first > 0.02);
+    NEAR(cooked.first, cooked.second, 1e-6);
+    const auto off = swing({{b, 0, {.strength = 0}}});
+    CHECK(off.first == cooked.first && off.second == 0);
+    const auto half = swing({{0, 0, {.strength = 2}}, {b, 0, {.strength = 0.25f}}});  // the set's times the bone's
+    NEAR(half.first, 2 * cooked.first, 1e-5);
+    NEAR(half.second, 0.5 * cooked.second, 1e-5);
+    const auto stiff = swing({{a, 0, {.stiffness = 3}}, {109, 0, {.stiffness = 9}}});  // a joint the set hasn't
+    CHECK(stiff.first < 0.6 * cooked.first && stiff.second == cooked.second);
+    const auto most = swing({{0, 0, {.strength = 3}}, {a, 0, {.strength = 3}}});  // never over 4
+    NEAR(most.first, 4 * cooked.first, 1e-5);
+    // every set's strength is on top: 0 is 0
+    w.frame.strength = 0;
+    const auto none = swing({{0, 0, {.strength = 4}}});
+    CHECK(none.first == 0 && none.second == 0);
+}
+
 // ---- gravity, wind, sizes ----
 
 void test_pulls() {
@@ -1261,6 +1490,10 @@ int main(int argc, char** argv) {
     test_tilt();
     test_squash();
     test_strength();
+    test_tuned_as_cooked();
+    test_tuning_eases();
+    test_tuning_from_rest();
+    test_tuning_of_one_bone();
     test_pulls();
     test_sizes();
     test_last_and_memory();

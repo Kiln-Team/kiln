@@ -23,7 +23,8 @@ says what *should* happen.
 - Sets without these fields work and cook as before.
 
 On this page: [first ears](#first-ears) · [in Blender](#in-blender) · [following the body](#following-the-body) ·
-[sliders](#sliders) · [springs](#springs) · [resting pose and female body](#resting-pose-and-female-body) ·
+[sliders](#sliders) · [springs](#springs) · [tuning them in the game](#tune-springs-while-the-game-runs-since-105) ·
+[an add-on that follows](#an-add-on-whose-springs-follow-another-mods-since-105) · [resting pose and female body](#resting-pose-and-female-body) ·
 [replace a game model](#replace-one-of-the-games-own-models) · [C#](#the-same-in-c) ·
 [when something is wrong](#when-something-is-wrong) · [limits](#limits)
 
@@ -260,6 +261,120 @@ use `SetSpringStrength`, which changes only your set. Client only, and gone when
 _ = CharacterBones.SetSpringStrength("ear-bones", 0.5f);    // half as far; 0 switches them off
 ```
 
+## Tune springs while the game runs (since 1.0.5)
+
+Not yet seen in a real game. `CharacterBones.SetSpringTuning` changes how your bones spring while somebody plays: stiffer, bouncier,
+with more lean. The numbers **multiply** the ones in your bone set, so 1 is always "as I made it". Nothing is cooked again, and the
+player should feel the change at once, on every character and in the previews, without a jump.
+
+This is a whole mod class. It gives the ears of [first ears](#first-ears) two sliders in Kiln's settings, keeps what the player
+chose, and sets it again at the next start. Copy it into the C# project of your mod ([how to make one](mdk.md)), and put the name
+of your own bone set in place of `ear-bones`:
+
+```csharp
+using Kiln;
+
+public sealed class SpringSettings
+{
+    [Comment("How stiff the ears are. 1: as they were made. Higher: smaller, quicker swings."), Range(0.25, 4, 0.05)]
+    public float Springiness { get; set; } = 1;
+
+    [Comment("How much the ears bounce. 1: as they were made. Higher: they swing on for longer."), Range(0.25, 4, 0.05)]
+    public float Bounce { get; set; } = 1;
+}
+
+public sealed class ElfEars : Mod
+{
+    private ModConfig<SpringSettings> _settings = null!;
+
+    public override void OnLoad()
+    {
+        if (!Client.IsClient) return;                                      // a dedicated server draws nothing
+        _settings = Config.Register<SpringSettings>(ConfigKind.Client);    // Kiln makes the sliders and the file
+        _settings.Changed += _ => Tune();                                  // while the player drags
+        Tune();                                                            // what they chose last time
+    }
+
+    private void Tune() => CharacterBones.SetSpringTuning("ear-bones", new SpringTuning
+    {
+        Stiffness = _settings.Value.Springiness,
+        Damping = 1 / _settings.Value.Bounce,                              // less damping is more bounce
+    });
+}
+```
+
+The player finds the two sliders in Kiln's menu, **Settings**, on the page of your mod ([your settings](game-look-ui.md#your-settings)).
+
+| In `SpringTuning` | Range | What you see above 1 |
+|---|---|---|
+| `Stiffness` | 0.1 to 10 | Stiffer: smaller, quicker swings |
+| `Damping` | 0.1 to 10 | It settles sooner. Below 1 it bounces more |
+| `Inertia` | 0 to 10 | The body's movement throws it further. 0: it doesn't notice that the body moves |
+| `GravityScale` | 0 to 10 | It sinks more when the body leans, if the spring has a `gravityScale` |
+| `Tilt` | 0 to 10 | It leans more, if the spring has a `tilt` |
+| `Squash` | 0 to 10 | It stretches and flattens more, if the spring has a `squash` |
+| `Strength` | 0 to 4 | All of it goes further. 0 switches the springs off. This is the number of `SetSpringStrength` |
+
+- **What you leave out is 1.** Each call says the whole tuning, `Strength` too. To change one number and keep the others, start from
+  what there is: `CharacterBones.GetSpringTuning("ear-bones") with { Damping = 0.5f }`. A mod with a slider for the strength as well puts
+  that number into `Strength`, and doesn't need `SetSpringStrength` any more.
+- **A change goes over in 0.15 seconds,** one of `SetSpringStrength` too, so nothing jumps. You can call it in every frame, for a slider or
+  for an animation of your own: what you see is then at most 0.15 seconds behind. Something that goes up and down once a second comes out
+  about a quarter flatter, and quicker ones more. After a teleport or a loading screen the new numbers count at once.
+- **One bone:** `SetSpringTuning("ear-bones", tuning, "ear_L")`. What you say for the set and for the bone is multiplied.
+  `GetSpringTuning("ear-bones", "ear_L")` gives back what you said for that bone alone.
+- **Back to as made:** `CharacterBones.ClearSpringTuning("ear-bones")`, with all its bones, or with a bone's name as the second argument only
+  that one.
+- **Your limits always hold.** `minOffset`, `maxOffset`, `maxTilt` and `maxSquash` stay as in your set, so a part never goes
+  further than you let it, whatever a player picks. Each number also stays inside the range of its field in the table [above](#springs).
+- A number outside its range throws an `ArgumentOutOfRangeException` that names the field.
+- It lasts until your mod unloads, and only on this PC: that is why the example sets it in `OnLoad`. There it returns false when the
+  set comes from your `blocks/*.json` or `cook.json`, which are read a moment later. It is kept and counts once the set is there.
+- You can only tune sets of your own mod. The player's `graphics.springStrength` still lies on top.
+- Your mod needs `"kiln": ">=1.0.5"` in its `dependencies`.
+
+## An add-on whose springs follow another mod's (since 1.0.5)
+
+Not yet seen in a real game. A model is always cooked on a bone set of its own mod. So earrings for the elf ears above, made by
+somebody else, have a set of their own with the same two bones and the same springs. They swing together, until Elf Ears or its player
+tunes the ears: then the ears move one way and the rings another.
+
+With `followSprings` your set says whose springs it goes with: `"<mod id>:<set>"`. Whatever that mod sets with `SetSpringTuning` and
+`SetSpringStrength` then also counts for your set, at once. This is the whole `blocks/rings.json` of such an add-on, but for the looks:
+
+```json
+{
+  "format": 1,
+  "boneSets": {
+    "ring-bones": {
+      "name": "Ear Rings",
+      "model": "models/ear_rings.glb",
+      "followProportions": true,
+      "springs": [
+        { "bone": "ear_L", "stiffness": 26, "damping": 0.6, "tilt": 10, "maxTilt": 12,
+          "minOffset": [-0.004, -0.01, -0.01], "maxOffset": [0.004, 0.006, 0.01] },
+        { "bone": "ear_R", "stiffness": 26, "damping": 0.6, "tilt": 10, "maxTilt": 12,
+          "minOffset": [-0.004, -0.01, -0.01], "maxOffset": [0.004, 0.006, 0.01] }
+      ],
+      "followSprings": "elf-ears:ear-bones"
+    }
+  }
+}
+```
+
+- **Only the tuning comes from the other mod.** The springs are yours: give them the same numbers, on bones with the same
+  names, in the same places, under the same bones of the player.
+- What the other mod says for one bone counts for your bone of the same name. A bone it doesn't have takes only what it says for
+  the whole set.
+- **Nothing breaks without the other mod.** When it is missing, off, or loads later than yours, your springs are as you made them.
+  They follow as soon as its set is there. So it needs no entry under `dependencies`.
+- What your own mod says for such a set is kept, and counts while the other set isn't there.
+- A set can only follow one that follows none. In a longer row the one at the end springs as made, and `kiln.log` says so.
+- Nobody can change a set that doesn't ask for it.
+- `CharacterBones.Sets` gives it back as `FollowSprings`; in C# the field of `BoneSetBlock` has the same name.
+- Your mod needs `"kiln": ">=1.0.5"` in its `dependencies`: an older Kiln refuses the set
+  ([KL338](lint.md#kl338-spring-kiln) says so).
+
 ## Resting pose and female body
 
 `rest` and `female` work as for [strands](strands.md#resting-pose-female-body-hats-and-hoods), also in a set without strands.
@@ -310,8 +425,8 @@ foreach (var set in CharacterBones.Sets)
   `default(SpringInertia)` is 0 for all three, and such a spring doesn't notice that the body moves.
 - The cook doesn't read code. A set that is only in C# also needs its step in `assets/cook.json`
   ([bone sets](character-bones.md#cooking)).
-- `CharacterBones.Sets` gives it all back, with every default filled in: `FollowingBones`, `AdjustableBones`, `Springs` and
-  `FemaleSprings`.
+- `CharacterBones.Sets` gives it all back, with every default filled in: `FollowingBones`, `AdjustableBones`, `Springs`,
+  `FemaleSprings` and, since 1.0.5, `FollowSprings`.
 
 ## When something is wrong
 
@@ -334,6 +449,8 @@ foreach (var set in CharacterBones.Sets)
 | Cook: `... is a bone of the strand ...: a bone takes a spring or a strand` | The bone is on a strand's line | Put the spring on the bone above the strand's first one |
 | Cook: `wind takes hold through drag: give drag a number above 0` | With no `drag` the wind would do nothing | Give it a `drag`, 0.5 for a start, or take `wind` out |
 | Cook: `springs cannot be used with swing: ...` | The set has `swing` | Make the line a [strand](strands.md), or put the springs in a set of their own |
+| Cook: `followSprings is only for bone sets with springs: ...` | The set has no `springs` of its own. It takes over only the other mod's tuning | Copy the other set's springs, or take `followSprings` out |
+| Cook: `... is no bone set's full name: write "<mod id>:<set>"` | `followSprings` needs the other mod's id too | Write it like `elf-ears:ear-bones`. The id is in the other mod's `kiln.mod.json`, `CharacterBones.Sets` lists the names |
 | Cook: `rest is only for bone sets with strands, followProportions, adjustable or springs: ...` | The set has none of them | Add one, or take `rest` out |
 
 ## Limits

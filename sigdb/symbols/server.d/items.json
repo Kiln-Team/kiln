@@ -807,6 +807,129 @@
         }
       ]
     },
+    "items/CollectAddPages": {
+      "comment": "kiln#533: fills a caller's page list for adding/placing items (backpack pages first, then hotbar pages last); takes (outList, tx, inventorySetup, itemInfo, slotSelection). Server 27410843 0x1b8990, client 27410447 0x41afb0",
+      "find": [
+        {
+          "pattern": "4C 8B DC 49 89 5B 08 49 89 6B 10 49 89 73 18 57 41 54 41 55 41 56 41 57 48 81 EC B0 01 00 00"
+        }
+      ]
+    },
+    "items/CollectAllPages": {
+      "comment": "kiln#533: fills a caller's page list with all inventory pages in link order (QuickStack, hotbar/backpack moves, MoveAll); takes (outList, tx, inventorySetup). Server 27410843 0x1b8ec0, client 27410447 0x41b4e0",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 48 81 EC 70 01 00 00 4C 8B 0A 4D 8B D0 4C 8B 42 18 33 ED 48 89 70 10 48 89 78 18 48 8B F9 4C 89 70 20"
+        }
+      ]
+    },
+    "@items/CollectAddPages.push": {
+      "comment": "kiln#533: prologue and push loop inside items/CollectAddPages confirming signature, vector header offsets (count, cap, grow) and entry stride shift (4 => 16 bytes)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/CollectAddPages",
+            "size": 48
+          },
+          "pattern": "4C 8B DC 49 89 5B 08 49 89 6B 10 49 89 73 18 57 41 54 41 55 41 56 41 57 48 81 EC B0 01 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "items/CollectAddPages",
+            "size": 830
+          },
+          "pattern": "48 8B 57 {items/page_list.vec_count:d8} 48 FF C2 48 3B 57 {items/page_list.vec_cap:d8} 76 19 48 8B 47 {items/page_list.vec_grow:d8} 48 85 C0 74 33 48 F7 DA 45 0F B6 C6 48 8B CF FF D0 84 C0 74 23 48 8B 4F {items/page_list.vec_count:d8} 48 8B 17 48 8D 41 01 48 C1 E1 {items/page_list.entry_shift:d8}"
+        }
+      ]
+    },
+    "@items/CollectAllPages.push": {
+      "comment": "kiln#533: prologue and push loop inside items/CollectAllPages confirming signature, vector header offsets (count, cap, grow) and entry stride shift (4 => 16 bytes)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/CollectAllPages",
+            "size": 48
+          },
+          "pattern": "48 8B C4 55 48 81 EC 70 01 00 00 4C 8B 0A 4D 8B D0 4C 8B 42 18 33 ED 48 89 70 10 48 89 78 18 48 8B F9 4C 89 70 20"
+        },
+        {
+          "scope": {
+            "symbol": "items/CollectAllPages",
+            "size": 350
+          },
+          "pattern": "48 8B 57 {items/page_list.vec_count:d8} 48 FF C2 48 3B 57 {items/page_list.vec_cap:d8} 76 18 48 8B 47 {items/page_list.vec_grow:d8} 48 85 C0 74 32 48 F7 DA 41 B0 01 48 8B CF FF D0 84 C0 74 23 48 8B 4F {items/page_list.vec_count:d8} 48 8B 17 48 8D 41 01 48 C1 E1 {items/page_list.entry_shift:d8}"
+        }
+      ]
+    },
+    "@items/InventoryAddItems.page_list": {
+      "comment": "kiln#533: the 16-entry inline page list built inside items/InventoryAddItems right before items/CollectAddPages; captures items/PageListGrow and inline capacity 16",
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/InventoryAddItems",
+            "size": 512
+          },
+          "pattern": "48 8D 4D ?? 48 C7 45 ?? {items/page_list.inline_cap:d32} 48 89 4C 24 ?? 45 33 FF 48 8D 0D {items/PageListGrow:rel32} 4C 89 7D ?? 48 89 4D ?? 4D 8B CE 48 8D 4C 24 ?? 4C 89 7C 24 ?? 4C 8B C6 48 89 44 24 20 49 8B D5 E8 {items/CollectAddPages:rel32}"
+        }
+      ]
+    },
+    "@items/QuickStack.page_list": {
+      "comment": "kiln#533: the first 16-entry inline page list built inside items/QuickStack right before items/CollectAllPages; cross-checks items/PageListGrow, inline capacity 16 and items/CollectAllPages",
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/QuickStack",
+            "size": 512
+          },
+          "pattern": "45 33 E4 48 C7 45 ?? {items/page_list.inline_cap:d32} 48 8D 45 ?? 4C 89 65 ?? 48 8D 1D {items/PageListGrow:rel32} 48 89 45 ?? 49 8B D7 4C 89 65 ?? 48 8D 4D ?? 48 89 5D ?? E8 {items/CollectAllPages:rel32}"
+        }
+      ]
+    },
+    "@items/PageListGrow.thunk": {
+      "comment": "kiln#533: the page list's grow thunk doubles capacity and tail-jumps to items/PageListResize. Server 27410843 0x1b28d0, client 27410447 0x415060",
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/PageListGrow",
+            "size": 80
+          },
+          "pattern": "45 0F B6 C8 48 8B C2 48 85 D2 79 32 4C 8B 41 {items/page_list.vec_cap:d8} 48 F7 D8 41 BA 01 00 00 00 49 8B D0 4D 3B C2 49 0F 42 D2 48 3B D0 73 08 48 03 D2 48 3B D0 72 F8 49 3B D0 77 05 41 0F B6 C2 C3 45 0F B6 C1 E9 {items/PageListResize:rel32}"
+        }
+      ]
+    },
+    "@items/PageListResize.allocator": {
+      "comment": "kiln#533: items/PageListResize allocates buffers past the 16-entry inline room (at +0x28, 16 bytes each) through items/SortWorkspaceAlloc and frees grown buffers through items/SortWorkspaceFree, using the same tagged allocator layout as items.sort_workspace_growth. Server 27410843 0x1bc010, client 27410447 0x41e010",
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/PageListResize",
+            "size": 460
+          },
+          "pattern": "4D 85 F6 74 09 F6 41 {items/page_list.vec_alloc:d8} {items/sort_ws.alloc_tag:d8} 49 8B D6 74 05 BA {items/page_list.inline_cap:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "items/PageListResize",
+            "size": 460
+          },
+          "pattern": "49 83 FE {items/page_list.inline_cap:d8} 77 22 48 3B EA 77 1D 33 DB 4C 89 79 {items/page_list.vec_count:d8} 48 85 ED 48 89 69 {items/page_list.vec_cap:d8} 48 8D 41 {items/page_list.inline_off:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "items/PageListResize",
+            "size": 460
+          },
+          "pattern": "48 8B 41 {items/page_list.vec_alloc:d8} 48 8B C8 48 83 E1 FE 75 ?? 45 84 C0 0F 84 ?? ?? ?? ?? EB ?? A8 {items/sort_ws.alloc_tag:d8} 75 ?? 45 84 C0 0F 84 ?? ?? ?? ?? EB ?? 48 8B D5 48 C1 E2 {items/page_list.entry_shift:d8} 45 84 C0 41 B8 {items/sort_ws.alloc_align:d32} 74 ?? 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 {items/SortWorkspaceAlloc:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "items/PageListResize",
+            "size": 460
+          },
+          "pattern": "48 85 F6 74 ?? 49 83 FE {items/page_list.inline_cap:d8} 76 ?? 48 8B 4F {items/page_list.vec_alloc:d8} 48 8B D6 48 83 E1 FE E8 {items/SortWorkspaceFree:rel32} 48 89 1F 4C 89 7F {items/page_list.vec_count:d8} 48 89 6F {items/page_list.vec_cap:d8}"
+        }
+      ]
+    },
     "items/SortTake": {
       "comment": "the sort's take of one slot: ebx the page entity, dil the slot index (0..7), then takeFromSlot on the sort's transaction; items/SortTakeNext is the next slot (the branch a failed take takes). Kiln skips the take of a kept slot there. Server 26430253 0x19f760, client 26430625 0x3fe480",
       "find": [
@@ -1615,6 +1738,40 @@
         "items/sort_ws.vec_alloc",
         "items/sort_ws.vec_count",
         "items/sort_ws.vec_cap",
+        "items/sort_ws.alloc_tag",
+        "items/sort_ws.alloc_align",
+        "items/sort_ws.alloc_slot",
+        "items/sort_ws.free_slot"
+      ]
+    },
+    "items.page_list_growth": {
+      "comment": "kiln#533: lets the game's 16-page stack list grow past 16 pages (backpacks above 128 slots) using Kiln's bounded allocator at entry to items/CollectAddPages and items/CollectAllPages; lists of 16 pages or fewer never allocate",
+      "symbols": [
+        "items/CollectAddPages",
+        "items/CollectAllPages",
+        "@items/CollectAddPages.push",
+        "@items/CollectAllPages.push",
+        "items/InventoryAddItems",
+        "@items/InventoryAddItems.page_list",
+        "items/QuickStack",
+        "@items/QuickStack.page_list",
+        "items/PageListGrow",
+        "@items/PageListGrow.thunk",
+        "items/PageListResize",
+        "@items/PageListResize.allocator",
+        "items/SortWorkspaceAlloc",
+        "items/SortWorkspaceFree",
+        "@items/SortWorkspaceAlloc.slot",
+        "@items/SortWorkspaceFree.slot"
+      ],
+      "constants": [
+        "items/page_list.vec_count",
+        "items/page_list.vec_cap",
+        "items/page_list.vec_grow",
+        "items/page_list.vec_alloc",
+        "items/page_list.inline_off",
+        "items/page_list.inline_cap",
+        "items/page_list.entry_shift",
         "items/sort_ws.alloc_tag",
         "items/sort_ws.alloc_align",
         "items/sort_ws.alloc_slot",

@@ -124,12 +124,12 @@ internal sealed class PredictionWatch(PredictionHistory history)
         float HandlerMs, string Handler);
 
     /// <summary>The local player: entity 0 none; <c>Dead</c> null when its health cannot be read; <c>Teleports</c> the
-    /// entity's teleport counter, null when it cannot be read.</summary>
-    public readonly record struct Player(uint Entity, bool? Dead, byte? Teleports);
+    /// entity's teleport counter, null when it cannot be read; <c>Attached</c>: it sits on another entity (a rider).</summary>
+    public readonly record struct Player(uint Entity, bool? Dead, byte? Teleports, bool Attached = false);
 
     private PredictionRule _rule = new(history);
     private uint _entity;
-    private bool _dead;
+    private bool _dead, _attached;
     private byte? _teleports;
     private DateTime? _teleported;  // the teleport that started the latest quiet time; null when something else did
     private long _graceUntil, _fromMs;
@@ -138,7 +138,7 @@ internal sealed class PredictionWatch(PredictionHistory history)
 
     // One-minute rollback-correction window (at most one log line a minute).
     private long _corrWindowStartMs, _corrLastLogMs;
-    private uint _corrCount;
+    private uint _corrCount, _corrAttached;  // _corrAttached: left out, the player sat on another entity
     private float _corrMaxM, _corrStepMs, _corrGapMs, _corrHandlerMs;
     private string _corrHandler = "";
 
@@ -148,7 +148,7 @@ internal sealed class PredictionWatch(PredictionHistory history)
         history.Clear();
         _rule = new(history);
         _entity = 0;
-        _dead = false;
+        _dead = _attached = false;
         _teleports = null;
         _teleported = null;
         _graceUntil = 0;
@@ -165,7 +165,12 @@ internal sealed class PredictionWatch(PredictionHistory history)
         out PredictionRule.Line? correctionLine)
     {
         var quiet = Look(ms, now, in p, out var skipCorrections);
-        correctionLine = UpdateCorrections(ms, skipCorrections, in corrections);
+        // A seat moves a rider with what they sit on, which the game does not predict: no fault of their prediction. The
+        // corrections are those since the last sample, so the second of getting on and the one of getting off go too.
+        var attached = p.Attached || _attached;
+        _attached = p.Attached;
+        if (attached && !skipCorrections) _corrAttached += corrections.Count;
+        correctionLine = UpdateCorrections(ms, skipCorrections || attached, in corrections);
         _quiet |= quiet;
         if (!_based)
         {
@@ -190,7 +195,7 @@ internal sealed class PredictionWatch(PredictionHistory history)
     /// still obeying the at-most-once-a-minute cap.</summary>
     public PredictionRule.Line? FlushCorrections(long ms, in Corrections final = default)
     {
-        if (_entity != 0 && !_dead && final.Count > 0 && float.IsFinite(final.MaxM))
+        if (_entity != 0 && !_dead && !_attached && final.Count > 0 && float.IsFinite(final.MaxM))
             AccumulateCorrection(ms, in final);
         if (_corrCount == 0) return null;
         if (_corrLastLogMs != 0 && ms - _corrLastLogMs < CorrectionWindowMs)
@@ -231,6 +236,7 @@ internal sealed class PredictionWatch(PredictionHistory history)
         if (_corrCount == 0)
         {
             _corrWindowStartMs = ms;
+            _corrAttached = 0;
             return null;
         }
         if (_corrLastLogMs != 0 && ms - _corrLastLogMs < CorrectionWindowMs) return null;
@@ -260,13 +266,14 @@ internal sealed class PredictionWatch(PredictionHistory history)
         {
             stepPart = "no server step ended in the 0.5 s before";
         }
+        var attachedNote = _corrAttached > 0 ? string.Create(inv, $"; {_corrAttached} more while riding not counted") : "";
         return new PredictionRule.Line(false, string.Create(inv,
-            $"prediction: {_corrCount} {noun} over {CorrectionThresholdM:F2} m in {seconds} s (largest {_corrMaxM:F2} m; {stepPart})"));
+            $"prediction: {_corrCount} {noun} over {CorrectionThresholdM:F2} m in {seconds} s (largest {_corrMaxM:F2} m; {stepPart}{attachedNote})"));
     }
 
     private void ClearCorrections()
     {
-        _corrCount = 0;
+        _corrCount = _corrAttached = 0;
         _corrMaxM = _corrStepMs = _corrGapMs = _corrHandlerMs = 0;
         _corrHandler = "";
     }

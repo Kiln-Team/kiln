@@ -1183,8 +1183,8 @@ is built at run time, because it could be any name.
 
 It checks every field that names a block: effects, statuses, VFX, sounds, items, perks, abilities, materials, stations, screen effects, the windows a
 button or key of a [UI block](ui-blocks.md) opens or closes, and spawned templates. Some of these also take a game name:
-- An item, perk or template may be the game's. The check uses the generated `GameItems`, `GamePerks` and `GameTemplates`; without them (no local
-  game catalog, or the section left out of `KilnGameIds`) it skips those names. Names your data packs in `content/*.json` add count too, and so do
+- An item, perk or template may be the game's. The check uses the `Items`, `Perks` and `Templates` of your local game catalog; without them (no
+  catalog, or the section left out of `KilnGameIds`) it skips those names. Names your data packs in `content/*.json` add count too, and so do
   items your code registers with the older items API (`new ItemDefinition { Name = "glacier_gem", ... }` for `Content.Items.Register`; when such a
   name is built at run time, item names are not checked).
 - A name in the game's style (capitalised words joined by `_`, like `Weapon_T1_1H_SwordEpic_01`) that the local catalog lacks is reported as

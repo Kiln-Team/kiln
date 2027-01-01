@@ -306,12 +306,11 @@ fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launc
     let t0 = Instant::now();
     let mut clock = kiln_manage::server::autocook::ReadyClock::new(t0);
     loop {
-        // The foreground runner writes to its run log even after we leave. Forward only its cook lines, including
+        // The foreground runner writes to its run log even after we leave. Forward only the lines on preparing mods, including
         // those from fast jobs which started and finished between polls. systemd already has them in the journal.
         if let Some(file) = messages.as_mut() {
             for line in BufReader::new(file).lines().map_while(Result::ok) {
-                if line.starts_with("kilnctl: cooking mod ") || line.starts_with("kilnctl: preparing to cook ")
-                    || line.starts_with("kilnctl: warning: could not cook ") {
+                if line.starts_with("kilnctl: preparing ") || line.starts_with("kilnctl: warning: could not prepare ") {
                     eprintln!("{line}");
                 }
             }

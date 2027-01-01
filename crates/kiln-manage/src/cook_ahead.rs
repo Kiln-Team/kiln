@@ -1,5 +1,5 @@
 //! The background cook: a mod is cooked when it is installed, not when the game starts
-//! (docs/kiln/launcher/app.md "Cooking mods"). One [`Ahead`] for each game. It cooks what [`crate::cook::plan`] says is
+//! (docs/kiln/launcher/app.md "Preparing mods"). One [`Ahead`] for each game. It cooks what [`crate::cook::plan`] says is
 //! due side by side through [`crate::cook_pool`] (smallest first, out of one budget of cores and memory), and reads the
 //! plan again after each batch: a mod added meanwhile joins, one removed, switched off or replaced drops out.
 //!
@@ -59,6 +59,8 @@ pub struct Round {
     pub stop: Stop,
     /// Play waited for this round: Play says what failed.
     pub joined: bool,
+    /// The pre-start ShroudForge pass ran after the cooks and failed.
+    pub prepass_failed: bool,
 }
 
 /// The round's progress as [`cook::cook_mods`] tells it: (index, total, job, a tool's line; None: the mod's start).
@@ -82,6 +84,9 @@ struct State {
     /// What finished so far in the current batch, kept sorted by plan index so results always stay in plan order.
     batch_results: Vec<(usize, ModCook, String)>,
     batch_total: usize,
+    /// What an earlier round had done of the same work before something cut it off ([`cook::done_before`]): it counts in
+    /// what the player sees, and is not cooked again.
+    before: Vec<String>,
     /// The mods the running round cooks right now (in plan order), each with the newest line of its tools.
     now: Vec<(usize, usize, Box<CookJob>, Option<String>)>,
     /// When each mod of the running round began (id, identity), and what each took that has ended.
@@ -215,8 +220,13 @@ impl Ahead {
         s.prepass_settled = None;
     }
 
-    /// The mods the running round cooks right now (ids, in plan order), how many mods in this round are done, and the
-    /// round's current total: `(running_ids, done, total)`.
+    /// The mods that were done before the last round began ([`cook::done_before`]). They are in [`Ahead::progress`].
+    pub fn done_before(&self) -> Vec<String> {
+        self.lock().before.clone()
+    }
+
+    /// The mods the running round cooks right now (ids, in plan order), how many mods are done, and the current total:
+    /// `(running_ids, done, total)`. What a round that was cut off had done counts too.
     pub fn progress(&self) -> (Vec<String>, usize, usize) {
         let (running, done, total, _) = self.progress_detail();
         (running, done, total)
@@ -227,10 +237,10 @@ impl Ahead {
     pub fn progress_detail(&self) -> (Vec<String>, usize, usize, usize) {
         let s = self.lock();
         let running = s.now.iter().map(|(_, _, j, _)| j.id.clone()).collect();
-        let done = s.results.len() + s.batch_results.len();
+        let done = s.before.len() + s.results.len() + s.batch_results.len();
         let failed = s.results.iter().filter(|(m, _)| !m.ok).count()
             + s.batch_results.iter().filter(|(_, m, _)| !m.ok).count();
-        let total = (s.results.len() + s.batch_total).max(done);
+        let total = (s.before.len() + s.results.len() + s.batch_total).max(done);
         (running, done, total, failed)
     }
 
@@ -352,7 +362,7 @@ impl Ahead {
         {
             let mut s = self.lock();
             if s.running || s.foreground > 0 {
-                return Round { run: CookRun::default(), stop: Stop::Asked, joined: false };
+                return Round { run: CookRun::default(), stop: Stop::Asked, joined: false, prepass_failed: false };
             }
             s.running = true;
             s.cancel = false;
@@ -366,14 +376,15 @@ impl Ahead {
         }
         let ending = Ending(self);
         let mut waiting = Vec::new();
-        let stop = self.cook_all(dirs, install, locate, on_event, on_prepass, canceled, &mut waiting);
+        let mut prepass_failed = false;
+        let stop = self.cook_all(dirs, install, locate, on_event, on_prepass, canceled, &mut waiting, &mut prepass_failed);
         let (mut mods, joined): (Vec<ModCook>, bool) = {
             let s = self.lock();
             (s.all_results().into_iter().map(|x| x.0).collect(), s.joined)
         };
         drop(ending);
         mods.append(&mut waiting);
-        Round { run: CookRun { mods, activation: None }, stop, joined }
+        Round { run: CookRun { mods, activation: None }, stop, joined, prepass_failed }
     }
 
     /// Whether the background cooks `job` now.
@@ -405,9 +416,10 @@ impl Ahead {
         self.lock().settled = Some(seen);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn cook_all(&self, dirs: &DataDirs, install: &GameInstall, locate: &Locate, on_event: &mut OnEvent<'_>,
                 on_prepass: &mut dyn FnMut(&crate::prepass::ProgressEvent),
-                canceled: &dyn Fn() -> bool, waiting: &mut Vec<ModCook>) -> Stop {
+                canceled: &dyn Fn() -> bool, waiting: &mut Vec<ModCook>, prepass_failed: &mut bool) -> Stop {
         let asked_to_end = || canceled() || self.lock().cancel;
         // the player may be in another install of the game: no cook beside that either (a dedicated server may run all
         // day, and does not count; one that loads the same mod folder does: cook::used_elsewhere)
@@ -421,6 +433,7 @@ impl Ahead {
         let build = cook::game_build(install);
         let mut done: HashSet<(PathBuf, String)> = HashSet::new();
         let mut tools: Option<CookTools> = None;
+        let mut planned = false;
         loop {
             if asked_to_end() {
                 self.settle(fingerprint(dirs, install));
@@ -459,10 +472,15 @@ impl Ahead {
             for j in jobs.iter().filter(|j| j.reason.is_some()) {
                 cook::mend(&install.path, j, &|| cook::used_elsewhere(dirs, install, &j.folder).is_some());
             }
+            // this round's own cooks are counted by themselves
+            if !std::mem::replace(&mut planned, true) {
+                self.lock().before = cook::done_before(&install.path, &jobs);
+            }
             let due: Vec<CookJob> = jobs.into_iter().filter(|j| self.is_due(dirs, install, j, &build, &done)).collect();
             if due.is_empty() {
+                cook::run_ends(&install.path);
                 // After the last cook: nothing left due for this game.
-                if let Some(stop) = self.prepass_after_cooks(dirs, install, &here, &asked_to_end, &game_runs, &build, on_prepass) {
+                if let Some(stop) = self.prepass_after_cooks(dirs, install, &here, &asked_to_end, &game_runs, &build, on_prepass, prepass_failed) {
                     return stop;
                 }
                 self.settle(fingerprint(dirs, install));
@@ -485,12 +503,13 @@ impl Ahead {
                 continue;
             };
 
+            let mut noted = false;
             let base = {
                 let mut s = self.lock();
                 s.batch_results.clear();
                 s.batch_total = due.len();
                 s.now.clear();
-                s.results.len()
+                s.before.len() + s.results.len()
             };
             let profile_path = install.path.join(crate::paths::game::PROFILE);
             let profile_stamp = || {
@@ -561,6 +580,11 @@ impl Ahead {
                         };
                         if cooked_opt.is_some() {
                             done.insert((j.folder.clone(), j.identity.clone()));
+                            // from the first mod on, and only with more to come: a round that gave way before writes nothing
+                            if !noted && self.lock().batch_results.len() < due.len() {
+                                noted = true;
+                                cook::run_begins(&install.path, due.iter());
+                            }
                         }
                         if let Some((ri, rn, rj, l)) = refresh {
                             on_event(ri, rn, &rj, l.as_deref());
@@ -595,6 +619,7 @@ impl Ahead {
             }
         }
     }
+    #[allow(clippy::too_many_arguments)]
     fn prepass_after_cooks(
         &self,
         dirs: &DataDirs,
@@ -604,17 +629,14 @@ impl Ahead {
         game_runs: &dyn Fn() -> crate::Result<bool>,
         build: &str,
         on_prepass: &mut dyn FnMut(&crate::prepass::ProgressEvent),
+        prepass_failed: &mut bool,
     ) -> Option<Stop> {
-        let (low, settled_fp) = {
-            let s = self.lock();
-            let fp = s.prepass_settled.as_ref().and_then(|(fp, b)| (b == build).then_some(*fp));
-            (!s.joined, fp)
-        };
+        let settled_fp = self.lock().prepass_settled.as_ref().and_then(|(fp, b)| (b == build).then_some(*fp));
         let res = crate::prepass::run_after_cooks(
             dirs,
             install,
             here,
-            low,
+            &|| !self.lock().joined, // from the moment Play waits for it: normal priority
             settled_fp,
             &|fp| self.lock().prepass_failed.contains(&(fp, build.to_owned())),
             asked_to_end,
@@ -633,6 +655,7 @@ impl Ahead {
             }
             crate::prepass::AfterCooks::Failed(fp) => {
                 self.lock().prepass_failed.insert((fp, build.to_owned()));
+                *prepass_failed = true;
                 None
             }
             crate::prepass::AfterCooks::Running => Some(Stop::Running),

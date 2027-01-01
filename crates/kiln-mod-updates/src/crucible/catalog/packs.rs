@@ -371,7 +371,11 @@ fn drop_all(dirs: &DataDirs, refs: &[LibraryRef]) {
     for r in refs {
         let _ = crate::library::remove(dirs, r, false);
     }
-    let _ = Ledger::change(dirs, |ledger| ledger.entries.retain(|e| !refs.contains(&e.library_ref)));
+    let _ = Ledger::change(dirs, |ledger| {
+        for list in [&mut ledger.entries, &mut ledger.optional] {
+            list.retain(|e| !refs.contains(&e.library_ref));
+        }
+    });
 }
 
 /// Why a file did not go in.
@@ -454,7 +458,7 @@ fn import_checked(dirs: &DataDirs, pack_name: &str, record: &Record, needs_of: &
     let refs = || new.iter().chain(&had);
     let found: Vec<(ModKind, &str)> = refs().map(|r| (r.kind, r.id.as_str())).collect();
     let wrong = needs_of.iter().find(|n| !refs().any(|r| is_entry(dirs, r, n.m))).map(|n| n.m)
-        .or_else(|| (!record.holds_exactly(&found)).then_some(needs_of[0].m));
+        .or_else(|| (!record.holds_exactly(0, &found)).then_some(needs_of[0].m));
     if let Some(m) = wrong {
         drop_all(dirs, &new);
         return Err(Error::new(ErrorCode::Refused, format!(

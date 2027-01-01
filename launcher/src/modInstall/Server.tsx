@@ -83,7 +83,7 @@ function Loaded({ e }: { e: ServerEntry }) {
     <div className="k-mi-said" role="status">
       {loaded.length > 0 && <p>{t("modInstall.server.loaded", { names: namesOf(loaded) })}</p>}
       {quiet.length > 0 && <p>{t("modInstall.server.quiet", { names: namesOf(quiet) })}</p>}
-      {gone.length > 0 && <p>{offWords(t, e, namesOf(gone))}</p>}
+      {gone.length > 0 && <p>{offWords(t, e, gone)}</p>}
     </div>
   );
 }
@@ -175,7 +175,7 @@ export function ServerRowUpdate({ mi, mod, players, disabled, fallback }: {
     const goes = pending.mods.find((m) => keyOf(m) === key && m.removed);
     return (
       <span className="k-mi-note k-mi-server-row" data-testid="row-pending" onClick={(e) => e.stopPropagation()}>
-        <span>{pulledWords(pending) ?? (pending.part ? t("modInstall.server.partWaiting") : goes ? offWords(t, pending, goes.name) : t("modInstall.server.live"))}</span>
+        <span>{pulledWords(pending) ?? (pending.part ? t("modInstall.server.partWaiting") : goes ? offWords(t, pending, [goes]) : t("modInstall.server.live"))}</span>
         <button type="button" className="k-link" disabled={taking} onClick={() => { setTaking(true); void takeBack(qc, mi.at, pending.id).finally(() => setTaking(false)); }}>{t("modInstall.server.takeBack")}</button>
       </span>
     );

@@ -55,7 +55,7 @@ constexpr uint32_t kMaxRigRoutes = 16384, kMaxSpringFloats = 64;
 // kiln-game-value: not a game value: KRG1 binary format versions, limits and record sizes
 constexpr size_t kRigHeaderBytes = 16, kSpringHeaderBytes = 8;
 // kiln-game-value: not a game value: KRG1 flag bits (the block's, a spring's)
-constexpr uint32_t kRigHasRests = 1u, kSpringScalesWithBone = 1u;
+constexpr uint32_t kRigHasRests = 1u, kRigFollowsSprings = 2u, kSpringScalesWithBone = 1u;
 // kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
 constexpr uint16_t kAllBodyShapes = 0xffffu;
 // kiln-game-value: not a game value: KST1 strand support kind tags
@@ -205,6 +205,7 @@ struct File {
     bool has_rig = false;  // a KRG1: set.bone_flags is filled, and a body may have springs
     uint16_t rig_version = 0;
     uint16_t spring_solver_version = 0;
+    std::string follow_springs;  // "<mod id>:<set>", whose tuning the springs take over (the managed side does it), or empty
     std::vector<kop::Joint> bind;  // own bones, relative to parent, game space (empty when !is_ours())
     std::vector<Body> bodies;      // 1 or 2 entries when is_ours(): [0] default/male, [1] optional female
     std::vector<Route> routes;
@@ -403,6 +404,16 @@ inline bool decode_spring(const float* src, SpringSettings& out, const char** wh
     return true;
 }
 
+// Every setting back within the range decode_spring takes. The offsets and the frame are not touched by what changes the others.
+inline void clamp_spring(SpringSettings& s) noexcept {
+#define KST_CLAMP_SCALAR(name, lo, hi) s.name = std::clamp(s.name, lo, hi);
+#define KST_CLAMP_VEC3(name, lo, hi) \
+    for (float* v : {&s.name.x, &s.name.y, &s.name.z}) *v = std::clamp(*v, lo, hi);
+    KST_SPRING_FIELDS(KST_CLAMP_SCALAR, KST_CLAMP_VEC3)
+#undef KST_CLAMP_SCALAR
+#undef KST_CLAMP_VEC3
+}
+
 inline bool is_rig_tag(const uint8_t* data, size_t size, size_t at) noexcept {
     return size >= at && size - at >= 4 && std::memcmp(data + at, "KRG1", 4) == 0;
 }
@@ -465,7 +476,7 @@ inline bool read_rig(Cursor& cur, File& parsed, const char** why) {
     cur.take_u32(reserved32);
     if (body_count < kMinBodies || body_count > kMaxBodies) return refuse("KRG1 body count must be 1 or 2");
     if (reserved16 != 0 || reserved32 != 0) return refuse("KRG1 reserved field must be 0");
-    if (flags & ~kRigHasRests) return refuse("KRG1 set has flags this Kiln doesn't know");
+    if (flags & ~(kRigHasRests | kRigFollowsSprings)) return refuse("KRG1 set has flags this Kiln doesn't know");
     if (route_count > kMaxRigRoutes) return refuse("KRG1 route count exceeds 16384");
     if (parsed.has_strands) {
         if (flags & kRigHasRests) return refuse("KRG1 has rests of its own beside KST1's");
@@ -546,6 +557,17 @@ inline bool read_rig(Cursor& cur, File& parsed, const char** why) {
     }
 
     if (!parsed.has_strands && !read_routes(cur, route_count, parsed.routes, true, why)) return false;
+    if (flags & kRigFollowsSprings) {
+        uint16_t length = 0;
+        if (!cur.take_u16(length)) return refuse("KRG1 name of the set it follows is truncated");
+        if (length == 0) return refuse("KRG1 name of the set it follows is empty");
+        std::string name(((static_cast<size_t>(length) + 2u + 3u) & ~size_t{3}) - 2u, '\0');  // with its padding
+        if (!cur.take_bytes(name.data(), name.size())) return refuse("KRG1 name of the set it follows is truncated");
+        if (std::any_of(name.begin() + length, name.end(), [](char c) { return c != 0; }))
+            return refuse("KRG1 padding after the name of the set it follows must be 0");
+        name.resize(length);
+        parsed.follow_springs = std::move(name);
+    }
     if (cur.remaining() != 0) return refuse("KRG1 payload has unread trailing bytes");
     parsed.has_rig = true;
     return true;

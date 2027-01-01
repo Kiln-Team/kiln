@@ -13,7 +13,7 @@
 //!
 //! A pass keeps its memory in `<data>/updates/auto.json`.
 
-use super::apply::{self, authors, Fetched, Outcome, Plan, PlanMod, Ready, Switched, Wanted, Why};
+use super::apply::{self, authors, Fetched, Group, Outcome, Plan, PlanMod, Ready, Switched, Wanted, Why};
 use super::choice::{self, Choice, Choices};
 use super::history;
 use super::receipt::{self, ReceiptFile, ReceiptProvider, SourceIdentity, NEXUS_DESTINATION};
@@ -487,6 +487,16 @@ impl Judge<'_> {
         }
     }
 
+    /// A group that only takes mods out (an optional file the new version no longer has) waits for the player, as one does
+    /// that takes them out with an update.
+    fn only_leaves(&self, g: &Group, report: &mut Report) -> bool {
+        report.waiting.extend(g.leaves.iter().filter(|l| g.mods.is_empty() && self.chosen(l.kind, &l.id)).map(|l| Waiting {
+            profile: self.pass.profile.to_string(), kind: l.kind, id: l.id.clone(), name: l.name.clone(), version: None,
+            rules: vec![Rule::BringsAnother], blocked: None, with: None,
+        }));
+        g.mods.is_empty()
+    }
+
     /// The group's mods the player set to Automatic wait, when any mod of it has a rule against it. -> whether.
     fn hold(&self, judged: &[(&PlanMod, Vec<Rule>)], report: &mut Report) -> bool {
         let Some(blocker) = judged.iter().find(|(_, rules)| !rules.is_empty()).map(|(m, _)| m.name.clone()) else { return false };
@@ -499,6 +509,12 @@ impl Judge<'_> {
         }
         true
     }
+}
+
+/// A mod of the group that comes along only because another one needs it, and that the plan does not update by itself (the
+/// player went back from that version, say): it is not updated for the other one either.
+pub(crate) fn kept_back<'p>(plan: &'p Plan, group: &'p Group) -> Option<&'p PlanMod> {
+    group.mods.iter().find(|m| plan.blocked.iter().any(|b| b.kind == m.kind && b.id == m.id && b.why != Why::NotNewer))
 }
 
 /// The statuses a pass plans, `chosen` being the mods set to Automatic: each of those with a newer version or with one the
@@ -517,10 +533,15 @@ pub(crate) fn asked(dirs: &DataDirs, statuses: &[ModUpdateStatus], chosen: impl 
         .collect()
 }
 
-/// `s` needs one of `chosen`, or one of them needs it.
+/// `s` needs one of `chosen`, or one of them needs it. A version of the site's that needs a chosen mod newer would keep that
+/// one from updating itself, as one group with it: it counts only when the copy that is here does not work with the new one.
 fn goes_with<'a>(dirs: &DataDirs, s: &ModUpdateStatus, mut chosen: impl Iterator<Item = &'a ModUpdateStatus>) -> bool {
-    let needs = |a: &LibraryRef, b: &LibraryRef| a.kind == b.kind && apply::needs(dirs, a).iter().any(|(id, _)| *id == b.id);
-    chosen.any(|c| needs(&c.library_ref, &s.library_ref) || needs(&s.library_ref, &c.library_ref))
+    let needs = |a: &LibraryRef, b: &LibraryRef| {
+        apply::needs(dirs, a).into_iter().find(|(id, _)| a.kind == b.kind && *id == b.id).map(|(_, range)| range)
+    };
+    let of_site = s.source.as_ref().is_some_and(|x| x.provider == Provider::Catalog);
+    chosen.any(|c| needs(&c.library_ref, &s.library_ref).is_some() || needs(&s.library_ref, &c.library_ref)
+        .is_some_and(|range| !of_site || !c.candidate_version.as_deref().is_some_and(|new| apply::satisfies(new, &range))))
 }
 
 fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus], pass: &Pass, progress: &mut dyn Progress,
@@ -561,6 +582,15 @@ fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus]
     }
     let mut eligible = Vec::new();
     for g in &plan.groups {
+        if judge.only_leaves(g, report) {
+            continue;
+        }
+        if let Some(kept) = kept_back(&plan, g) {
+            // (why it stays is said above)
+            report.waiting.extend(g.mods.iter().filter(|m| !std::ptr::eq(*m, kept) && judge.chosen(m.kind, &m.id))
+                .map(|m| judge.wait(m, vec![Rule::GroupWaits], Some(kept.name.clone()))));
+            continue;
+        }
         let mut judged: Vec<_> = g.mods.iter().map(|m| (m, waits_for(&judge.facts(m)))).collect();
         // the plan says already that mods come or go with it: nothing is downloaded to find that out
         if !g.brings.is_empty() || !g.leaves.is_empty() {

@@ -183,13 +183,14 @@ fn the_launchers_cook_makes_a_profiles_mods_from_the_game_with_the_tools_this_bu
     assert_eq!(cook::plan(&inst).unwrap()[0].reason, Some(CookReason::LastFailed));
     std::fs::rename(root.join("sword.gltf.away"), folder.join("assets/src/sword.gltf")).unwrap();
 
-    // Canceled while the tool runs (the task's Cancel): the tool is stopped, the mod is recorded as not cooked, no
-    // further mod starts, and the mod keeps the files of its last cook.
+    // Canceled while the tool runs (the task's Cancel): the tool is stopped, no further mod starts, and the mod keeps the
+    // files and the record of its last cook. That one failed while the source was away, so now that it is back the mod
+    // is due as a changed one.
     let seen = std::cell::Cell::new(0);
     let e = cook::cook_due(&dirs, &inst, Some("fake-sword"), &locate, &mut |_, _, _, line| if line.is_some() { seen.set(seen.get() + 1) }, &|| seen.get() > 0).unwrap_err();
     assert_eq!(e.code, ErrorCode::Canceled, "{e}");
     assert!(!cook::read_state(&game).mods["fake-sword"].ok);
-    assert_eq!(cook::plan(&inst).unwrap()[0].reason, Some(CookReason::LastFailed));
+    assert_eq!(cook::plan(&inst).unwrap()[0].reason, Some(CookReason::ModChanged));
     assert_eq!(std::fs::read(folder.join("assets/cooked/a.bin")).unwrap(), blade);
     assert_eq!(cook::check_receipts(&game, &folder), (listed, true));
 

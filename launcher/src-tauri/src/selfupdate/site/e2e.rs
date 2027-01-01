@@ -227,7 +227,7 @@ impl Home {
         assert_eq!(look["state"], "found", "{link}: {look}");
         let token = look["token"].as_u64().unwrap();
         let target = mod_install::Target::Profile { id: self.pid.clone() };
-        (token, wait(mod_install::mod_install_view(token, target, self.gid())).unwrap())
+        (token, wait(mod_install::mod_install_view(token, target, self.gid(), None)).unwrap())
     }
 
     /// The window's button: the task it starts.
@@ -770,10 +770,16 @@ fn on_server(to: &ServerInstance) -> Vec<String> {
 
 /// The window over a link with the server chosen, its button, and the server's add flow.
 fn onto(h: &Home, to: &ServerInstance, slug: &str) -> Value {
+    onto_with(h, to, slug, &[])
+}
+/// The same with these optional files ticked.
+fn onto_with(h: &Home, to: &ServerInstance, slug: &str, titles: &[&str]) -> Value {
     let look = h.look(&format!("kiln://crucible/mod/{slug}"));
     assert_eq!(look["state"], "found", "{look}");
     let token = look["token"].as_u64().unwrap();
-    let view = wait(mod_install::mod_install_view(token, mod_install::Target::Server { id: to.id.clone() }, h.gid())).unwrap();
+    let window = |optional| wait(mod_install::mod_install_view(token, mod_install::Target::Server { id: to.id.clone() }, h.gid(), optional)).unwrap();
+    let mut view = window(None);
+    if !titles.is_empty() { view = window(ticks(&view, titles)); }
     let out = mod_install::server_download(&h.d, h.gid().as_deref(), token, to.id.clone(), false, &mut NoProgress)
         .unwrap_or_else(|e| panic!("{slug} for the server: {e:?}\n{view}"));
     let refs: Vec<LibraryRef> = serde_json::from_value(out["refs"].clone()).unwrap();
@@ -1390,7 +1396,7 @@ fn page_asks(h: &Home, command: &str, a: &Value, sink: &kiln_launcher_lib::comma
         "mod_browse_going" => out(wait(browse::mod_browse_going())?),
         "mod_browse_install" => out(browse::press(sink, &h.d, &arg::<String>(a, "project"), arg(a, "version"), arg(a, "stay"), target().expect("a target"), h.gid())?),
         "mod_install_look" => out(wait(mod_install::mod_install_look(arg(a, "link")))?),
-        "mod_install_view" => wait(mod_install::mod_install_view(arg(a, "token"), target().expect("a target"), h.gid())),
+        "mod_install_view" => wait(mod_install::mod_install_view(arg(a, "token"), target().expect("a target"), h.gid(), arg(a, "optional"))),
         "mod_install_start" => {
             let stay = mod_install::stay_version(arg(a, "token"), arg(a, "stay"))?;
             let plan = mod_install::profile_plan(arg(a, "token"), h.pid.clone(), arg(a, "confirmed"))?;
@@ -1476,4 +1482,143 @@ fn s18_the_pages_themselves_over_the_real_commands() {
     let run = ctl("page", json!({ "at": at }));
     note(run["out"].as_str().unwrap_or_default().lines().filter(|l| l.contains('\u{2713}') || l.contains("passed")).map(str::trim).collect::<Vec<_>>().join(" | "));
     assert_eq!(run["code"], 0, "{}", run["out"].as_str().unwrap_or_default());
+}
+
+// ---- 19 -----------------------------------------------------------------------------------------------------------------
+
+/// The window's optional files: `+` before one that is ticked, `*` after one that is there.
+fn files_of(view: &Value) -> Vec<String> {
+    view["optional"].as_array().unwrap_or_else(|| panic!("no list: {view}")).iter()
+        .map(|f| format!("{}{}{}", if f["ticked"] == true { "+" } else { "" }, f["title"].as_str().unwrap(), if f["have"] == true { "*" } else { "" })).collect()
+}
+/// What the window sends for these ticks.
+fn ticks(view: &Value, titles: &[&str]) -> Option<Vec<String>> {
+    Some(titles.iter().map(|t| view["optional"].as_array().unwrap().iter().find(|f| f["title"] == *t).unwrap_or_else(|| panic!("no {t}: {view}"))["id"]
+        .as_str().unwrap().to_string()).collect())
+}
+/// The window over `slug` with these files ticked and no other, and its button.
+fn choose(h: &Home, slug: &str, titles: &[&str]) {
+    let (token, view) = h.window(&format!("kiln://crucible/mod/{slug}"));
+    let target = mod_install::Target::Profile { id: h.pid.clone() };
+    let view = wait(mod_install::mod_install_view(token, target, h.gid(), ticks(&view, titles))).unwrap();
+    let done = h.press(token, false).unwrap_or_else(|e| panic!("{slug} with {titles:?}: {e:?}\nview {view}"));
+    assert_updated(&done, &view);
+}
+
+#[test]
+#[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
+fn s19_optional_files_are_ticked_kept_through_updates_and_put_on_a_server() {
+    let h = home();
+    let chimes = |v: &str| json!({ "name": format!("wind-chimes-{v}.zip"), "title": "Wind chimes", "about": "Soft bells for every porch.", "version": v,
+        "mods": [{ "id": "wind-chimes", "deps": { "lamp-set": ">=1.0.0" } }] });
+    let dawn = |v: &str| json!({ "name": format!("dawn-{v}.zip"), "title": "Dawn", "version": v, "mods": [{ "id": "dawn-lamps" }] });
+    let set = |v: &str, optional: Vec<Value>| json!({ "slug": "lamp-set", "version": v, "mods": [{ "id": "lamp-set" }], "optional": optional });
+    let night = json!({ "name": "lamp-night-1.0.0.zip", "mods": [{ "id": "night-lamps" }, { "id": "night-stars" }] });
+    let spec = set("1.0.0", vec![chimes("1.0.0"), night, json!({ "name": "patterns.zip" })]);
+    let first = published(ctl("publish", spec));
+
+    // the site's own record: two files Kiln installs, one with its title and one with its name, and one by hand
+    let since = mark();
+    let (_, view) = h.window("kiln://crucible/mod/lamp-set");
+    assert_eq!(files_of(&view), ["Wind chimes", "lamp-night-1.0.0.zip"], "{view}");
+    assert_eq!((&view["byHand"], &view["unknownFiles"], &view["optional"][0]["about"]), (&json!(true), &json!(false), &json!("Soft bells for every porch.")));
+    choose(&h, "lamp-set", &["Wind chimes"]);
+    assert_eq!(h.mods(), ["lamp-set 1.0.0", "wind-chimes 1.0.0"], "the main file and the ticked one");
+    assert_eq!((h.history().len(), wait_counted(since, 1).len()), (1, 1), "one change, counted once");
+
+    // its author gives the other file a title: the record changes under the same version, and the launcher reads it anew
+    let changed = ctl("describe", json!({ "slug": "lamp-set", "version": first.mv, "files": [{ "name": "lamp-night-1.0.0.zip", "title": "Night lights" }] }));
+    note(format!("the record after the new title: {changed}"));
+    later(11 * MINUTE);
+    let (_, view) = h.window("kiln://crucible/mod/lamp-set");
+    assert_eq!(files_of(&view), ["+Wind chimes*", "Night lights"], "{view}");
+    assert_eq!(view["nothing"], true, "as it is there now: {view}");
+
+    // an update takes the chosen file along, and no new one
+    publish_spec(set("1.1.0", vec![chimes("1.1.0"), dawn("1.1.0")]));
+    later(11 * MINUTE);
+    let rows = h.rows();
+    assert!(offers(&rows, "lamp-set", "1.1.0"), "the row says Update: {rows}");
+    assert_updated(&h.update(&["kiln/lamp-set"]), &rows);
+    let both = ["lamp-set 1.1.0", "wind-chimes 1.1.0"];
+    assert_eq!(h.mods(), both);
+
+    // later in the window: one more, one less, and Undo
+    choose(&h, "lamp-set", &["Dawn"]);
+    assert_eq!(h.mods(), ["dawn-lamps 1.1.0", "lamp-set 1.1.0"]);
+    h.undo(h.latest()).unwrap();
+    assert_eq!(h.mods(), both);
+
+    // the new version no longer has it: it leaves with the update, and Undo brings it back
+    publish_spec(set("1.2.0", vec![dawn("1.2.0")]));
+    later(11 * MINUTE);
+    let rows = h.rows();
+    let done = h.update(&["kiln/lamp-set"]);
+    note(format!("the update that takes it out: {done}"));
+    assert_updated(&done, &rows);
+    assert_eq!(h.mods(), ["lamp-set 1.2.0"]);
+    h.undo(h.latest()).unwrap();
+    assert_eq!(h.mods(), both);
+
+    // on a server
+    let to = server(&h, "server");
+    let view = onto_with(&h, &to, "lamp-set", &["Dawn"]);
+    assert_eq!(files_of(&view), ["+Dawn"], "{view}");
+    assert_eq!(on_server(&to), ["dawn-lamps 1.2.0", "lamp-set 1.2.0"]);
+    assert_eq!(h.mods(), both, "the profile stays as it was");
+}
+
+// ---- 20 -----------------------------------------------------------------------------------------------------------------
+
+/// What this PC keeps of its shares: the record, and the owner key of a link shared without an account.
+fn kept_shares(h: &Home) -> Vec<(PathBuf, Vec<u8>)> {
+    let at = h.d.root.join("crucible");
+    let keys = std::fs::read_dir(at.join("owners")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file());
+    std::iter::once(at.join("shared.json")).chain(keys).map(|p| { let bytes = std::fs::read(&p).unwrap(); (p, bytes) }).collect()
+}
+
+#[test]
+#[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
+fn s20_a_shared_pack_is_deleted_by_who_shared_it_and_shared_as_a_new_one() {
+    use kiln_manage::crucible::{self, delete::delete_shared, Crucible, ShareRequest};
+    use kiln_manage::modpack::studio::Visibility;
+    let h = home();
+    publish("oil-lamps", "1.0.0");
+    h.install("oil-lamps");
+    let (ep, t) = kiln_launcher_lib::commands::crucible::service().unwrap();
+    let share = |c: &Crucible| kiln_launcher_lib::commands::pack::with_sources(&h.d, false, || crucible::share(&h.d, c,
+        &ShareRequest { profile: h.pid.clone(), ..Default::default() }, Some(&h.game), &mut NoProgress))
+        .unwrap_or_else(|e| panic!("share: {e:?}"));
+    let why = |e: &kiln_manage::Error| e.detail.as_ref().and_then(|d| d["delete"].as_str()).unwrap_or("-").to_string();
+    // without an account (this PC's key), then signed in
+    for session in [None, Some(pack_links::session())] {
+        let c = Crucible::new(&ep, t.as_ref(), "1.0.0").with_session(session.clone());
+        let first = share(&c);
+        assert_eq!(first.pack.owner.as_ref().is_some_and(|o| o.id.is_empty()), session.is_none(), "whose it is: {:?}", first.pack.owner);
+        pack_links::friend_tries(&h, &first.pack.code).unwrap_or_else(|e| panic!("the code opens: {e:?}"));
+        if session.is_some() {
+            // asked about as a public pack, but it is link only: nothing is deleted, and the record says how it is
+            let e = delete_shared(&h.d, &c, &h.pid, &first.pack.id, Visibility::Public).expect_err("another visibility than it has");
+            assert_eq!((why(&e).as_str(), e.detail.as_ref().and_then(|d| d["visibility"].as_str())), ("changed", Some("link")), "{e:?}");
+            // another account is told nothing of it
+            let other = ctl("session", json!({ "name": "Stranger" }))["session"].as_str().unwrap().to_string();
+            let e = delete_shared(&h.d, &Crucible::new(&ep, t.as_ref(), "1.0.0").with_session(Some(other)), &h.pid, &first.pack.id, Visibility::Link).expect_err("another account");
+            assert_eq!(why(&e), "notFound", "{e:?}");
+            assert!(crucible::shared(&h.d, &h.pid).unwrap().is_some(), "still shared");
+        }
+        let kept = kept_shares(&h);
+        delete_shared(&h.d, &c, &h.pid, &first.pack.id, Visibility::Link).unwrap_or_else(|e| panic!("delete: {e:?}"));
+        assert!(crucible::shared(&h.d, &h.pid).unwrap().is_none(), "the share is forgotten");
+        let e = pack_links::friend_tries(&h, &first.pack.code).expect_err("the code of a deleted pack");
+        note(format!("the code afterwards: {:?} {}", e.code, e.message));
+        // the first answer got lost: this PC still knows the share, and the site says it is gone
+        for (path, bytes) in kept { std::fs::write(path, bytes).unwrap(); }
+        delete_shared(&h.d, &c, &h.pid, &first.pack.id, Visibility::Link).unwrap_or_else(|e| panic!("deleted already: {e:?}"));
+        assert!(crucible::shared(&h.d, &h.pid).unwrap().is_none());
+
+        let next = share(&c);
+        assert_ne!((&next.pack.id, &next.pack.code), (&first.pack.id, &first.pack.code), "a new link");
+        pack_links::friend_tries(&h, &next.pack.code).unwrap_or_else(|e| panic!("the new code opens: {e:?}"));
+        delete_shared(&h.d, &c, &h.pid, &next.pack.id, Visibility::Link).unwrap_or_else(|e| panic!("delete again: {e:?}"));
+    }
 }

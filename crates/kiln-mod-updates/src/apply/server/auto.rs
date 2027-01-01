@@ -10,7 +10,7 @@ use crate::paths::DataDirs;
 use crate::server::instance::{ServerInstance, ServerRunner};
 use crate::task::Progress;
 use crate::updates::apply::{authors, shared_with_server, Ctx, Outcome, Plan, PlanMod, Ready, Source, Why};
-use crate::updates::auto::{asked, came_from, checked_source, owner_of, same, waits_for, Download, Facts, Pass, Report, Rule, Scope, Waiting};
+use crate::updates::auto::{asked, came_from, checked_source, kept_back, owner_of, same, waits_for, Download, Facts, Pass, Report, Rule, Scope, Waiting};
 use crate::updates::choice::{self, Choice, Choices};
 use crate::updates::receipt::{self, ReceiptFile};
 use crate::updates::status::{ModUpdateStatus, Provider, UpdateState};
@@ -175,8 +175,21 @@ fn one_pass(ctx: &Ctx, host: &dyn Host, statuses: &[ModUpdateStatus], pass: &Pas
     let taken = record::taken_back(dirs, instance)?;
     let mut eligible = Vec::new();
     for g in &planned.groups {
+        // (one that only takes mods off, an optional file the new version no longer has, waits for the player)
+        if g.mods.is_empty() {
+            report.waiting.extend(g.leaves.iter().filter(|l| judge.chosen(l.kind, &l.id)).map(|l| Waiting {
+                profile: super::profile_id(&instance.id), kind: l.kind, id: l.id.clone(), name: l.name.clone(), version: None,
+                rules: vec![Rule::BringsAnother], blocked: None, with: None }));
+            continue;
+        }
         if g.mods.iter().any(|m| taken.iter().any(|t| t.kind == m.kind && t.id == m.id && t.version == m.version)) {
             report.waiting.extend(g.mods.iter().filter(|m| judge.chosen(m.kind, &m.id)).map(|m| judge.wait(m, Vec::new(), Some(Why::Undone), None)));
+            continue;
+        }
+        if let Some(kept) = kept_back(&planned, g) {
+            // (why it stays is said above)
+            report.waiting.extend(g.mods.iter().filter(|m| !std::ptr::eq(*m, kept) && judge.chosen(m.kind, &m.id))
+                .map(|m| judge.wait(m, vec![Rule::GroupWaits], None, Some(kept.name.clone()))));
             continue;
         }
         let mut judged: Vec<_> = g.mods.iter().map(|m| (m, waits_for(&judge.facts(m)))).collect();
@@ -256,7 +269,7 @@ mod tests {
             choices: Choices::default(), receipts: ReceiptFile::default() };
         let new = PlanMod { kind: ModKind::Kiln, id: "lamp".into(), name: "Lamp".into(), from: lamp(), version: "1.1.0".into(),
             source, fit: Compatibility::Compatible, side: None, shared_with_server: false, published: None, notes: None, size: None,
-            data_too_big: false, confirmed: false, page_url: None };
+            data_too_big: false, confirmed: false, page_url: None, needed_by: None };
         [waits_for(&judge.facts(&new)), waits_for(&judge.downloaded(&new, &LibraryRef { version: "1.1.0".into(), ..lamp() }, false))]
     }
 

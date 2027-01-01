@@ -10,8 +10,22 @@ Kiln.AltarActionEvent.Altar.get -> Kiln.EntityId
 Kiln.AltarActionEvent.AltarActionEvent() -> void
 Kiln.AltarActionEvent.Player.get -> Kiln.EntityId
 Kiln.AltarActionEvent.Position.get -> Kiln.WorldPosition?
+Kiln.BuildChangeBox
+Kiln.BuildChangeBox.BuildChangeBox() -> void
+Kiln.BuildChangeBox.BuildChangeBox(Kiln.WorldPosition Min, Kiln.WorldPosition Max, bool Exact) -> void
+Kiln.BuildChangeBox.Deconstruct(out Kiln.WorldPosition Min, out Kiln.WorldPosition Max, out bool Exact) -> void
+Kiln.BuildChangeBox.Equals(Kiln.BuildChangeBox other) -> bool
+Kiln.BuildChangeBox.Exact.get -> bool
+Kiln.BuildChangeBox.Exact.init -> void
+Kiln.BuildChangeBox.IsEmpty.get -> bool
+Kiln.BuildChangeBox.Max.get -> Kiln.WorldPosition
+Kiln.BuildChangeBox.Max.init -> void
+Kiln.BuildChangeBox.Min.get -> Kiln.WorldPosition
+Kiln.BuildChangeBox.Min.init -> void
 Kiln.BuildEvent
 Kiln.BuildEvent.BuildEvent() -> void
+Kiln.BuildEvent.ChangedBox.get -> Kiln.BuildChangeBox?
+Kiln.BuildEvent.ChangedBoxReason.get -> string!
 Kiln.BuildEvent.DeniedByZone.get -> uint
 Kiln.BuildEvent.IsPlacement.get -> bool
 Kiln.BuildEvent.IsRemoval.get -> bool
@@ -109,6 +123,51 @@ Kiln.EntityLeaveLevelEvent.Position.get -> Kiln.WorldPosition?
 Kiln.EntityLeaveLevelEvent.Template.get -> System.Guid?
 Kiln.EntityLeaveLevelEvent.TemplateInfo.get -> Kiln.TemplateInfo?
 Kiln.EntityLeaveLevelEvent.TemplateName.get -> string!
+Kiln.FlightLead
+Kiln.FlightLead.Answer.get -> System.TimeSpan
+Kiln.FlightLead.Answer.init -> void
+Kiln.FlightLead.Bank.get -> float
+Kiln.FlightLead.Bank.init -> void
+Kiln.FlightLead.Ease.get -> System.TimeSpan
+Kiln.FlightLead.Ease.init -> void
+Kiln.FlightLead.Equals(Kiln.FlightLead other) -> bool
+Kiln.FlightLead.FlightLead() -> void
+Kiln.FlightLead.IsOff.get -> bool
+Kiln.FlightLead.MostBank.get -> float
+Kiln.FlightLead.MostBank.init -> void
+Kiln.FlightLead.MostClimb.get -> float
+Kiln.FlightLead.MostClimb.init -> void
+Kiln.FlightLead.MostDive.get -> float
+Kiln.FlightLead.MostDive.init -> void
+Kiln.FlightLead.Nose.get -> float
+Kiln.FlightLead.Nose.init -> void
+Kiln.FlightLead.Pivot.get -> System.Numerics.Vector3
+Kiln.FlightLead.Pivot.init -> void
+Kiln.FlightLead.Turn.get -> float
+Kiln.FlightLead.Turn.init -> void
+Kiln.FlightLead.ViewForFullBank.get -> float
+Kiln.FlightLead.ViewForFullBank.init -> void
+Kiln.FlightLeadReading
+Kiln.FlightLeadReading.Bank.get -> float
+Kiln.FlightLeadReading.Bank.init -> void
+Kiln.FlightLeadReading.Delay.get -> System.TimeSpan
+Kiln.FlightLeadReading.Delay.init -> void
+Kiln.FlightLeadReading.Equals(Kiln.FlightLeadReading other) -> bool
+Kiln.FlightLeadReading.FlightLeadReading() -> void
+Kiln.FlightLeadReading.Mount.get -> Kiln.EntityId
+Kiln.FlightLeadReading.Mount.init -> void
+Kiln.FlightLeadReading.Nose.get -> float
+Kiln.FlightLeadReading.Nose.init -> void
+Kiln.FlightLeadReading.State.get -> Kiln.FlightLeadState
+Kiln.FlightLeadReading.State.init -> void
+Kiln.FlightLeadReading.Turn.get -> float
+Kiln.FlightLeadReading.Turn.init -> void
+Kiln.FlightLeadState
+Kiln.FlightLeadState.Leading = 1 -> Kiln.FlightLeadState
+Kiln.FlightLeadState.NoInput = 3 -> Kiln.FlightLeadState
+Kiln.FlightLeadState.None = 0 -> Kiln.FlightLeadState
+Kiln.FlightLeadState.Unavailable = 4 -> Kiln.FlightLeadState
+Kiln.FlightLeadState.Waiting = 2 -> Kiln.FlightLeadState
 Kiln.Gameplay
 Kiln.Gameplay.Inject
 Kiln.GameplayActions
@@ -417,6 +476,7 @@ Kiln.ItemTossEvent.SlotIndex.get -> int
 Kiln.LootEvent
 Kiln.LootEvent.ByPlayer.get -> bool
 Kiln.LootEvent.BypassInteraction.get -> bool
+Kiln.LootEvent.GameCollected.get -> bool
 Kiln.LootEvent.Guest.get -> Kiln.EntityId
 Kiln.LootEvent.Host.get -> Kiln.EntityId
 Kiln.LootEvent.HostPosition.get -> Kiln.WorldPosition?
@@ -473,6 +533,19 @@ Kiln.OfferStatus.Pending = 1 -> Kiln.OfferStatus
 Kiln.OfferStatus.Removing = 3 -> Kiln.OfferStatus
 Kiln.OfferVerbs
 Kiln.Offers
+Kiln.PiecePlacingEvent
+Kiln.PiecePlacingEvent.DisplayName.get -> string!
+Kiln.PiecePlacingEvent.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.PiecePlacingEvent.Id.get -> Kiln.DecisionId
+Kiln.PiecePlacingEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PiecePlacingEvent.Item.get -> Kiln.ItemId
+Kiln.PiecePlacingEvent.Kind.get -> Kiln.BuildKind
+Kiln.PiecePlacingEvent.Material.get -> Kiln.ItemId
+Kiln.PiecePlacingEvent.PiecePlacingEvent(Kiln.DecisionId id, Kiln.EventEntityKey player, Kiln.BuildKind kind, Kiln.ItemId item, Kiln.ItemId material, Kiln.WorldPosition position, System.Numerics.Quaternion rotation) -> void
+Kiln.PiecePlacingEvent.Player.get -> Kiln.EntityId
+Kiln.PiecePlacingEvent.PlayerKey.get -> Kiln.EventEntityKey
+Kiln.PiecePlacingEvent.Position.get -> Kiln.WorldPosition
+Kiln.PiecePlacingEvent.Rotation.get -> System.Numerics.Quaternion
 Kiln.ProtectedObject
 Kiln.ProtectedObject.<Clone>$() -> Kiln.ProtectedObject!
 Kiln.ProtectedObject.AllowAdmins.get -> bool
@@ -520,6 +593,13 @@ Kiln.ProtectionZone.Radius.get -> double
 Kiln.ProtectionZone.Radius.init -> void
 Kiln.ProtectionZone.Shape.get -> Kiln.ZoneShape
 Kiln.ProtectionZone.Shape.init -> void
+Kiln.RideDrive
+Kiln.RideDrive.Mod = 1 -> Kiln.RideDrive
+Kiln.RideDrive.Seat = 0 -> Kiln.RideDrive
+Kiln.RideExit
+Kiln.RideExit.LetGo = 2 -> Kiln.RideExit
+Kiln.RideExit.Normal = 0 -> Kiln.RideExit
+Kiln.RideExit.SafeFall = 1 -> Kiln.RideExit
 Kiln.RideFlight
 Kiln.RideFlight.Deconstruct(out Kiln.RideFlightMode Mode, out Kiln.FlightProfile? Profile, out Kiln.FlightMomentum? Momentum) -> void
 Kiln.RideFlight.Equals(Kiln.RideFlight other) -> bool
@@ -534,6 +614,21 @@ Kiln.RideFlight.RideFlight(Kiln.RideFlightMode Mode, Kiln.FlightProfile? Profile
 Kiln.RideFlightMode
 Kiln.RideFlightMode.Hover = 1 -> Kiln.RideFlightMode
 Kiln.RideFlightMode.Momentum = 2 -> Kiln.RideFlightMode
+Kiln.RideMove
+Kiln.RideMove.Deconstruct(out Kiln.RideMoveStatus Status, out Kiln.RideReason Reason, out Kiln.AttachmentOffset Offset) -> void
+Kiln.RideMove.Equals(Kiln.RideMove other) -> bool
+Kiln.RideMove.Offset.get -> Kiln.AttachmentOffset
+Kiln.RideMove.Offset.init -> void
+Kiln.RideMove.Reason.get -> Kiln.RideReason
+Kiln.RideMove.Reason.init -> void
+Kiln.RideMove.RideMove() -> void
+Kiln.RideMove.RideMove(Kiln.RideMoveStatus Status, Kiln.RideReason Reason, Kiln.AttachmentOffset Offset) -> void
+Kiln.RideMove.Status.get -> Kiln.RideMoveStatus
+Kiln.RideMove.Status.init -> void
+Kiln.RideMoveStatus
+Kiln.RideMoveStatus.Moving = 1 -> Kiln.RideMoveStatus
+Kiln.RideMoveStatus.Refused = 0 -> Kiln.RideMoveStatus
+Kiln.RideMoveStatus.There = 2 -> Kiln.RideMoveStatus
 Kiln.RideReason
 Kiln.RideReason.ActionsUnavailable = 9 -> Kiln.RideReason
 Kiln.RideReason.AttachmentRefused = 11 -> Kiln.RideReason
@@ -558,6 +653,8 @@ Kiln.RideSeat.BoardingRange.init -> void
 Kiln.RideSeat.Body.get -> Kiln.AttachmentEntity
 Kiln.RideSeat.Body.init -> void
 Kiln.RideSeat.Deconstruct(out Kiln.AttachmentEntity Body, out Kiln.AttachmentOffset Offset, out float BoardingRange, out bool InheritScale) -> void
+Kiln.RideSeat.Drive.get -> Kiln.RideDrive
+Kiln.RideSeat.Drive.init -> void
 Kiln.RideSeat.EaseIn.get -> Kiln.AttachmentEase?
 Kiln.RideSeat.EaseIn.init -> void
 Kiln.RideSeat.Equals(Kiln.RideSeat other) -> bool
@@ -602,13 +699,25 @@ Kiln.RideSnapshot
 Kiln.RideSnapshot.Arrival.get -> Kiln.AttachmentArrival
 Kiln.RideSnapshot.Arrival.init -> void
 Kiln.RideSnapshot.Deconstruct(out Kiln.RideSessionId Id, out Kiln.EntityId Rider, out string! Owner, out Kiln.RideStatus Status, out Kiln.RideReason Reason) -> void
+Kiln.RideSnapshot.Drive.get -> Kiln.RideDrive
+Kiln.RideSnapshot.Drive.init -> void
 Kiln.RideSnapshot.EaseIn.get -> Kiln.AttachmentEase?
 Kiln.RideSnapshot.EaseIn.init -> void
 Kiln.RideSnapshot.Equals(Kiln.RideSnapshot other) -> bool
+Kiln.RideSnapshot.FlightPhase.get -> Kiln.FlightPhase
+Kiln.RideSnapshot.FlightPhase.init -> void
 Kiln.RideSnapshot.GroundBlows.get -> bool
 Kiln.RideSnapshot.GroundBlows.init -> void
 Kiln.RideSnapshot.Id.get -> Kiln.RideSessionId
 Kiln.RideSnapshot.Id.init -> void
+Kiln.RideSnapshot.Lease.get -> Kiln.ControlLeaseId
+Kiln.RideSnapshot.Lease.init -> void
+Kiln.RideSnapshot.MoveLeft.get -> System.TimeSpan
+Kiln.RideSnapshot.MoveLeft.init -> void
+Kiln.RideSnapshot.MovingTo.get -> Kiln.AttachmentOffset?
+Kiln.RideSnapshot.MovingTo.init -> void
+Kiln.RideSnapshot.Offset.get -> Kiln.AttachmentOffset
+Kiln.RideSnapshot.Offset.init -> void
 Kiln.RideSnapshot.Owner.get -> string!
 Kiln.RideSnapshot.Owner.init -> void
 Kiln.RideSnapshot.Placed.get -> Kiln.AttachmentOffset
@@ -657,109 +766,6 @@ Kiln.ZoneShape
 Kiln.ZoneShape.Box = 2 -> Kiln.ZoneShape
 Kiln.ZoneShape.Cylinder = 1 -> Kiln.ZoneShape
 Kiln.ZoneShape.Sphere = 0 -> Kiln.ZoneShape
-[KILNX038]Kiln.FlightLead
-[KILNX038]Kiln.FlightLead.Answer.get -> System.TimeSpan
-[KILNX038]Kiln.FlightLead.Answer.init -> void
-[KILNX038]Kiln.FlightLead.Bank.get -> float
-[KILNX038]Kiln.FlightLead.Bank.init -> void
-[KILNX038]Kiln.FlightLead.Ease.get -> System.TimeSpan
-[KILNX038]Kiln.FlightLead.Ease.init -> void
-[KILNX038]Kiln.FlightLead.Equals(Kiln.FlightLead other) -> bool
-[KILNX038]Kiln.FlightLead.FlightLead() -> void
-[KILNX038]Kiln.FlightLead.IsOff.get -> bool
-[KILNX038]Kiln.FlightLead.MostBank.get -> float
-[KILNX038]Kiln.FlightLead.MostBank.init -> void
-[KILNX038]Kiln.FlightLead.MostClimb.get -> float
-[KILNX038]Kiln.FlightLead.MostClimb.init -> void
-[KILNX038]Kiln.FlightLead.MostDive.get -> float
-[KILNX038]Kiln.FlightLead.MostDive.init -> void
-[KILNX038]Kiln.FlightLead.Nose.get -> float
-[KILNX038]Kiln.FlightLead.Nose.init -> void
-[KILNX038]Kiln.FlightLead.Pivot.get -> System.Numerics.Vector3
-[KILNX038]Kiln.FlightLead.Pivot.init -> void
-[KILNX038]Kiln.FlightLead.Turn.get -> float
-[KILNX038]Kiln.FlightLead.Turn.init -> void
-[KILNX038]Kiln.FlightLead.ViewForFullBank.get -> float
-[KILNX038]Kiln.FlightLead.ViewForFullBank.init -> void
-[KILNX038]Kiln.FlightLeadReading
-[KILNX038]Kiln.FlightLeadReading.Bank.get -> float
-[KILNX038]Kiln.FlightLeadReading.Bank.init -> void
-[KILNX038]Kiln.FlightLeadReading.Delay.get -> System.TimeSpan
-[KILNX038]Kiln.FlightLeadReading.Delay.init -> void
-[KILNX038]Kiln.FlightLeadReading.Equals(Kiln.FlightLeadReading other) -> bool
-[KILNX038]Kiln.FlightLeadReading.FlightLeadReading() -> void
-[KILNX038]Kiln.FlightLeadReading.Mount.get -> Kiln.EntityId
-[KILNX038]Kiln.FlightLeadReading.Mount.init -> void
-[KILNX038]Kiln.FlightLeadReading.Nose.get -> float
-[KILNX038]Kiln.FlightLeadReading.Nose.init -> void
-[KILNX038]Kiln.FlightLeadReading.State.get -> Kiln.FlightLeadState
-[KILNX038]Kiln.FlightLeadReading.State.init -> void
-[KILNX038]Kiln.FlightLeadReading.Turn.get -> float
-[KILNX038]Kiln.FlightLeadReading.Turn.init -> void
-[KILNX038]Kiln.FlightLeadState
-[KILNX038]Kiln.FlightLeadState.Leading = 1 -> Kiln.FlightLeadState
-[KILNX038]Kiln.FlightLeadState.NoInput = 3 -> Kiln.FlightLeadState
-[KILNX038]Kiln.FlightLeadState.None = 0 -> Kiln.FlightLeadState
-[KILNX038]Kiln.FlightLeadState.Unavailable = 4 -> Kiln.FlightLeadState
-[KILNX038]Kiln.FlightLeadState.Waiting = 2 -> Kiln.FlightLeadState
-[KILNX038]Kiln.RideDrive
-[KILNX038]Kiln.RideDrive.Mod = 1 -> Kiln.RideDrive
-[KILNX038]Kiln.RideDrive.Seat = 0 -> Kiln.RideDrive
-[KILNX038]Kiln.RideExit
-[KILNX038]Kiln.RideExit.LetGo = 2 -> Kiln.RideExit
-[KILNX038]Kiln.RideExit.Normal = 0 -> Kiln.RideExit
-[KILNX038]Kiln.RideExit.SafeFall = 1 -> Kiln.RideExit
-[KILNX038]Kiln.RideMove
-[KILNX038]Kiln.RideMove.Deconstruct(out Kiln.RideMoveStatus Status, out Kiln.RideReason Reason, out Kiln.AttachmentOffset Offset) -> void
-[KILNX038]Kiln.RideMove.Equals(Kiln.RideMove other) -> bool
-[KILNX038]Kiln.RideMove.Offset.get -> Kiln.AttachmentOffset
-[KILNX038]Kiln.RideMove.Offset.init -> void
-[KILNX038]Kiln.RideMove.Reason.get -> Kiln.RideReason
-[KILNX038]Kiln.RideMove.Reason.init -> void
-[KILNX038]Kiln.RideMove.RideMove() -> void
-[KILNX038]Kiln.RideMove.RideMove(Kiln.RideMoveStatus Status, Kiln.RideReason Reason, Kiln.AttachmentOffset Offset) -> void
-[KILNX038]Kiln.RideMove.Status.get -> Kiln.RideMoveStatus
-[KILNX038]Kiln.RideMove.Status.init -> void
-[KILNX038]Kiln.RideMoveStatus
-[KILNX038]Kiln.RideMoveStatus.Moving = 1 -> Kiln.RideMoveStatus
-[KILNX038]Kiln.RideMoveStatus.Refused = 0 -> Kiln.RideMoveStatus
-[KILNX038]Kiln.RideMoveStatus.There = 2 -> Kiln.RideMoveStatus
-[KILNX038]Kiln.RideSeat.Drive.get -> Kiln.RideDrive
-[KILNX038]Kiln.RideSeat.Drive.init -> void
-[KILNX038]Kiln.RideSnapshot.Drive.get -> Kiln.RideDrive
-[KILNX038]Kiln.RideSnapshot.Drive.init -> void
-[KILNX038]Kiln.RideSnapshot.FlightPhase.get -> Kiln.FlightPhase
-[KILNX038]Kiln.RideSnapshot.FlightPhase.init -> void
-[KILNX038]Kiln.RideSnapshot.Lease.get -> Kiln.ControlLeaseId
-[KILNX038]Kiln.RideSnapshot.Lease.init -> void
-[KILNX038]Kiln.RideSnapshot.MoveLeft.get -> System.TimeSpan
-[KILNX038]Kiln.RideSnapshot.MoveLeft.init -> void
-[KILNX038]Kiln.RideSnapshot.MovingTo.get -> Kiln.AttachmentOffset?
-[KILNX038]Kiln.RideSnapshot.MovingTo.init -> void
-[KILNX038]Kiln.RideSnapshot.Offset.get -> Kiln.AttachmentOffset
-[KILNX038]Kiln.RideSnapshot.Offset.init -> void
-[KILNX038]override Kiln.FlightLead.GetHashCode() -> int
-[KILNX038]override Kiln.FlightLeadReading.GetHashCode() -> int
-[KILNX038]override Kiln.RideMove.GetHashCode() -> int
-[KILNX038]static Kiln.FlightLead.Drawn.get -> Kiln.FlightLeadReading
-[KILNX038]static Kiln.FlightLead.Off.get -> Kiln.FlightLead
-[KILNX038]static Kiln.FlightLead.operator !=(Kiln.FlightLead left, Kiln.FlightLead right) -> bool
-[KILNX038]static Kiln.FlightLead.operator ==(Kiln.FlightLead left, Kiln.FlightLead right) -> bool
-[KILNX038]static Kiln.FlightLeadReading.operator !=(Kiln.FlightLeadReading left, Kiln.FlightLeadReading right) -> bool
-[KILNX038]static Kiln.FlightLeadReading.operator ==(Kiln.FlightLeadReading left, Kiln.FlightLeadReading right) -> bool
-[KILNX038]static Kiln.RideMove.operator !=(Kiln.RideMove left, Kiln.RideMove right) -> bool
-[KILNX038]static Kiln.RideMove.operator ==(Kiln.RideMove left, Kiln.RideMove right) -> bool
-[KILNX038]static Kiln.RideSeats.EndAs(Kiln.RideSessionId ride, Kiln.RideExit how) -> Kiln.RideSnapshot
-[KILNX038]static Kiln.RideSeats.FlightLeadOf(Kiln.RideSessionId ride) -> Kiln.FlightLead?
-[KILNX038]static Kiln.RideSeats.Land(Kiln.RideSessionId ride) -> Kiln.LandingCheck
-[KILNX038]static Kiln.RideSeats.Land(Kiln.RideSessionId ride, Kiln.FlightLanding landing) -> Kiln.LandingCheck
-[KILNX038]static Kiln.RideSeats.Move(Kiln.RideSessionId ride, Kiln.AttachmentOffset to) -> Kiln.RideMove
-[KILNX038]static Kiln.RideSeats.Move(Kiln.RideSessionId ride, Kiln.AttachmentOffset to, System.TimeSpan over) -> Kiln.RideMove
-[KILNX038]static Kiln.RideSeats.ReadFlight(Kiln.RideSessionId ride) -> Kiln.FlightReading
-[KILNX038]static Kiln.RideSeats.SetDrive(Kiln.RideSessionId ride, Kiln.RideDrive drive) -> Kiln.RideSnapshot
-[KILNX038]static Kiln.RideSeats.SetFlightLead(Kiln.RideSessionId ride, Kiln.FlightLead lead) -> Kiln.RideSnapshot
-[KILNX038]static Kiln.RideSeats.TakeOff(Kiln.RideSessionId ride) -> Kiln.FlightState
-[KILNX038]static Kiln.RideSeats.TakeOff(Kiln.RideSessionId ride, Kiln.FlightTakeOff takeOff) -> Kiln.FlightState
 const Kiln.GrappleTargets.EligibilityCapability = "gameplay.grapple_eligibility" -> string!
 const Kiln.GrappleTargets.FlyingEnemyCapability = "gameplay.grapple_flying_enemy" -> string!
 const Kiln.HammerMaterials.Capability = "gameplay.hammer_material" -> string!
@@ -781,6 +787,9 @@ const Kiln.OfferVerbs.Take = 870679286 -> uint
 const Kiln.OfferVerbs.Talk = 3649444939 -> uint
 const Kiln.OfferVerbs.Touch = 413737516 -> uint
 const Kiln.OfferVerbs.Use = 641956883 -> uint
+override Kiln.BuildChangeBox.GetHashCode() -> int
+override Kiln.FlightLead.GetHashCode() -> int
+override Kiln.FlightLeadReading.GetHashCode() -> int
 override Kiln.GameplayItemStack.GetHashCode() -> int
 override Kiln.GameplayRecipe.Equals(object? obj) -> bool
 override Kiln.GameplayRecipe.GetHashCode() -> int
@@ -810,11 +819,20 @@ override Kiln.ProtectionZone.Equals(object? obj) -> bool
 override Kiln.ProtectionZone.GetHashCode() -> int
 override Kiln.ProtectionZone.ToString() -> string!
 override Kiln.RideFlight.GetHashCode() -> int
+override Kiln.RideMove.GetHashCode() -> int
 override Kiln.RideSeat.GetHashCode() -> int
 override Kiln.RideSessionId.GetHashCode() -> int
 override Kiln.RideSessionId.ToString() -> string!
 override Kiln.RideSlot.GetHashCode() -> int
 override Kiln.RideSnapshot.GetHashCode() -> int
+static Kiln.BuildChangeBox.operator !=(Kiln.BuildChangeBox left, Kiln.BuildChangeBox right) -> bool
+static Kiln.BuildChangeBox.operator ==(Kiln.BuildChangeBox left, Kiln.BuildChangeBox right) -> bool
+static Kiln.FlightLead.Drawn.get -> Kiln.FlightLeadReading
+static Kiln.FlightLead.Off.get -> Kiln.FlightLead
+static Kiln.FlightLead.operator !=(Kiln.FlightLead left, Kiln.FlightLead right) -> bool
+static Kiln.FlightLead.operator ==(Kiln.FlightLead left, Kiln.FlightLead right) -> bool
+static Kiln.FlightLeadReading.operator !=(Kiln.FlightLeadReading left, Kiln.FlightLeadReading right) -> bool
+static Kiln.FlightLeadReading.operator ==(Kiln.FlightLeadReading left, Kiln.FlightLeadReading right) -> bool
 static Kiln.Gameplay.Available.get -> bool
 static Kiln.Gameplay.Enable() -> bool
 static Kiln.Gameplay.EntityEventsAvailable.get -> bool
@@ -891,13 +909,26 @@ static Kiln.ProtectionZone.operator !=(Kiln.ProtectionZone? left, Kiln.Protectio
 static Kiln.ProtectionZone.operator ==(Kiln.ProtectionZone? left, Kiln.ProtectionZone? right) -> bool
 static Kiln.RideFlight.operator !=(Kiln.RideFlight left, Kiln.RideFlight right) -> bool
 static Kiln.RideFlight.operator ==(Kiln.RideFlight left, Kiln.RideFlight right) -> bool
+static Kiln.RideMove.operator !=(Kiln.RideMove left, Kiln.RideMove right) -> bool
+static Kiln.RideMove.operator ==(Kiln.RideMove left, Kiln.RideMove right) -> bool
 static Kiln.RideSeat.operator !=(Kiln.RideSeat left, Kiln.RideSeat right) -> bool
 static Kiln.RideSeat.operator ==(Kiln.RideSeat left, Kiln.RideSeat right) -> bool
 static Kiln.RideSeats.Board(Kiln.RideSeat seat, Kiln.EntityId player) -> Kiln.RideSnapshot
 static Kiln.RideSeats.End(Kiln.RideSessionId id) -> Kiln.RideSnapshot
+static Kiln.RideSeats.EndAs(Kiln.RideSessionId ride, Kiln.RideExit how) -> Kiln.RideSnapshot
+static Kiln.RideSeats.FlightLeadOf(Kiln.RideSessionId ride) -> Kiln.FlightLead?
 static Kiln.RideSeats.Inspect(Kiln.RideSessionId id) -> Kiln.RideSnapshot
+static Kiln.RideSeats.Land(Kiln.RideSessionId ride) -> Kiln.LandingCheck
+static Kiln.RideSeats.Land(Kiln.RideSessionId ride, Kiln.FlightLanding landing) -> Kiln.LandingCheck
+static Kiln.RideSeats.Move(Kiln.RideSessionId ride, Kiln.AttachmentOffset to) -> Kiln.RideMove
+static Kiln.RideSeats.Move(Kiln.RideSessionId ride, Kiln.AttachmentOffset to, System.TimeSpan over) -> Kiln.RideMove
+static Kiln.RideSeats.ReadFlight(Kiln.RideSessionId ride) -> Kiln.FlightReading
+static Kiln.RideSeats.SetDrive(Kiln.RideSessionId ride, Kiln.RideDrive drive) -> Kiln.RideSnapshot
+static Kiln.RideSeats.SetFlightLead(Kiln.RideSessionId ride, Kiln.FlightLead lead) -> Kiln.RideSnapshot
 static Kiln.RideSeats.SetSlot(Kiln.RideSessionId ride, Kiln.RideSlot? slot, System.TimeSpan over = default(System.TimeSpan)) -> Kiln.RideSnapshot
 static Kiln.RideSeats.SlotPlace(Kiln.AttachmentEntity body, string! slot) -> Kiln.AttachmentOffset?
+static Kiln.RideSeats.TakeOff(Kiln.RideSessionId ride) -> Kiln.FlightState
+static Kiln.RideSeats.TakeOff(Kiln.RideSessionId ride, Kiln.FlightTakeOff takeOff) -> Kiln.FlightState
 static Kiln.RideSessionId.operator !=(Kiln.RideSessionId left, Kiln.RideSessionId right) -> bool
 static Kiln.RideSessionId.operator ==(Kiln.RideSessionId left, Kiln.RideSessionId right) -> bool
 static Kiln.RideSlot.operator !=(Kiln.RideSlot left, Kiln.RideSlot right) -> bool
@@ -905,12 +936,12 @@ static Kiln.RideSlot.operator ==(Kiln.RideSlot left, Kiln.RideSlot right) -> boo
 static Kiln.RideSnapshot.operator !=(Kiln.RideSnapshot left, Kiln.RideSnapshot right) -> bool
 static Kiln.RideSnapshot.operator ==(Kiln.RideSnapshot left, Kiln.RideSnapshot right) -> bool
 static readonly Kiln.Gameplay.Unowned -> Kiln.EntityId
-~[KILNX038]override Kiln.FlightLead.Equals(object obj) -> bool
-~[KILNX038]override Kiln.FlightLead.ToString() -> string
-~[KILNX038]override Kiln.FlightLeadReading.Equals(object obj) -> bool
-~[KILNX038]override Kiln.FlightLeadReading.ToString() -> string
-~[KILNX038]override Kiln.RideMove.Equals(object obj) -> bool
-~[KILNX038]override Kiln.RideMove.ToString() -> string
+~override Kiln.BuildChangeBox.Equals(object obj) -> bool
+~override Kiln.BuildChangeBox.ToString() -> string
+~override Kiln.FlightLead.Equals(object obj) -> bool
+~override Kiln.FlightLead.ToString() -> string
+~override Kiln.FlightLeadReading.Equals(object obj) -> bool
+~override Kiln.FlightLeadReading.ToString() -> string
 ~override Kiln.GameplayItemStack.Equals(object obj) -> bool
 ~override Kiln.GameplayItemStack.ToString() -> string
 ~override Kiln.GrappleLine.Equals(object obj) -> bool
@@ -921,6 +952,8 @@ static readonly Kiln.Gameplay.Unowned -> Kiln.EntityId
 ~override Kiln.OfferOrigin.ToString() -> string
 ~override Kiln.RideFlight.Equals(object obj) -> bool
 ~override Kiln.RideFlight.ToString() -> string
+~override Kiln.RideMove.Equals(object obj) -> bool
+~override Kiln.RideMove.ToString() -> string
 ~override Kiln.RideSeat.Equals(object obj) -> bool
 ~override Kiln.RideSeat.ToString() -> string
 ~override Kiln.RideSessionId.Equals(object obj) -> bool

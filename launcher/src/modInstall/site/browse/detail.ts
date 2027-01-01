@@ -1,8 +1,8 @@
 // The active game's profile and the place picked for Browse can be different, even with the same id.
 import { useMemo } from "react";
 import { serverGet, studioGet, type StudioSummary } from "../../../api/commands";
-import type { Mark } from "./api";
-import { takesMods, useMarks, type Place, type Places } from "./state";
+import type { Mark, Project } from "./api";
+import { takesMods, useBrowse, useMarks, type Place, type Places } from "./state";
 import { siteT } from "../words";
 
 export function currentProfile({ gameId, profiles, active }: Places) {
@@ -21,6 +21,14 @@ export function hasCopy(mark?: Mark): mark is Mark & { have: "installed" | "else
 export function copyDetails(st: typeof siteT, where: string, mark: Mark) {
   const source = mark.have === "elsewhere" && (mark.from === "github" ? "GitHub" : mark.from === "nexus" ? "Nexus Mods" : st("browse.action.localFile"));
   return [where, mark.version, source, !mark.on && st("browse.action.disabled")].filter(Boolean).join(" · ");
+}
+
+/** The add-ons its page shows, and what the place has of them. Adult ones follow the switch of the list. */
+export function useAddons(mod: Project, places: Places) {
+  const hide = useBrowse((s) => s.filters.hideAdult);
+  const list = useMemo(() => (mod.addons ?? []).filter((a) => !a.adult || !hide), [mod.addons, hide]);
+  const ids = useMemo(() => (list.length ? [list.map((a) => a.id)] : []), [list]);
+  return { list, marks: useMarks(ids, places.now?.target ?? null, places.gameId) };
 }
 
 /** Reuse the page's mark when it is already asking about the active profile. */

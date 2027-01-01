@@ -321,9 +321,10 @@ ledger and witness do **not** prove a first installation. Copying only the save,
 to a second PC, uses the same presence check as adding Kiln and a new terrain mod to a long-played world.
 
 A confirmed new-world load allows automatic first installation: a known slot whose world file is absent,
-corroborated by readable engine identity fields with revision zero and no GUID. An unknown path, unreadable
-header/identity, dangling link, or missing Steam mirror for an existing engine identity is not proof. Kiln.Saves
-retains the fact through that session's first save; the ledger preserves it for later sessions.
+corroborated by readable engine identity fields with a GUID and revision zero. The game gives a new world both before
+its load ends, and every write raises the revision. An unknown path, unreadable header/identity, dangling link, or
+missing Steam mirror for an existing engine identity is not proof. Kiln.Saves retains the fact through that session's
+first save; the ledger preserves it for later sessions.
 
 A **legacy ledger** with an **absent provenance field** counts as history of that world: a plan it does not record
 installs as in dev.28. Absence is preserved when that ledger is written again. A ledger created by dev.29 is marked

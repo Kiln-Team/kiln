@@ -717,5 +717,6 @@
   "updateSettings.title": ["de"],
   "updates.crucible.download": ["de", "it", "pt-BR"],
   "updates.crucible.pack": ["de", "es", "fr", "it"],
-  "voxelGuard.worldItem.one": ["es", "pt-BR"]
+  "voxelGuard.worldItem.one": ["es", "pt-BR"],
+  "worldMods.row": ["de", "es", "it", "ko", "pl", "pt-BR", "ru"]
 }

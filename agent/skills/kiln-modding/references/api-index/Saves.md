@@ -615,10 +615,10 @@ enum: Unknown, Autosave, Shutdown, PlayerLeft, Request, Backup
 
 ## WorldLoadedEvent — Fired on the tick thread once the server finished loading the world save (Forge's `LevelEvent.Load`).
 - `Data { get; } -> DataMatch` — Which sidecar generation was loaded for this world file.
-- `NewWorld { get; } -> bool` — No world file existed: a new world (its file and id appear with the first save).
+- `NewWorld { get; } -> bool` — A brand-new world: the game found no file for it and has just made it.
 - `Revision { get; } -> uint` — The world file's revision at load.
 - `WorldFile { get; } -> string?` — The world file's path; null when it is not known.
-- `WorldId { get; } -> string?` — The world's GUID as text; null before a new world's first save.
+- `WorldId { get; } -> string?` — The world's GUID as text; null when it is not known.
 
 ## WorldQuestResetResult `0.2.57` — The outcome of explicitly clearing the world's shared quest progress.
 - `WorldQuestResetResult(bool Ok, int Cleared, string? Reason = null)`

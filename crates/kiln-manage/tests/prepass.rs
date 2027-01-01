@@ -381,7 +381,7 @@ if mode == 'hung-mid-commit':
         &client,
         &due,
         &cmd_for("applied"),
-        true,
+        &|| true,
         Duration::from_secs(30),
         &mut |ev| {
             if prepass::active_runtime_versions().iter().any(|v| v == "0.2.0-dev.33.30-run-client") {
@@ -400,11 +400,11 @@ if mode == 'hung-mid-commit':
 
     // 2. Busy & disk-full failure.
     assert_eq!(
-        prepass::run_command(&client, &due, &cmd_for("busy"), true, Duration::from_secs(10), &mut |_| {}, &|| false),
+        prepass::run_command(&client, &due, &cmd_for("busy"), &|| true, Duration::from_secs(10), &mut |_| {}, &|| false),
         Outcome::Busy
     );
     assert!(matches!(
-        prepass::run_command(&client, &due, &cmd_for("disk-full"), true, Duration::from_secs(10), &mut |_| {}, &|| false),
+        prepass::run_command(&client, &due, &cmd_for("disk-full"), &|| true, Duration::from_secs(10), &mut |_| {}, &|| false),
         Outcome::Failed(ref msg) if msg.contains("no space")
     ));
 
@@ -414,7 +414,7 @@ if mode == 'hung-mid-commit':
         &client,
         &due,
         &cmd_for("coop-stop"),
-        true,
+        &|| true,
         Duration::from_secs(10),
         &mut |_| stop_now.store(true, Ordering::SeqCst),
         &|| stop_now.load(Ordering::SeqCst),
@@ -429,7 +429,7 @@ if mode == 'hung-mid-commit':
         &client,
         &due,
         &cmd_for("hung-mid-commit"),
-        true,
+        &|| true,
         Duration::from_secs(15),
         &mut |_| stop_hung.store(true, Ordering::SeqCst),
         &|| stop_hung.load(Ordering::SeqCst),
@@ -442,6 +442,78 @@ if mode == 'hung-mid-commit':
     assert_eq!(std::fs::read(client.path.join("enshrouded.kfc")).unwrap(), b"ORIGINAL-KFC");
     assert_eq!(std::fs::read(client.path.join("enshrouded.kfc_resources")).unwrap(), b"ORIGINAL-RES");
     assert!(!client.path.join(".enshrouded.shroudforge-stage").exists());
+}
+
+/// Play is pressed while the helper runs: it and what it started go on at normal priority.
+#[test]
+fn a_helper_that_runs_goes_on_at_normal_priority_when_play_waits_for_it() {
+    let Some(py) = python_bin() else {
+        eprintln!("skipped: no python3");
+        return;
+    };
+    let s = scratch("raise");
+    let client = setup_install(&s.0, "raise-client", GameKind::Client, Platform::Proton);
+    let Plan::Due(due) = prepass::plan(&client) else { panic!("expected Due") };
+    let fake = s.0.join("fake_raise.py");
+    // writes "<before> <after>": low, normal, or refused (an ordinary account under Linux may not take a niceness back)
+    put(
+        fake.clone(),
+        r#"import json, os, pathlib, subprocess, sys, time
+other = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+if os.name == 'nt':
+    import ctypes
+    k = ctypes.WinDLL('kernel32')
+    k.GetCurrentProcess.restype = ctypes.c_void_p
+    k.GetPriorityClass.argtypes = [ctypes.c_void_p]
+    look = lambda: [k.GetPriorityClass(k.GetCurrentProcess()), k.GetPriorityClass(int(other._handle))]
+    low, normal = [0x4000] * 2, [0x20] * 2
+else:
+    look = lambda: [os.getpriority(os.PRIO_PROCESS, 0), os.getpriority(os.PRIO_PROCESS, other.pid)]
+    low, normal = [10] * 2, [int(sys.argv[2])] * 2
+word = lambda p: 'low' if p == low else 'normal' if p == normal else str(p)
+before = word(look())
+print(json.dumps({"type":"progress","stage":"mod","modId":"alpha","modName":"Alpha","current":1,"total":1}), flush=True)
+end = time.time() + 5
+while look() != normal and time.time() < end:
+    time.sleep(0.02)
+after = word(look())
+if after == 'low' and os.name != 'nt':
+    try:
+        os.setpriority(os.PRIO_PROCESS, 0, normal[0])
+    except OSError:
+        after = 'refused'
+other.kill()
+pathlib.Path(sys.argv[1]).write_text(f'{before} {after}')
+print(json.dumps({"type":"result","status":"done","applied":True,"tookMs":1,"mods":1}), flush=True)
+"#,
+    );
+    let said = s.0.join("said");
+    #[cfg(unix)]
+    let own = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
+    #[cfg(not(unix))]
+    let own = 0;
+    let cmd = PrepassCmd {
+        program: py,
+        args: vec![fake.into(), said.clone().into(), own.to_string().into()],
+        env: Vec::new(),
+        env_remove: Vec::new(),
+        cwd: client.path.clone(),
+        platform: "test",
+    };
+    let play_waits = AtomicBool::new(false);
+    let out = prepass::run_command(
+        &client,
+        &due,
+        &cmd,
+        &|| !play_waits.load(Ordering::SeqCst),
+        Duration::from_secs(60),
+        &mut |_| play_waits.store(true, Ordering::SeqCst),
+        &|| false,
+    );
+    assert_eq!(out, Outcome::Applied { took_ms: 1, mods: Some(1) });
+    let said = std::fs::read_to_string(said).unwrap();
+    eprintln!("the helper's priority: {said}");
+    assert!(said == "low normal" || (cfg!(unix) && said == "low refused"), "{said}");
 }
 
 #[test]
@@ -814,7 +886,7 @@ time.sleep(60)
             &client,
             &due,
             &cmd,
-            true,
+            &|| true,
             Duration::from_secs(10),
             &mut |_| panic!("simulated callback panic"),
             &|| false,
@@ -886,4 +958,352 @@ sys.exit(0)
         1,
         "unrelated Kiln mod cook must NOT respawn prepass when SF inputs did not change"
     );
+}
+
+#[test]
+fn run_command_allows_long_pass_while_progress_advances() {
+    let Some(py) = python_bin() else {
+        eprintln!("skipped: no python3");
+        return;
+    };
+    let s = scratch("stall-progress");
+    let client = setup_install(&s.0, "progress-client", GameKind::Client, Platform::Proton);
+    let Plan::Due(due) = prepass::plan(&client) else { panic!("expected Due") };
+
+    let fake = s.0.join("fake_steady.py");
+    put(
+        fake.clone(),
+        r#"import json, sys, time
+print(json.dumps({"type":"progress","stage":"prepare","modId":"","modName":"","current":0,"total":8}), flush=True)
+time.sleep(0.25)
+for i in range(1, 9):
+    print(json.dumps({"type":"progress","stage":"mod","modId":f"mod-{i}","modName":f"Mod {i}","current":i,"total":8}), flush=True)
+    time.sleep(0.25)
+print(json.dumps({"type":"progress","stage":"commit","modId":"","modName":"","current":8,"total":8}), flush=True)
+time.sleep(0.25)
+print(json.dumps({"type":"result","status":"done","applied":True,"tookMs":2500,"mods":8}), flush=True)
+sys.exit(0)
+"#,
+    );
+
+    let cmd = PrepassCmd {
+        program: py,
+        args: vec![fake.as_os_str().to_os_string()],
+        env: Vec::new(),
+        env_remove: Vec::new(),
+        cwd: client.path.clone(),
+        platform: "test",
+    };
+
+    let stall_limit = Duration::from_secs(1);
+    let mut events = Vec::<ProgressEvent>::new();
+    let t0 = Instant::now();
+    let out = prepass::run_command(
+        &client,
+        &due,
+        &cmd,
+        &|| true,
+        stall_limit,
+        &mut |ev| events.push(ev.clone()),
+        &|| false,
+    );
+    assert_eq!(out, Outcome::Applied { took_ms: 2500, mods: Some(8) });
+    assert!(
+        t0.elapsed() > stall_limit,
+        "steady pass must exceed stall_limit in total elapsed time: {:?}",
+        t0.elapsed()
+    );
+    assert_eq!(events.len(), 10);
+}
+
+#[test]
+fn run_command_stops_stalled_or_repeating_helper_and_recovers_stage() {
+    let Some(py) = python_bin() else {
+        eprintln!("skipped: no python3");
+        return;
+    };
+    let s = scratch("stall-stop");
+    let client = setup_install(&s.0, "stall-client", GameKind::Client, Platform::Proton);
+    let Plan::Due(due) = prepass::plan(&client) else { panic!("expected Due") };
+
+    let fake = s.0.join("fake_stall.py");
+    put(
+        fake.clone(),
+        r#"import json, pathlib, sys, time
+mode = sys.argv[1]
+game = pathlib.Path(sys.argv[2])
+def dirty_stage():
+    stage = game / '.enshrouded.shroudforge-stage'
+    stage.mkdir(parents=True, exist_ok=True)
+    (stage / 'enshrouded.kfc.rollback').write_bytes(b'ORIGINAL-KFC')
+    (stage / 'enshrouded.kfc_resources.rollback').write_bytes(b'ORIGINAL-RES')
+    (stage / 'pending.json').write_text('[["enshrouded.kfc_resources",true],["enshrouded.kfc",true]]')
+    (game / 'enshrouded.kfc_resources').write_bytes(b'HALF-WRITTEN-STALLED')
+
+if mode == 'one-step-then-still':
+    dirty_stage()
+    print(json.dumps({"type":"progress","stage":"mod","modId":"alpha","modName":"Alpha Stacker","current":1,"total":2}), flush=True)
+    time.sleep(60)
+if mode == 'repeat-same-line':
+    dirty_stage()
+    stop = game / 'kiln' / 'state' / 'prepass.stop'
+    for _ in range(300):
+        if stop.exists():
+            print(json.dumps({"type":"result","status":"stopped","reason":"stopped"}), flush=True)
+            sys.exit(11)
+        print(json.dumps({"type":"progress","stage":"mod","modId":"alpha","modName":"Alpha Stacker","current":1,"total":2}), flush=True)
+        time.sleep(0.1)
+    sys.exit(1)
+if mode == 'stop-wins':
+    print(json.dumps({"type":"progress","stage":"mod","modId":"alpha","modName":"Alpha Stacker","current":1,"total":2}), flush=True)
+    stop = game / 'kiln' / 'state' / 'prepass.stop'
+    for _ in range(300):
+        if stop.exists():
+            print(json.dumps({"type":"result","status":"stopped","reason":"stopped"}), flush=True)
+            sys.exit(11)
+        time.sleep(0.02)
+    sys.exit(1)
+if mode == 'exit-same-round':
+    print(json.dumps({"type":"progress","stage":"mod","modId":"alpha","modName":"Alpha Stacker","current":1,"total":1}), flush=True)
+    print(json.dumps({"type":"result","status":"done","applied":True,"tookMs":42,"mods":1}), flush=True)
+    sys.exit(0)
+"#,
+    );
+
+    let cmd_for = |mode: &str| PrepassCmd {
+        program: py.clone(),
+        args: vec![
+            fake.as_os_str().to_os_string(),
+            OsString::from(mode),
+            client.path.as_os_str().to_os_string(),
+        ],
+        env: Vec::new(),
+        env_remove: Vec::new(),
+        cwd: client.path.clone(),
+        platform: "test",
+    };
+
+    let stall_limit = Duration::from_secs(1);
+
+    // 1. Reports one step and then stands still: stopped after stall_limit and stage is recovered.
+    let mut events = Vec::<ProgressEvent>::new();
+    let t0 = Instant::now();
+    let out = prepass::run_command(
+        &client,
+        &due,
+        &cmd_for("one-step-then-still"),
+        &|| true,
+        stall_limit,
+        &mut |ev| events.push(ev.clone()),
+        &|| false,
+    );
+    assert!(
+        matches!(out, Outcome::Failed(ref msg) if msg.contains("no progress") && msg.contains("1 s")),
+        "expected stall failure mentioning no progress for 1 s, got {out:?}"
+    );
+    assert_eq!(events.len(), 1);
+    assert!(t0.elapsed() >= stall_limit && t0.elapsed() < Duration::from_secs(10));
+    assert_eq!(std::fs::read(client.path.join("enshrouded.kfc")).unwrap(), b"ORIGINAL-KFC");
+    assert_eq!(std::fs::read(client.path.join("enshrouded.kfc_resources")).unwrap(), b"ORIGINAL-RES");
+    assert!(!client.path.join(".enshrouded.shroudforge-stage").exists());
+    assert!(!client.path.join(STOP_REL).exists());
+
+    // 2. Repeating the same progress line does not reset the stall clock.
+    let mut repeated = Vec::<ProgressEvent>::new();
+    let t1 = Instant::now();
+    let out = prepass::run_command(
+        &client,
+        &due,
+        &cmd_for("repeat-same-line"),
+        &|| true,
+        stall_limit,
+        &mut |ev| repeated.push(ev.clone()),
+        &|| false,
+    );
+    assert!(
+        matches!(out, Outcome::Failed(ref msg) if msg.contains("no progress") && msg.contains("1 s")),
+        "repeating identical progress lines must still time out as stalled, got {out:?}"
+    );
+    assert!(repeated.len() >= 3, "expected repeated progress lines, got {}", repeated.len());
+    assert!(t1.elapsed() >= stall_limit.saturating_sub(Duration::from_millis(100)) && t1.elapsed() < Duration::from_secs(10));
+    assert_eq!(std::fs::read(client.path.join("enshrouded.kfc")).unwrap(), b"ORIGINAL-KFC");
+    assert_eq!(std::fs::read(client.path.join("enshrouded.kfc_resources")).unwrap(), b"ORIGINAL-RES");
+    assert!(!client.path.join(".enshrouded.shroudforge-stage").exists());
+    assert!(!client.path.join(STOP_REL).exists());
+
+    // 3. A requested stop wins over the stall limit in the same loop round.
+    let stop_now = AtomicBool::new(false);
+    let out = prepass::run_command(
+        &client,
+        &due,
+        &cmd_for("stop-wins"),
+        &|| true,
+        stall_limit,
+        &mut |_| {
+            std::thread::sleep(stall_limit + Duration::from_millis(150));
+            stop_now.store(true, Ordering::SeqCst);
+        },
+        &|| stop_now.load(Ordering::SeqCst),
+    );
+    assert_eq!(out, Outcome::Canceled);
+
+    // 4. A helper that ends by itself in the same round counts as ended even if stall_limit elapsed in that round.
+    let out = prepass::run_command(
+        &client,
+        &due,
+        &cmd_for("exit-same-round"),
+        &|| true,
+        stall_limit,
+        &mut |_| std::thread::sleep(stall_limit + Duration::from_millis(150)),
+        &|| false,
+    );
+    assert_eq!(out, Outcome::Applied { took_ms: 42, mods: Some(1) });
+}
+
+static LAUNCHER_LOG_LINES: std::sync::LazyLock<Mutex<Vec<(String, String)>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn capture_launcher_log(area: &str, message: &str) {
+    LAUNCHER_LOG_LINES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((area.to_owned(), message.to_owned()));
+}
+
+#[test]
+fn cook_ahead_prepass_failure_logs_reason_once_and_marks_round_failed() {
+    if cfg!(windows) {
+        eprintln!("skipped on Windows: the helper is started through a made-up Wine");
+        return;
+    }
+    let Some(py) = python_bin() else {
+        eprintln!("skipped: no python3");
+        return;
+    };
+    kiln_manage::logs::use_launcher_log(capture_launcher_log);
+
+    let s = scratch("fail-log");
+    let dirs = DataDirs::at(s.0.join("data"));
+    let game = setup_install(&s.0, "log-game", GameKind::Client, Platform::Wine);
+
+    let ctl = s.0.join("ctl");
+    std::fs::create_dir_all(&ctl).unwrap();
+    let fake_wine_dir = s.0.join("fake-wine");
+    make_exec(
+        &fake_wine_dir.join("bin/wine"),
+        &format!(
+            r#"#!{}
+import json, pathlib, sys, time
+ctl = pathlib.Path({:?})
+game = pathlib.Path({:?})
+print(json.dumps({{"type":"progress","stage":"mod","modId":"alpha","modName":"Alpha Stacker","current":1,"total":1}}), flush=True)
+(ctl / 'started').write_text('1')
+stop = game / 'kiln' / 'state' / 'prepass.stop'
+deadline = time.time() + 30
+while (ctl / 'hold').exists() and time.time() < deadline:
+    if stop.exists():
+        print(json.dumps({{"type":"result","status":"stopped","reason":"stopped"}}), flush=True)
+        sys.exit(11)
+    time.sleep(0.02)
+if (ctl / 'fail').exists():
+    print(json.dumps({{"type":"result","status":"failed","reason":"disk full\nextra detail"}}), flush=True)
+    sys.exit(1)
+print(json.dumps({{"type":"result","status":"done","applied":True,"tookMs":120,"mods":1}}), flush=True)
+sys.exit(0)
+"#,
+            py.display(),
+            ctl,
+            game.path
+        ),
+    );
+    kiln_manage::game::write_record(&dirs, &game, None).unwrap();
+    kiln_manage::game::set_start(
+        &dirs,
+        &game.id,
+        &StartSettings { mode: Some(StartMode::Direct), runner: Some(fake_wine_dir), prefix: None },
+        &[],
+    )
+    .unwrap();
+
+    let logs_for_game = || -> Vec<(String, String)> {
+        LAUNCHER_LOG_LINES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|(_, msg)| msg.contains(&game.id))
+            .cloned()
+            .collect()
+    };
+
+    let ahead = Arc::new(Ahead::default());
+    let locate = Locate::default();
+
+    // 1. Good preparation: not marked failed and leaves no failure line in launcher.log.
+    let ok_round = ahead.pass(&dirs, &game, &locate, &mut |_, _, _, _| {}, &|| false);
+    assert_eq!(ok_round.stop, Stop::Done);
+    assert!(!ok_round.prepass_failed);
+    assert!(logs_for_game().is_empty(), "good prepass must not log a failure: {:?}", logs_for_game());
+
+    // 2. Not-due second pass: still no log line.
+    let not_due = ahead.pass(&dirs, &game, &locate, &mut |_, _, _, _| {}, &|| false);
+    assert_eq!(not_due.stop, Stop::Done);
+    assert!(!not_due.prepass_failed);
+    assert!(logs_for_game().is_empty());
+
+    // 3. Failing preparation: reported as failed and logs the reason once on one line.
+    ahead.forget();
+    put(ctl.join("fail"), "1");
+    let fail_round = ahead.pass(&dirs, &game, &locate, &mut |_, _, _, _| {}, &|| false);
+    assert_eq!(fail_round.stop, Stop::Done);
+    assert!(fail_round.prepass_failed, "failed prepass must be reported on Round");
+    let lines = logs_for_game();
+    assert_eq!(lines.len(), 1, "expected exactly one log line for failed prepass, got {lines:?}");
+    assert_eq!(lines[0].0, "cook");
+    assert!(lines[0].1.contains("disk full"), "log line must include failure reason: {:?}", lines[0]);
+    assert!(!lines[0].1.contains('\n') && !lines[0].1.contains('\r'), "log line must be single-line: {:?}", lines[0]);
+
+    // 4. Same failed state is not retried and does not log again.
+    ahead.forget();
+    let repeat_round = ahead.pass(&dirs, &game, &locate, &mut |_, _, _, _| {}, &|| false);
+    assert_eq!(repeat_round.stop, Stop::Done);
+    assert!(!repeat_round.prepass_failed);
+    assert_eq!(logs_for_game().len(), 1, "unchanged failed state must not log again: {:?}", logs_for_game());
+
+    // 5. Asked to stop (give_way) and Canceled after input change leave no new log lines.
+    let _ = std::fs::remove_file(ctl.join("fail"));
+    put(game.path.join("mods/alpha/src/mod.lua"), "return { step = 2 }");
+    put(ctl.join("hold"), "1");
+    let _ = std::fs::remove_file(ctl.join("started"));
+    let a1 = ahead.clone();
+    let d1 = dirs.clone();
+    let g1 = game.clone();
+    let bg1 = std::thread::spawn(move || a1.pass(&d1, &g1, &Locate::default(), &mut |_, _, _, _| {}, &|| false));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !ctl.join("started").exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(ctl.join("started").exists());
+    let asked = give_way::ask(&game.path);
+    let r_asked = bg1.join().unwrap();
+    drop(asked);
+    assert_eq!(r_asked.stop, Stop::Asked);
+    assert!(!r_asked.prepass_failed);
+    assert_eq!(logs_for_game().len(), 1, "asked-to-stop must not log a failure: {:?}", logs_for_game());
+
+    let _ = std::fs::remove_file(ctl.join("started"));
+    let a2 = ahead.clone();
+    let d2 = dirs.clone();
+    let g2 = game.clone();
+    let bg2 = std::thread::spawn(move || a2.pass(&d2, &g2, &Locate::default(), &mut |_, _, _, _| {}, &|| false));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !ctl.join("started").exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(ctl.join("started").exists());
+    ahead.stop(Duration::from_secs(10));
+    let r_canceled = bg2.join().unwrap();
+    let _ = std::fs::remove_file(ctl.join("hold"));
+    assert_eq!(r_canceled.stop, Stop::Canceled);
+    assert!(!r_canceled.prepass_failed);
+    assert_eq!(logs_for_game().len(), 1, "canceled pass must not log a failure: {:?}", logs_for_game());
 }

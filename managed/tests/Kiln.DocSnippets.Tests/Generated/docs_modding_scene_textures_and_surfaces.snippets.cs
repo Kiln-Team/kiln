@@ -178,7 +178,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_6
 {
     public sealed partial class Snippet : Mod
     {
-#line 244 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 248 "docs/kiln/modding/scene-textures-and-surfaces.md"
 public string? AnimateFlag(SceneMesh flag, float seconds)
 {
     float wave = System.MathF.Sin(seconds);
@@ -193,7 +193,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_7
 {
     public sealed partial class Snippet : Mod
     {
-#line 267 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 271 "docs/kiln/modding/scene-textures-and-surfaces.md"
 private RenderTexture? _live;
 
 public string? ShowTheWorld(SceneMesh pane)
@@ -216,7 +216,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_8
 {
     public sealed partial class Snippet : Mod
     {
-#line 304 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 308 "docs/kiln/modding/scene-textures-and-surfaces.md"
 private RenderTexture? _photo;
 
 public PhotoState TakePhoto()
@@ -236,7 +236,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_9
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 342 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 346 "docs/kiln/modding/scene-textures-and-surfaces.md"
 
 public TerrainRegion Watch(Vector3 at) => Render.WatchTerrain(at - new Vector3(12), at + new Vector3(12));
 public SceneMesh? DrawCorner(TerrainRegion watch)
@@ -261,7 +261,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_10
 {
     public sealed partial class Snippet : Mod
     {
-#line 398 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 402 "docs/kiln/modding/scene-textures-and-surfaces.md"
 private RenderTexture? _portrait;
 private ulong _taking;
 
@@ -295,7 +295,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_11
     using Kiln;
     public sealed partial class Snippet : Mod
     {
-#line 482 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 486 "docs/kiln/modding/scene-textures-and-surfaces.md"
 
 
 private string _said = "";
@@ -326,7 +326,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_12
     using Kiln;
     public sealed partial class Snippet : Mod
     {
-#line 515 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 519 "docs/kiln/modding/scene-textures-and-surfaces.md"
 
 
 
@@ -369,7 +369,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_13
 {
     public sealed partial class Snippet : Mod
     {
-#line 555 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 559 "docs/kiln/modding/scene-textures-and-surfaces.md"
 private RenderView? _portal;
 
 // `eye`: the player's camera, moved to the other side the way the portal moves things. The corners lie on the other side too.

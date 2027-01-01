@@ -294,6 +294,9 @@ struct RigDef {
     uint16_t version = kst::kRigVersion, solver = kst::kSpringSolverVersion, reserved16 = 0, body_reserved = 0;
     uint32_t extra_flags = 0, reserved32 = 0;
     uint8_t padding = 0;
+    std::string follows = {};  // flag 2 and the name at the end, when there is one
+    int follows_length = -1;   // the length it says, when not its own
+    uint8_t follows_padding = 0;
 };
 
 // The block as DESIGN describes it, written here without the reader's own constants where a number is part of the format.
@@ -301,7 +304,7 @@ Bytes build_krg1(const RigDef& d) {
     Bytes payload;
     push_u16(payload, static_cast<uint16_t>(d.bodies.size()));
     push_u16(payload, d.reserved16);
-    push_u32(payload, (d.has_rests ? 1u : 0u) | d.extra_flags);
+    push_u32(payload, (d.has_rests ? 1u : 0u) | (d.follows.empty() ? 0u : 2u) | d.extra_flags);
     push_u32(payload, static_cast<uint32_t>(d.routes.size()));
     push_u32(payload, d.reserved32);
     payload.insert(payload.end(), d.bone_flags.begin(), d.bone_flags.end());
@@ -326,6 +329,11 @@ Bytes build_krg1(const RigDef& d) {
     for (const kst::Route& r : d.routes) {
         payload.insert(payload.end(), r.source.begin(), r.source.end());
         payload.insert(payload.end(), r.companion.begin(), r.companion.end());
+    }
+    if (!d.follows.empty()) {
+        push_u16(payload, static_cast<uint16_t>(d.follows_length >= 0 ? static_cast<size_t>(d.follows_length) : d.follows.size()));
+        payload.insert(payload.end(), d.follows.begin(), d.follows.end());
+        while (payload.size() % 4) payload.push_back(d.follows_padding);
     }
     Bytes block;
     block.insert(block.end(), {'K', 'R', 'G', '1'});
@@ -905,6 +913,16 @@ void test_rig_without_strands() {
               near(ear.settings.frame.x, std::sqrt(0.5f)) && near(ear.settings.frame.w, std::sqrt(0.5f)),
           "a spring's settings");
     check(f.routes.size() == 2 && f.find_route(make_uuid(3)) && f.find_route(make_uuid(3))->companion == make_uuid(2), "the routes");
+    check(f.follow_springs.empty(), "it follows no other set");
+
+    // the name of a set whose springs it follows stands behind the routes, whatever its length
+    for (const char* name : {"m:abc", "m:abcd", "m:abcde", "refined-bodies:body-bones"}) {
+        RigDef follower = d;
+        follower.follows = name;
+        const Bytes with = append_bytes(build_kbn1(kRigBones), build_krg1(follower));
+        check(kst::parse(with.data(), with.size(), f, &why), why ? why : "a set that follows another one's springs");
+        check(f.follow_springs == name && f.routes.size() == 2 && f.body(false).springs.size() == 2, "the name, and all before it");
+    }
 
     // every setting is read from its own place in the table of section 2
     SpringDef numbered{102};
@@ -1033,7 +1051,11 @@ void test_rig_refusals() {
     refuse("reserved after the bodies refused", "reserved", [](RigDef& d) { d.reserved16 = 1; });
     refuse("reserved after the routes refused", "reserved", [](RigDef& d) { d.reserved32 = 1; });
     refuse("reserved in a body refused", "reserved", [](RigDef& d) { d.body_reserved = 1; });
-    refuse("an unknown flag refused", "flags this Kiln", [](RigDef& d) { d.extra_flags = 2; });
+    refuse("an unknown flag refused", "flags this Kiln", [](RigDef& d) { d.extra_flags = 4; });
+    refuse("a followed set without a name refused", "follows is truncated", [](RigDef& d) { d.extra_flags = 2; });
+    refuse("an empty name of a followed set refused", "follows is empty", [](RigDef& d) { d.follows = "m:a", d.follows_length = 0; });
+    refuse("a followed set's name past the end refused", "follows is truncated", [](RigDef& d) { d.follows = "m:a", d.follows_length = 9; });
+    refuse("bytes behind a followed set's name refused", "follows must be 0", [](RigDef& d) { d.follows = "m:a", d.follows_padding = 1; });
     refuse("no rests without KST1 refused", "must have the bind pose", [](RigDef& d) { d.has_rests = false; });
     refuse("an unknown bone flag refused", "bone has flags", [](RigDef& d) { d.bone_flags[1] = 4; });
     refuse("padding refused", "padding", [](RigDef& d) { d.padding = 1; });
@@ -1186,7 +1208,9 @@ void test_fuzz() {
     rig.routes.clear();
     rig.bone_flags = {3, 3, 3, 3, 3};
     rig.bodies = {{}, {SpringDef{105, ear_spring()}, SpringDef{106, ear_spring()}}};
-    const Bytes seeds[] = {seed_file, rig_alone, append_bytes(seed_file, build_krg1(rig))};
+    RigDef follower = rig_def();
+    follower.follows = "refined-bodies:body-bones";
+    const Bytes seeds[] = {seed_file, rig_alone, append_bytes(seed_file, build_krg1(rig)), append_bytes(build_kbn1(kRigBones), build_krg1(follower))};
     for (const Bytes& seed : seeds) {
         kst::File f;
         const char* why = nullptr;

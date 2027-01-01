@@ -22,7 +22,7 @@ public sealed record StrandInfo(string RootBone, string TipBone, string? Preset 
 public sealed class BoneSetInfo
 {
     internal BoneSetInfo(string name, string mod, IReadOnlyList<string> bones, IReadOnlyList<SwingingLine> lines, string displayName,
-        IReadOnlyList<StrandInfo>? strands = null, BoneRigEntry? rig = null)
+        IReadOnlyList<StrandInfo>? strands = null, BoneRigEntry? rig = null, string? followSprings = null)
     {
         Name = name;
         Mod = mod;
@@ -33,6 +33,7 @@ public sealed class BoneSetInfo
         AdjustableBones = rig?.Adjustable ?? [];
         Springs = rig?.Springs ?? [];
         FemaleSprings = rig?.FemaleSprings ?? [];
+        FollowSprings = followSprings;
         DisplayName = displayName;
     }
 
@@ -59,6 +60,10 @@ public sealed class BoneSetInfo
     /// <summary>The springs of its bones on a female body: <see cref="Springs"/> unless the set gives that body its own. Since
     /// 0.2.0-dev.33.46 (mod API 0.2.86). Not yet seen in a real game.</summary>
     public IReadOnlyList<SpringInfo> FemaleSprings { get; }
+    /// <summary>The full name (<c>mod:set</c>) of the set whose <see cref="CharacterBones.SetSpringTuning"/> and
+    /// <see cref="CharacterBones.SetSpringStrength"/> count for this one's springs too, as its block says. Null: it follows none. The other set
+    /// needn't be there: this one then springs as it was made. Since 1.0.5, not yet seen in a real game.</summary>
+    public string? FollowSprings { get; }
     /// <summary>The set's name as players read it, never empty.</summary>
     public string DisplayName { get; }
     /// <summary><see cref="DisplayName"/>.</summary>
@@ -107,10 +112,11 @@ public sealed class BoneClipInfo
 /// <param name="Strands">The strands as the block gives them, or as the cooked file has them (without a preset's name).</param>
 /// <param name="StrandModels">How many cooked models Kiln draws in another's place: those of a set with strands or a rig.</param>
 /// <param name="Rig">What follows the body, can be adjusted or springs; null for a set that says none of it.</param>
+/// <param name="FollowSprings">The full name of the set whose strength and tuning its springs take over; null: none.</param>
 internal sealed record BoneSetEntry(string Mod, string Name, uint Number, string DisplayName, IReadOnlyList<string> Bones,
     IReadOnlyDictionary<string, int> Joints, IReadOnlySet<string> Swinging, string Cooked, string? Was = null,
     IReadOnlyList<SwingingLine>? Lines = null, IReadOnlyList<StrandInfo>? Strands = null, int StrandModels = 0,
-    BoneRigEntry? Rig = null)
+    BoneRigEntry? Rig = null, string? FollowSprings = null)
 {
     public string Full => $"{Mod}:{Name}";
 }
@@ -135,12 +141,30 @@ internal static class BoneCatalog
     private static readonly Dictionary<uint, string> SetNumbers = new(), ClipNumbers = new();
     private static int _version;
     private static volatile bool _figureStrands;
+    private static volatile IReadOnlyList<BoneSetEntry> _springFollowers = [];
 
     internal static bool FigureStrands => _figureStrands;
 
     // Sets native poses itself, in the menu's figures too: those with strands, and those whose bones follow the body, are adjusted by a
     // look or spring (the cooked file's KRG1 block).
     private static bool CookedStrands(BoneSetEntry set) => set.Cooked.Length != 0 && (set.Strands is { Count: > 0 } || OwnBoneFiles.HasRig(set.Cooked));
+
+    /// <summary>The sets that name another one's springs to follow.</summary>
+    internal static IReadOnlyList<BoneSetEntry> SpringFollowers => _springFollowers;
+
+    // Under Gate, after a set came or went.
+    private static void SetsChanged()
+    {
+        _version++;
+        _springFollowers = [.. SetsByName.Values.Where(s => s.FollowSprings is not null)];
+    }
+
+    /// <summary>Whether <paramref name="text"/> is the full name of a mod's block, <c>&lt;mod id&gt;:&lt;name&gt;</c>: how one mod names a set
+    /// of another.</summary>
+    internal static bool IsFullName(string text) =>
+        text.Split(':') is [var mod, var name] && mod.Length is > 0 and <= 64 && name.Length > 0 &&
+        mod.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '_' or '-') && mod[0] is not ('.' or '_' or '-') &&
+        name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
 
     /// <summary>Changes with every registration and removal.</summary>
     internal static int Version => Volatile.Read(ref _version);
@@ -173,7 +197,7 @@ internal static class BoneCatalog
             var replaced = SetsByName.GetValueOrDefault(e.Full);
             SetsByName[e.Full] = e;
             SetNumbers[e.Number] = e.Full;
-            _version++;
+            SetsChanged();
             if (CookedStrands(e)) _figureStrands = true;
             else if (replaced is not null && CookedStrands(replaced)) _figureStrands = SetsByName.Values.Any(CookedStrands);
         }
@@ -187,7 +211,7 @@ internal static class BoneCatalog
             if (!ReferenceEquals(SetsByName.GetValueOrDefault(set.Full), set)) return;
             SetsByName.Remove(set.Full);
             SetNumbers.Remove(set.Number);
-            _version++;
+            SetsChanged();
             _figureStrands = SetsByName.Values.Any(CookedStrands);
         }
         BoneRuntime.OnForgot([], [set.Number]);
@@ -219,7 +243,8 @@ internal static class BoneCatalog
             foreach (var table in new[] { SetNumbers, ClipNumbers })
                 foreach (var k in table.Where(p => p.Value.StartsWith(prefix, StringComparison.Ordinal)).Select(p => p.Key).ToList())
                     table.Remove(k);
-            if (sets.Count != 0 || clips.Count != 0) _version++;
+            if (sets.Count != 0) SetsChanged();
+            else if (clips.Count != 0) _version++;
             if (_figureStrands && sets.Count != 0) _figureStrands = SetsByName.Values.Any(CookedStrands);
         }
         BoneRuntime.OnForgot(clips, [.. sets.Select(s => s.Number)]);
@@ -235,7 +260,7 @@ internal static class BoneCatalog
             SetNumbers.Clear();
             ClipNumbers.Clear();
             _figureStrands = false;
-            _version++;
+            SetsChanged();
         }
     }
 

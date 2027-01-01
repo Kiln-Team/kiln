@@ -76,7 +76,7 @@ fn a_new_mod_goes_in_on_the_button_and_undo_leaves_nothing() {
     assert!(w.mods().is_empty() && w.downloads() == 0, "nothing before the button");
     let history = updated(&w.press("lamps", None, false));
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
-    assert_eq!(w.row("lamps"), Row::Same { key: "kiln/lamp".into() });
+    assert_eq!(w.row("lamps"), Row::Same { key: "kiln/lamp".into(), from: None });
     assert!(w.view("lamps", None).1.groups.is_empty(), "nothing to do for the same version");
     w.undo(history);
     assert!(w.mods().is_empty(), "{:?}", w.mods());
@@ -850,4 +850,29 @@ fn four_gib_plus_from_a_link() {
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
     assert!(matches!(w.row("lamps"), Row::Same { .. }));
     eprintln!("verified and installed {size} bytes into the profile");
+}
+
+#[test]
+fn same_file_from_manifest_github_reports_source_for_install_window() {
+    let mut w = world("view-manifest-gh-same");
+    let zip = zip_with_updates(&["lamp"], "1.15.1", "gh-same", &[], &[], "both", false, Some("ember/lamp"));
+    w.publish_bytes(new("lamps", "1.15.1", &["lamp"]), zip.clone());
+    w.import_bytes("lamp-gh-same", &zip);
+    let spec = UpdatesSpec::Github { repository: "ember/lamp".into(), tag_pattern: "v{version}".into(), asset: None, channel: Default::default() };
+    receipt::update(&w.b.dirs, |f| { f.accept(ModKind::Kiln, "lamp", &spec, SourceOrigin::Manifest, w.secs()); (true, ()) }).unwrap();
+
+    let found = w.found("lamps", None);
+    let (view, plan) = w.view("lamps", None);
+    let json = serde_json::to_value(&view.row).unwrap();
+    assert_eq!(json["row"], "same", "{json}");
+    assert_eq!(json["from"], "github", "install window must know this same-file copy came from GitHub: {json}");
+    assert!(plan.groups.is_empty(), "no download plan for same-file takeover");
+    // without confirmation, refused as changed; with confirmation, links without downloading or changing files
+    let before = w.downloads();
+    assert!(w.with_ctx(false, |ctx, site| install::take_over_as_shown(ctx, site, &found, &w.pid, &view, false)).is_err());
+    assert_eq!(w.with_ctx(false, |ctx, site| install::take_over_as_shown(ctx, site, &found, &w.pid, &view, true)).unwrap(), 1);
+    assert_eq!(w.downloads(), before);
+    // second call fails as changed because the row is now plain Same (no from)
+    assert!(w.with_ctx(false, |ctx, site| install::take_over_as_shown(ctx, site, &found, &w.pid, &view, true)).is_err());
+    assert_eq!(w.row("lamps"), Row::Same { key: "kiln/lamp".into(), from: None });
 }

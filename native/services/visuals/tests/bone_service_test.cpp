@@ -1006,6 +1006,21 @@ void drawn() {
     assert(g_own->set_spring_strength(kMod, 0, 0) == KILN_OK && g_own->set_spring_strength(kMod, 1, 4) == KILN_OK);
     for (float bad : {-0.1f, 4.1f, NAN}) assert(g_own->set_spring_strength(kMod, 0, bad) == KILN_ERR_INVALID_ARGUMENT);
 
+    // How springs are tuned: up to a row for the set and one for each bone it can have.
+    KilnOwnBonesTuning tunings[155];
+    for (KilnOwnBonesTuning& t : tunings) t = {0, 0, 1, 1, 1, 1, 1, 1, 1};
+    tunings[1].joint = 102;
+    const uint32_t tuning = sizeof *tunings;
+    assert(g_own->set_spring_tuning(kMod, 1, tunings, 154, tuning) == KILN_OK && g_own->set_spring_tuning(kMod, 1, nullptr, 0, tuning) == KILN_OK);
+    assert(g_own->set_spring_tuning(kMod, 1, tunings, 155, tuning) == KILN_ERR_INVALID_ARGUMENT && g_own->set_spring_tuning(kMod, 0, tunings, 1, tuning) == KILN_ERR_INVALID_ARGUMENT);
+    assert(g_own->set_spring_tuning(kMod, 1, nullptr, 1, tuning) == KILN_ERR_INVALID_ARGUMENT && g_own->set_spring_tuning(kMod, 1, tunings, 1, tuning - 4) == KILN_ERR_INVALID_ARGUMENT);
+    for (float bad : {-0.1f, 101.f, NAN}) {
+        tunings[1].tilt = bad;
+        assert(g_own->set_spring_tuning(kMod, 1, tunings, 2, tuning) == KILN_ERR_INVALID_ARGUMENT);
+    }
+    tunings[1].tilt = 1, tunings[1].joint = 101;
+    assert(g_own->set_spring_tuning(kMod, 1, tunings, 2, tuning) == KILN_ERR_INVALID_ARGUMENT);
+
     stop();
     assert(!ksm::player_rest(&rest_out));  // unload clears the stored rest pose
 }

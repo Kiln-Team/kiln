@@ -206,6 +206,7 @@ in a new load context, after the mods that stay loaded (documented, and its refu
 | a data pack's `registry` section | composed again with the other mods', in the start's load order; an edit the start fixed waits for a restart (a restart field, a field the start never read, a section or entry operation added after the start): registry.json says `RestartRequired: ...` ([modding/registries](modding/registries/README.md#what-a-reload-changes)) |
 | `assets/assets.json` | not read again: what it registered at the start stays served, also after `unload`, and a change applies at the next start. What the mod's code registered through `Assets` comes off, and the new code registers its own ([mods of data only](modding/manifest.md#mods-of-data-only)) |
 | `blocks/*.json`, `quests/*.json` | apply again (Kiln.Blocks, Kiln.Quests) |
+| placed things, creatures and other templates a mod defines (blocks in JSON or C#, `templates.add`) | new ones and changed values apply at once. The **parts** of one that is already registered are in the game from the next start: another `base`, components it gains or loses (`removeComponents`, `addComponents`, `copyComponents`), longer lists (`growArrays`), `stripCombatColliders`. The same for a sequence's `addEvents`. The reply and kiln.log name them (since 1.0.5) |
 | registry entry points (`[RegistryEntryPoints]`) | `HotReload` runs; `ModLoad` runs again when there is no `HotReload`; `WorldLoad` runs for the world that exists; `GameStart` does not run again: its edits stay as the start composed them, and when the reloaded code differs the reply says `RestartRequired: <id>'s OnRegistry runs at GameStart only ...` |
 | native mods (`native.json`, `kiln/native/<id>/`) | Since 1.0, [opt-in native mods](native-mods.md) with `"reload": true` can replace their DLLs at Pre. The manifest stays as discovered at startup. Other native mods answer `RestartRequired`. |
 
@@ -213,7 +214,9 @@ in a new load context, after the mods that stay loaded (documented, and its refu
 registry work (the mod's runtime pass, its data packs' application at kiln.content's next Pre; a few steps, at most 5 s),
 then adds `; registry: <n> edit(s) need(s) a restart: <mod> <place>, ...` to the message, and its `data` gets
 `registry`: `{known, settled, restartRequired, edits: [{mod, registry, id, field, reason, source}]}` for the reloaded
-mods (`settled: false`: the world was not ready, so their edits were not all applied yet). This is the hook for tools
+mods (`settled: false`: the world was not ready, so their edits were not all applied yet). Since 1.0.5 `edits` also has the parts of the
+mods' templates and sequences that wait for a restart (table above), for example `my-mod templates[my-mod.crate.prop].UpgradeStorage`;
+these stand in `kiln/logs/kiln.log`, not in registry.json, and the message says which file has the reasons. This is the hook for tools
 such as the Web Admin mod: read `data.registry` of the reload's result, and `counts.restartRequired` plus the `refused`
 rows whose reason starts with `RestartRequired: ` in `kiln/state/registry.json` for everything that waits (also what a
 live edit left). `kilnctl status` prints the same as one line, and the launcher's Conflicts view lists them first.

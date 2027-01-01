@@ -673,9 +673,10 @@ std::vector<Mod*> resolve_order() {
             continue;
         }
         std::error_code ec;
-        if (!std::filesystem::exists(m->dll, ec)) {
+        const std::string too_long = kcompat::path_too_long(m->dll);
+        if (!too_long.empty() || !std::filesystem::exists(m->dll, ec)) {
             m->status = EMF_MOD_REJECTED;
-            m->reason = "its DLL " + to_utf8(m->dll.filename().wstring()) + " is missing";
+            m->reason = "its DLL " + to_utf8(m->dll.filename().wstring()) + (too_long.empty() ? " is missing" : ": " + too_long);
         }
     }
     // dependency checks until nothing changes (a rejection can reject the mods that need it)
@@ -1160,7 +1161,8 @@ void load_mods(const EmfApi* table) {
         HMODULE h = LoadLibraryExW(m->dll.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
         if (!h) {
             m->status = EMF_MOD_FAILED;
-            m->reason = "its DLL did not load (Windows error " + std::to_string(GetLastError()) + ")";
+            const DWORD error = GetLastError();
+            m->reason = "its DLL " + to_utf8(m->dll.filename().wstring()) + " did not load (Windows error " + std::to_string(error) + ")";
             mod_logf(m, KILN_LOG_ERROR, "%s %s: %s", m->id.c_str(), m->version.c_str(), m->reason.c_str());
             continue;
         }

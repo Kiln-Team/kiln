@@ -3763,6 +3763,72 @@
       ],
       "confidence": "checked"
     },
+    "items.page_list_growth": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.items",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "items.page_list_growth"
+        ],
+        "symbols": [
+          "items/CollectAddPages",
+          "items/CollectAllPages",
+          "items/PageListGrow"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "items/CollectAddPages",
+          "mode": "steer",
+          "at": "native/services/items/page_list.cpp#page_list_init"
+        },
+        {
+          "symbol": "items/CollectAllPages",
+          "mode": "steer",
+          "at": "native/services/items/page_list.cpp#page_list_init"
+        }
+      ],
+      "writes": [
+        {
+          "what": "kiln#533: fresh 16-page stack lists entering items/CollectAddPages or items/CollectAllPages get Kiln's bounded allocator in their allocator word so inventories past 128 slots grow and free through the game's own resize and cleanup",
+          "via": [
+            "items/CollectAddPages",
+            "items/CollectAllPages",
+            "items/PageListGrow",
+            "items/PageListResize",
+            "items/SortWorkspaceAlloc",
+            "items/SortWorkspaceFree"
+          ],
+          "constants": [
+            "items/page_list.vec_count",
+            "items/page_list.vec_cap",
+            "items/page_list.vec_grow",
+            "items/page_list.vec_alloc",
+            "items/page_list.inline_off",
+            "items/page_list.inline_cap",
+            "items/page_list.entry_shift",
+            "items/sort_ws.alloc_tag",
+            "items/sort_ws.alloc_align",
+            "items/sort_ws.alloc_slot",
+            "items/sort_ws.free_slot"
+          ],
+          "literals": [
+            "native/services/items/page_list.h#kMaxBufferBytes Kiln's own ceiling of 1 KiB for one page-list buffer"
+          ],
+          "at": "native/services/items/page_list.h#arm"
+        }
+      ],
+      "evidence": [
+        "native/services/items/page_list.cpp#page_list_init",
+        "native/services/items/page_list.h#arm"
+      ],
+      "confidence": "checked"
+    },
     "kiln.gemcraft": {
       "kind": "service",
       "sides": [

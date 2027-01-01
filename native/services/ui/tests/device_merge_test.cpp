@@ -56,12 +56,14 @@ struct GameDevice {
     VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR swm =
         make<VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR);
     VkPhysicalDeviceMemoryPriorityFeaturesEXT prio = make<VkPhysicalDeviceMemoryPriorityFeaturesEXT>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PRIORITY_FEATURES_EXT);
+    VkPhysicalDevicePageableDeviceLocalMemoryFeaturesEXT pageable =
+        make<VkPhysicalDevicePageableDeviceLocalMemoryFeaturesEXT>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PAGEABLE_DEVICE_LOCAL_MEMORY_FEATURES_EXT);
     VkPhysicalDeviceImageRobustnessFeatures robust = make<VkPhysicalDeviceImageRobustnessFeatures>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_ROBUSTNESS_FEATURES);
     VkPhysicalDeviceMeshShaderFeaturesEXT mesh = make<VkPhysicalDeviceMeshShaderFeaturesEXT>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT);
     VkPhysicalDeviceRayQueryFeaturesKHR rq = make<VkPhysicalDeviceRayQueryFeaturesKHR>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR);
     std::vector<const char*> exts = {"VK_KHR_swapchain", "VK_KHR_swapchain_maintenance1", "VK_EXT_shader_demote_to_helper_invocation",
-                                     "VK_KHR_dynamic_rendering", "VK_EXT_memory_priority", "VK_EXT_image_robustness", "VK_EXT_mesh_shader",
-                                     "VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_push_descriptor"};
+                                     "VK_KHR_dynamic_rendering", "VK_EXT_memory_priority", "VK_EXT_pageable_device_local_memory",
+                                     "VK_EXT_image_robustness", "VK_EXT_mesh_shader", "VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_push_descriptor"};
     VkDeviceCreateInfo ci = make<VkDeviceCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
     GameDevice() {
         f2.features.shaderStorageImageWriteWithoutFormat = VK_TRUE;
@@ -72,6 +74,8 @@ struct GameDevice {
         v12.timelineSemaphore = VK_TRUE;
         demote.shaderDemoteToHelperInvocation = VK_TRUE;
         dyn.dynamicRendering = VK_TRUE;
+        prio.memoryPriority = VK_TRUE;
+        pageable.pageableDeviceLocalMemory = VK_TRUE;
         robust.robustImageAccess = VK_TRUE;
         mesh.meshShader = VK_TRUE;
         rq.rayQuery = VK_TRUE;
@@ -85,7 +89,8 @@ struct GameDevice {
         demote.pNext = &dyn;
         dyn.pNext = &swm;
         swm.pNext = &prio;
-        prio.pNext = &robust;
+        prio.pNext = &pageable;
+        pageable.pNext = &robust;
         robust.pNext = &mesh;
         mesh.pNext = &rq;
         rq.pNext = nullptr;
@@ -99,7 +104,7 @@ struct GameDevice {
         std::vector<uint8_t> s;
         auto add = [&](const void* p, size_t n) { s.insert(s.end(), static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n); };
         add(&f2, sizeof f2), add(&v11, sizeof v11), add(&v12, sizeof v12), add(&demote, sizeof demote), add(&dyn, sizeof dyn);
-        add(&swm, sizeof swm), add(&prio, sizeof prio), add(&robust, sizeof robust), add(&mesh, sizeof mesh), add(&rq, sizeof rq);
+        add(&swm, sizeof swm), add(&prio, sizeof prio), add(&pageable, sizeof pageable), add(&robust, sizeof robust), add(&mesh, sizeof mesh), add(&rq, sizeof rq);
         add(&ci, sizeof ci);
         add(exts.data(), exts.size() * sizeof(const char*));
         return s;
@@ -111,7 +116,8 @@ static DeviceSupport rtx(uint32_t api = VK_API_VERSION_1_2) {
     DeviceSupport s;
     s.api_version = api;
     s.extensions = {"VK_KHR_swapchain", "VK_KHR_swapchain_maintenance1", "VK_EXT_shader_demote_to_helper_invocation", "VK_KHR_dynamic_rendering",
-                    "VK_EXT_memory_priority", "VK_EXT_image_robustness", "VK_EXT_mesh_shader", "VK_KHR_acceleration_structure",
+                    "VK_EXT_memory_priority", "VK_EXT_pageable_device_local_memory", "VK_EXT_image_robustness", "VK_EXT_mesh_shader",
+                    "VK_KHR_acceleration_structure",
                     "VK_KHR_ray_query", "VK_KHR_push_descriptor", "VK_EXT_mutable_descriptor_type", "VK_KHR_shader_integer_dot_product",
                     "VK_KHR_shader_float16_int8", "VK_KHR_16bit_storage", "VK_EXT_subgroup_size_control", "VK_KHR_cooperative_matrix",
                     "VK_KHR_compute_shader_derivatives"};
@@ -227,9 +233,9 @@ static void xess_on_the_game_device() {
     size_t at = 0;
     while (at < c.size() && c[at] != reinterpret_cast<const VkBaseInStructure*>(&g.demote)) ++at;
     CHECK(at < c.size());
-    const void* rest[] = {&g.demote, &g.dyn, &g.swm, &g.prio, &g.robust, &g.mesh, &g.rq};
-    CHECK(c.size() - at == 7);
-    for (size_t i = 0; i < 7; ++i) CHECK(c[at + i] == rest[i]);
+    const void* rest[] = {&g.demote, &g.dyn, &g.swm, &g.prio, &g.pageable, &g.robust, &g.mesh, &g.rq};
+    CHECK(c.size() - at == std::size(rest));
+    for (size_t i = 0; i < std::size(rest); ++i) CHECK(c[at + i] == rest[i]);
     CHECK(out->pEnabledFeatures == nullptr);
     // the report's view of the device (VkContext.features)
     bool saw_mut = false, saw_v12_int8 = false;

@@ -1135,6 +1135,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     fog_shader_start();  // kiln#203: the fog shader patch's switch and state files; its Vulkan hooks ride the overlay's install (vk.cpp)
     mesh_glow_shader_start();  // kiln#325: held-weapon G-buffer shader patch; rides the overlay's Vulkan hooks (vk.cpp)
     vk_memory_check_start();  // the overlay's graphics-memory check: kiln.json ui.overlayMemoryCheck, KILN_UI_MEMORY_CHECK
+    vk_memory_return_start();  // the game's memory back into graphics memory: kiln.json ui.videoMemoryReturn, KILN_UI_VIDEO_MEMORY_RETURN
     {
         // Kiln's own graphics tools: kiln.json "graphics" and what they step aside for (graphics.cpp)
         bool optiscaler = false, streamline = false;

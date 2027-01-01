@@ -159,8 +159,15 @@ const MANIFEST_AUTHORS: Record<string, [string, string]> = {
   "fps-unlock": ["framesmith", "https://github.com/framesmith/fps-unlock"],
 };
 
+/** A pack deleted on Crucible (mockCrucible's crucible_unshare): the versions stay known, as PackSource::forget_published. */
+export const studioUnshared = { forget: (_: string) => {} };
+
 export function studioMockHandlers(d: StudioMockDeps): Record<string, Handler> {
   const studios = new Map<string, MockStudio>();
+  studioUnshared.forget = (id) => {
+    const s = studios.get(id);
+    if (s?.source.published) s.source.published = { pack: "", visibility: "link", versions: s.source.published.versions };
+  };
   const requests: { cmd: string; args: Record<string, unknown> }[] = [];
   /** The game a test instance was activated in (pack id -> game id), as Rust's activation would be. */
   const testGame = new Map<string, string>();
@@ -536,9 +543,9 @@ export function studioMockHandlers(d: StudioMockDeps): Record<string, Handler> {
       if (!signedIn()) err("auth_failed", "Sign in with Discord to publish.");
       const needs = needsOf(s, r);
       if (needs.length) err("refused", "Before publishing: " + needs.join("; ") + ".", needs);
-      if (goneOnCrucible && s.source.published && !r.fresh) err("refused", "This pack is no longer on Crucible. (Publish as a new pack to put it on Crucible again.)", { gone: true });
+      if (goneOnCrucible && s.source.published?.pack && !r.fresh) err("refused", "This pack is no longer on Crucible. (Publish as a new pack to put it on Crucible again.)", { gone: true });
       return d.startTask("studio_publish", "Publishing to Crucible", ["building the pack", "asking Crucible for upload slots", "uploading 4.1 MB of 18.4 MB", "confirming the credits"], (): StudioPublishResult => {
-        const prev = r.fresh ? null : s.source.published;
+        const prev = r.fresh || !s.source.published?.pack ? null : s.source.published;
         if (r.fresh) goneOnCrucible = false;
         const packId = prev?.pack ?? "pck_" + s.source.id.replace(/[^a-z0-9]/g, "") + (r.fresh ? "2" : "");
         // ?studio=notready: Crucible's checks still run, so the pack stays link-only and says why

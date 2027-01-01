@@ -76,3 +76,9 @@ export function modFallback(model, reports = []) {
   if ((model?.fallbacks ?? []).some((f) => /^mod-/.test(f.why))) return true;
   return reports.some((r) => r?.mod || /^mod model /.test(r?.part ?? ''));
 }
+
+/** Whether a view report says a mod model or texture hit the preview's size or geometry limit. */
+export function modPartTooLarge(reports = []) {
+  return reports.some((r) => (r?.mod || /^mod model /.test(r?.part ?? ''))
+    && /more than .* (?:bytes|vertices|files)|at most \d+ (?:bytes|files)|\blarger than\b|\btoo large\b/i.test(r?.why ?? ''));
+}

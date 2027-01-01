@@ -97,7 +97,8 @@ pub struct PublishedVersion {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Published {
-    /// Crucible's pack id (pck_...).
+    /// Crucible's pack id (pck_...). Empty: the pack was deleted there, only the versions kept on this PC are left
+    /// ([`PackSource::forget_published`]).
     pub pack: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slug: Option<String>,
@@ -164,6 +165,21 @@ pub struct PackSource {
     pub test_started: Option<String>,
     pub created: String,
     pub updated: String,
+}
+
+impl PackSource {
+    /// Where the pack is on Crucible now (None: never published, or deleted there).
+    pub fn on_site(&self) -> Option<&Published> {
+        self.published.as_ref().filter(|p| !p.pack.is_empty())
+    }
+
+    /// The pack `id` was deleted on Crucible: the next publish makes a new one. The versions that were finished stay
+    /// known (each has its file in versions/, a server pack is made from it).
+    pub(crate) fn forget_published(&mut self, id: &str) {
+        let Some(p) = self.published.take_if(|p| p.pack == id) else { return };
+        let versions: Vec<PublishedVersion> = p.versions.into_iter().filter(|v| !v.pending).collect();
+        self.published = (!versions.is_empty()).then(|| Published { versions, ..Default::default() });
+    }
 }
 
 /// One mod of the pack as the Studio shows it.
@@ -464,7 +480,7 @@ pub fn open(dirs: &DataDirs, dir: &Path) -> Result<Studio> {
         rev.push_str(&format!("|{}:{}:{t}", f.path, f.size));
     }
     let revision = crate::hash::sha256_hex(rev.as_bytes())[..16].to_string();
-    let needs_kiln = mods.iter().any(|m| m.linked.is_some()).then(pack::links_floor);
+    let needs_kiln = mods.iter().any(|m| m.linked.is_some()).then(|| pack::links_floor(!files.is_empty()));
     Ok(Studio { dir: dir.to_path_buf(), source, mods, credits, profile_name, layer_files: files.len(), needs_kiln, revision })
 }
 

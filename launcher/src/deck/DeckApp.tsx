@@ -17,6 +17,7 @@ import { ElapsedClock, PlayControlProvider, clock, usePlayControl, usePlayContro
 import { useFireEnabled, useNewLook } from "../shell/newLook";
 import { flatDrawing } from "../shell/Stage";
 import { isGameActive, useGameActive } from "../shell/gameActive";
+import { windowUsed } from "../shell/gpuRest";
 import { reportFacts } from "../shell/renderReport";
 import { startWinFrameWatch } from "../shell/frameWatch";
 import { deckRoutes, DeckUpdatesWatcher, moreDeckTabs, nexusName, usePageHere } from "../modInstall";
@@ -350,6 +351,7 @@ export default function DeckApp() {
   };
 
   const press = (p: Press) => {
+    windowUsed();
     // Releases still end held controls. A popup consumes presses before the layer below it.
     if (p.pressed && menuPress(p.button === "up" ? "ArrowUp" : p.button === "down" ? "ArrowDown"
       : p.button === "a" ? "Enter" : p.button === "b" ? "Escape" : "")) return;
@@ -407,6 +409,7 @@ export default function DeckApp() {
     press,
     scroll: (axis, value) => {
       if (axis !== "ry" || !value) return;
+      windowUsed();
       const now = performance.now();
       const dt = lastScrollAt.current ? Math.min(80, Math.max(8, now - lastScrollAt.current)) : 40;
       lastScrollAt.current = now;

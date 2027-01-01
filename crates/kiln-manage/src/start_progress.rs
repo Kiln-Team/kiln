@@ -260,7 +260,7 @@ pub fn is_data_decode_step(step: &ProgressStep) -> bool {
 /// The label of a step that has not begun yet (a begun one carries its own).
 pub fn default_label(id: &str) -> &'static str {
     match id {
-        "cook" => "Cooking mods",
+        "cook" => "Preparing mods",
         "boot-snapshot" => "Making the game data for OnBoot mods (once per game update)",
         "profile" => "Checking the profile",
         "steam" => "Starting the game through Steam",
@@ -795,7 +795,7 @@ impl LauncherStart {
         }
         s.done = Some(index as u64);
         s.total = Some(total as u64);
-        s.label = if total == 1 { format!("Cooking {name}") } else { format!("Cooking {name} ({} of {total})", index + 1) };
+        s.label = if total == 1 { format!("Preparing {name}") } else { format!("Preparing {name} ({} of {total})", index + 1) };
         s.detail = line.map(|l| l.trim().chars().take(160).collect());
     }
 
@@ -837,16 +837,16 @@ impl LauncherStart {
         s.total = Some(s.total.unwrap_or(0).max(total as u64));
         if active > 1 {
             s.label = if failed > 0 {
-                format!("Cooking {active} mods ({done} of {total} done, {failed} failed)")
+                format!("Preparing {active} mods ({done} of {total} done, {failed} failed)")
             } else {
-                format!("Cooking {active} mods ({done} of {total} done)")
+                format!("Preparing {active} mods ({done} of {total} done)")
             };
             s.detail = None;
         } else {
             s.label = if total <= 1 {
-                format!("Cooking {name}")
+                format!("Preparing {name}")
             } else {
-                format!("Cooking {name} ({} of {total})", (done + 1).min(total))
+                format!("Preparing {name} ({} of {total})", (done + 1).min(total))
             };
             s.detail = line.map(|l| l.trim().chars().take(160).collect());
         }

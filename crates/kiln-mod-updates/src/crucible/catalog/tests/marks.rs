@@ -279,3 +279,72 @@ fn the_kiln_asked_with_is_the_targets_own() {
     std::fs::remove_file(w.game.path.join("kiln/kiln-core.dll")).unwrap();
     assert!(of(&At::Profile(&w.pid)).is_none());
 }
+
+/// After taking over a same-file copy from manifest-GitHub, GitHub receipt, Nexus receipt, or a local file, the mark
+/// turns from Elsewhere to Installed (and stays Installed after a fresh Site read and check), while a later kiln.nexus
+/// version is offered as an update.
+#[test]
+fn marks_turn_installed_after_same_file_take_over_from_github_nexus_and_file() {
+    use crate::crucible::catalog::install;
+    use crate::manifest::UpdatesSpec;
+    use crate::updates::receipt;
+    use crate::updates::status::SourceOrigin;
+
+    for origin in ["manifest-github", "receipt-github", "nexus", "file"] {
+        let mut w = world(&format!("marks-takeover-{origin}"));
+        let repo = (origin == "manifest-github").then_some("ember/lamp");
+        let zip = zip_with_updates(&["lamp"], "1.0.0", origin, &[], &[], "both", false, repo);
+        let (mv, sha) = w.publish_bytes(new("lamps", "1.0.0", &["lamp"]), zip.clone());
+        let refs = w.import_bytes(&format!("lamp-{origin}"), &zip);
+        match origin {
+            "manifest-github" => {
+                let spec = UpdatesSpec::Github { repository: "ember/lamp".into(), tag_pattern: "v{version}".into(), asset: None, channel: Default::default() };
+                receipt::update(&w.b.dirs, |f| { f.accept(ModKind::Kiln, "lamp", &spec, SourceOrigin::Manifest, w.secs()); (true, ()) }).unwrap();
+            }
+            "receipt-github" => {
+                receipt::capture_github(&w.b.dirs, &refs, "ember/lamp", "rel1", "v1.0.0", "a1", &sha).unwrap();
+            }
+            "nexus" => {
+                let rec: crate::nexus::catalog::InstallRecord = serde_json::from_value(json!({
+                    "modId": "310", "name": "Lamp", "fileId": "90310", "fileName": "Main",
+                    "versionId": "v1", "versionGsid": "1", "version": "1.0.0", "refs": refs,
+                    "installed": "2026-12-01T00:00:00Z", "source": "nxm"
+                })).unwrap();
+                receipt::capture_nexus(&w.b.dirs, &rec).unwrap();
+            }
+            "file" => {}
+            _ => unreachable!(),
+        }
+        w.list();
+        let expected_from = match origin {
+            "manifest-github" | "receipt-github" => From::Github,
+            "nexus" => From::Nexus,
+            _ => From::File,
+        };
+        let before = w.mark("lamps");
+        assert_eq!((before.have, before.from), (Has::Elsewhere, Some(expected_from)), "{origin}: {before:?}");
+
+        // open matching question for file origin is cleared on take over
+        if origin == "file" {
+            w.check();
+            assert_eq!(w.questions(), [("LAMP".to_string(), true)]);
+        }
+
+        let found = w.found("lamps", None);
+        let linked = w.with_ctx(false, |ctx, site| install::take_over(ctx, site, &found, &w.pid).unwrap());
+        assert_eq!(linked, 1, "{origin}");
+        if origin == "file" {
+            assert!(w.questions().is_empty(), "matching question cleared on takeover");
+        }
+        let after = w.mark("lamps");
+        assert_eq!((after.have, after.version.as_deref(), after.version_id.as_deref(), after.from, after.update),
+            (Has::Installed, Some("1.0.0"), Some(mv.as_str()), None, false), "{origin}: {after:?}");
+
+        // after a later version on kiln.nexus: offered as an update
+        w.publish(new("lamps", "1.1.0", &["lamp"]));
+        w.list();
+        let later = w.mark("lamps");
+        assert_eq!((later.have, later.update, later.offer.as_ref().map(|o| o.version.as_str())),
+            (Has::Installed, true, Some("1.1.0")), "{origin}: {later:?}");
+    }
+}

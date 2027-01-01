@@ -224,8 +224,8 @@ static_assert(offsetof(KilnVfxApi, bind_guid) == 104 && offsetof(KilnVfxApi, res
                   offsetof(KilnVfxApi, define_vfx_result) == 120 && offsetof(KilnVfxApi, vfx_registration) == 128 &&
                   offsetof(KilnVfxApi, move) == 136 && offsetof(KilnVfxApi, get_param) == 144 &&
                   offsetof(KilnVfxApi, get_block) == 152 && offsetof(KilnVfxApi, usage) == 160 && offsetof(KilnVfxApi, get_culling) == 168 &&
-                  sizeof(KilnVfxApi) == 192 && sizeof(KilnVfxCullingInfo) == 44 &&
-                  sizeof(KilnVfxUsage) == 40,
+                  offsetof(KilnVfxApi, prepare) == 192 && sizeof(KilnVfxApi) == 216 && sizeof(KilnVfxCullingInfo) == 44 &&
+                  sizeof(KilnVfxUsage) == 40 && sizeof(KilnVfxLoadInfo) == 32 && sizeof(KilnVfxPictureUse) == 48,
               "kiln.vfx's table grows at its end only");
 
 const KilnVfxApi kTable = {
@@ -253,6 +253,9 @@ const KilnVfxApi kTable = {
     &core_get_culling,
     &core_set_culling,
     &core_clear_culling,
+    &core_prepare,
+    &core_load_info,
+    &core_picture_use,
 };
 
 }  // namespace

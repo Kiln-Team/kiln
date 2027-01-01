@@ -375,7 +375,8 @@ the view of the frame that is being drawn and checks the mapped range before
 copying. It makes that view from the camera in the draw's own input: the matrices
 in the game's view state are the frame before's until the draw is over (before
 1.0.2-beta.1 those were used, and a model trailed by one frame while the camera
-moved). No temporal offset is added at any stage. The pass loads single-sample RGBA16F and
+moved). The early stages add the frame's temporal offset to that projection where
+it is known for certain (below). The pass loads single-sample RGBA16F and
 blends premultiplied source over it. It never writes history. The recorder leaves
 the game at least 128 handles and 8 MiB beyond another 64 KiB upload. A pressure
 failure skips that frame. The game's camera has y up and each pass starts with a
@@ -401,8 +402,36 @@ Auto takes the first compatible early stage, ending with AA. Choose
 completed colour explicitly and turn depth off for that stage. A colour draw consumes
 the frame even if a later contribution fails.
 
-Before AA the scene still uses its jittered projection and pre-exposure; a model
-is drawn without the offset, up to half a pixel from the scene.
+**The frame's offset.** Every early stage draws before the upscaler, into a scene
+with a jittered projection and pre-exposure. SceneRender keeps this frame's offset,
+in render pixels with a presence byte, on its own stack. Kiln reads it there at
+every early stage (sigdb `stages/scene.scope` and `stages/scene.jitter`;
+`docs/re/client-upscale.md`) and adds it to the projection of every pass of a
+model: colour, depth, motion and the second effects pass. Motion stays free of
+it, because the previous position is brought to this frame's offset. At BeforeAA
+the pair the upscaler gets is at hand and is compared with the one read. A pair
+is used only after a frame of the same world session and upscaler setting has
+agreed, so the first frame after either changes is drawn without it. Where the
+two differ by more than a hundredth of a pixel, or what is read is not such a
+pair, models are drawn without the offset for that session and setting, and Kiln
+says so once in the log. After eight such settings none is used until the game
+restarts. A client where the place is not found draws without it.
+`AfterScene` follows the upscaler and never has an offset. Nothing of this has
+been seen in a game.
+
+**Shrunk pictures.** Where a step on the screen covers more than one texel, the
+fragment shader, stock or cooked, takes up to four by four bilinear samples over
+the pixel's footprint, from the texture coordinate's derivatives. A picture at its
+own size or enlarged is read as before, bit for bit. Where an upscaler writes a bigger
+picture and the offset is in use, the footprint is the output pixel's: its size in
+render pixels, as BeforeAA last saw it, goes to the shader as the draw's first
+instance. Elsewhere it is the render pixel's. Pictures have one level, so one
+shrunk by more than about eight texels a pixel skips texels and can still alias.
+Depth and motion take a pixel when at least half of its samples are opaque, so a
+shrunk cut-out keeps its edge and a see-through picture writes neither. In each
+pass a pixel reads 4 texels of a picture at its own size or enlarged, and at most
+64 of a shrunk one. The cost has not been timed.
+
 Only a matched primary view, viewport and single-sample image qualify.
 Reverse-Z rejects fragments below the sampled value. Opaque writes use a
 separate depth attachment pass with greater-or-equal testing. Half depth
@@ -411,7 +440,9 @@ Motion uses previous minus current UV. A cut, resize, new model, missing
 consecutive pose or a gap of at least 200 ms leaves motion untouched.
 
 A Vulkan test exercised the stock shaders, wall test, motion, depth writes,
-ground light and cooked programs on a private image.
+ground light and cooked programs on a private image. `mesh_filter_gpu_test.sh`
+draws the stock shaders on any Vulkan device, compares shrunk and offset pictures
+with full-size ones and checks which pixels of a cut-out write depth.
 The game, visible HUD ordering and upscaler combinations still need observation.
 
 ## Kept pictures (since 1.0)

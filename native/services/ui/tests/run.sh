@@ -68,6 +68,9 @@ fi
 # SHROUDLINK_ADDON. The build's output is shown only when it fails (ninja prints the compiler's and linker's errors there).
 if ! build_log=$("$here/../../../build.sh" ui-window-input-test 2>&1); then printf '%s\n' "$build_log" >&2; exit 1; fi
 bash "$here/test-addon-wine.sh"
+# The game's memory back into graphics memory (NVIDIA under Wine): when Kiln asks, where it may, and the ask, over a fake
+# driver. The graphics-card program vram_return_gpu_test.sh is not part of this suite.
+bash "$here/vram_return_test.sh"
 # Vulkan OOM: real ImGui backend over a fake driver, budget preflight and clean failure; no game or GPU.
 bash "$here/vk_oom_test.sh"
 # Vulkan present, swapchain recreation, bounded waits, and VK_SUBOPTIMAL_KHR: production vk.cpp paths over a fake driver.

@@ -1932,6 +1932,64 @@ void test_missing_thing_stand_in() {
     check(r.value("ok", false) && !r["entry"]["definition"].contains("fields"), "one without them gets no fields of Kiln's: " + r.dump());
 }
 
+// A template's bytes are built once in a process: what a later definition (a reload) says of its parts waits for the next start.
+void test_parts_changed_after_the_build() {
+    std::printf("-- test_parts_changed_after_the_build\n");
+    fake::owner_labels[22] = "mod crates";
+    const char* guid = "60000000-0000-4000-8000-0000000000e1";
+    const char* child = "60000000-0000-4000-8000-0000000000e2";
+    std::string rep;
+    const auto define = [&](const char* g, const char* name, const char* base, const kc::gjson& more) {
+        kc::gjson j = {{"guid", g}, {"name", name}, {"base", base}};
+        for (const auto& [k, v] : more.items()) j[k] = v;
+        clones_define(22, KILN_GD_TEMPLATES, j.dump(), false, "code", &rep);
+        return kc::gjson::parse(rep, nullptr, false);
+    };
+    const auto said = [](const kc::gjson& r) { return r.value("warnings", kc::gjson::array()).dump(); };
+    const char* crate = "crates.crate.prop";
+    const kc::gjson built = {{"removeComponents", {"Destructible"}}};
+    const kc::gjson wants = {{"fields", {{"Destructible.debrisRef", kBaseWithBoxGuid}}}};
+
+    check(!define(guid, crate, "Donor_Door", built).contains("warnings"), "the first definition has nothing to say");
+    check(!define(guid, crate, "Donor_Door", built).contains("warnings") && clones_waiting().empty(), "the same definition again: nothing waits");
+    define(child, "crates.big.prop", crate, kc::gjson::object());
+
+    // the mod wants the component back and sets a field of it
+    auto r = define(guid, crate, "Donor_Door", wants);
+    check(r.value("ok", false) && said(r).find("in the game from the next start: Destructible (removeComponents)") != std::string::npos,
+          "a component taken back after the build waits for the next start: " + said(r));
+    check(said(r).find("no component") == std::string::npos, "its fields are no errors");
+    auto w = clones_waiting();
+    check(w.size() == 1 && w[0]["mod"] == "crates" && w[0]["name"] == crate && w[0]["what"] == "Destructible" && w[0]["section"] == "templates" &&
+              w[0]["reason"].get<std::string>().rfind("RestartRequired: ", 0) == 0,
+          "the reload's reply finds it: " + w.dump());
+    r = define(child, "crates.big.prop", crate, {{"fields", {{"Destructible.debrisRef", kBaseWithBoxGuid}}}});
+    check(!r.contains("warnings"), "a clone of it lacks the component for the same reason: " + said(r));
+
+    // another part, and a component nobody has: that one is still an error
+    r = define(guid, crate, "Donor_Door", {{"removeComponents", {"Destructible"}}, {"addComponents", {"ColliderResourceComponent"}},
+                                           {"fields", {{"NoSuchThing.x", 1}}}});
+    check(said(r).find("next start: ColliderResourceComponent (addComponents)") != std::string::npos && said(r).find("Destructible") == std::string::npos,
+          "only what differs from the bytes is named: " + said(r));
+    check(said(r).find("no component NoSuchThing") != std::string::npos, "a component that does not wait is an error as before");
+
+    // back to what was built
+    check(!define(guid, crate, "Donor_Door", built).contains("warnings") && clones_waiting().empty(), "the built definition again: nothing waits");
+
+    // another base is refused, and says when it works
+    r = define(guid, crate, "Base_Bare", built);
+    check(!r.value("ok", true) && r.value("error", "").find("from the next start") != std::string::npos, "another base: " + r.value("error", ""));
+    w = clones_waiting();
+    check(w.size() == 1 && w[0]["what"] == "base", "the reply names the base: " + w.dump());
+    define(guid, crate, "Donor_Door", built);
+    check(clones_waiting().empty(), "the old base again: nothing waits");
+
+    // a mod that went leaves nothing waiting
+    define(guid, crate, "Donor_Door", wants);
+    clones_owner_revoked(22);
+    check(clones_waiting().empty(), "a mod that is not loaded waits for nothing");
+}
+
 void test_blocks_owner_base_resolution_and_remove_components() {
     // Register blocks:<mod> and blocks:<mod>:kind:<plan> owners (matching Kiln.Blocks BlockJson / KindApply).
     fake::owner_labels[20] = "blocks:living-larder";
@@ -3055,6 +3113,7 @@ int main() {
     test_empty_grow_arrays();
     test_forward_template_refs();
     test_blocks_owner_base_resolution_and_remove_components();
+    test_parts_changed_after_the_build();
     test_missing_thing_stand_in();
     test_span_arena_runtime_clone_refusal();
     test_clone_with_an_override_waiting();

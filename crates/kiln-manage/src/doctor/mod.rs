@@ -51,6 +51,7 @@ mod stale_backup;
 pub(crate) mod toolkit;
 mod transaction;
 pub mod voxel_store;
+pub(crate) mod windows_blocked;
 pub use compat::{CompatRegistries, CompatRegistriesMut};
 pub use transaction::{repair, repair_with_compat, undo, undo_with_compat};
 use transaction::read_history;
@@ -123,6 +124,8 @@ pub enum Check {
     ModelRoom,
     /// Spells and buffs of mods that do nothing: the game's list of effect programs was full (0.2.0-dev.33.40).
     ProgramRoom,
+    /// Files Windows' app control did not let the game load (1.0.5).
+    WindowsBlocked,
     /// Windows compatibility layers (RUNASADMIN, RUNASHIGHEST, ELEVATECREATEPROCESS, older OS modes) in HKCU/HKLM (0.2.0-dev.33.17).
     CompatLayers,
     /// The Embervale Toolkit next to the game: named, never touched.
@@ -223,7 +226,7 @@ pub struct Fix {
 pub struct DoctorFinding {
     /// Stable IDs include `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `greeneye-support`, `unlisted-mods`,
     /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`, `startup-loader-ual`, `mixed-components`,
-    /// `mod-cook`, `runtime-in-library`, `voxel-store-capped`, `voxel-store-over-vanilla`, `missing-content`, `creature-room-low`, `effect-textures-full`, `effect-data-full`, `model-room-full`, `program-room-full`, `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
+    /// `mod-cook`, `runtime-in-library`, `voxel-store-capped`, `voxel-store-over-vanilla`, `missing-content`, `creature-room-low`, `effect-textures-full`, `effect-data-full`, `model-room-full`, `program-room-full`, `windows-blocked`, `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
     pub id: String,
     pub check: Check,
     pub level: Level,
@@ -365,7 +368,7 @@ pub(crate) fn cook_finding(install: &GameInstall, file: &crate::profile::Profile
     Some(DoctorFinding {
         id: "mod-cook".into(), check: Check::ModCook, level: Level::Warning,
         title: "Kiln could not prepare mod assets".into(),
-        text: format!("Models, animations or sounds may be missing or out of date for {mods}. In Mods, open the mod's menu and choose Cook again. Play also retries automatically."),
+        text: format!("Models, animations or sounds may be missing or out of date for {mods}. Choose Prepare again here or in the mod's menu in Mods. Play also retries automatically."),
         args: BTreeMap::from([("mods".into(), mods), ("count".into(), failed.len().to_string())]),
         fix: None,
         fingerprint: None,
@@ -468,6 +471,7 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
     findings.extend(effect_data::check(game));
     findings.extend(model_room::check(game));
     findings.extend(program_room::check(game));
+    findings.extend(windows_blocked::check(game));
     findings.extend(toolkit::check(game));
     findings.extend(lua_host::check(input, profile_file.as_ref()));
     let history = read_history(game);
@@ -2943,6 +2947,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::EffectTextures | Check::EffectData => "bring invisible effects back",
                 Check::ModelRoom => "explain missing models",
                 Check::ProgramRoom => "explain spells that do nothing",
+                Check::WindowsBlocked => "explain files Windows blocked",
                 Check::CompatLayers => "clear Windows compatibility settings",
                 Check::EmbervaleToolkit => "name the Embervale Toolkit",
                 Check::EmfLuaHost => "review separate EMF Lua host",

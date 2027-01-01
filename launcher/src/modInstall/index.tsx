@@ -5,6 +5,7 @@ import type { GameId } from "../api/commands";
 import { t } from "../i18n";
 import type { Distribution } from "../api/commands";
 import { runAutomatic, applyWaitingBeforePlay } from "./flows";
+import { INSTALL_TASK } from "./site/browse/api";
 import { siteT } from "./site/words";
 
 export { DeckAutoUpdateRows, deckHasPage, DeckModUpdate, deckPageActions, deckRowBadge, deckRowWords, DeckUpdateButtons, DeckUpdateList, useAskedPage } from "./DeckUpdates";
@@ -35,6 +36,9 @@ export const statsHint = (site: boolean) => (site ? siteT("settings.statsHint") 
 
 /** After a check nobody started (shell/modUpdates.tsx). False: it did not get to its end. */
 export const afterCheck = (qc: QueryClient, gameId: GameId) => runAutomatic(qc, gameId);
+
+/** Whether a task installs a mod from the site (components/GameArt.tsx waits for it). */
+export const isSiteInstall = (kind: string): boolean => kind === INSTALL_TASK;
 
 /** The name of a mod's source when it is the site's (shell/modUpdates.tsx: the source dialog). */
 export const siteName = (source: { provider: string }) => (source.provider === "catalog" ? "kiln.nexus" : null);

@@ -3,8 +3,18 @@
 import { toKilnError, type KilnError } from "../api/commands";
 import type { TFunction } from "../i18n";
 import { fmtBytes } from "../ui/format";
-import type { Blocked, Failed, PlanMod, Rule, ServerProblem, Waiting, Why } from "./api";
+import { keyOf, type Blocked, type Failed, type PlanMod, type Ready, type Rule, type ServerProblem, type Waiting, type Why } from "./api";
 import { siteT } from "./site/words";
+
+type Went = Pick<Ready, "mods" | "leaving">;
+/** How many mods a change is about: the ones it brings, else the ones it takes out. */
+export const sizeOf = (o: { mods: unknown[]; leaving?: unknown[] }) => o.mods.length || (o.leaving?.length ?? 0);
+/** What went in, as "Name 1.2.0"; of a change that only took mods out, that they are removed. */
+export const wentWords = (o: Went) => (o.mods.length || !o.leaving?.length ? o.mods.map((m) => `${m.name} ${m.to.version}`).join(", ")
+  : siteT("undo.removed", { name: o.leaving.map((l) => l.name).join(", ") }));
+/** What a change waits for, and what it does then. `key`: for that mod's row, else for all of it. */
+export const waitWords = (t: TFunction, r: Went, key?: string) => (
+  (key === undefined ? !r.mods.length && !!r.leaving?.length : r.leaving?.some((l) => keyOf(l) === key)) ? siteT("undo.removedLater") : t("modInstall.waiting"));
 
 /** Reasons only a server has: their words are under `modInstall.server`. */
 const SERVER_WHY: Partial<Record<Why, string>> = { "needs-stop": "needsStop", "by-hand": "byHand", "asks-first": "asksFirst" };

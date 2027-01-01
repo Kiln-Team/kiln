@@ -6,7 +6,7 @@ import { TaskProgress } from "../src/ui/TaskProgress";
 
 function render(failures: string[], kind = "cook_run", state: Task["state"] = "done") {
   const task: Task<CookRun> = {
-    id: "cook", kind, state, title: "Cook mods", progress: 1,
+    id: "cook", kind, state, title: "Preparing mods", progress: 1,
     started: "now", finished: "now", message: "The game data for OnBoot mods is current.",
     result: {
       mods: ["Healthy", ...failures].map((name) => ({

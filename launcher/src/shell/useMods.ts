@@ -12,9 +12,9 @@ import { engineStatusKey } from "../components/EngineStatus";
 import { useFound } from "../pages/profiles/GameFolder";
 import { profileQueueState, useProfileEdit, watchProfileEdits, type Edit } from "../pages/profiles/useProfileEdit";
 import {
-  applyBulk, buildRows, bulkPlan, changeKey, countLine, crossEngineNames, defaultVersion, displayRows,
+  alsoOnLine, applyBulk, buildRows, bulkPlan, changeKey, countLine, crossEngineNames, defaultVersion, displayRows,
   enabledSettingsLeftBehind, hasCompanionOptOut, isCompanionOptedOut, keepModSet, restoreOptOuts, restorePlan, revertBulk,
-  setCompanionOptOut, switchOffCompanionMessage,
+  setCompanionOptOut, switchOffCompanionMessage, withNeeded,
   type BulkChange, type BulkPlan, type CompanionPair, type ModRow, type ModSetAction, type OptOutChange,
 } from "./mods";
 import { offerGreeneye } from "./greeneye";
@@ -229,10 +229,13 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
       void offerGreeneye(qc, game, items.map((r) => ({ kind: "greeneye", id: r.id, name: r.name })));
     });
   };
-  const switchOn = (r: ModRow, plan: BulkPlan = bulkPlan([r], true, profile)) => {
+  /** One mod goes on, and the switched-off ones it needs to load with it: a line names those. */
+  const switchOn = (r: ModRow, own: BulkPlan = bulkPlan([r], true, profile)) => {
+    const plan = withNeeded(own, rows, profile);
     if (!plan.change.length && !plan.optOuts?.length) return;
     edit.update((p) => applyBulk(p, plan.change, plan.optOuts));
     offer(plan.change);
+    if (plan.also) toast.info(alsoOnLine(plan)!);
   };
 
   /** Explicitly toggles a paired settings companion on or off (independent opt-out/opt-in).
@@ -296,11 +299,7 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
             if (cv) changes.push({ kind: r.kind, before: null, after: { id: r.id, version: cv.version, hash: cv.hash, enabled: true } });
           }
         }
-        edit.update((p) => {
-          setCompanionOptOut(p, r.key, false);
-          applyBulk(p, changes);
-        });
-        offer(changes);
+        switchOn(r, { change: changes, left: [], optOuts: [{ key: r.key, before: true, after: false }] });
         return;
       }
     }
@@ -433,7 +432,8 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
   /** "All on" / "All off" over `shown` (scope: what `shown` is), and the selection's Switch on / Switch off. */
   const setAll = (shown: ModRow[], on: boolean, scope: ModSetAction["scope"] = "all"): { plan: BulkPlan; undo: BulkUndo | null; companionOff: CompanionPair[] } | null => {
     if (!profile || !paired) return null;
-    const plan = bulkPlan(shown, on, profile);
+    const own = bulkPlan(shown, on, profile);
+    const plan = on ? withNeeded(own, rows, profile) : own;
     const switchedOff = on ? [] : rows.filter((r) => plan.change.some((c) => !c.after.enabled && changeKey(c) === r.key));
     const leftBehind = on ? [] : enabledSettingsLeftBehind(switchedOff, rows);
     const undo = applyPlan(plan, { action: on ? "on" : "off", scope, count: plan.change.filter((c) => !c.companion).length || plan.change.length });

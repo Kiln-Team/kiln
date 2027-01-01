@@ -1072,6 +1072,13 @@ feature `ui.backpack_scroll` resolves (contributed by sdfox945; `native/services
   not sorted (not tested in a game). kiln.items gives the sort's work vectors its bounded allocator (`items.sort_workspace_growth`,
   `native/services/items/sort_workspace.cpp`; `KILN_SORT_GROWTH=0` turns it off). Vanilla inventories never allocate. On
   the server, or the host of a co-op game.
+- **Adding, merging, QuickStack and crafting with an expanded backpack (kiln#533).** Before it picks up, Shift-clicks in,
+  merges, QuickStacks, crafts, or moves between hotbar and backpack, the game lists the player's pages (8 slots each, the
+  two hotbar pages included). That list holds 16 pages, and the game took every slot past them for full. kiln.items lets the
+  game's own list grow (`items.page_list_growth`, `native/services/items/page_list.cpp`; `KILN_PAGE_LIST_GROWTH=0` turns it
+  off). Up to 16 pages nothing changes. All of this happens on the server, or the host of a co-op game. The Craft button
+  needs it on the client too, because the client tries the recipe out first (the button was not tested in a game yet).
+  One QuickStack still makes at most 128 transfers, a limit of the game: one that needs more is refused and moves nothing.
 
 ## The HUD's ammunition and spell lists (0.2.0-dev.30.6)
 
@@ -3190,6 +3197,8 @@ nothing left, and every Kiln menu was off). Only beyond that does drawing turn o
 counts in kiln.log before that memory allocation. kiln.json `"ui": {"overlayMemoryCheck": false}` or
 `KILN_UI_MEMORY_CHECK=0` turns the check off ([client.md](client.md), with its risk). Missing or zero budget data does not disable drawing. Readings can
 change, so allocation failures are still handled the same way.
+On Linux with NVIDIA's driver Kiln also gets the game's own memory back onto the card once there is room again: kiln.json
+`"ui": {"videoMemoryReturn": false}` or `KILN_UI_VIDEO_MEMORY_RETURN=0` turns that off ([client.md](client.md)).
 Once per start kiln.log also names the GPU and device-local memory size, and the layer names seen in the game's Vulkan
 create infos. Implicit or other loaded layers not exposed in those infos are reported as unknown, not assumed absent.
 

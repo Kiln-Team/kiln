@@ -164,7 +164,9 @@ A mod's packs apply whole from one version, never half:
   definition(s), clone(s) and section(s) besides its layers); the packs it had before apply again, whole` (or `none of
   its packs apply`). The report's `setApart` list has one row per mod set apart in that application (`mod`, `file`: the
   pack that threw, `reason`: what it threw, `previous`: whether its packs from before apply again), and the reply of a
-  `reload <id>` names them (0.2.0-dev.31.18; [architecture.md](../architecture.md#what-reload-id-covers)). What a service does with its own state beyond its section (a creature it already spawned from it)
+  `reload <id>` names them (0.2.0-dev.31.18; [architecture.md](../architecture.md#what-reload-id-covers)). Its `restartRequired`
+  list (since 1.0.5, only when there is something in it) has the changed parts of mods' templates and sequences that are in the game
+  from the next start, as of the moment you read the report. What a service does with its own state beyond its section (a creature it already spawned from it)
   is the service's.
 - Inside one application the layers change under one store lock: no reader that takes it (a drop table being acquired,
   the content sync's export) sees a mix of the old and the new layer.
@@ -1070,8 +1072,10 @@ registering in the client world's Pre is too late: `apply_armor` faulted on a he
   `new content: client world 0x...: definitions registered BEFORE its first step, when its item registry finished loading (N ms after
   the world was set up): 7 item(s), 7 recipe(s)`, then `new content: prediction world 0x... first step (session 3): the client world's
   registry got the definitions N ms before it: ...` and the same for the client world. A server world logs `definitions registered N ms
-  after its first step` (it loads its registries while it steps, ~11 s before the save). A `NOT in the client world's registry yet` or
-  `AFTER its first step` line on a client means the early hook did not run.
+  after its first step` (it loads its registries while it steps, ~11 s before the save). With many mods the last recipes can wait for the
+  client world's first step (they need more room than the game's lists have): then the lines say that the items were in before it and
+  how long after it the last recipe followed. That is as it should be. A warning `NOT in the client world's registry yet` or `AFTER its
+  first step` means that items were missing at the first step: the early hook did not run.
 - **The null item** ("Missing mod item", `Kiln_Unknown_Item`, id `0x851ddceb`, GUID `c7d9a1e4-52b6-4f08-93ad-6e1f0b7c24d8`): Kiln's own item, defined
   by kiln-content at boot on every side, before any mod's content (a client, a dedicated server, a hosted game's both worlds), and put into
   every world's item registry like any item, so nothing a mod loads or fails to load can affect it. A Bronze Sword's record without perks (inert),

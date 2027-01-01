@@ -3,6 +3,24 @@
   "side": "client",
   "comment": "Primary frame reads. MIT, Copyright (c) 2026 GreeneyeDS (Town Portals 2.0.14) and Greeneye0 (The Worst Map Mod 1.4.7). The client's own call supplies [client + preview/client.ready] as the scene. Compare it and the live camera world at entry. Never adopt the first view by order. Two witnesses for each attachment, plus the exact four-way predicate used by the scene caller after PassRecord. No function is invoked through these patterns.",
   "symbols": {
+    "@stages/WaterCall": {
+      "comment": "SceneRender's call of render/PreWater (since 1.0.5). The description at r8 begins with the scene's depth ([rbp+0x50] on 27410447), the half-size one follows. The scope in rcx lies in the caller's stack frame, and so does the offset of @stages/Jitter: that is the way from one to the other.",
+      "find": [
+        {"pattern": "0F 28 45 50 4C 8D 85 ?? ?? 00 00 48 8B 44 24 58 48 8D 8D {stages/scene.scope:d32} 0F 11 85 ?? ?? 00 00 0F 10 8B ?? ?? 00 00 0F 11 8D ?? ?? 00 00 48 8B 90 ?? ?? ?? 00 E8 {render/PreWater:rel32}"}
+      ]
+    },
+    "@stages/Jitter": {
+      "comment": "The sub-pixel offset of this frame, two floats in pixels and a presence byte, where SceneRender turns it into 2x / width and -2y / height and moves the projection by it.",
+      "find": [
+        {"pattern": "F3 0F 10 B5 ?? ?? 00 00 0F 14 C1 66 48 0F 7E C2 66 48 0F 6E F8 F3 0F 10 05 ?? ?? ?? ?? E8 ?? ?? ?? ?? F3 0F 10 85 {stages/scene.jitter:d32} 48 8B C8 0F 14 C6 66 48 0F 7E C2"}
+      ]
+    },
+    "@stages/JitterAgain": {
+      "comment": "The second, independent read of the pair: it goes into the upscaler's inputs.",
+      "find": [
+        {"pattern": "8B 85 ?? ?? 00 00 48 8D 4D 50 F2 0F 10 85 {stages/scene.jitter:d32} 48 8D 93 ?? ?? 00 00 48 83 BD ?? ?? 00 00 00"}
+      ]
+    },
     "@stages/Primary": {
       "find": [
         {"pattern": "48 8D 8E {stages/client.scene:d32} 66 89 85 ?? ?? 00 00 4C 8D 85 ?? ?? 00 00 48 8D 55 ?? E8 ?? ?? ?? ?? 48 8B 8E ?? ?? ?? ?? 0F B6 D8"}
@@ -58,7 +76,9 @@
     "stages/view.post": {"min_votes": 2},
     "stages/view.aa": {"min_votes": 2},
     "stages/view.colour": {"min_votes": 2},
-    "stages/view.output": {"min_votes": 2}
+    "stages/view.output": {"min_votes": 2},
+    "stages/scene.scope": {"min_votes": 1},
+    "stages/scene.jitter": {"min_votes": 2}
   },
   "features": {
     "render.frame_stages": {

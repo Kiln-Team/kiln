@@ -18,6 +18,7 @@
 
 #[cfg(feature = "blueprints")]
 pub mod blueprints;
+pub mod delete;
 pub mod dev;
 pub mod links;
 /// Update checks for Library mods with no source of their own: newer versions in Crucible packs, and their install.
@@ -218,6 +219,13 @@ pub struct Head {
     pub pack: String,
     pub title: String,
     pub version: Option<CrucibleVersion>,
+}
+
+/// `GET /packs/<id>/versions` (the published ones, newest first).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+struct Versions {
+    versions: Vec<CrucibleVersion>,
 }
 
 // ================================================================================================= targets
@@ -477,6 +485,10 @@ impl<'a> Crucible<'a> {
 
     /// [`Crucible::call`]'s request, and the answer as it came.
     fn ask(&self, method: Method, path: &str, body: Option<&Value>, auth: bool) -> Result<net::Response> {
+        self.api_client()?.send(self.request(method, path, body, auth)?)
+    }
+
+    fn request(&self, method: Method, path: &str, body: Option<&Value>, auth: bool) -> Result<Request> {
         let mut req = Request::new(method, format!("{}{path}", self.ep.api)).header("Accept", "application/json").max_response(4 * 1024 * 1024);
         if path.starts_with("/anonymous/") {
             let key = self.owner_key.as_deref().ok_or_else(|| err(ErrorCode::Refused, "This device does not hold the owner key for this link."))?;
@@ -490,7 +502,7 @@ impl<'a> Crucible<'a> {
         } else if matches!(method, Method::Post | Method::Put | Method::Patch) {
             req = req.json(&serde_json::json!({}));
         }
-        self.api_client()?.send(req)
+        Ok(req)
     }
 
     fn get<T: for<'de> Deserialize<'de>>(&self, path: &str, auth: bool) -> Result<T> {
@@ -538,6 +550,24 @@ impl<'a> Crucible<'a> {
     /// The newest version of a pack (the update check, cached 5 minutes by the service).
     pub fn head(&self, pack_id: &str) -> Result<Head> {
         self.get(&format!("/packs/{pack_id}/head"), false)
+    }
+
+    /// A pack's newest version for an instance that has `installed`: what [`Crucible::head`] names, or the newer one this
+    /// Kiln cannot use. The service names a launcher of the stable line the newest version that line can use, so a newer
+    /// one that needs the next Kiln stands only in the pack's list of versions.
+    fn newest(&self, pack_id: &str, installed: Option<&str>) -> Result<Option<(CrucibleVersion, Option<PackIndex>)>> {
+        let head = self.head(pack_id)?.version;
+        if let Some(installed) = installed
+            && head.as_ref().is_none_or(|v| v.id == installed)
+            && let Ok(all) = self.get::<Versions>(&format!("/packs/{pack_id}/versions"), false)
+            && let Some(number) = all.versions.iter().find(|v| v.id == installed).map(|v| v.number)
+            && let Some(newer) = all.versions.into_iter().filter(|v| v.status == "ready" && v.number > number).max_by_key(|v| v.number)
+            && let Ok((ix, _)) = self.index(&newer.id)
+            && !kiln_fit(&ix).ok
+        {
+            return Ok(Some((newer, Some(ix))));
+        }
+        Ok(head.map(|v| (v, None)))
     }
 
     /// A version's signed index, opened and checked (CDN first; the API's copy when the CDN has none yet).
@@ -853,6 +883,10 @@ pub struct SharedState {
     pub pending: bool,
     /// Existing account-owned shares still need their Discord sign-in to update.
     pub requires_sign_in: bool,
+    /// Shared without an account, and this PC holds the owner key of exactly this pack ([`SharedState::with_key`]): it
+    /// can be deleted from here.
+    #[serde(default)]
+    pub key_here: bool,
     /// The mods the next share links to ([`SharedPack::link`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub link: Vec<String>,
@@ -886,7 +920,7 @@ pub fn shared(dirs: &DataDirs, pid: &str) -> Result<Option<SharedState>> {
     let profile = crate::profile::get(dirs, pid)?;
     let c = changes_since(&profile, &rec.index);
     Ok(Some(SharedState { profile: pid.into(), pack: rec.pack.clone(), version: rec.version.clone(), changed: (!c.is_empty()).then_some(c), pending: rec.pending,
-        requires_sign_in: rec.pack.owner.as_ref().is_none_or(|o| !o.id.is_empty()), link: rec.link.clone() }))
+        requires_sign_in: rec.pack.owner.as_ref().is_none_or(|o| !o.id.is_empty()), key_here: false, link: rec.link.clone() }))
 }
 
 /// A creator the player always trusts.
@@ -1385,7 +1419,7 @@ pub fn install(dirs: &DataDirs, c: &Crucible, game: Option<&GameInstall>, req: &
 /// pack the Studio source published to, as its signed index says.
 pub fn own_update(dirs: &DataDirs, c: &Crucible, studio_id: &str, version_id: &str, progress: &mut dyn Progress) -> Result<pack::OwnUpdate> {
     let s = studio::read_source(&studio::dir_of(dirs, studio_id)?)?;
-    let mine = s.published.as_ref().map(|p| p.pack.clone()).ok_or_else(|| err(ErrorCode::Refused, format!("{} is not on Crucible yet.", s.name)))?;
+    let mine = s.on_site().map(|p| p.pack.clone()).ok_or_else(|| err(ErrorCode::Refused, format!("{} is not on Crucible yet.", s.name)))?;
     let (ix, done, _) = fetch(dirs, c, version_id, &mut Scaled { inner: progress, from: 0.0, to: 0.6 })?;
     if ix.id != s.id || ix.crucible.as_ref().and_then(|x| x.pack.as_deref()) != Some(mine.as_str()) {
         return Err(err(ErrorCode::Refused, "That version belongs to another pack."));
@@ -1480,21 +1514,21 @@ pub struct UpdateTo {
     pub number: u64,
 }
 
-/// Every Crucible instance with a newer version (one `head` call per pack; a pack gone or unreachable is skipped).
+/// Every Crucible instance with a newer version, also one that needs another Kiln (a pack gone or unreachable is skipped).
 pub fn updates(dirs: &DataDirs, c: &Crucible) -> Result<Vec<UpdateAvailable>> {
     let mut out = Vec::new();
     for (pid, inst) in pack::instances(dirs)? {
         let Some(cr) = &inst.crucible else { continue };
         let (Some(pack_id), Some(vid)) = (cr.pack.as_deref(), cr.version.as_deref()) else { continue };
-        let head = match c.head(pack_id) {
-            Ok(h) => h,
+        let (v, index) = match c.newest(pack_id, Some(vid)) {
+            Ok(Some(x)) => x,
+            Ok(None) => continue,
             Err(e) if e.code == ErrorCode::Network => return Err(e),
             Err(_) => continue,
         };
-        let Some(v) = head.version else { continue };
         if v.id != vid {
             let base: Option<PackIndex> = crate::util::read_json(&dirs.profile(&pid).join(pack::INSTANCE_DIR).join("base").join(crate::modpack::MANIFEST)).ok().flatten();
-            let new = c.index(&v.id).ok().map(|(new, _)| new);
+            let new = index.or_else(|| c.index(&v.id).ok().map(|(new, _)| new));
             let kiln = new.as_ref().map(kiln_fit);
             let counts = base.zip(new).map(|(old, new)| {
                 let d = pack::diff(&old, &new);
@@ -1529,8 +1563,8 @@ pub struct CrucibleUpdatePlan {
 pub fn update_plan(dirs: &DataDirs, c: &Crucible, pid: &str, progress: &mut dyn Progress) -> Result<CrucibleUpdatePlan> {
     let inst = pack::instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is no Crucible pack")))?;
     let pack_id = inst.crucible.as_ref().and_then(|x| x.pack.clone()).ok_or_else(|| Error::not_found("this pack was not installed from Crucible"))?;
-    let head = c.head(&pack_id)?;
-    let v = head.version.ok_or_else(|| err(ErrorCode::NotFound, "This pack is no longer on Crucible."))?;
+    let installed = inst.crucible.as_ref().and_then(|x| x.version.as_deref());
+    let (v, _) = c.newest(&pack_id, installed)?.ok_or_else(|| err(ErrorCode::NotFound, "This pack is no longer on Crucible."))?;
     // the screen opens on the index, the layer and the settings only: the mods download when the player says Update
     let thin = fetch_update(dirs, c, &v.id, false, progress)?;
     let planned = same_crucible_pack(&inst, &thin.index)
@@ -1989,14 +2023,16 @@ pub fn shared_server(dirs: &DataDirs, server: &crate::server::instance::ServerIn
     let src = ShareSource { key: key.clone(), profile: p.profile.clone(), config_dir: p.config_dir.clone(), request: p.request.clone(), settings: Some(p.captured.clone()) };
     let c = src.changes(&rec.index);
     Ok(Some(SharedState { profile: key, pack: rec.pack.clone(), version: rec.version.clone(), changed: (!c.is_empty()).then_some(c), pending: rec.pending,
-        requires_sign_in: rec.pack.owner.as_ref().is_none_or(|o| !o.id.is_empty()), link: rec.link.clone() }))
+        requires_sign_in: rec.pack.owner.as_ref().is_none_or(|o| !o.id.is_empty()), key_here: false, link: rec.link.clone() }))
 }
+
+/// One share (or the delete of one: delete.rs) at a time: each reads shared.json, asks the site and writes it back.
+static SHARING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// `link`: the mods to link to, by [`pack::link_key`]; None: the ones of the last share.
 /// `new_link`: when the stored link was made without an account, create a new account-owned link for the same profile
 /// instead of updating the anonymous one (retiring the old owner key once Crucible answers).
 fn share_source(dirs: &DataDirs, c: &Crucible, mut src: ShareSource, link: Option<&[String]>, title: Option<&str>, new_link: bool, game: Option<&GameInstall>, progress: &mut dyn Progress) -> Result<ShareResult> {
-    static SHARING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _lock = SHARING.lock().map_err(|_| err(ErrorCode::Busy, "Another share stopped unexpectedly. Restart Kiln and try again."))?;
     let mut all = shared_all(dirs);
     let key = &src.key.clone();

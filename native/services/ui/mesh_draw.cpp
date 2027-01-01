@@ -29,6 +29,7 @@ Fields fields;
 EarlyFields early;
 std::once_flag check_early;
 bool has_early{};
+JitterCheck jitter;  // render thread only
 std::weak_ptr<Watch> watchers[stages::all+1];
 std::once_flag check;
 std::atomic<bool> available{};
@@ -223,7 +224,11 @@ KilnResult KILN_CALL submit(KilnOwner owner, KilnHandle id, const KilnRenderMesh
             return *out ? KILN_OK : KILN_ERR_NOT_FOUND;
         }
         if (d->stage!=KILN_RENDER_AFTER_SCENE)
-            std::call_once(check_early,[]{ has_early=early.resolve(); });
+            std::call_once(check_early,[]{
+                has_early=early.resolve();
+                if (has_early && !early.scene_jitter) logf(KILN_LOG_INFO,
+                    "render: mesh: no record of this frame's camera offset on this client; models are drawn without it");
+            });
         auto model = std::make_shared<Model>();
         model->stage=d->stage;
         model->depth=d->depth;
@@ -442,6 +447,11 @@ struct Exposure {
                width==t.width && height==t.height ? value : 0;
     }
 } exposure;
+// The upscaler's output pixel, as the last BeforeAA saw it: the stages before it take it from there.
+struct Upscaled {
+    JitterCheck::Setting setting{};
+    uint32_t width{}, height{}, pixel{};
+} upscaled;
 void missed(const Draw& d,Reason cause) {
     bool warn{};
     {
@@ -513,12 +523,20 @@ void visit(const stages::Frame& f, const stages::Stage& s) try {
         test|=m.depth!=0;
     });
     if (!needed) return;
+    // Before anything that may fail: the check at BeforeAA does not depend on a model being drawn there.
+    const Jitter offset=!late && has_early ? frame_offset(jitter,early,f,s) : Jitter{};
     Graphics base{fields};
     auto why=base.prepare(f,s) ? Reason::ready : Reason::target;
     if (why==Reason::ready) {
         renderer.recorder.collect(base,base.target,[](auto key,auto rev){ return queue.keep(key,rev); });
         if (!late) {
-            why=has_early ? base.early(early,f,s,exposure.previous(f,base.target)) : Reason::depth;
+            why=has_early ? base.early(early,f,s,exposure.previous(f,base.target),offset) : Reason::depth;
+            // An upscaler adds up the frames' offsets and so fills its own pixel: only then is that the area to filter.
+            const auto w=base.target.width, h=base.target.height;
+            if (aa && why==Reason::ready)
+                upscaled={jitter.setting(),w,h,base.output_pixel(early,f.state)};
+            if (jitter.on() && upscaled.setting==jitter.setting() && upscaled.width==w && upscaled.height==h)
+                base.target.output_pixel=upscaled.pixel;
             if (aa && why==Reason::ready)
                 exposure={f.number,f.session,base.target.width,base.target.height,f.state,f.graph,base.target.exposure};
             if (test && why==Reason::ready && !base.select_depth(early,f.state)) base.target.depth={};

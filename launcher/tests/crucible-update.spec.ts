@@ -70,9 +70,23 @@ test("an update that needs a newer Kiln: the banner, the profile's line and the 
   await setKiln(">=1.1.0");
   // (each page asks again when it opens)
   await page.evaluate(() => { location.hash = "#/settings/mods"; });
-  await expect(page.getByTestId("crucible-pack-line").first()).toContainText("Needs Kiln 1.1.0 or newer.");
+  const line = "There is a newer version, 1.1.0. It needs Kiln 1.1.0 or newer, you have 0.2.0-dev.";
+  await expect(page.getByTestId("crucible-pack-line").first()).toContainText(line);
+  await expect(page.getByTestId("crucible-installed")).toContainText(line);
+  // (Kiln has no update that helps: nothing to press)
+  await expect(page.getByTestId("crucible-update-kiln")).toHaveCount(0);
   await page.evaluate(() => { location.hash = "#/"; });
-  await expect(page.getByTestId("crucible-update-banner")).toContainText("1 removed. Needs Kiln 1.1.0 or newer.");
+  const banner = page.getByTestId("crucible-update-banner");
+  await expect(banner).toContainText("Ashen Frontier");
+  await expect(banner).toContainText(line);
+  // the way to it shows once the launcher has found an update of Kiln that is new enough
+  const offer = (version: string) => page.evaluate((v) => (window as unknown as { __kilnUpdateMock: { set: (s: object) => void } }).__kilnUpdateMock.set({ ready: { version: v, source: "frostdev.io", installed: true } }), version);
+  await offer("1.0.5");
+  await expect(banner.getByTestId("crucible-update-kiln")).toHaveCount(0);
+  await offer("1.1.0");
+  await banner.getByTestId("crucible-update-kiln").click();
+  await expect(page).toHaveURL(/#\/settings#updates$/);
+  await page.evaluate(() => { location.hash = "#/"; });
   await page.getByTestId("crucible-see-changes").click();
   await expect(page.getByTestId("crucible-kiln-old")).toContainText("Needs Kiln 1.1.0 or newer.");
   await expect(page.getByTestId("crucible-diff")).toContainText("Busy Hands 0.2.8");

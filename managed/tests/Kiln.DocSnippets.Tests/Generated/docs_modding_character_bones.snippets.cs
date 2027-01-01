@@ -8,7 +8,7 @@ namespace DocSnippets.docs_modding_character_bones_1
     {
         public async Task Run()
         {
-#line 194 "docs/kiln/modding/character-bones.md"
+#line 195 "docs/kiln/modding/character-bones.md"
 Blocks.Define("braid", new BoneSetBlock
 {
     Model = "models/braid.glb",
@@ -37,7 +37,7 @@ namespace DocSnippets.docs_modding_character_bones_2
     {
         public async Task Run()
         {
-#line 217 "docs/kiln/modding/character-bones.md"
+#line 218 "docs/kiln/modding/character-bones.md"
 CharacterBones.Play(player, "open");                                    // the block's weight, speed and fade
 CharacterBones.Play(player, "open", new() { Weight = 0.8f, Fade = 0.3f });
 CharacterBones.SetPlace(player, "open", 0.5f);                          // held half way: one number, sent only when it changes
@@ -60,7 +60,7 @@ namespace DocSnippets.docs_modding_character_bones_3
     {
         public async Task Run()
         {
-#line 235 "docs/kiln/modding/character-bones.md"
+#line 236 "docs/kiln/modding/character-bones.md"
 CharacterBones.Set(me, "j17_Head", BoneTurn.Euler(0, 0, 10));           // degrees, added to the pose
 CharacterBones.Set(me, "frill/frill_l", new BoneTurn { Rotation = BoneTurn.Euler(0, 25, 0).Rotation, Weight = 0.5f });
 CharacterBones.Set(me, "Head", new BoneTurn { Scale = new(1.2f, 1.2f, 1.2f) });
@@ -80,7 +80,7 @@ namespace DocSnippets.docs_modding_character_bones_4
     {
         public async Task Run()
         {
-#line 256 "docs/kiln/modding/character-bones.md"
+#line 257 "docs/kiln/modding/character-bones.md"
 CharacterBones.SetSpringStrength("elf", 0.5f);                          // your own set, until your mod unloads
 var half = CharacterBones.GetSpringStrength("elf");                     // 0.5: without the player's own setting
 Log.Info($"{half} of the mod's, {CharacterBones.PlayerSpringStrength} of the player's");
@@ -93,7 +93,23 @@ namespace DocSnippets.docs_modding_character_bones_5
 {
     public sealed partial class Snippet : Mod
     {
-#line 272 "docs/kiln/modding/character-bones.md"
+        public async Task Run()
+        {
+#line 271 "docs/kiln/modding/character-bones.md"
+CharacterBones.SetSpringTuning("elf", new SpringTuning { Stiffness = 1.5f, Damping = 0.5f });  // quicker, and bounces for longer
+CharacterBones.SetSpringTuning("elf", new SpringTuning { Tilt = 2 }, "ear_L");                 // and one bone leans twice as far
+var tuned = CharacterBones.GetSpringTuning("elf") with { Damping = 1 };                        // what is set, with one number changed
+CharacterBones.ClearSpringTuning("elf");                                                       // all as made
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_character_bones_6
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 286 "docs/kiln/modding/character-bones.md"
 [Subscribe]
 private void Opened(BoneClipStartedEvent e)
 {

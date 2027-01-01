@@ -29,9 +29,7 @@ def main():
         pass
     # the cook's own: -I, and a Python with a ._pth, add nothing of it by themselves
     sys.path[:] = pickle.load(inp)
-    if os.environ.get("KILN_SERVER_COOK") == "1":
-        from cook import cookpaths  # noqa: F401  install the same file checks before reading any clip source
-    from cook import pool, steps  # noqa: F401  (all of the cook, before a thread waits on a pipe)
+    from cook import cookpaths, pool, steps  # noqa: F401  long paths + server file checks, and all of the cook, before a thread waits on a pipe
 
     messages = queue.Queue()
 

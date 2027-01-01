@@ -761,7 +761,7 @@ fn point2_cook_modifying_package_file_is_caught_and_restored() {
         &|| false,
     ).unwrap();
     assert!(!run.mods[0].ok);
-    assert!(run.mods[0].error.as_deref().unwrap_or("").contains("the cook changed files of the package"));
+    assert!(run.mods[0].error.as_deref().unwrap_or("").contains("preparing the mod changed files of the package"));
     assert_eq!(hash::mod_identity(&jobs[0].folder).unwrap(), orig_id);
     assert!(std::fs::metadata(jobs[0].folder.join("assets/cook.json")).unwrap().permissions().readonly());
 }

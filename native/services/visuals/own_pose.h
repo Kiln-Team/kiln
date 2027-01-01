@@ -16,6 +16,7 @@ namespace kop {
 struct Joint;
 struct Set;
 struct ShapeRow;
+struct TuningRow;
 
 // The pose a model on this bone set is bound to. 0: there is none yet (don't draw it). A set whose bones all swing by
 // themselves uses the character's normal pose. Asking counts as "wanted" for two steps. Simulation step only.
@@ -60,4 +61,6 @@ bool copy_player_parents(uint16_t out[102]);
 std::vector<ShapeRow> shapes_of(uint32_t entity, uint32_t set);
 std::vector<ShapeRow> preview_shapes_of(int32_t save_slot, uint32_t set);
 float spring_strength(uint32_t set);
+// How mods tune them (Table::spring_tunings): the rows and the number they stand at; untouched while that is `known`.
+uint32_t spring_tunings(uint32_t set, uint32_t known, std::vector<TuningRow>& out);
 }  // namespace kop

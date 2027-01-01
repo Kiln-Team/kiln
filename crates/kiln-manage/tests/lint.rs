@@ -426,6 +426,65 @@ fn a_newer_hook_module_wants_a_newer_kiln() {
     assert!(codes_of(&r, "KL326").is_empty(), "{}", r.to_text());
 }
 
+/// KL329: an effect's field Kiln 1.0.5 brought, while the manifest lets an older Kiln load the mod (it refuses the effect).
+#[test]
+fn an_effect_of_1_0_5_wants_kiln_1_0_5() {
+    let dir = tmp("vfx-kiln");
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    let lint = |kiln: &str, load: &str| {
+        std::fs::write(dir.join("kiln.mod.json"), format!(r#"{{ "id": "fx", "version": "1.0.0", "apiVersion": "0.2", "license": "MIT", "clients": "mod", "dependencies": {{ "kiln": "{kiln}" }} }}"#)).unwrap();
+        std::fs::write(dir.join("blocks/fx.json"), format!(r#"{{ "format": 1, "vfx": {{ "plain": {{ "particles": [ {{ "burst": 1 }} ] }}, "hit": {{ {load}"particles": [ {{ "burst": 1 }} ] }} }} }}"#)).unwrap();
+        let r = run(&[dir.clone()], &opts());
+        (codes_of(&r, "KL329"), r.to_text())
+    };
+    for load in ["auto", "start", "play"] {
+        let load = format!(r#""load": "{load}", "#);
+        for kiln in [">=1.0.0", ">=1.0.4", "*"] {
+            let (found, text) = lint(kiln, &load);
+            assert_eq!(found.len(), 1, "{kiln} {text}");
+            assert!(found[0].2.starts_with("effect \"hit\" in blocks/fx.json has \"load\"") && found[0].2.contains("\">=1.0.5\""), "{}", found[0].2);
+            assert!(!text.contains(": error "), "{text}");
+        }
+        assert!(lint(">=1.0.5", &load).0.is_empty() && lint(">=1.0.5-beta.1", &load).0.is_empty());
+    }
+    assert!(lint(">=1.0.0", "").0.is_empty(), "what 1.0 has already asks for nothing newer");
+    let (_, text) = lint(">=1.0.5", r#""load": "later", "#);
+    assert!(text.contains(": error ") && text.contains("load"), "a wrong word names its field: {text}");
+}
+
+/// KL338: a bone set that follows another mod's springs (1.0.5), in a block or a step of assets/cook.json, while an older Kiln may load the mod.
+#[test]
+fn a_bone_set_that_follows_springs_wants_kiln_1_0_5() {
+    let dir = tmp("spring-kiln");
+    for d in ["blocks", "assets", "models"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    std::fs::write(dir.join("models/ears.glb"), "").unwrap();
+    let lint = |kiln: &str, file: &str, text: &str| {
+        for f in ["blocks/b.json", "assets/cook.json"] {
+            let _ = std::fs::remove_file(dir.join(f));
+        }
+        std::fs::write(dir.join("kiln.mod.json"), format!(r#"{{ "id": "add-on", "version": "1.0.0", "apiVersion": "1.0", "license": "MIT", "clients": "mod", "dependencies": {{ "kiln": "{kiln}" }} }}"#)).unwrap();
+        std::fs::write(dir.join(file), text).unwrap();
+        codes_of(&run(&[dir.clone()], &opts()), "KL338")
+    };
+    let set = |more: &str| format!(r#""model": "models/ears.glb", "springs": [ {{ "bone": "ear" }} ]{more}"#);
+    let block = |more: &str| format!(r#"{{ "format": 1, "boneSets": {{ "plain": {{ {} }}, "ears": {{ {} }} }} }}"#, set(""), set(more));
+    let step = |more: &str| format!(r#"{{ "format": 1, "tool": "modelcook", "mod": "add-on", "steps": [ {{ "op": "boneSet", "name": "ears", {} }} ] }}"#, set(more));
+    let follows = r#", "followSprings": "refined-bodies:body-bones""#;
+    for (file, text) in [("blocks/b.json", block(follows)), ("assets/cook.json", step(follows))] {
+        for kiln in [">=1.0.0", ">=1.0.4", "*"] {
+            let found = lint(kiln, file, &text);
+            assert_eq!(found.len(), 1, "{kiln} {text}");
+            assert!(found[0].2.starts_with(&format!("bone set \"ears\" in {file} has \"followSprings\"")) && found[0].2.contains("\">=1.0.5\""), "{}", found[0].2);
+        }
+        for kiln in [">=1.0.5", ">=1.0.5-beta.1", "^1.2.0"] {
+            assert!(lint(kiln, file, &text).is_empty(), "{kiln} {text}");
+        }
+    }
+    assert!(lint(">=1.0.0", "blocks/b.json", &block("")).is_empty() && lint(">=1.0.0", "assets/cook.json", &step("")).is_empty(), "springs alone ask for nothing newer");
+}
+
 fn tmp(name: &str) -> PathBuf {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lint").join(name);
     let _ = std::fs::remove_dir_all(&d);
@@ -2458,6 +2517,8 @@ fn bone_set_springs_have_one_table_and_errors_name_the_field() {
     let dir = tmp("bone-set-springs");
     let line = r#"[{"rootJoint":"a0","tipJoint":"a2"}]"#;
     for (i, (body, pointer, words)) in [
+        (r#""springs":[{"bone":"b0"}],"followSprings":"body-bones""#.to_string(), "/followSprings", "a bone set's full name, \"<mod id>:<set>\""),
+        (r#""adjustable":true,"followSprings":"refined-bodies:body-bones""#.to_string(), "", "followSprings is only for bone sets with springs"),
         (r#""springs":[{"bone":"b0"},{"bone":"b0"}]"#.to_string(), "/springs/1/bone", "\"b0\" has a spring already (springs[0])"),
         (format!(r#""strands":{line},"springs":[{{"bone":"a2"}}]"#), "/springs/0/bone", "\"a2\" is a bone of the strand \"a0\" to \"a2\""),
         (format!(r#""strands":{line},"springs":[{{"bone":"c0"}}],"female":{{"strands":[{{"rootJoint":"c0","tipJoint":"c1"}}]}}"#), "/springs/0/bone", "\"c0\" is a bone of the strand"),
@@ -2503,7 +2564,7 @@ fn springs_guide_examples_pass() {
         };
         assert_eq!(refuses(&lint_as(&dir, &format!("f{i}/{name}"), &text), &[]), Vec::<String>::new(), "fence {i}: {fence}");
     }
-    assert_eq!((files, springs), (1, 1), "the examples this test looks for");
+    assert_eq!((files, springs), (2, 1), "the examples this test looks for");
     // the first example as the whole mod it tells the reader to make: only then two blocks of one name show (KL305)
     let fence = |key: &str| doc.split("```json\n").skip(1).map(|s| s.split("```").next().unwrap()).find(|f| f.contains(key)).unwrap_or_else(|| panic!("no example with {key}"));
     let said = |name: &str, blocks: &str, least: &[Severity]| -> Vec<String> {

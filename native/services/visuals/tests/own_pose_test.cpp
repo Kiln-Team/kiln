@@ -515,6 +515,29 @@ void shapes_are_kept() {
     check(t.preview_shapes_of(kop::kFigure, 1).empty() && t.shapes_of(5, 1).size() == 1 && near(t.spring_strength(1), 3.f), "an owner's go with it");
     t.retire(2);
     check(t.shapes_of(5, 1).empty() && t.spring_strength(1) == 1, "and the other's");
+
+    // how mods tune the springs: every owner's rows for a set, read only when something changed
+    std::vector<kop::TuningRow> read{{7, 0, {}}};
+    check(t.spring_tunings(1, 0, read) == 0 && read.size() == 1, "nobody tuned one: nothing is read");
+    check(t.tune_springs(3, 1, {{0, 0, {.stiffness = 2}}, {102, 0, {.damping = 0}}}) && t.tune_springs(4, 1, {{103, 0, {}}}), "two mods'");
+    const uint32_t tuned = t.spring_tunings(1, 0, read);
+    check(tuned != 0 && read.size() == 3 && read[0].by.stiffness == 2 && read[1].joint == 102 && read[1].by.damping == 0 && read[2].joint == 103,
+          "both, by the owners' order");
+    read.clear();
+    check(t.spring_tunings(1, tuned, read) == tuned && read.empty(), "known already");
+    check(t.spring_tunings(2, 0, read) == tuned && read.empty(), "another set has none");
+    check(t.tune_springs(3, 1, {}) && t.spring_tunings(1, tuned, read) != tuned && read.size() == 1, "one takes its own back");
+    const uint32_t then = t.spring_tunings(1, 0, read);
+    t.retire(9);
+    check(t.spring_tunings(1, then, read) == then, "somebody else goes");
+    t.retire(4);
+    check(t.spring_tunings(1, then, read) != then && read.empty(), "an owner's go with it");
+    for (uint16_t joint : {uint16_t{0}, uint16_t{102}, uint16_t{102 + kop::kMaxOwn - 1}}) check(kop::valid(kop::TuningRow{joint, 0, {}}), "a joint");
+    for (uint16_t joint : {uint16_t{1}, uint16_t{101}, uint16_t{102 + kop::kMaxOwn}}) check(!kop::valid(kop::TuningRow{joint, 0, {}}), "no own joint");
+    check(!kop::valid(kop::TuningRow{0, 1, {}}), "reserved");
+    for (float f : {-0.01f, 100.1f, std::nanf(""), std::numeric_limits<float>::infinity()}) {
+        check(!kop::valid(kop::TuningRow{0, 0, {.strength = f}}) && !kop::valid(kop::TuningRow{0, 0, {.squash = f}}), "no factor");
+    }
 }
 
 // Rest, clips, shape, turns by code: always in this order, and only bones the set lets be adjusted.
@@ -629,6 +652,7 @@ void racing() {
             t.shapes(1, 5, {shape(1, 102, 0.1f)});
             t.preview_shapes(1, i & 1 ? kop::kFigure : 0, {shape(1, 102, 0.1f)});
             t.set_spring_strength(1, 1, static_cast<float>(i & 3));
+            t.tune_springs(1, 1, std::vector<kop::TuningRow>(i & 3));
             (void)t.preview_shapes_of(0, 1);
             (void)t.spring_strength(1);
             if (i & 1) (void)t.pose_for(6, 1);

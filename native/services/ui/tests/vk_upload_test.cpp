@@ -884,6 +884,8 @@ void after_present() {}
 void forget_device(VkDevice) {}
 }  // namespace subsurface
 void mesh_glow_shader_after_present() {}
+void vram_device_gone(VkDevice) {}  // vram_return.h: vk_vsync_test.cpp has it
+void vram_after_present(VkResult) {}
 bool mesh_glow_shader_on() { return false; }
 bool mesh_glow_swap_on() { return false; }
 void mesh_glow_device_gone(VkDevice) {}

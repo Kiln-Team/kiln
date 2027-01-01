@@ -36,7 +36,7 @@ class Guide(unittest.TestCase):
 
     def setUp(self):
         shown = fences("springs.md")
-        self.manifest, self.ears, self.follow, self.adjust, self.spring, self.female, self.step = shown  # an example more needs a test more
+        self.manifest, self.ears, self.follow, self.adjust, self.spring, self.addon, self.female, self.step = shown  # an example more needs a test more
         (self.set_name, self.set), = self.ears["boneSets"].items()
 
     def cook(self, name, files, models, recipe_=None):
@@ -87,6 +87,15 @@ class Guide(unittest.TestCase):
 
     def test_only_these_two_adjustable(self):
         self.assertEqual(self.ears_with("adjust", self.adjust, [*EARS, HORN])[2]["flags"], [2, 2, 0])
+
+    def test_an_add_on_that_follows(self):
+        (name, of), = self.addon["boneSets"].items()
+        manifest = dict(self.manifest, id="ear-rings", name="Ear Rings", dependencies={"kiln": ">=1.0.5"})
+        look = {"model": of["model"], "bones": name}
+        blocks = dict(self.addon, bodyParts={"rings": {"name": "Ear Rings", "part": "head", "look": look}})
+        k = self.cook("ear-rings", {"kiln.mod.json": manifest, "blocks/rings.json": blocks}, {of["model"]: (EARS, ["j17_Head", "ear_L", "ear_R"])})[2]
+        self.assertEqual(k["follows"], f"{self.manifest['id']}:{self.set_name}")  # the page's first mod, and its set
+        self.assertEqual(of["springs"], self.set["springs"])  # "the same springs"
 
     def test_her_own_rest_and_springs(self):
         hers = [(n, p, (x, y - 0.02, z)) for n, p, (x, y, z) in EARS]

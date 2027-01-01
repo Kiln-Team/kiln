@@ -121,6 +121,87 @@
   ${EndIf}
 !macroend
 
+; Tauri's check says "Kiln Launcher is running!" whatever program holds the launcher's file (an editor, a backup, an
+; antivirus). Windows' Restart Manager, which it asks, also knows that program's name: say it. The rest is Tauri's own macro
+; (@tauri-apps/cli 2.12.4's utils.nsh, included before this file), and so are its sentences when Windows names nobody else.
+; Another CLI: compare its macro with this one (launcher/unit/setup-hook.test.ts asks for it).
+;
+; $R4: the other programs that hold the file of this session, "" when Windows names none.
+!macro KILN_HOLDERS SESSION PRODUCT
+  StrCpy $R4 ""
+  ; room for eight RM_PROCESS_INFO of 668 bytes: id and start time (12), name (256 letters), and what is not read here
+  System::Alloc 5344
+  Pop $R5
+  System::Call 'RSTRTMGR::RmGetList(p ${SESSION}, *i .r1, *i 8 r2, p R5, *i .r3) i .r0'
+  ${If} $0 = 0
+    ${For} $R6 1 $2
+      IntOp $R7 $R6 - 1
+      IntOp $R7 $R7 * 668
+      IntOp $R7 $R7 + $R5
+      System::Call '*$R7(&v12, &w256 .R8)'
+      ${If} $R8 == "${PRODUCT}"
+      ${OrIf} $R8 == ""
+        ; the launcher itself, or no name
+      ${ElseIf} $R4 == ""
+        StrCpy $R4 "$R8"
+      ${Else}
+        StrCpy $R4 "$R4, $R8"
+      ${EndIf}
+    ${Next}
+  ${EndIf}
+  System::Free $R5
+!macroend
+
+!ifmacrodef CheckIfAppIsRunning
+  !macroundef CheckIfAppIsRunning
+!endif
+!macro CheckIfAppIsRunning executablePath productName
+  !insertmacro RestartManager_StartSession $R0
+  ${If} $R0 != ""
+    !insertmacro RestartManager_RegisterFile $R0 "${executablePath}"
+    ${If} $0 = 0
+      System::Call 'RSTRTMGR::RmGetList(p R0, *i .r1, *i .r2, p 0, *i .r3) i .r0'
+      ${If} $0 = 234 ; ERROR_MORE_DATA: somebody holds it
+        !insertmacro KILN_HOLDERS $R0 "${productName}"
+        ${If} $R4 == ""
+          nsis_tauri_utils::StrReplace "$(appRunning)" "{{product_name}}" "${productName}"
+          Pop $R1
+          nsis_tauri_utils::StrReplace "$(appRunningOkKill)" "{{product_name}}" "${productName}"
+          Pop $R2
+          nsis_tauri_utils::StrReplace "$(failedToKillApp)" "{{product_name}}" "${productName}"
+          Pop $R3
+        ${Else}
+          StrCpy $R1 "${productName}'s file is in use by: $R4. Please close it first then try again."
+          StrCpy $R2 "${productName}'s file is in use by: $R4.$\n$\nClick OK to close it now. Anything not saved in it may be lost.$\nClick Cancel to close it yourself, then try again."
+          StrCpy $R3 "${productName}'s file is in use by: $R4. It could not be closed. Please close it yourself first then try again."
+        ${EndIf}
+        ${IfNot} ${Silent}
+        ${AndIf} $PassiveMode != 1
+          ${If} ${Cmd} `MessageBox MB_OKCANCEL $R2 IDCANCEL`
+            !insertmacro RestartManager_EndSession $R0
+            Abort $R1
+          ${EndIf}
+        ${EndIf}
+        System::Call 'RSTRTMGR::RmShutdown(p R0, i ${RmForceShutdown}, p 0) i .r0'
+        ${If} $0 <> 0
+          !insertmacro RestartManager_EndSession $R0
+          ${If} ${Silent}
+            System::Call 'kernel32::AttachConsole(i -1)i.r0'
+            ${If} $0 != 0
+              System::Call 'kernel32::GetStdHandle(i -11)i.r0'
+              System::call 'kernel32::SetConsoleTextAttribute(i r0, i 0x0004)' ; red
+              FileWrite $0 "$R1$\n"
+            ${EndIf}
+            Abort
+          ${EndIf}
+          Abort $R3
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    !insertmacro RestartManager_EndSession $R0
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   ClearErrors
   FileOpen $0 "$INSTDIR\crucible-resume.txt" w

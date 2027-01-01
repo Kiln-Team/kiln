@@ -241,13 +241,15 @@ impl Known<'_> {
         let listed = listed.flatten();
         let newest = self.feed.filter(|_| checked).and_then(|f| f.newest(project).ok().flatten());
         let kind = kind_of(listed);
+        // (the optional files' mods are the project's too, but they are no install of it: the main file is)
         let mine: Vec<&Installed> = self.ledger.entries.iter().filter(|e| e.project == project).collect();
-        let named = |r: &LibraryRef| listed.is_some_and(|p| p.holds(r.kind.as_str(), &r.id))
-            || mine.iter().any(|e| super::lists(&e.mods, r.kind, &r.id));
+        let named = |r: &LibraryRef| !self.ledger.is_optional(r) && (listed.is_some_and(|p| p.holds(r.kind.as_str(), &r.id))
+            || mine.iter().any(|e| super::lists(&e.mods, r.kind, &r.id)));
         let known = |r: &LibraryRef| self.ledger.of(r).is_some_and(|c| c.project == project)
             || self.ledger.of(r).is_none() && self.ledger.linked(r).is_some_and(|a| a.project == project);
         let (own, others): (Vec<&There>, Vec<&There>) = self.target.mods.iter().filter(|m| known(&m.r) || named(&m.r))
             .partition(|m| !m.by_hand && known(&m.r) && !self.site.elsewhere(&m.r, project));
+        let (beside, own): (Vec<&There>, Vec<&There>) = own.into_iter().partition(|m| self.ledger.is_optional(&m.r));
 
         let api = newest.and_then(|e| e.api.as_deref());
         let asks_newer = api.filter(|api| {
@@ -272,7 +274,7 @@ impl Known<'_> {
             return mark;
         }
         mark.on = there.iter().any(|m| m.enabled);
-        mark.keys = there.iter().map(|m| choice::key(m.r.kind, &m.r.id)).collect();
+        mark.keys = there.iter().chain(&beside).map(|m| choice::key(m.r.kind, &m.r.id)).collect();
         mark.stays = there.iter().any(|m| self.choices.of(m.r.kind, &m.r.id) == Choice::Stay);
         mark.pack = there.iter().find_map(|m| self.target.pins.by(m.r.kind, &m.r.id)).map(shown);
         if own.is_empty() {
@@ -291,8 +293,8 @@ impl Known<'_> {
         mark.version_id = copy.map(|c| newest.map(|e| &e.mv).filter(|mv| c.is(mv)).unwrap_or(&c.version_id).clone());
         mark.pulled = self.feed.and_then(|f| own.iter().find_map(|m| self.site.pulled(f, &m.r)));
         mark.update = !mark.stays && mark.pack.is_none()
-            && newest.is_some_and(|e| own.iter().any(|m| {
-                listed.is_some_and(|p| p.holds(m.r.kind.as_str(), &m.r.id)) && self.site.is_newer(project, &e.mv, &e.v, &m.r)
+            && newest.is_some_and(|e| own.iter().chain(&beside).any(|m| {
+                listed.is_some_and(|p| p.has(m.r.kind.as_str(), &m.r.id)) && self.site.is_newer(project, &e.mv, &e.v, &m.r)
                     && !self.went_back(project, e, &m.r)
             }));
         mark
@@ -373,7 +375,7 @@ pub fn pages(ctx: &Ctx, site: &Site, at: &At) -> Result<BTreeMap<String, ModPage
             return None;
         }
         let slug = copy.and_then(|c| c.slug.clone())
-            .or_else(|| ledger.entries.iter().rev().filter(|e| &e.project == project).find_map(|e| e.slug.clone()));
+            .or_else(|| ledger.all().rev().filter(|e| &e.project == project).find_map(|e| e.slug.clone()));
         Some((choice::key(r.kind, &r.id), ModPage { project: project.clone(), slug, version_id: copy.map(|c| c.version_id.clone()) }))
     }).collect())
 }

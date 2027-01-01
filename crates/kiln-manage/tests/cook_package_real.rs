@@ -181,7 +181,7 @@ fn server_cook(root: &Path, dirs: &DataDirs, shipped: &Path) {
         let mut report = Report::default();
         let result = run::start_via(Some(dirs), &instance, &mut report, &mut |i, _, _, _| run::status(i)).unwrap();
         assert!(result.cook.is_none(), "{:?}", report.0);
-        report.0.iter().any(|line| line.contains("cooking mod 1 of 1: Fake Sword"))
+        report.0.iter().any(|line| line.contains("preparing mod 1 of 1: Fake Sword"))
     };
     assert!(start());
     let report: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join("assets/cooked/cook-report.json")).unwrap()).unwrap();

@@ -14,7 +14,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import * as api from "../api/commands";
 import type { CrucibleUpdate, GameInstall, PackChoice, PackUpdateOutcome, PackUpdatePlan, ProfileId } from "../api/commands";
-import { qk, useGame, useGameStatus, useLibrary, useProfiles } from "../api/hooks";
+import { qk, useAppInfo, useGame, useGameStatus, useLibrary, useProfiles } from "../api/hooks";
 import { t, useT } from "../i18n";
 import { packLinkedLine, packUndoError } from "../modInstall";
 import { heldWhy, linkedNames, notCarried } from "./linked";
@@ -22,7 +22,7 @@ import { packLinkedError, packLinkedProblem } from "../modInstall";
 import { Banner, Button, Modal, ProgressBar, Skeleton, Spinner, fmtBytes, runTask, toast, useTasks } from "../ui";
 import { notifyActivation } from "../shell/notices";
 import { usePlayControl } from "../shell/play";
-import { KilnOldBanner, kilnOld } from "./KilnOld";
+import { KilnOldBanner, UpdateKilnFor, kilnOld, newerNeedsKiln } from "./KilnOld";
 import { crk, crucibleError, refreshCrucible, useCrucibleOn, useCrucibleUi, useUpdates } from "./state";
 
 /** "1.0.0 → 1.1.0": the versions, as the update screen's title and Settings > Profiles say them (dev.30.2: the banner said
@@ -35,10 +35,8 @@ export function keptWords(settings: number, data: number, mods: number): string 
     mods ? t("crucible.update.keptMods", { count: mods }) : ""].filter(Boolean).join(", ");
 }
 
-/** The banner's sentence, and that the version needs a newer Kiln. */
-export const updateLine = (u: CrucibleUpdate): string => [changeLine(u), kilnOld(u.kiln)].filter(Boolean).join(" ");
-
-function changeLine(u: CrucibleUpdate): string {
+/** The banner's sentence. */
+export function updateLine(u: CrucibleUpdate): string {
   const head = u.by ? t("crucible.banner.headBy", { name: u.name, change: fromTo(u), by: u.by }) : t("crucible.banner.head", { name: u.name, change: fromTo(u) });
   if (!u.counts) return t("crucible.banner.ready", { head });
   const parts = [u.counts.added ? t("crucible.change.addedWord", { count: u.counts.added }) : "", u.counts.updated ? t("crucible.change.updatedWord", { count: u.counts.updated }) : "",
@@ -100,15 +98,18 @@ export function CrucibleUpdateBanner({ game, profileId }: { game: GameInstall; p
   const updates = useUpdates(game.id, on && !!profileId);
   const open = useCrucibleUi((s) => s.openUpdate);
   const [gone, setGone] = useState(dismissed);
+  const has = useAppInfo().data?.kiln;
   const u = updates.data?.find((x) => x.profile === profileId);
   if (!on || !u || gone.includes(u.profile + "@" + u.to.versionId)) return null;
   const dismiss = () => { const next = [...dismissed(), u.profile + "@" + u.to.versionId].slice(-50); localStorage.setItem(DISMISS, JSON.stringify(next)); setGone(next); };
+  const needs = newerNeedsKiln(u, has);
   return (
     <div className="k-hero-banner" data-testid="crucible-update-banner">
-      <Banner tone="info" title={t("crucible.banner.title")} actions={<>
+      <Banner tone="info" title={needs ? u.name : t("crucible.banner.title")} actions={<>
+        <UpdateKilnFor kiln={u.kiln} />
         <Button size="s" onClick={() => open(u.profile)} data-testid="crucible-see-changes">{t("crucible.banner.seeChanges")}</Button>
         <button type="button" className="k-link" aria-label={t("common.dismiss")} onClick={dismiss} data-testid="crucible-banner-dismiss">×</button>
-      </>}>{updateLine(u)}</Banner>
+      </>}>{needs ?? updateLine(u)}</Banner>
     </div>
   );
 }

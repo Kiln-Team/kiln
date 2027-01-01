@@ -62,6 +62,45 @@ are translated into the launcher's eleven built-in languages. Dedicated servers 
   controls the pre-Play note and Windows commit confirm, and can also be turned off via "Don't show again" on the note;
   the profile breakdown stays visible either way.
 
+## A mod your world needs is switched off (since 1.0.5)
+
+A world can have things in it from a mod: chairs, chests, lamps. When such a mod is switched off in the profile, Play
+asks once before the game starts (`shell/worldMods.ts`, `saves_world_needs`): the world's name, the mods' names, and
+**Switch on and play**, **Play anyway** and **Cancel**. On the Deck the controller's B cancels.
+
+- **Only what Kiln knows.** Two things have to agree: what Kiln noted at that world's last save (which mod each placeable
+  thing came from), and what stands in the world file itself. A mod with nothing placed in the world is not named. A
+  world that was last saved without Kiln, or by a Kiln that noted nothing yet, is never spoken of. Neither is a mod that
+  is no longer in the Library, or one that changes the world without placing things in it.
+- **Switch on and play** switches the mods on in the profile, each with its settings part, as the Mods page does, and
+  with the switched-off mods they need to load; the question names those too. Nothing else changes. What they need first
+  (files to prepare) is done before the game starts. When they can't be switched on, the launcher says why and the game
+  doesn't start; the next Play asks again.
+- **Play anyway** starts the game as it is and changes nothing. With **Don't ask again for this world** ticked, that
+  world is left out from then on, on this PC. The Saves page says how many worlds that is, and **Ask again** there takes
+  it back for all of them.
+- It never holds a start up: no answer within two seconds, or a file that can't be read, and the game starts as before.
+  A start without mods, from Steam or of a server doesn't ask.
+
+## Delete a shared pack (since 1.0.5)
+
+Wherever the launcher shows the link and code of a pack shared from it, there is **Delete the shared pack**: in Share to
+Crucible on Play and on the Deck, on a server's Modpack page (Pack code for players), and on Pack Studio's Publish tab.
+
+- **Who sees it.** Only who can really delete it: a pack shared without an account only on the PC it was shared from, an
+  account's pack when nobody else is signed in here. Signed out, the question asks for the sign-in first.
+- **The question** says what happens: the link and the code stop working at once, a public pack disappears from
+  Crucible (people who have it can still install it for 30 more days), whoever has it installed keeps it without updates,
+  it can't be undone, and sharing again gives a new link and code. The profile, the server or the Pack Studio pack on
+  this PC stays as it is.
+- **Only the pack in the question** is deleted. When another one took its place meanwhile (a new link), nothing is
+  deleted and the question comes again, with the new code.
+- **While it uploads,** the upload is stopped first.
+- **Afterwards** the share is forgotten, and Share makes a new link. A Pack Studio pack keeps its published versions, so
+  they can still be put on a server; the next publish makes a new pack.
+- **When it can't be deleted,** the window says why and what to do, and everything stays as it was. How it works:
+  [crucible.md](crucible.md), "Delete a shared pack".
+
 ## Layout
 | Path | What |
 |---|---|
@@ -217,9 +256,11 @@ text is about Kiln's own kind it says "Kiln mods".
   the row's name and the list at its full width again. The Deck's Mods screen has no such panel, and the server page's
   Library pane has its own selected-mod pane ([servers.md](servers.md)).
 - **On** means in the loaded profile and enabled. Switching on a mod the profile lacks adds the Library's newest
-  version, enabled; switching off keeps the entry, disabled, so its version, order and settings stay. Edits go through
-  the profile's save queue (`pages/profiles/useProfileEdit.ts`), and `profile_save` writes the game's profile.json again
-  where the profile is loaded (not while the game runs: then at the next Play).
+  version, enabled; switching off keeps the entry, disabled, so its version, order and settings stay. The mods it needs
+  that are in the Library and switched off go on with it, by the row's switch and for the selection, and one line names
+  them (since 1.0.5, `neededToo` in `shell/mods.ts`). Edits go through the profile's save queue
+  (`pages/profiles/useProfileEdit.ts`), and `profile_save` writes the game's profile.json again where the profile is
+  loaded (not while the game runs: then at the next Play).
 - **A game-folder mod** has no switch (nothing per mod could honour one): its state ("Loads from the game folder",
   "Does not load", "A copy is in your list", "Can't run", the reason on hover) and its fix: "Load them" (the profile's
   drop-in folder of that kind) or "Add it" (`found_add`: into the Library and the profile, on).
@@ -260,7 +301,10 @@ text is about Kiln's own kind it says "Kiln mods".
     knows, nothing a mod names. The server page's Library pane has the same two entries ([servers.md](servers.md)).
 - **Remove** (`shell/removeMod.ts`): the mod leaves the loaded profile, then its versions leave the Library
   (`library_remove` past exactly the users `library_users` named; another profile that lists it is named in the
-  confirmation and shows it as missing). One click with a plain confirmation; Settings "Type a mod's name to remove it"
+  confirmation and shows it as missing). The confirmation also names every mod of the loaded profile that needs the one that
+  goes, as the manifests of the copies it uses say (Kiln's `dependencies`, a plain DLL's `requires`, EMF's `depends`; not an
+  optional one, and not a mod removed with it): "More Hotbars needs New Items and won't work without it." It forbids
+  nothing. One click with a plain confirmation; Settings "Type a mod's name to remove it"
   (off unless turned on) adds the typed name. Uninstalling Kiln, deleting a profile, a server or saves keep their own
   typed confirmations. Refused while the game runs. The same from the command line, as its two steps:
   `kilnctl profile remove P kind:id`, then `kilnctl library remove kind:id` (`--force` goes past every user at
@@ -457,15 +501,18 @@ with Undo; a kept copy also shows "Kiln kept your earlier file … ago." with "P
 block says the next start after a change takes longer once. An EML or XHL mod without such a file says so in place of
 the form.
 
-## Cooking mods
+## Preparing mods
+
+**Preparing** a mod makes its files fit this game version. Players read this word everywhere (since 1.0.5); mod authors
+call it cooking, and so do `kiln cook`, `cook.json`, the task kinds and the rest of this section.
 
 **Starting a local server.** After the backup, the launcher prepares the server's own enabled mods, including
-packages, on starts and restarts. If any need cooking, Overview shows **Preparing mods**, each active mod's name
-and number, and how long it has been cooking. Large mods can take minutes. The world-loading estimate and timeout
-exclude that time. Canceling during preparation or quitting the launcher stops the tools and the start. A failed
-cook leaves a warning on Overview and in the Console. The server starts with the files available.
+packages, on starts and restarts. If any need it, Overview shows **Preparing mods**, each active mod's name
+and number, and how long it has taken so far. Large mods can take minutes. The world-loading estimate and timeout
+exclude that time. Canceling during preparation or quitting the launcher stops the tools and the start. A mod
+that could not be prepared leaves a warning on Overview and in the Console. The server starts with the files available.
 [Server mods](../dedicated-servers.md#mods-on-the-server) explains how to retry. An SSH start uses the remote
-machine's `kilnctl`. The launcher does no local cooking for rented or control-port servers.
+machine's `kilnctl`. The launcher prepares nothing for rented or control-port servers.
 
 A mod with a cook recipe (`assets/cook.json`, `impact/cook.json`, or looks and sounds declared in its blocks) has files
 that are made on each PC from that PC's game: models, animations, sounds, Impact programs. They are never shipped, and
@@ -484,9 +531,9 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   out. It is woken by the watcher when the game's profile or its Kiln changed (whoever wrote it), when the game's exe
   changed (a game update), when a game ended and at the launcher's start, and by the window coming to the front, at most
   every three minutes (mods copied in from outside). Nothing due: nothing is shown, and an unchanged game (names, sizes
-  and write times of what the plan reads) is not even locked. It shows one task, "Cook mods in the background" (kind
-  `cook_ahead`, stage `<game>/<mod1>,<mod2>,...`), and every currently cooking mod's row shows "Cooking" with the task's
-  small progress; while several mods cook at once the task shows a steady count ("Cooking N mods (done of total done)")
+  and write times of what the plan reads) is not even locked. It shows one task, "Preparing mods in the background" (kind
+  `cook_ahead`, stage `<game>/<mod1>,<mod2>,...`), and every currently cooking mod's row shows "Preparing" with the task's
+  small progress; while several mods cook at once the task shows a steady count ("Preparing N mods (done of total done)")
   whose percentage never moves backwards (one mod alone shows its tool's lines and no percentage: there is nothing to
   count); nothing comes in front. While Steam updates the game nothing is cooked, and a
   cook that runs stops: it would read half an update, and Steam could find a file of the game open. It pauses as well
@@ -501,8 +548,21 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   batch keep cooking: the stopped tool exits, the mod keeps the cooked files, receipts and record it had, and the next
   round cooks it again a moment later. A game that starts stops it the same way, and it goes on after the game ended.
   Its task's Cancel stops all running mods; that game's cook then waits for the next Play or the next change. While it
-  waits the task says so (its stage is then `<game>/`, so no row says "Cooking"). Closing the launcher, or its restart
+  waits the task says so (its stage is then `<game>/`, so no row says "Preparing"). Closing the launcher, or its restart
   into an update, ends the tools first, and nothing half done counts.
+- **It goes on where it was cut off** (what is counted and said: since 1.0.5). Each mod is recorded the moment it is
+  done, so a start of the game, a Cancel, the end of the launcher, a crash or a power cut costs only the mods that were
+  in the middle: they get back the files they had, and begin again. Everything finished stays, unless the mod or the game
+  changed. The count goes on too: with 12 of 64 mods done, the next round, also of a launcher started later, says "13 of
+  64" and not "1 of 52" (`unfinished` in `cooked.json`; a mod added after everything was done is "1 of 1"). The task that
+  was cut off ends with "12 of 64 mods are ready. Preparing goes on when you close the game." (or "after Steam's
+  update"). A mod that was in the middle when Play's own preparation was stopped is no failed one: the background goes on
+  with it. On Linux the tools of Play's preparation now end with the launcher too, as those of the background did.
+- **The last step begins again.** After the mods' own files the background may change the game's archives ahead of the next
+  start, for ShroudForge mods (`kiln_manage::prepass`). That is one piece of work: the archives are put back to the game's
+  own, all mods are applied, and the result is written at once, so there is never a game with half of its mods in it. Cut
+  off, it is taken back and begins again, by the game as it starts or by the launcher afterwards; finished, it is used as
+  long as nothing changed. The task then says "The last step was cut off and begins again. Mods that are ready stay ready."
 - **No endless work.** Interrupted again and again it starts less and less often (every two seconds five times, then
   twice as long each time, at most five minutes; a mod that got done, or a change, starts that over). A cook that ran and
   then ended in an error (its record could not be written: a full disk, a folder that cannot be written) is not
@@ -530,18 +590,18 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   record it reads is the game's `kiln/state/cooked.json`. A vanilla start and "play once" do not cook; "play once" with
   another profile still makes the game data for its OnBoot mods (below).
 - **One cook of a game at a time** (0.2.0-dev.33.31, `kiln_manage::cook_turn`). A `cook_run` asked for while another one
-  of the same game runs (Play during a "Cook again", "Cook again" during Play's cook) does not fail on the game's lock: it
+  of the same game runs (Play during a "Prepare again", "Prepare again" during Play's cook) does not fail on the game's lock: it
   waits, shows the running cook's progress, gets its result and cooks only what is left (a mod that failed there is not
-  tried again at once; "Cook again" answers with its own mod only, with the running cook's result when that just made
-  it). A waiting Play goes before a waiting "Cook again", which also waits from a Play being pressed until Steam was
+  tried again at once; "Prepare again" answers with its own mod only, with the running cook's result when that just made
+  it). A waiting Play goes before a waiting "Prepare again", which also waits from a Play being pressed until Steam was
   asked. `boot_snapshot_run` (play once) and the Kiln install a start needs first (a part a mod asks for, the launcher's
   own Kiln after a test build: `runtime_install` with `forStart`) wait the same way; an install the player asks for by
   itself is refused after ten seconds, as before. While another program holds the lock (kilnctl, `kiln cook`, a second
   launcher) the task says "Waiting for the launcher's other work" at once and tries again until the lock is free or the
   task is canceled. A Cancel while Play waits cancels that start, and the cook that runs goes on; once Play's own cook
   runs, a Cancel stops that cook and the start goes on, as before. A game updated during the wait is cooked for the build
-  it has then. "Cook again" on a mod whose cook is current cooks nothing
-  on that press: the notice says so, and its "Cook anyway" cooks it.
+  it has then. "Prepare again" on a mod whose cook is current cooks nothing
+  on that press: the notice says so, and its "Prepare anyway" cooks it.
 - **The game data for OnBoot mods** (dev.28, `kiln_manage::boot_snapshot`, `shell/bootSnapshot.ts`): Play's
   `cook_run` then makes the snapshot of the game's data that `Mod.OnBoot` reads, when an enabled Kiln mod of the start
   has `"boot": true` or `"required"` in its kiln.mod.json (a server leaves out client-only mods). Once per game build:
@@ -562,38 +622,40 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   missing, the newest one's plain `cooked` folder becomes `assets/cooked` again (without receipts: the next cook that
   ends well writes them), and every set-aside of the mod is deleted only after a cook of it that ended well. A mod whose
   cooked files no receipt lists (an older Kiln's cook) is due too.
-- **What the player sees.** "Cooking <mod>" (or "Cooking N mods"), then one task showing "Cooking <mod> (i of n)" and
-  each line the tools print when one mod cooks, or a steady count ("Cooking N mods (done of total done)") whose
+- **What the player sees.** "Preparing <mod>" (or "Preparing N mods"), then one task showing "Preparing <mod> (i of n)" and
+  each line the tools print when one mod cooks, or a steady count ("Preparing N mods (done of total done)") whose
   percentage never moves backwards while several cook at once, then "Starting" as before. Nothing is said when nothing
   needs a cook.
 - **Never stuck.** Each tool runs within limits: 30 minutes for one recipe, 10 minutes without a line, 2 minutes for a
   check. One that passes a limit is stopped with every process it started (its process group; on Windows its job), its
-  mod is reported as not cooked, and the next mod and the start go on. The task's Cancel stops the tool that runs the
+  mod is reported as not prepared, and the next mod and the start go on. The task's Cancel stops the tool that runs the
   same way; the game then starts with what was cooked. A tool's very long lines are cut and only the end of what it said
   is kept.
-- **One at a time.** Play's cook and "Cook again" hold the game's lock (`kiln/state/cook.lock`) for their whole run, and a start with mods holds
+- **One at a time.** Play's cook and "Prepare again" hold the game's lock (`kiln/state/cook.lock`) for their whole run, and a start with mods holds
   it, and the lock of each mod folder it loads, until Steam was asked: the game never starts while a cook writes its mods
   (also one cooked for another game that loads the same Library entry), and a start that finds a cook running waits a
-  moment, then says so. "Cook again" is refused while the game runs and in the two minutes after a start through the
+  moment, then says so. "Prepare again" is refused while the game runs and in the two minutes after a start through the
   launcher (Steam may still be starting the game). Two cooks of one folder (two games that load one Library entry,
   `kiln cook` beside the launcher) wait for each other, and a Library entry another game loads is not cooked while that
-  game runs or was just started (the mod is reported as not cooked: "… loads this mod's folder too …"). A cook stops
+  game runs or was just started (the mod is reported as not prepared: "… loads this mod's folder too …"). A cook stops
   when the game is started from Steam meanwhile.
 - **A failed cook stops nothing.** The other mods are cooked and the game starts. One notice stays until closed:
-  "<mod> was not cooked", each such mod's name with the tools' own last lines (a missing input after a game update, a
-  glTF the cook refuses), how many others were cooked, and that a mod that could not be cooked keeps running on the
-  files it has (those of its last cook, or none if it was never cooked here). On the Deck the notice is the dialog that holds long text and closes
+  "<mod> was not prepared", each such mod's name with the tools' own last lines (a missing input after a game update, a
+  glTF the cook refuses), how many others were prepared, and that a mod that could not be prepared keeps running on
+  the files it has (those from the last time, or none if it was never prepared here). Its **Prepare again** button
+  (1.0.5) does what the mod's menu does, for every mod the notice names that still needs it; the notice comes back with
+  the reason when it fails again, or when the game runs. On the Deck the notice is the dialog that holds long text and closes
   with B. When no tool can run at all (Linux without Python 3.10 or newer, or without a zstd decoder), every due mod
   gets the one sentence that says what to install. The failed mod is tried again at the next start. The background cook
-  says the same notice, once, names the mod on its row ("Not cooked", the tools' words on hover) and does not try it
+  says the same notice, once, names the mod on its row ("Not prepared", the tools' words on hover) and does not try it
   again by itself while the mod, the game's build and Kiln are the same; a mod that waits for a newer Kiln, or for
   another game to end, is not a failure to it. A missing Python or zstd is said once, and once there is one, the next
   time the window comes to the front the mods are cooked.
   The task keeps a warning with the affected names even if the OnBoot data is current. A full [Doctor](doctor.md)
   check and a [support report](support-report.md) also show the affected mod IDs.
-- **"Cook again"** in a mod's menu (the main list's "More for <mod>", for a Kiln mod that is on and has something to
+- **"Prepare again"** in a mod's menu (the main list's "More for <mod>", for a Kiln mod that is on and has something to
   cook; on the Deck's Mods screen: Y on that mod's row) cooks that one mod whatever its record says, and answers "<mod>
-  cooked" or the same notice.
+  prepared" or the same notice. Doctor's finding about such a mod has the same button.
 - **Where the files go.** Into `assets/cooked` of the folder the game loads the mod from (the Library entry where the
   game reads the Library through Z:, else Kiln's copy in the game), and nowhere else (the cook tools refuse any other
   place), so the mod keeps its identity: the next activation keeps the copy, and a server sees the same mod. The tools
@@ -1351,6 +1413,12 @@ page never answers.
   pauses for games, and nudges WebView2 once after five seconds without a frame in the local foreground window.
   If a second check fails and no edits or work are at risk, Kiln can restart once with `--disable-gpu` until WebView2
   or the graphics driver changes, unless you choose a mode in **Settings > Advanced > Drawing the launcher**.
+- **While a game runs** (1.0.5, all systems; `src/shell/gpuRest.ts`), the launcher gives graphics memory back. The fire
+  and the 3D character are off for the whole run. Once the window is out of sight (minimised or in the tray, 3 s) or was
+  not touched for a minute, big pictures and clips go too (a clip that plays in sight stays), the admin map draws its flat
+  tiles instead of the relief, and WebView2 is asked to use less memory. Everything is back when the mouse moves over the
+  window, at the first key or focus, when the window is shown again, and when the game has ended; while the game runs the
+  relief waits until the mouse has been over the map for a second. Nothing typed is lost.
 - **Closing always works** (Linux and Windows; on macOS Tauri and the page's close guard close the window as before
   31.13): while the page is dead (ended, not yet started again) or the fallback is up, closing the window quits at once.
   Otherwise the page gets the close and its listener answers first (`app_close_seen`): `asking` when it asks about
@@ -1797,6 +1865,10 @@ Taskbars, docks and app menus show the launcher with Kiln's icon (`launcher/src-
   Only unchanged metadata added by Kiln is removed; UserChoice is never written. Opening one runs the drop flow
   (commands/mod_files.rs) in the launcher that runs ("One launcher per data folder" above). Inbox errors do not discard a
   file held for this start.
+  Since 1.0.5 the hooks also override Tauri's `CheckIfAppIsRunning`: when a program other than the launcher holds
+  `kiln-launcher.exe`, the setup and the uninstaller name it (Windows' Restart Manager knows it) instead of "Kiln Launcher is
+  running!"; when Windows names none, Tauri's sentence stays. `python -I launcher/src-tauri/nsis/test_file_in_use.py` checks
+  which sentence is said.
   Registry-model tests: `python -I launcher/src-tauri/nsis/test_associations.py` (no Windows
   executable is run); a compile-only makensis harness also checks the expanded installer/uninstaller macros. Icon
   lookup: `python -I launcher/src-tauri/linux/test_icon_lookup.py` lays out the deb's and the AppImage's files under a
@@ -1864,7 +1936,8 @@ extension); notifications need `notify-send` or `gdbus`, not a tray.
   notification's markup; control characters and direction overrides are dropped. The processes that wait for a click
   are bounded: at most 3 wait at once (a newer one ends the oldest's wait, its notification stays without its click),
   each at most 30 minutes (notify-send is ended then: GNOME's list and mako keep a notification until it is dismissed),
-  all ended and reaped at the launcher's exit.
+  all ended and reaped at the launcher's exit and before it restarts in place. Since 1.0.5 the support replies' too: one
+  left on screen kept a closed launcher's AppImage mounted.
 - **No tray, no notifications**: Steam Deck Game Mode (gamescope) has neither, a Linux desktop without a StatusNotifier
   host (GNOME without the AppIndicator extension) or without the appindicator library has no tray, a Linux without
   notify-send and gdbus has no notifications, macOS neither. Then the row says why and its switch is off; closing quits as

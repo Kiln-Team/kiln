@@ -2315,6 +2315,8 @@ export type StallAction = "skip" | "check" | "watch" | "stop";
 export const appRenderReport = (report: PageRender) => call<null>("app_render_report", { report });
 /** Windows WebView2 frame-stall report (shell/frameWatch.ts, src-tauri/src/winframes.rs). */
 export const appRenderStall = (report: FrameStallReport) => call<StallAction>("app_render_stall", { report });
+/** A game runs and nobody uses the window, or that is over (shell/gpuRest.ts): WebView2's memory usage target. */
+export const appRest = (on: boolean) => call<null>("app_rest", { on });
 /** Settings, "Draw the launcher without the GPU": sets or clears the marker for the next start (Linux and Windows). */
 export const appRenderSet = (software: boolean) => call<RenderInfo>("app_render_set", { software });
 /** Settings, "Switch to X11 when drawing is slow on Wayland": on lets the launcher switch by itself, off keeps Wayland (Linux). */
@@ -2407,7 +2409,7 @@ export interface AssetsStatus {
     counts?: Record<string, number>;
     extracted?: string | null;
     /** Items of Kiln mods (`modded/`): `current` false = the mods changed, the overlay is rebuilt on its own. */
-    modded?: { items: number; icons: number; current: boolean; version: string | null; generated: string | null; mods: string[] } | null;
+    modded?: { items: number; icons: number; current: boolean; version: string | null; inputFingerprint?: string | null; generated: string | null; mods: string[] } | null;
   };
   /** gameart additions as for the editor; `markers`: map/game/markers.json (from the game) or map/data/markers.json
    * (a local copy) present; `counts.markers`/`markerCategories`/`placeNames`/`markerLanguages`: the last extraction. */
@@ -3188,7 +3190,7 @@ export const foundIcons = (gameId: GameId, profileId: ProfileId) => call<Record<
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
 
 /** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
-export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "creature-room" | "effect-textures" | "effect-data" | "model-room" | "program-room" | "compat-layers" | "embervale-toolkit" | "emf-lua-host" | "outside-mods";
+export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "creature-room" | "effect-textures" | "effect-data" | "model-room" | "program-room" | "windows-blocked" | "compat-layers" | "embervale-toolkit" | "emf-lua-host" | "outside-mods";
 /** Who carries a fix out: Kiln Doctor itself (doctor_repair), the launcher's Runtime repair, "Switch from ShroudForge",
  * update, a page, or steps for the player. */
 export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";
@@ -3224,7 +3226,7 @@ export interface DoctorFix {
   blocked?: string;
 }
 export interface DoctorFinding {
-  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla, missing-content, creature-room-low, effect-textures-full, effect-data-full, model-room-full, program-room-full, embervale-toolkit, emf-lua-host. */
+  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla, missing-content, creature-room-low, effect-textures-full, effect-data-full, model-room-full, program-room-full, windows-blocked, embervale-toolkit, emf-lua-host. */
   id: string;
   check: DoctorCheck;
   level: "problem" | "warning" | "info";
@@ -3471,7 +3473,7 @@ export interface BootSnapshot {
 export const cookPlan = (gameId: GameId) => call<CookJob[]>("cook_plan", { gameId });
 /** A task (result CookRun): applies the active profile when it changed, then cooks the mods that need it (each from
  *  nothing), or with `modId` that one mod whatever its record says. Holds the game's lock (no start meanwhile); its
- *  Cancel stops the tool that runs. Refuses while the game runs ("Cook again" also right after a start). A mod's
+ *  Cancel stops the tool that runs. Refuses while the game runs ("Prepare again" also right after a start). A mod's
  *  failed cook is in the result, never the task's error. */
 export const cookRun = (gameId: GameId, modId: string | null = null) => call<TaskId>("cook_run", { gameId, modId });
 /** Play once with another profile: a task (result BootSnapshot) that makes the boot game-data snapshot when an enabled
@@ -3771,6 +3773,19 @@ export interface VoxelEnvelopeReport {
 }
 export const savesVoxelEnvelope = (gameId: GameId) =>
   call<VoxelEnvelopeReport>("saves_voxel_envelope", { gameId });
+
+/** (since 1.0.5) A world with things in it from mods the profile has switched off (kiln_manage::saves::world_mods). */
+export interface WorldNeeds {
+  /** The world's own id, the same in every copy of its save. */
+  world: string;
+  /** Its name as the game shows it. */
+  name?: string;
+  file: string;
+  /** .NET mods, never empty. */
+  mods: { id: string; name: string }[];
+}
+export const savesWorldNeeds = (gameId: GameId, profileId: ProfileId) =>
+  call<WorldNeeds[]>("saves_world_needs", { gameId, profileId });
 
 // editor.rs (the vendored Save Editor's commands)
 const bytes = (data: Uint8Array | number[]) => (data instanceof Uint8Array ? Array.from(data) : data);
@@ -4162,7 +4177,7 @@ export const COMMANDS = [
   "saves_list", "saves_backups", "saves_backup", "saves_restore", "saves_delete",
   "saves_slots", "saves_old_copies", "saves_backup_slots", "saves_archives", "saves_archive", "saves_archive_slots", "saves_archive_restore", "saves_archive_delete",
   "saves_profile_status", "saves_profile_set_isolation",
-  "saves_transfer_summary", "saves_export_transfer", "saves_inspect_transfer", "saves_import_transfer", "saves_voxel_envelope",
+  "saves_transfer_summary", "saves_export_transfer", "saves_inspect_transfer", "saves_import_transfer", "saves_voxel_envelope", "saves_world_needs",
   "editor_list_saves", "editor_file_info", "editor_read_file", "editor_zstd_decompress", "editor_zstd_compress",
   "editor_game_running", "editor_backup_file", "editor_write_save", "editor_list_backups", "editor_restore_backup", "editor_open_backups",
   "editor_storage_read", "editor_return_storage", "editor_look_write",
@@ -4190,7 +4205,7 @@ export const COMMANDS = [
   "report_save", "report_summary", "report_preview", "report_note",
   "data_folder_get", "data_folder_size", "data_folder_check", "data_folder_move", "data_folder_use", "data_folder_reset",
   "data_folder_notice_ack", "data_folder_restart",
-  "app_started", "app_close_seen", "app_close_unsaved", "app_render_frame", "app_render_set", "app_render_x11_set", "app_render_force_set", "app_render_report", "app_render_stall",
+  "app_started", "app_close_seen", "app_close_unsaved", "app_render_frame", "app_render_set", "app_render_x11_set", "app_render_force_set", "app_render_report", "app_render_stall", "app_rest",
   "updates_check",
   "updates_crucible_install",
   "mod_updates_rows",
@@ -4220,7 +4235,7 @@ export const COMMANDS = [
   "community_posts", "community_post_seen", "community_post_solved", "community_post_delete", "community_presence_facts", "community_report_prepare", "community_report_send",
   "community_report_send_anonymous", "community_reports", "community_reports_refresh", "community_report_seen", "community_report_notify", "community_report_delete", "community_report_forget",
   "tester_status", "tester_join", "tester_leave", "tester_result_set", "tester_results_send", "community_steam_keyboard",
-  "pack_inspect", "pack_install", "pack_instance", "pack_instances", "pack_lacking", "pack_update_plan", "pack_update", "pack_queued", "pack_apply_queued", "pack_undo", "pack_uninstall", "pack_build", "pack_verify", "pack_diff", "pack_secret_scan", "pack_peek_format", "pack_local_files", "pack_local_write", "pack_local_save", "pack_check", "crucible_status", "crucible_open", "crucible_install", "crucible_updates", "crucible_update_plan", "crucible_update", "crucible_repair", "crucible_own_update", "crucible_share", "crucible_shared", "server_players_pack", "server_players_pack_set", "crucible_share_server", "crucible_server_shared", "crucible_server_preview", "crucible_server_put", "crucible_trust", "crucible_trust_set", "crucible_links", "crucible_resume", "crucible_clipboard",
+  "pack_inspect", "pack_install", "pack_instance", "pack_instances", "pack_lacking", "pack_update_plan", "pack_update", "pack_queued", "pack_apply_queued", "pack_undo", "pack_uninstall", "pack_build", "pack_verify", "pack_diff", "pack_secret_scan", "pack_peek_format", "pack_local_files", "pack_local_write", "pack_local_save", "pack_check", "crucible_status", "crucible_open", "crucible_install", "crucible_updates", "crucible_update_plan", "crucible_update", "crucible_repair", "crucible_own_update", "crucible_share", "crucible_shared", "server_players_pack", "server_players_pack_set", "crucible_share_server", "crucible_server_shared", "crucible_unshare", "crucible_server_preview", "crucible_server_put", "crucible_trust", "crucible_trust_set", "crucible_links", "crucible_resume", "crucible_clipboard",
   "datapack_links", "datapack_preview", "datapack_target", "datapack_add",
   "mod_links", "mod_link_info", "mod_link_fetch", "mod_link_ready", "mod_link_discard",
   "datapack_drafts", "datapack_open", "datapack_save", "datapack_delete", "datapack_pick", "datapack_export",
@@ -4863,6 +4878,8 @@ export interface CrucibleShared {
   pending?: boolean;
   /** Account-owned shares still require sign-in to update; native owner capabilities never cross IPC. */
   requiresSignIn: boolean;
+  /** Shared without an account, and this PC can delete it (crucible_unshare). */
+  keyHere?: boolean;
   /** The mods (kind/id) the next share links to instead of carrying, as the last one was asked to. */
   link?: string[];
 }
@@ -4927,6 +4944,13 @@ export const rentedPlayersSettingsLast = (serverId: ServerId) => call<RentedSett
 /** A task; result CrucibleShareResult. The next share of the same server is the next version under the same code. */
 export const crucibleShareServer = (serverId: ServerId, title?: string | null, link?: string[]) => call<TaskId>("crucible_share_server", { serverId, title: title ?? null, link: link ?? null });
 export const crucibleServerShared = (serverId: ServerId) => call<CrucibleShared | null>("crucible_server_shared", { serverId });
+/** What a pack was shared from, by id. */
+export type SharedPlace = { profile: ProfileId } | { server: ServerId } | { studio: string };
+/** Deletes the pack shared from there and forgets the share. `pack` (its id), `visibility`: what the player was asked
+ *  with. An error says why in `detail.delete`: signedOut, banned (`reason`: a moderator's own words, or null), notThisPc,
+ *  notFound, changed (with what is shared now: `visibility`, and for another pack `pack`, `code` and `account`), busy,
+ *  later, offline, uploading, or refused (the message is the site's); everything stays as it was then. */
+export const crucibleUnshare = (place: SharedPlace, pack: string, visibility: StudioVisibility) => call<{ deleted: boolean }>("crucible_unshare", { place, pack, visibility });
 /** A task; result CrucibleServerPreview (downloads what the Library lacks of the pack's server part; the server does not change). */
 export const crucibleServerPreview = (serverId: ServerId, target: string) => call<TaskId>("crucible_server_preview", { serverId, target });
 /** A task; result PackServerInstallResult. Refused while the server runs; `consent` must be true. */
@@ -5046,6 +5070,7 @@ export type StudioVisibility = "link" | "public";
 export interface StudioModChoice { dep: "required" | "optional"; default?: boolean; env?: PackEnv }
 export interface StudioOverrideSpec { path: string; side: PackSide; keys: string[] }
 export interface StudioPublishedVersion { version: string; id: string; published: string; visibility: StudioVisibility; file?: string; pending?: boolean }
+/** `pack` empty: deleted on Crucible, only the versions kept on this PC are left. */
 export interface StudioPublished { pack: string; slug?: string; code?: string; url?: string; visibility: StudioVisibility; versions: StudioPublishedVersion[] }
 /** kiln-pack.json. */
 export interface PackSourceDoc {

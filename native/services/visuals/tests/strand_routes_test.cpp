@@ -173,6 +173,7 @@ bool copy_player_parents(uint16_t out[102]) {
 }
 std::vector<ShapeRow> shapes_of(uint32_t, uint32_t) { return {}; }
 float spring_strength(uint32_t) { return 1; }
+uint32_t spring_tunings(uint32_t, uint32_t known, std::vector<TuningRow>&) { return known; }
 }  // namespace kop
 
 namespace kpl {
@@ -227,10 +228,10 @@ constexpr KilnOwner kLongModOwner = 108;
 
 void dummy_fn() {}
 
-KilnApi g_api{};
+KilnApi g_fake_api{};
 KilnCapsApi g_caps{};
 KilnWorldApi g_world{};
-KilnClientApi g_client{};
+KilnClientApi g_fake_client{};
 KilnAssetsApi g_assets{};
 KilnAssetsInternalApi g_assets_in{};
 KilnHooksApi g_hooks{};
@@ -345,8 +346,8 @@ void setup_all() {
     g_world.game_program_unwrap = [](KilnHandle) -> KilnResult { return KILN_OK; };
     g_world.game_wrap_info = [](KilnHandle, KilnGameWrapInfo*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
 
-    g_client.header = {sizeof g_client, KILN_CLIENT_VERSION};
-    g_client.state = [](KilnClientState* st) -> KilnResult {
+    g_fake_client.header = {sizeof g_fake_client, KILN_CLIENT_VERSION};
+    g_fake_client.state = [](KilnClientState* st) -> KilnResult {
         st->side = KILN_SIDE_CLIENT;
         st->flags = KILN_CLIENT_LOCAL_PLAYER;
         st->local_player = 42;
@@ -366,53 +367,53 @@ void setup_all() {
     g_assets_in.resource_generation = []() -> uint64_t { return ka::store_resource_generation(); };
     g_assets_in.resource_owner = &t_resource_owner;
 
-    g_api.abi_version = KILN_ABI_VERSION;
-    g_api.size = sizeof g_api;
-    g_api.side = []() -> uint32_t { return KILN_SIDE_CLIENT; };
-    g_api.on_world_thread = [](uint32_t k) { return k == KILN_WORLD_CLIENT; };
-    g_api.log = [](KilnOwner, int32_t, KilnStr) {};
-    g_api.service = [](KilnStr key, uint32_t) -> const void* {
+    g_fake_api.abi_version = KILN_ABI_VERSION;
+    g_fake_api.size = sizeof g_fake_api;
+    g_fake_api.side = []() -> uint32_t { return KILN_SIDE_CLIENT; };
+    g_fake_api.on_world_thread = [](uint32_t k) { return k == KILN_WORLD_CLIENT; };
+    g_fake_api.log = [](KilnOwner, int32_t, KilnStr) {};
+    g_fake_api.service = [](KilnStr key, uint32_t) -> const void* {
         const std::string n = str_of(key);
         if (n == KILN_CAPS_SERVICE) return &g_caps;
         if (n == KILN_WORLD_SERVICE) return &g_world;
         if (n == KILN_ASSETS_SERVICE) return &g_assets;
         if (n == KILN_ASSETS_INTERNAL_SERVICE) return &g_assets_in;
-        if (n == KILN_CLIENT_SERVICE) return &g_client;
+        if (n == KILN_CLIENT_SERVICE) return &g_fake_client;
         if (n == KILN_HOOKS_SERVICE) return &g_hooks;
         if (n == KILN_TYPES_SERVICE) return texture_fixture::api();
         return nullptr;
     };
-    g_api.feature = [](KilnStr name) {
+    g_fake_api.feature = [](KilnStr name) {
         const std::string n = str_of(name);
         return n == "qualified/visuals.strands" || n == "world.lifecycle" ||
                n == "qualified/visuals.body_places_blend" || n == "qualified/visuals.creature_model_loading";
     };
-    g_api.symbol = [](KilnStr, uintptr_t* out) -> KilnResult {
+    g_fake_api.symbol = [](KilnStr, uintptr_t* out) -> KilnResult {
         *out = reinterpret_cast<uintptr_t>(&dummy_fn);
         return KILN_OK;
     };
-    g_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
+    g_fake_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
         const std::string n = str_of(name);
         if (n == "body/slot.hair") *out = 1;
         else if (n == "body/slot.beard") *out = 3;
         else *out = 8;
         return KILN_OK;
     };
-    g_api.subscribe_world_tick = [](KilnOwner, uint32_t, int32_t, KilnTickFn fn, void* u, KilnHandle* out) -> KilnResult {
+    g_fake_api.subscribe_world_tick = [](KilnOwner, uint32_t, int32_t, KilnTickFn fn, void* u, KilnHandle* out) -> KilnResult {
         const KilnHandle h = g_next_h++;
         g_pre_subs.push_back({h, fn, u});
         if (out) *out = h;
         return KILN_OK;
     };
-    g_api.unsubscribe = [](KilnHandle h) -> KilnResult {
+    g_fake_api.unsubscribe = [](KilnHandle h) -> KilnResult {
         return std::erase_if(g_pre_subs, [&](const PreSub& p) { return p.handle == h; }) ? KILN_OK : KILN_ERR_NOT_FOUND;
     };
-    g_api.post_world = [](KilnOwner, uint32_t, KilnTaskFn fn, void* u) -> KilnResult {
+    g_fake_api.post_world = [](KilnOwner, uint32_t, KilnTaskFn fn, void* u) -> KilnResult {
         g_posted.emplace_back(fn, u);
         return KILN_OK;
     };
 
-    ka::g_api = &g_api;
+    ka::g_api = &g_fake_api;
     ka::g_self = kAssetsOwner;
     ka::g_client = true;
     ka::g_owner_map[kVisualsOwner] = {"", "kiln.visuals", 0, true, true, {}};
@@ -426,7 +427,7 @@ void setup_all() {
     ka::g_owner_map[kLongModOwner] = {g_long_mod_name, g_long_mod_name, 1, true, false, {}};
     ka::set_owner_names(&ka::owner_lookup);
 
-    kss::strands_init(&g_api, kVisualsOwner);
+    kss::strands_init(&g_fake_api, kVisualsOwner);
     kss::strands_ready(&g_caps, &g_world, true, true);
 }
 

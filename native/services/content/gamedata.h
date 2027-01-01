@@ -508,6 +508,7 @@ void clones_boot_failed(std::vector<BootFailed>* out);  // a boot generation's c
 KilnResult clones_define(KilnOwner owner, uint32_t section, const std::string& json, bool pack, const std::string& source,
                          std::string* report);
 std::string clones_json();
+gjson clones_waiting();  // [{"mod", "section", "name", "what", "reason"}]: changed parts of clones that are in the game from the next start
 gjson clones_status();  // {"buffCopy": {...}, "perkMaps": n, "texts": bool} for status_json
 gjson clones_export(uint32_t section);  // registered definitions (the content sync's "add" list)
 // host10s: a fingerprint of what clones_export gives (each definition's section, body, state, data flag and GUID): another value

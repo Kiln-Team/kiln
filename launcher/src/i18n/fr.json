@@ -71,6 +71,14 @@
     "removeSameNameMany": {
       "one": "Un autre mod portant le même nom utilise un moteur différent et reste dans votre liste : {others}. Seuls les mods listés sont supprimés.",
       "other": "D’autres mods portant le même nom utilisent un moteur différent et restent dans votre liste : {others}. Seuls les mods listés sont supprimés."
+    },
+    "removeNeeded": {
+      "one": "{mods} a besoin de {target} et ne fonctionnera pas sans ce mod.",
+      "other": "{mods} ont besoin de {target} et ne fonctionneront pas sans ce mod."
+    },
+    "removeNeededMany": {
+      "one": "{mods} a besoin de certains de ces mods et ne fonctionnera pas sans eux.",
+      "other": "{mods} ont besoin de certains de ces mods et ne fonctionneront pas sans eux."
     }
   },
   "updates": {
@@ -2771,6 +2779,7 @@
       "openFilesFailed": "Impossible d'ouvrir les fichiers",
       "libraryRefused": "La Bibliothèque n'a pas accepté {name}",
       "isOn": "{name} est activé",
+      "alsoOn": "Kiln a aussi activé : {mods}",
       "writtenToGame": "Écrit dans le jeu.",
       "addFailed": "Impossible d'ajouter {name}",
       "loadDropins": "Charger les mods {kind} du dossier du jeu",
@@ -6918,17 +6927,17 @@
       "cookedDetail": "Leurs modèles, animations et sons sont faits pour ce jeu.",
       "oneNotCooked": "{name} : pas préparé",
       "manyNotCooked": "{count} mods n'ont pas été préparés",
-      "failedRestOthers.one": "{count} autre mod a été préparé. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de sa dernière préparation, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » dans le menu du mod réessaie.",
-      "failedRestOthers.other": "{count} autres mods ont été préparés. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de sa dernière préparation, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » dans le menu du mod réessaie.",
-      "failedRest": "Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de sa dernière préparation, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » dans le menu du mod réessaie.",
+      "failedRestOthers.one": "{count} autre mod a été préparé. Préparer un mod, c'est adapter ses fichiers à cette version du jeu. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de la dernière fois, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » est aussi dans le menu du mod.",
+      "failedRestOthers.other": "{count} autres mods ont été préparés. Préparer un mod, c'est adapter ses fichiers à cette version du jeu. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de la dernière fois, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » est aussi dans le menu du mod.",
+      "failedRest": "Préparer un mod, c'est adapter ses fichiers à cette version du jeu. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de la dernière fois, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » est aussi dans le menu du mod.",
       "cookingOne": "Préparation de {name}",
       "cookingMany": "Préparation de {count} mods",
       "cookingDetail": "Création de leurs modèles, animations et sons à partir de votre jeu, puis le jeu se lance.",
       "bootData": "Données du jeu pour les mods OnBoot",
       "notCookedTitle": "Des mods n'ont pas été préparés",
       "startsAnyway": "{error} Le jeu se lance quand même.",
-      "currentTitle": "{name} : déjà préparé",
-      "currentDetail": "Ses fichiers ont été faits pour ce jeu et cette version du mod : il n'y a rien à préparer.",
+      "currentTitle": "{name} : déjà préparé",
+      "currentDetail": "Ses fichiers ont été faits pour ce jeu et cette version du mod : il n'y a rien à préparer.",
       "cookAnyway": "Préparer quand même",
       "bootDataNotMade": "Les données du jeu pour les mods OnBoot n'ont pas été créées",
       "taskMulti": "Préparation de {active} mods ({done} sur {total} terminés)",
@@ -6938,6 +6947,9 @@
       "taskPausedRunning": "En pause pendant que le jeu tourne",
       "taskPausedStarting": "En pause pendant le lancement du jeu",
       "taskPausedSteam": "En pause pendant que Steam met à jour le jeu",
+      "taskRestGame": "Mods prêts : {ready} sur {total}. La préparation reprend quand vous fermez le jeu.",
+      "taskRestSteam": "Mods prêts : {ready} sur {total}. La préparation reprend après la mise à jour de Steam.",
+      "taskLastStepAgain": "La dernière étape a été interrompue et recommence. Les mods déjà prêts le restent.",
       "taskDone": "{count} préparé(s)",
       "taskDoneFailed": "{done} préparé(s), {failed} en échec ({names})",
       "prepNextStartCount": "Préparation des mods pour le prochain lancement : {done} sur {total}",
@@ -8634,6 +8646,7 @@
       "headBy": "{name} {change} par {by}",
       "line": "{head} : {changes}.",
       "ready": "{head} : une mise à jour est prête.",
+      "needsKiln": "Il y a une version plus récente, {version}. Elle nécessite Kiln {needs} ou plus récent, vous avez {has}.",
       "seeChanges": "Voir les changements"
     },
     "change": {
@@ -8904,6 +8917,32 @@
         "one": "{count} mod",
         "other": "{count} mods"
       }
+    },
+    "delete": {
+      "button": "Supprimer le pack partagé",
+      "title": "Supprimer le pack partagé ?",
+      "link": "Le lien et le code {code} cessent de fonctionner tout de suite.",
+      "public": "Le pack disparaît de Crucible pour tout le monde.",
+      "publicFiles": "Ceux qui ont déjà le pack peuvent encore l'installer pendant 30 jours. Ensuite, il disparaît.",
+      "installed": "Ceux qui l'ont installé le gardent, mais ne reçoivent plus de mises à jour.",
+      "keepsProfile": "Votre profil sur ce PC reste comme il est.",
+      "keepsServer": "Votre serveur et ses mods restent comme ils sont.",
+      "keepsStudio": "Le pack reste ici dans Pack Studio, avec son profil et les versions gardées sur ce PC.",
+      "undo": "C'est définitif. Si vous le partagez de nouveau, il aura un nouveau lien et un nouveau code.",
+      "uploading": "Il est encore en cours d'envoi. L'envoi est d'abord arrêté.",
+      "deleting": "Suppression…",
+      "done": "Le pack partagé est supprimé",
+      "doneText": "Son lien et son code ne fonctionnent plus.",
+      "signIn": "Ce pack appartient à votre compte Discord. Connectez-vous pour le supprimer.",
+      "banned": "Votre compte est banni de Crucible. Il ne peut donc pas supprimer de packs. Si vous pensez que c'est une erreur, demandez à l'équipe Kiln sur le Discord de Kiln.",
+      "changed": "Entre-temps, le pack partagé a changé. Rien n'a donc été supprimé. Relisez ce qui va se passer, puis choisissez Supprimer.",
+      "notThisPc": "Crucible ne reconnaît pas ce PC comme celui qui a partagé le pack. Il ne peut donc pas être supprimé d'ici. Le lien fonctionne toujours. S'il doit disparaître, demandez à l'équipe Kiln sur le Discord de Kiln.",
+      "notFound": "Crucible ne peut pas supprimer ce pack pour le moment. Il est peut-être en cours de vérification ou a été retiré. Réessayez plus tard.",
+      "notYours": "Crucible ne trouve pas ce pack dans votre compte. Si vous l'avez partagé avec un autre compte Discord, connectez-vous avec celui-ci. Sinon, réessayez plus tard.",
+      "busy": "Crucible est très occupé pour le moment. Attendez une minute, puis réessayez.",
+      "later": "Crucible ne peut pas supprimer le pack pour le moment. Réessayez plus tard.",
+      "offline": "Kiln n'arrive pas à joindre Crucible. Vérifiez votre connexion internet et réessayez.",
+      "stillUploading": "Le pack est encore en cours d'envoi. Arrêtez l'envoi, puis réessayez."
     },
     "deck": {
       "shareTitle": "Partager {name}",
@@ -9643,6 +9682,8 @@
         "undrawable": "Cette apparence ne s'affiche pas encore en 3D.",
         "loadFailed": "La vue 3D n'a pas pu démarrer.",
         "modPart": "Certaines apparences de mods ne s'affichent pas encore en 3D ; l'apparence du jeu les remplace.",
+        "modTooLarge": "Certains modèles ou textures de {mods} sont trop volumineux pour l'aperçu 3D.",
+        "modPartTooLarge": "Un modèle de mod est trop volumineux pour l'aperçu 3D ; l'apparence du jeu le remplace.",
         "restoring": "Rétablissement de la vue 3D…",
         "noStatus": "Le lanceur n'a pas pu vérifier les fichiers du personnage 3D.",
         "actions": {
@@ -10703,7 +10744,7 @@
       },
       "mod-cook": {
         "title": "Kiln n’a pas pu préparer les ressources des mods",
-        "text": "Des modèles, des animations ou des sons peuvent manquer ou être obsolètes pour {mods}. Dans Mods, ouvrez le menu du mod et choisissez « Préparer de nouveau ». Kiln réessaie aussi au lancement du jeu."
+        "text": "Des modèles, des animations ou des sons peuvent manquer ou être obsolètes pour {mods}. Choisissez « Préparer de nouveau » ici ou dans le menu du mod, dans Mods. Kiln réessaie aussi au lancement du jeu."
       },
       "game-data": {
         "title": "Le jeu a peut-être besoin d'une copie propre de ses données",
@@ -10854,9 +10895,13 @@
         "unknown": "Mod inconnu ({programs})",
         "more": "Autres mods ({groups} au total) – {programs}"
       },
+      "windows-blocked": {
+        "title": "Windows a bloqué un fichier d'un mod ou de Kiln",
+        "text": "Au dernier démarrage, Windows n'a pas laissé le jeu charger ceci : {files}. Le contrôle des applications de Windows bloque les fichiers auxquels il ne fait pas confiance. Ce qui en dépend n'a pas fonctionné."
+      },
       "effect-textures": {
         "title": "Effets invisibles : plus de place pour leurs textures",
-        "text": "Le jeu garde les textures de tous les effets dans un seul bloc de mémoire graphique, et elles n’ont pas toutes tenu. Certains effets, du jeu ou d’un mod, restent invisibles.",
+        "text": "Il y avait à la fois plus d’effets à l’écran que votre mémoire graphique ne peut en contenir. Certains, du jeu ou d’un mod, sont restés invisibles à ce moment-là.",
         "texture": "La première laissée de côté : {texture}.",
         "mods": "Mods avec le plus de textures d’effets : {mods}."
       },
@@ -10953,7 +10998,8 @@
       "creature-room": "Pour voir ce que chaque mod utilise, un administrateur tape /kiln.templates dans le chat.\nSi des créatures d’un mod manquent ou ne réagissent pas, mettez à jour Kiln et vos mods, puis relancez. Si cela continue, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "model-room": "Fermez le jeu et relancez-le : le bloc repart vide.\nAvoir autour de vous moins de montures, de créatures et de pièces de construction différentes à la fois peut aider.\nMettez vos mods à jour : une version plus récente utilise peut-être des modèles plus petits.\nSi des modèles manquent toujours, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "program-room": "Si kiln/config/content.json contient \"expandedRoom\": false, mettez true à la place.\nMettez à jour Kiln et vos mods, puis relancez le jeu.\nSi des sorts ou des bonus ne font toujours rien, envoyez un rapport d’assistance depuis Kiln pour que nous voyions pourquoi.",
-      "effect-textures": "Fermez le jeu et relancez-le. Ce qui n’a pas tenu est chargé à nouveau.\nMettez vos mods à jour : une version plus récente utilise peut-être des textures plus petites.\nSi des effets restent invisibles, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
+      "windows-blocked": "Regardez s'il existe une version plus récente du mod auquel appartient le fichier, et mettez-le à jour.\nSi Windows bloque aussi cette version, donnez le nom du fichier à l'auteur du mod. Si c'est un fichier de Kiln lui-même, envoyez-nous un rapport d'assistance depuis Kiln.\nSi quelqu'un d'autre s'occupe de ce PC, demandez-lui.",
+      "effect-textures": "Vous n’avez rien à faire : un effet laissé de côté peut s’afficher la prochaine fois qu’il est joué.\nMettez vos mods à jour : une version plus récente utilise peut-être des textures plus petites.\nSi des effets restent invisibles, relancez le jeu. Si cela ne suffit pas, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "effect-data": "Fermez le jeu et relancez-le.\nMettez à jour Kiln et vos mods.\nSi des effets restent invisibles, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "missing-content": {
         "copied": "Fermez le jeu ou arrêtez le serveur. Ne continuez pas à jouer dans ce monde avant cela : la copie ne contient rien de ce qui se passe ensuite.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSur la page des sauvegardes (pour un serveur : sa page de copies de secours), restaurez la copie marquée « copie de sécurité du contenu de mods ». Elle ne remet que ce monde.\nRelancez avec Kiln.",
@@ -11217,6 +11263,7 @@
       "gone": "C'est irréversible.",
       "profileMods": "Sa liste de mods disparaît ; les mods restent dans la Bibliothèque.",
       "usedBy": "Utilisé par : {users}",
+      "neededBy": "Nécessaire à : {mods}",
       "settings": "Ses réglages partent aussi (une copie reste dans les sauvegardes du lanceur).",
       "packProfile": "Le profil du pack et ses propres fichiers disparaissent ; les mods utilisés par d'autres profils restent dans la Bibliothèque.",
       "serverMods": "Retirés : {names}",
@@ -11853,7 +11900,7 @@
       "oldData": "Utiliser les données d'avant",
       "alsoFor": "Cela les change aussi pour {profiles}.",
       "noCopy": "Il n'y a pas de copie de ses données d'avant : les données actuelles restent.",
-      "leaves": "Retiré, car la mise à jour l'avait ajouté : {names}"
+      "leaves": "Retiré : {names}"
     },
     "history": {
       "open": "Ce qui a changé",
@@ -11947,6 +11994,26 @@
       "other": "{count} mods coupent le démarrage du jeu, mais un monde en a besoin"
     },
     "kept": "Sans lui, un monde pourrait perdre des choses : {world}. Mettez le mod à jour ou désactivez-le ; Kiln copie alors d'abord le monde."
+  },
+  "worldMods": {
+    "title": {
+      "one": "Un mod dont votre monde a besoin est désactivé",
+      "other": "Des mods dont votre monde a besoin sont désactivés"
+    },
+    "row": "{world} : {mods}",
+    "note": "Les éléments d'un mod désactivé peuvent manquer ou avoir un autre aspect. Certains risquent d'être perdus si vous jouez dans le monde où ils se trouvent.",
+    "also": "« {button} » active aussi : {mods}",
+    "switchOn": "Activer et jouer",
+    "quiet": {
+      "one": "Ne plus demander pour ce monde",
+      "other": "Ne plus demander pour ces mondes"
+    },
+    "quietNote": {
+      "one": "Pour {count} monde, rien n'est demandé avant de jouer sur les mods désactivés.",
+      "other": "Pour {count} mondes, rien n'est demandé avant de jouer sur les mods désactivés."
+    },
+    "askAgain": "Demander de nouveau",
+    "failed": "Les mods n'ont pas pu être activés, et le jeu n'a pas démarré"
   },
   "memoryNotice": {
     "statLabel": "Mémoire",

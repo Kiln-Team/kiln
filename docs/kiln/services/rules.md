@@ -514,7 +514,7 @@ the category, the d-pad reaches everything and the inspector follows the focus.
   hosted world's host; or creative mode on), checked again with every state the server sends, at each world load and when permissions change (even with the menu closed): a
   player who lost it there gets the game's range and a note saying why (the choice stays kept). Before the first reveal
   ever, a one-time warning (once for every world and character, as Creative Mode's "don't show again"): what is
-  uncovered stays uncovered for the character, since the game saves it. "Whole map" sweeps the map over about a second,
+  uncovered stays uncovered for the character, since the game saves it. "Whole map" sweeps the map over a second or two,
   not in one frame. The server tells the game which world (Kiln.Saves' world id) and character (the game's CharacterId)
   it plays (`kiln:creative` message 6, sent before each state; an older client ignores it); on a server with an older
   Kiln the choice lasts for the session only, and the inspector says so. The game reports its reveal back (request kind

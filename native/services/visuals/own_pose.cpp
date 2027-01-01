@@ -651,6 +651,18 @@ KilnResult KILN_CALL set_spring_strength(KilnOwner owner, uint32_t set, float st
     return g_table.set_spring_strength(owner, set, strength) ? KILN_OK : KILN_ERR_REVOKED;
 }
 
+KilnResult KILN_CALL set_spring_tuning(KilnOwner owner, uint32_t set, const KilnOwnBonesTuning* rows, uint32_t count,
+                                       uint32_t row_size) {
+    if (g_server) return KILN_ERR_UNAVAILABLE;
+    if (!set || count > kMaxTunings || bad_list(rows, count, row_size, sizeof(KilnOwnBonesTuning))) return KILN_ERR_INVALID_ARGUMENT;
+    std::vector<TuningRow> list;
+    for (uint32_t i = 0; i < count; ++i) {
+        list.push_back(row_of<TuningRow>(rows, i, row_size));
+        if (!valid(list.back())) return KILN_ERR_INVALID_ARGUMENT;
+    }
+    return g_table.tune_springs(owner, set, std::move(list)) ? KILN_OK : KILN_ERR_REVOKED;
+}
+
 const KilnOwnBonesApi kService{{sizeof(KilnOwnBonesApi), KILN_OWN_BONES_VERSION},
                                &set_sets,
                                &set_clips,
@@ -663,7 +675,8 @@ const KilnOwnBonesApi kService{{sizeof(KilnOwnBonesApi), KILN_OWN_BONES_VERSION}
                                &set_player_rest,
                                &set_shapes,
                                &set_preview_shapes,
-                               &set_spring_strength};
+                               &set_spring_strength,
+                               &set_spring_tuning};
 
 bool world_stages() {
     return g_world && g_world->header.size >= offsetof(KilnWorldApi, game_world_session) + sizeof g_world->game_world_session &&
@@ -756,6 +769,8 @@ std::vector<ShapeRow> shapes_of(uint32_t entity, uint32_t set) { return g_table.
 std::vector<ShapeRow> preview_shapes_of(int32_t save_slot, uint32_t set) { return g_table.preview_shapes_of(save_slot, set); }
 
 float spring_strength(uint32_t set) { return g_table.spring_strength(set); }
+
+uint32_t spring_tunings(uint32_t set, uint32_t known, std::vector<TuningRow>& out) { return g_table.spring_tunings(set, known, out); }
 
 void init(const KilnApi* api, KilnOwner owner) {
     g_api = api;

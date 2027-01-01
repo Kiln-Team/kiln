@@ -55,6 +55,11 @@ pub(super) fn retired(dirs: &DataDirs, api: &str, profile: &str) -> Result<Vec<O
     Ok(all)
 }
 
+/// The key of a pack that was deleted (delete.rs): it opens nothing any more.
+pub(super) fn forget(dirs: &DataDirs, api: &str, profile: &str) {
+    let _ = std::fs::remove_file(path(dirs, api, profile));
+}
+
 pub(super) fn save(dirs: &DataDirs, api: &str, profile: &str, owner: &Owner) -> Result<()> {
     let bytes = protect(&serde_json::to_vec(owner)?, true)?;
     crate::community::session::write_private(&path(dirs, api, profile), &bytes)

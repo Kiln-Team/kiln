@@ -182,6 +182,31 @@ typedef struct KilnVfxCullingInfo {
     KilnVfxDistance game, shown, wanted, mine;
 } KilnVfxCullingInfo;
 
+/* Since 1.0.5. Where an effect's textures and data are, and what keeps them there. */
+enum { KILN_VFX_UNLOADED = 0, KILN_VFX_LOADING = 1, KILN_VFX_LOADED = 2 };
+enum {
+    KILN_VFX_LOAD_HELD = 1,     /* Kiln keeps it loaded for the session (preload) */
+    KILN_VFX_LOAD_PICTURES = 2, /* pictures and picture_bytes are known: an effect kiln.vfx built */
+};
+typedef struct KilnVfxLoadInfo {
+    uint32_t size;          /* set by the caller: sizeof(KilnVfxLoadInfo) */
+    uint32_t state;         /* KILN_VFX_UNLOADED.. */
+    uint32_t flags;         /* KILN_VFX_LOAD_* */
+    uint32_t prepared_ms;   /* what is left of the asking owner's own prepare; 0: none */
+    uint64_t picture_bytes; /* what its textures take on this card, one it shares with another effect counted in full */
+    uint32_t pictures;      /* how many different textures it has */
+    uint32_t pad;
+} KilnVfxLoadInfo;
+/* Since 1.0.5. The game's effect texture pool, as the last frame read it (docs/re/vfx.md 10). */
+typedef struct KilnVfxPictureUse {
+    uint32_t size;          /* set by the caller: sizeof(KilnVfxPictureUse) */
+    uint32_t takes_turns;   /* 1: not all of the mods' effects fit, so they take turns */
+    uint64_t pool_bytes, free_bytes;
+    uint64_t mod_bytes;     /* what the textures of all mods' effects take together */
+    uint64_t held_bytes;    /* ... and those of the effects Kiln keeps loaded */
+    uint32_t slots, slots_used;
+} KilnVfxPictureUse;
+
 typedef struct KilnVfxApi {
     KilnServiceHeader header;
     KilnResult(KILN_CALL* status)(KilnVfxStatus* out);
@@ -313,6 +338,20 @@ typedef struct KilnVfxApi {
     KilnResult(KILN_CALL* get_culling)(KilnOwner owner, const uint8_t guid[16], KilnVfxCullingInfo* out);
     KilnResult(KILN_CALL* set_culling)(KilnOwner owner, const uint8_t guid[16], float min_m, float max_m);
     KilnResult(KILN_CALL* clear_culling)(KilnOwner owner, const uint8_t guid[16]);
+
+    /* ---- when an effect is loaded: appended since 1.0.5 (version stays 1). Check header.size covers a member ---- */
+    /* Loads the VFX now and keeps it that many seconds, so that a play in them is not late: kiln.vfx plays it once far out of sight, and
+     * stops that when no owner's time is left. Counted from the call; again: from the new call; 0 takes this owner's back. Ends early with
+     * the owner and with the world. Waits for the world and the VFX system. Where the textures of what plays do not fit, it loads nothing.
+     * KILN_ERR_INVALID_ARGUMENT: no owner, no GUID, seconds not in 0..600. KILN_ERR_NOT_FOUND: no such VFX. KILN_ERR_REVOKED: the owner
+     * has unloaded. KILN_ERR_BUFFER_TOO_SMALL: 1,024 VFX are prepared. KILN_ERR_UNAVAILABLE: kiln.vfx cannot reach the game. Any thread. */
+    KilnResult(KILN_CALL* prepare)(KilnOwner owner, const uint8_t guid[16], float seconds);
+    /* KILN_ERR_NOT_FOUND: no such VFX. KILN_ERR_UNAVAILABLE: not readable on this build (feature vfx.texture_turns), or no VFX system yet.
+     * A guarded read of the game's table, as get_culling. owner may be 0. Any thread. */
+    KilnResult(KILN_CALL* load_info)(KilnOwner owner, const uint8_t guid[16], KilnVfxLoadInfo* out);
+    /* KILN_ERR_UNAVAILABLE: no mod brings effect textures, this build's pool is not readable (feature vfx.texture_turns), or no world has
+     * run yet. A snapshot the update thread keeps. Any thread. */
+    KilnResult(KILN_CALL* picture_use)(KilnVfxPictureUse* out);
 } KilnVfxApi;
 
 #ifdef __cplusplus

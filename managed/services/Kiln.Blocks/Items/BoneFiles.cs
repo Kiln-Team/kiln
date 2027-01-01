@@ -170,6 +170,9 @@ internal sealed record CookedBoneSet(
     public IReadOnlyList<byte> BoneFlags { get; init; } = [];
     public bool HasRig => BoneFlags.Count > 0;
 
+    /// <summary>The full name of the set whose strength and tuning its springs take over; null: none.</summary>
+    public string? FollowSprings { get; init; }
+
     /// <summary>Body 1 (female) when <paramref name="female"/> is true and present, else body 0.</summary>
     public CookedStrandBody Body(bool female) => Bodies.Count == 0 ? EmptyBody : (female && Bodies.Count > 1 ? Bodies[1] : Bodies[0]);
 
@@ -536,9 +539,9 @@ internal static class BoneCooked
         reserved |= TakeU32(b, ref pos);
         if (bodyCount is < 1 or > 2) throw new InvalidDataException("KRG1 body count must be 1 or 2");
         if (reserved != 0) throw new InvalidDataException("KRG1 reserved field must be 0");
-        if ((flags & ~1u) != 0) throw new InvalidDataException("KRG1 set has unknown flags");
+        if ((flags & ~(BoneRig.HasRests | BoneRig.FollowsSprings)) != 0) throw new InvalidDataException("KRG1 set has unknown flags");
         if (routeCount > BoneRig.MaxRoutes) throw new InvalidDataException($"KRG1 route count exceeds {BoneRig.MaxRoutes}");
-        var hasRests = (flags & 1) != 0;
+        var hasRests = (flags & BoneRig.HasRests) != 0;
         if (set.HasStrands)
         {
             if (hasRests) throw new InvalidDataException("KRG1 has rests of its own beside KST1's");
@@ -569,8 +572,20 @@ internal static class BoneCooked
 
         var routes = set.Routes;
         if (!set.HasStrands) routes = ReadRoutes(b, ref pos, (int)routeCount, "KRG1");
+        string? follows = null;
+        if ((flags & BoneRig.FollowsSprings) != 0)
+        {
+            if (b.Length - pos < 2) throw new InvalidDataException("KRG1 name of the set it follows is truncated");
+            var length = TakeU16(b, ref pos);
+            var room = (length + 2 + 3) / 4 * 4 - 2;
+            if (length == 0) throw new InvalidDataException("KRG1 name of the set it follows is empty");
+            if (b.Length - pos < room) throw new InvalidDataException("KRG1 name of the set it follows is truncated");
+            follows = Encoding.UTF8.GetString(b, pos, length);
+            if (b.AsSpan(pos + length, room - length).ContainsAnyExcept((byte)0)) throw new InvalidDataException("KRG1 padding after the name of the set it follows must be 0");
+            pos += room;
+        }
         if (pos != b.Length) throw new InvalidDataException("KRG1 payload has unread trailing bytes");
-        return set with { Bind = bind, Bodies = bodies, Routes = routes, BoneFlags = boneFlags };
+        return set with { Bind = bind, Bodies = bodies, Routes = routes, BoneFlags = boneFlags, FollowSprings = follows };
     }
 
     private static List<CookedSpring> ReadSprings(byte[] b, ref int pos, ushort[] parents, CookedStrandBody body)

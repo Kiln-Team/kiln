@@ -2456,6 +2456,7 @@ pub(crate) fn restart(how: &Relaunch) -> std::io::Error {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     // exec: no exit event. A background cook's tool ends here, its mod put back (a restart that fails lets it go on)
     let _cooks = crate::commands::cook_ahead::leaving();
+    crate::notify::restarting();
     // A normal restart is no crash; a failed forced start retains its guard until the off choice is durable.
     before_restart(how);
     log(&format!("restart: {}{}", target.display(), if appimage { " (the AppImage)" } else { "" }));
@@ -2473,6 +2474,7 @@ pub fn restart_clean<R: tauri::Runtime>(app: &tauri::AppHandle<R>, target: &Path
     app.cleanup_before_exit();
     // exec: no exit event (as in restart())
     let _cooks = crate::commands::cook_ahead::leaving();
+    crate::notify::restarting();
     // without the first start's link or file (commands::app::restart_env)
     let args: Vec<OsString> = app.env().args_os.into_iter().skip(1).collect();
     // A normal restart is no crash, just as in restart(): clear the render-start breadcrumbs.

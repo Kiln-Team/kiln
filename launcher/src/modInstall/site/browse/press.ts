@@ -7,6 +7,7 @@ import { create } from "zustand";
 import * as commands from "../../../api/commands";
 import type { TaskId } from "../../../api/commands";
 import { addToServer } from "../../../pages/servers/serverModsFlows";
+import { checkModUpdates } from "../../../shell/modUpdates";
 import { toast, useTasks, waitTask } from "../../../ui";
 import { serverProfile, type Outcome } from "../../api";
 import { refresh, sayResult, sayUpdated, sayWaiting } from "../../flows";
@@ -123,7 +124,12 @@ export function useInstall() {
       if (got.state === "ask") {
         useInstallStore.getState().open(got.link, place.target, opts.older && { stay: opts.older.stay, newest: opts.older.newest }, opts.fixed ? place : undefined);
       } else if (got.state === "failed") toast.error(siteT("browse.failed.install", { name: mod.title }), troubleWords(got.trouble).title);
-      else if (got.state === "have" && opts.fixed) toast.info(siteT("install.row.same"), place.name);
+      else if (got.state === "linked") {
+        const profile = place.target.kind === "server" ? serverProfile(place.target.id) : place.target.id;
+        await refresh(qc, profile).catch(() => {});
+        void checkModUpdates(qc, { offline: true }).catch(() => {});
+        toast.ok(siteT("install.linked", { name: mod.title }));
+      } else if (got.state === "have") toast.info(siteT("install.row.same"), opts.fixed ? place.name : mod.title);
       else if (got.state === "going") {
         mark(key, { task: got.task });
         await follow(qc, nav, place, gameId, mod, got.task, opts);

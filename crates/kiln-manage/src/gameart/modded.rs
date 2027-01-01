@@ -35,7 +35,11 @@ use std::rc::Rc;
 /// 4: `looks.json` covers enabled mods without content too ([`ModdedInputs::looks`]) and says what the save editor's pickers
 /// need (names, previews, preset looks, unlock rules, the mods whose looks Kiln has not read yet).
 /// 5: packaged mods (`.kiln`) are read like folders; a mod that cannot be read is named in `problems`.
-pub const MODDED_RECIPE: u32 = 5;
+/// 6: `looks.json` carries mod material blocks (shrunk preview textures) and enabled mods' character model overrides,
+/// and raises limits for large mods.
+/// 7: `source.json` keeps every file outside packages the build read, with its content's hash ([`ModdedInfo::read`]).
+/// 8: `looks.json` has the blocks that replace a game material the character figure draws, whether a look names them or not.
+pub const MODDED_RECIPE: u32 = 8;
 pub const DIR: &str = "modded";
 /// guid -> icon file stem (`<debugName>`) of every extracted item icon, written by the editor extraction.
 pub const ICON_INDEX: &str = ".icon-index.json";
@@ -44,6 +48,8 @@ pub const ICON_INDEX: &str = ".icon-index.json";
 const MAX_DATA: u64 = 64 << 20;
 /// The largest picture decoded (8192 x 8192 pixels of 4 bytes): a PNG of a few KB can claim many GB.
 const MAX_PIXELS: usize = 256 << 20;
+/// The longest side of a picture read row by row ([`decode_png_fit`]).
+const MAX_SIDE: u32 = 16384;
 
 /// A mod to read data packs and `assets/assets.json` from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +76,14 @@ pub struct ModdedInputs {
     /// cooked files are there.
     #[serde(default)]
     pub data: Option<PathBuf>,
+    /// `<data>/character-assets/index.json`: which game models the 3D character figure uses, so model overrides copy
+    /// only character models.
+    #[serde(default)]
+    pub character_index: Option<PathBuf>,
+    /// Enabled mods in Kiln's load order (active profile enabled mods, then `kiln/mods` drop-ins when allowed): used
+    /// for model overrides (only switched-on mods apply; later wins). `None` falls back to non-library `look_sources`.
+    #[serde(default)]
+    pub active_mods: Option<Vec<ModSource>>,
     /// For Windows-side paths in exports (`Z:\…` under Proton).
     #[serde(skip)]
     pub game: Option<crate::game::GameInstall>,
@@ -138,6 +152,10 @@ pub struct ModdedInfo {
     pub exports: Vec<String>,
     #[serde(default)]
     pub problems: Vec<String>,
+    /// The files outside packages the build read, also those a mod only names (a look's model and its textures, a preview
+    /// picture, an icon in a folder of its own), each with its content's sha256 then ([`modded_fp::Reads`]).
+    #[serde(default)]
+    pub read: BTreeMap<String, String>,
 }
 
 pub fn read_info(editor_dest: &Path) -> Option<ModdedInfo> {
@@ -586,7 +604,11 @@ struct LibModGroup {
 /// The inputs for a client: its runtime export and mods (active profile, `kiln/mods`), plus profile-referenced
 /// library versions and only the newest version of each unreferenced library mod.
 pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::GameInstall>) -> ModdedInputs {
-    let mut inp = ModdedInputs { game: game.cloned(), ..Default::default() };
+    let mut inp = ModdedInputs {
+        character_index: Some(dirs.root.join("character-assets").join(super::character::INDEX)),
+        game: game.cloned(),
+        ..Default::default()
+    };
     if let Some(g) = game {
         let exp = g.path.join("kiln/state/content-definitions.json");
         if exp.is_file() {
@@ -602,6 +624,7 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
     let mut ref_dirs: HashSet<PathBuf> = HashSet::new();
     let mut ref_mod_ids: HashSet<String> = HashSet::new();
     if let Some(g) = game {
+        let mut active: Vec<ModSource> = Vec::new();
         let profile = read_game_profile_kiln(&g.path);
         // as crate::cook's data_dir, which cooks a package's files there
         inp.data = match profile.as_ref().and_then(|p| p.data_dir.as_str()).filter(|d| !d.is_empty()) {
@@ -616,8 +639,10 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
         // as Kiln.Host: a folder wins over a package of its id, also one the profile lists, switched off or not
         let folder_ids: HashSet<String> =
             folders.iter().filter(|d| has_manifest(d)).map(|d| mod_id_of(d).to_ascii_lowercase()).collect();
+        let mut scan_dropins = true;
         if let Some(p) = profile {
             let dropins = p.dropins == Value::Bool(true) || p.dropins.as_array().is_some_and(|kinds| kinds.iter().any(|k| k == "kiln"));
+            scan_dropins = dropins;
             for m in &p.mods.kiln {
                 let host = crate::winpath::to_host(&m.path, g).ok();
                 let lib = lib_lookup.as_mut().and_then(|lk| {
@@ -628,6 +653,7 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                 } else if m.enabled {
                     let mut active_exists = false;
                     let mut pushed = None;
+                    let mut active_dir: Option<PathBuf> = None;
                     if let Some(host_dir) = &host {
                         if let Some((lib_dir, lib_key)) = &lib
                             && host_dir == lib_dir
@@ -635,6 +661,7 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                             active_exists = true;
                             ref_dirs.insert(lib_key.clone());
                             let root = library_root(host_dir);
+                            active_dir = Some(root.clone());
                             if has_content(&root) {
                                 pushed = push_mod_with_key(&mut inp.mods, &mut seen_dirs, root, lib_key.clone(), "profile");
                             } else {
@@ -644,6 +671,7 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                             active_exists = true;
                             let hk = path_key(host_dir);
                             ref_dirs.insert(hk.clone());
+                            active_dir = Some(host_dir.clone());
                             if has_content(host_dir) {
                                 pushed = push_mod_with_key(&mut inp.mods, &mut seen_dirs, host_dir.clone(), hk, "profile");
                             } else {
@@ -653,6 +681,9 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                     }
                     if let Some(id) = &pushed {
                         ref_mod_ids.insert(id.to_ascii_lowercase());
+                        if let Some(dir) = active_dir {
+                            active.push(ModSource { id: id.clone(), dir, origin: "profile".into() });
+                        }
                     }
                     if let Some((_, lib_key)) = lib {
                         active_exists = true;
@@ -709,12 +740,19 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                 continue;
             }
             if has_content(&d) {
+                let d_copy = d.clone();
                 if let Some(id) = push_mod_with_key(&mut inp.mods, &mut seen_dirs, d, key, "game") {
                     ref_mod_ids.insert(id.to_ascii_lowercase());
+                    if scan_dropins {
+                        active.push(ModSource { id, dir: d_copy, origin: "game".into() });
+                    }
                 }
             } else if d.join("kiln.mod.json").is_file() {
-                ref_mod_ids.insert(mod_id_of(&d).to_ascii_lowercase());
-                push_looks(&mut inp.looks, &mut seen_dirs, &d, key, "game");
+                let id = mod_id_of(&d);
+                ref_mod_ids.insert(id.to_ascii_lowercase());
+                if push_looks(&mut inp.looks, &mut seen_dirs, &d, key, "game").is_some() && scan_dropins {
+                    active.push(ModSource { id, dir: d, origin: "game".into() });
+                }
             }
         }
         // and the profile's entry of an id wins over a drop-in package: each mod once
@@ -725,15 +763,23 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
             }
             let key = path_key(&p);
             if has_content(&p) {
-                if push_mod_with_key(&mut inp.mods, &mut seen_dirs, p, key, "game").is_some() {
+                let p_copy = p.clone();
+                if let Some(orig_id) = push_mod_with_key(&mut inp.mods, &mut seen_dirs, p, key, "game") {
                     ref_mod_ids.insert(id);
+                    if scan_dropins {
+                        active.push(ModSource { id: orig_id, dir: p_copy, origin: "game".into() });
+                    }
                 }
-            } else if push_looks(&mut inp.looks, &mut seen_dirs, &p, key, "game").is_some() {
+            } else if let Some(orig_id) = push_looks(&mut inp.looks, &mut seen_dirs, &p, key, "game") {
                 ref_mod_ids.insert(id);
+                if scan_dropins {
+                    active.push(ModSource { id: orig_id, dir: p, origin: "game".into() });
+                }
             } else if !has_manifest(&p) {
                 inp.problems.push(no_manifest(&p));
             }
         }
+        inp.active_mods = Some(active);
     }
     if let Some(mut lk) = lib_lookup {
         // Collect versions referenced by any launcher profile so saves from older pinned profiles keep their art.
@@ -872,16 +918,7 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
     inp
 }
 
-fn stat_line(p: &Path) -> Option<String> {
-    let m = std::fs::metadata(p).ok()?;
-    let t = m.modified().ok().map(crate::util::unix).unwrap_or(0);
-    Some(format!("{}|{}|{}\n", p.display(), m.len(), t))
-}
-
-/// What a package's directory says of its entries: another package of the same size and time is another line.
-fn package_line(p: &Path) -> String {
-    crate::mod_package::directory_hash(p).map(|h| format!("package {h}\n")).unwrap_or_default()
-}
+use super::modded_fp;
 
 fn files_of(dir: &Path, sub: &str, ext: &str) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir.join(sub))
@@ -895,7 +932,9 @@ fn files_of(dir: &Path, sub: &str, ext: &str) -> Vec<PathBuf> {
     v
 }
 
-/// A cheap fingerprint of everything the overlay depends on (paths, sizes, mtimes; the editor art's build).
+/// A content-based fingerprint of the inputs that can be listed without looking into them (cached file content hashes,
+/// export JSON without its `"written"` stamp, `.kiln` packages' size, time and directory, and the editor art's build).
+/// The files those name are in [`ModdedInfo::read`]: [`compare`] looks at both.
 pub fn fingerprint(inp: &ModdedInputs, editor_dest: &Path) -> String {
     fingerprint_with_source(inp, super::read_source(editor_dest).as_ref())
 }
@@ -906,40 +945,47 @@ pub fn fingerprint_with_source(inp: &ModdedInputs, art_source: Option<&super::So
     if let Some(src) = art_source {
         s.push_str(&format!("art {} {}\n", src.extracted, src.game.as_ref().map(|g| g.kfc_version.as_str()).unwrap_or_default()));
     }
+    if let Some(ci) = &inp.character_index {
+        s.push_str(&modded_fp::content_line(ci).unwrap_or_default());
+    }
+    if let Some(active) = &inp.active_mods {
+        for m in active {
+            s.push_str(&format!("active {} {}\n", m.id, m.dir.display()));
+        }
+    }
     for e in &inp.exports {
-        s.push_str(&stat_line(e).unwrap_or_default());
+        s.push_str(&modded_fp::export_line(e).unwrap_or_default());
     }
     for f in super::modded_looks::fingerprint_lines(&look_sources(inp), inp.game.as_ref().map(|g| g.path.as_path()), inp.data.as_deref()) {
-        s.push_str(&stat_line(&f).unwrap_or_default());
+        s.push_str(&modded_fp::content_line(&f).unwrap_or_default());
     }
     for p in &inp.problems {
         s.push_str(&format!("problem {p}\n"));
     }
     for m in &inp.looks {
         s.push_str(&format!("looks {} {}\n", m.id, m.dir.display()));
-        let f = if is_package(&m.dir) { m.dir.clone() } else { m.dir.join("kiln.mod.json") };
-        s.push_str(&stat_line(&f).unwrap_or_default());
         if is_package(&m.dir) {
-            s.push_str(&package_line(&m.dir));
+            s.push_str(&modded_fp::package_line(&m.dir).unwrap_or_default());
+        } else {
+            s.push_str(&modded_fp::content_line(&m.dir.join("kiln.mod.json")).unwrap_or_default());
         }
     }
     for m in &inp.mods {
         s.push_str(&format!("mod {} {}\n", m.id, m.dir.display()));
         if is_package(&m.dir) {
-            // whatever is in it, a package changes as one file
-            s.push_str(&stat_line(&m.dir).unwrap_or_default());
-            s.push_str(&package_line(&m.dir));
+            // whatever is in it, a package changes as one file (never hashed whole)
+            s.push_str(&modded_fp::package_line(&m.dir).unwrap_or_default());
             continue;
         }
         for f in files_of(&m.dir, "content", "json") {
-            s.push_str(&stat_line(&f).unwrap_or_default());
+            s.push_str(&modded_fp::content_line(&f).unwrap_or_default());
         }
         for f in [m.dir.join("assets/assets.json"), m.dir.join("kiln.mod.json")] {
-            s.push_str(&stat_line(&f).unwrap_or_default());
+            s.push_str(&modded_fp::content_line(&f).unwrap_or_default());
         }
         for sub in ["icons", "assets", "content"] {
             for f in files_of(&m.dir, sub, "png") {
-                s.push_str(&stat_line(&f).unwrap_or_default());
+                s.push_str(&modded_fp::content_line(&f).unwrap_or_default());
             }
         }
     }
@@ -1090,10 +1136,13 @@ fn host_path(p: &str, game: Option<&crate::game::GameInstall>) -> PathBuf {
     crate::winpath::z_to_unix(p).unwrap_or_else(|| PathBuf::from(p))
 }
 
-fn read_exports(inp: &ModdedInputs, problems: &mut Vec<String>) -> Vec<Def> {
+fn read_exports(inp: &ModdedInputs, reads: &modded_fp::Reads, problems: &mut Vec<String>) -> Vec<Def> {
     let mut out = Vec::new();
     for f in &inp.exports {
-        let v = match std::fs::read_to_string(f).map_err(Error::from).and_then(|t| parse_jsonc(&t)) {
+        // one that is read is in the fingerprint (without its stamp)
+        let bytes = std::fs::read(f).inspect_err(|_| reads.unread(f)).map_err(Error::from);
+        let text = bytes.and_then(|b| String::from_utf8(b).map_err(|e| Error::new(ErrorCode::Parse, e.to_string())));
+        let v = match text.and_then(|t| parse_jsonc(&t)) {
             Ok(v) => v,
             Err(e) => {
                 problems.push(format!("{}: {}", f.display(), e.message));
@@ -1134,6 +1183,7 @@ fn read_packs(m: &ModSource, tree: &ModTree, problems: &mut Vec<String>) -> Vec<
     for f in tree.list("content", "json") {
         let read = tree
             .read(Path::new(&f), MAX_DATA)
+            .map_err(|e| e.why)
             .and_then(|b| String::from_utf8(b).map_err(|_| "not UTF-8 text".to_string()))
             .and_then(|t| parse_jsonc(&t).map_err(|e| e.message));
         let v = match read {
@@ -1162,6 +1212,7 @@ fn read_assets(tree: &ModTree, problems: &mut Vec<String>) -> Vec<(String, Strin
     }
     let read = tree
         .read(Path::new(LIST), MAX_DATA)
+        .map_err(|e| e.why)
         .and_then(|b| String::from_utf8(b).map_err(|_| "not UTF-8 text".to_string()))
         .and_then(|t| parse_jsonc(&t).map_err(|e| e.message));
     let v = match read {
@@ -1189,11 +1240,6 @@ fn read_assets(tree: &ModTree, problems: &mut Vec<String>) -> Vec<(String, Strin
 }
 
 /// Decodes a PNG into RGBA8.
-pub fn decode_png(path: &Path) -> Result<Rgba> {
-    let bytes = std::fs::read(path).map_err(crate::util::io_at(path, "reading"))?;
-    decode_png_bytes(&bytes).map_err(|e| Error::new(e.code, format!("{}: {}", path.display(), e.message)))
-}
-
 fn decode_png_bytes(bytes: &[u8]) -> Result<Rgba> {
     let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
     d.set_transformations(png::Transformations::normalize_to_color8());
@@ -1212,8 +1258,58 @@ fn decode_png_bytes(bytes: &[u8]) -> Result<Rgba> {
     Ok(Rgba { w, h, px })
 }
 
+/// Decodes a PNG made to fit `side` x `side`, row by row ([`image::Shrink`]): however large the picture is, only the small
+/// one is in memory. An interlaced PNG has no rows until all of it is read: one of those at a time, at most
+/// [`MAX_PIXELS`] bytes. `Refused`: the picture is over one of the two sizes.
+pub(super) fn decode_png_fit(bytes: &[u8], side: u32, alpha: image::Alpha) -> Result<Rgba> {
+    static WHOLE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let bad = |e: png::DecodingError| Error::new(ErrorCode::Parse, e.to_string());
+    let too_large = || Error::new(ErrorCode::Refused, "png: too large");
+    let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
+    d.set_transformations(png::Transformations::normalize_to_color8());
+    let mut r = d.read_info().map_err(bad)?;
+    let (w, h, interlaced) = (r.info().width, r.info().height, r.info().interlaced);
+    if w > MAX_SIDE || h > MAX_SIDE {
+        return Err(too_large());
+    }
+    let channels = r.output_color_type().0.samples();
+    let mut small = image::Shrink::new(w, h, side, alpha);
+    if interlaced {
+        let _one = WHOLE.lock().unwrap_or_else(|e| e.into_inner());
+        let size = r.output_buffer_size().filter(|n| *n <= MAX_PIXELS).ok_or_else(too_large)?;
+        let mut whole = vec![0; size];
+        r.next_frame(&mut whole).map_err(bad)?;
+        for row in whole.chunks_exact(w as usize * channels) {
+            small.row(row, channels);
+        }
+    } else {
+        while let Some(row) = r.next_row().map_err(bad)? {
+            small.row(row.data(), channels);
+        }
+    }
+    Ok(small.finish())
+}
+
 fn safe_file(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
+}
+
+/// Removes the folders of builds that never ended (the launcher closed or crashed meanwhile): with mods' models in them
+/// each may hold several hundred MB. One younger than an hour may be another process's, still at work.
+fn clear_unfinished(editor_dest: &Path) {
+    let old = |started: i64| crate::util::now_unix().saturating_sub(started) > 3600;
+    for e in std::fs::read_dir(editor_dest).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let left = if let Some(rest) = name.strip_prefix(&format!(".{DIR}-")) {
+            rest.split_once('-').and_then(|(_, t)| i64::from_str_radix(t, 16).ok()).is_some_and(old)
+        } else {
+            // the overlay before it, moved aside for the moment the new one is put in its place
+            name.starts_with(&format!(".old-{DIR}-")) && editor_dest.join(DIR).is_dir()
+        };
+        if left {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 /// Builds `<editor_dest>/modded/` (replaced as a whole). `editor_dest` must hold the extracted art (base icons).
@@ -1245,7 +1341,7 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
         editor_dest.join(&rel).is_file().then_some(rel)
     };
     // definitions, first source per GUID wins: exports, then packs (profile, game, library order)
-    let mut defs: Vec<Def> = read_exports(inp, &mut problems);
+    let mut defs: Vec<Def> = read_exports(inp, &trees.reads, &mut problems);
     let mut mods_by_id: HashMap<&str, &ModSource> = HashMap::new();
     for m in &inp.mods {
         mods_by_id.entry(m.id.as_str()).or_insert(m);
@@ -1273,6 +1369,7 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
             }
         }
     }
+    clear_unfinished(editor_dest);
     let tmp = editor_dest.join(format!(".{DIR}-{}-{:x}", std::process::id(), crate::util::now_unix()));
     let result = (|| {
         let icons_dir = tmp.join("icons");
@@ -1303,9 +1400,17 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
         let in_mod = |tree: &ModTree, rel: &Path| -> Result<Rgba> {
             let shown = tree.shown(&rel.to_string_lossy());
             tree.read(rel, MAX_DATA)
-                .map_err(|e| Error::new(ErrorCode::Parse, e))
+                .map_err(|e| Error::new(ErrorCode::Parse, e.why))
                 .and_then(|b| decode_png_bytes(&b))
                 .map_err(|e| Error::new(e.code, format!("{shown}: {}", e.message)))
+        };
+        let reads = trees.reads.clone();
+        let on_disk = |f: &Path| -> Result<Rgba> {
+            reads
+                .read(f, MAX_DATA)
+                .map_err(|e| Error::new(ErrorCode::Parse, e.why))
+                .and_then(|b| decode_png_bytes(&b))
+                .map_err(|e| Error::new(e.code, format!("{}: {}", f.display(), e.message)))
         };
         let mut items = Vec::new();
         for (i, d) in defs.iter().enumerate() {
@@ -1329,7 +1434,11 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
                         // relative: a file of the definition's mod
                         match mod_dir.as_ref().filter(|_| f.is_relative()) {
                             Some(m) => trees.get(m, &|| false).ok().filter(|t| t.has(f)).and_then(|t| png_icon(in_mod(&t, f), &d.name, &mut problems)),
-                            None => f.is_file().then(|| png_icon(decode_png(f), &d.name, &mut problems)).flatten(),
+                            None if f.is_file() => png_icon(on_disk(f), &d.name, &mut problems),
+                            None => {
+                                reads.unread(f);
+                                None
+                            }
                         }
                     }
                     Some(IconRef::Alias(a)) => {
@@ -1370,7 +1479,19 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
         crate::util::write_json_atomic(&tmp.join("items.json"), &overlay)?;
         p.report(None, "Reading mod character looks");
         let game = inp.game.as_ref().map(|g| g.path.as_path());
-        let looks = super::modded_looks::write(&look_sources(inp), game, inp.data.as_deref(), &tmp, &mut trees, &inp.problems)?;
+        let char_path = inp.character_index.clone().or_else(|| editor_dest.parent().map(|d| d.join("character-assets").join(super::character::INDEX)));
+        let char_guids = char_path.as_deref().and_then(super::modded_looks::character_guids);
+        let looks = super::modded_looks::write(
+            &look_sources(inp),
+            inp.active_mods.as_deref(),
+            game,
+            inp.data.as_deref(),
+            char_guids.as_ref(),
+            &tmp,
+            &mut trees,
+            &inp.problems,
+            &|| p.canceled(),
+        )?;
         // a mod whose looks could not be read or copied is skipped there; say why with the rest
         let mut problems = problems;
         let said: HashSet<String> = problems.iter().cloned().collect();
@@ -1386,6 +1507,7 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
             mods: summarize_mods(&inp.mods),
             exports: inp.exports.iter().map(|e| e.display().to_string()).collect(),
             problems,
+            read: trees.reads.all(),
         };
         crate::util::write_json_atomic(&tmp.join("source.json"), &info)?;
         // swap in
@@ -1402,19 +1524,41 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
         Ok(info)
     })();
     let _ = std::fs::remove_dir_all(&tmp);
+    // the next launcher start asks whether this is current without reading the mods' files again
+    crate::filecache::flush();
     result
+}
+
+/// Whether an overlay is up to date ([`compare`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Compared {
+    pub current: bool,
+    /// What the inputs are now, as a fingerprint: it changes with every change of theirs.
+    pub inputs: String,
+}
+
+/// Compares the overlay `info` describes with what its inputs are now: the fingerprint, and every file it read.
+/// `art_source`: `editor-assets/source.json`, read already.
+pub fn compare(inp: &ModdedInputs, info: Option<&ModdedInfo>, art_source: Option<&super::SourceInfo>) -> Compared {
+    let fp = fingerprint_with_source(inp, art_source);
+    let Some(info) = info.filter(|i| i.recipe == MODDED_RECIPE && i.fingerprint == fp) else {
+        return Compared { current: false, inputs: fp };
+    };
+    let changed = modded_fp::changed(&info.read);
+    if changed.is_empty() {
+        return Compared { current: true, inputs: fp };
+    }
+    Compared { current: false, inputs: format!("mdf1:{}", crate::hash::sha256_hex(format!("{fp}\n{changed}").as_bytes())) }
 }
 
 /// true when `<editor_dest>/modded/` was made from exactly these inputs.
 pub fn current(inp: &ModdedInputs, editor_dest: &Path) -> bool {
-    let info = read_info(editor_dest);
-    let Some(info) = info.as_ref() else { return false };
-    info.recipe == MODDED_RECIPE && info.fingerprint == fingerprint(inp, editor_dest)
+    current_with(inp, read_info(editor_dest).as_ref(), super::read_source(editor_dest).as_ref())
 }
 
 /// [`current`] using already-read `modded/source.json` and `editor-assets/source.json` metadata.
 pub fn current_with(inp: &ModdedInputs, info: Option<&ModdedInfo>, art_source: Option<&super::SourceInfo>) -> bool {
-    info.is_some_and(|i| i.recipe == MODDED_RECIPE && i.fingerprint == fingerprint_with_source(inp, art_source))
+    info.is_some() && compare(inp, info, art_source).current
 }
 
 #[cfg(test)]
@@ -1438,6 +1582,52 @@ mod tests {
             e.write_header().unwrap().write_image_data(&(0..w * h).flat_map(|_| rgba).collect::<Vec<u8>>()).unwrap();
         }
         std::fs::write(path, out).unwrap();
+    }
+
+    #[test]
+    fn a_large_picture_is_read_row_by_row() {
+        let encode = |w: u32, h: u32, kind: png::ColorType, px: &[u8]| {
+            let mut out = Vec::new();
+            let mut e = png::Encoder::new(&mut out, w, h);
+            e.set_color(kind);
+            e.set_depth(png::BitDepth::Eight);
+            e.write_header().unwrap().write_image_data(px).unwrap();
+            out
+        };
+        let fit = |b: &[u8]| decode_png_fit(b, 64, image::Alpha::Ignored);
+        for (kind, one, want) in [(png::ColorType::Grayscale, &[90u8][..], [90, 90, 90, 255]), (png::ColorType::Rgb, &[9, 8, 7][..], [9, 8, 7, 255]),
+            (png::ColorType::GrayscaleAlpha, &[90, 3][..], [90, 90, 90, 255]), (png::ColorType::Rgba, &[9, 8, 7, 0][..], [9, 8, 7, 255])] {
+            let img = fit(&encode(300, 200, kind, &one.repeat(300 * 200))).unwrap();
+            assert_eq!((img.w, img.h, &img.px[..4]), (64, 43, &want[..]), "{kind:?}");
+        }
+        // longer than any picture of a mod, and cut short: refused
+        assert!(fit(&encode(MAX_SIDE + 1, 1, png::ColorType::Grayscale, &vec![0; MAX_SIDE as usize + 1])).unwrap_err().code == ErrorCode::Refused);
+        let whole = encode(64, 64, png::ColorType::Rgba, &(0..64 * 64 * 4).map(|i| (i * 7 % 251) as u8).collect::<Vec<u8>>());
+        assert!(fit(&whole[..whole.len() / 2]).is_err());
+        // an interlaced one (a single pixel is the same bytes either way: only the header says it)
+        let mut one = encode(1, 1, png::ColorType::Rgb, &[5, 6, 7]);
+        one[28] = 1;
+        let crc = !one[12..29].iter().fold(!0u32, |c, b| (0..8).fold(c ^ *b as u32, |c, _| if c & 1 == 1 { (c >> 1) ^ 0xedb8_8320 } else { c >> 1 }));
+        one[29..33].copy_from_slice(&crc.to_be_bytes());
+        assert_eq!(fit(&one).unwrap().px, [5, 6, 7, 255]);
+    }
+
+    #[test]
+    fn what_a_build_that_never_ended_left_is_removed() {
+        let root = tmp("leftovers");
+        let made = |name: &str| std::fs::create_dir_all(root.join(name).join("looks")).unwrap();
+        let now = crate::util::now_unix();
+        let (young, old) = (format!(".modded-7-{:x}", now - 60), format!(".modded-7-{:x}", now - 7200));
+        for d in [&young, &old, ".old-modded-7", ".old-icons-7", "modded", "icons"] {
+            made(d);
+        }
+        clear_unfinished(&root);
+        let mut left: Vec<String> = std::fs::read_dir(&root).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        let mut want = vec![young, ".old-icons-7".into(), "icons".into(), "modded".into()];
+        want.sort();
+        assert_eq!(left, want);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1578,7 +1768,7 @@ mod tests {
         let src = art.join("modded/source.json");
         let mut old: Value = crate::util::read_json(&src).unwrap().unwrap();
         old["recipe"] = 2.into();
-        old["fingerprint"] = old["fingerprint"].as_str().unwrap().replacen("modded 5\n", "modded 3\n", 1).into();
+        old["fingerprint"] = old["fingerprint"].as_str().unwrap().replacen(&format!("modded {MODDED_RECIPE}\n"), "modded 3\n", 1).into();
         crate::util::write_json_atomic(&src, &old).unwrap();
         assert!(!current(&inp, &art));
         std::fs::remove_dir_all(&root).unwrap();
@@ -2366,6 +2556,98 @@ mod tests {
         assert!(current(&inp, &art));
         assert!(current_with(&inp, Some(&info), art_src.as_ref()));
         assert!(!current_with(&inp, None, art_src.as_ref()));
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn fingerprint_follows_content_not_mtime_strips_written_stamp_and_caches_hashes() {
+        let root = tmp("fp-content");
+        let art = root.join("editor-assets");
+        std::fs::create_dir_all(art.join("icons")).unwrap();
+        let game_dir = root.join("game");
+        let mod_dir = game_dir.join("kiln/mods/steady");
+        std::fs::create_dir_all(mod_dir.join("content")).unwrap();
+        std::fs::write(mod_dir.join("kiln.mod.json"), r#"{"id": "steady", "version": "1.0.0"}"#).unwrap();
+        let pack_file = mod_dir.join("content/items.json");
+        let pack_body = r#"{"items":{"add":[{"guid":"7b7c5f14-2a9c-4b7e-9a3f-10e2bb6e12c9","name":"Kiln_Steady","base":"Material_T1_Resin"}]}}"#;
+        std::fs::write(&pack_file, pack_body).unwrap();
+        let report_file = game_dir.join("kiln/data/blocks/steady.json");
+        std::fs::create_dir_all(report_file.parent().unwrap()).unwrap();
+        let report_body = r#"{"format":1,"mod":"steady","blocks":{},"programs":{},"errors":[],"warnings":[]}"#;
+        std::fs::write(&report_file, report_body).unwrap();
+        let export_file = game_dir.join("kiln/state/content-definitions.json");
+        std::fs::create_dir_all(export_file.parent().unwrap()).unwrap();
+        let defs = r#"[{"kind":"item","guid":"7d3e9b52-1c84-4f0a-a6d7-5e2b8c9f1a03","id":"0x1","name":"Kiln_Steady_Code","base":"Material_T1_Resin","definition":{"name":"Kiln_Steady_Code"}}]"#;
+        std::fs::write(&export_file, format!("{{\"format\": 1, \"written\": \"2026-12-31T12:00:00Z\", \"definitions\": {defs}}}\n")).unwrap();
+
+        let game = crate::game::GameInstall {
+            id: "fp-game".into(),
+            kind: crate::game::GameKind::Client,
+            app_id: 1203620,
+            path: game_dir.clone(),
+            exe: "enshrouded.exe".into(),
+            library: None,
+            build_id: None,
+            exe_sha256: None,
+            platform: if cfg!(windows) { crate::game::Platform::Windows } else { crate::game::Platform::Proton },
+            prefix: None,
+            steam_flavor: None,
+            path_mode: crate::game::PathMode::Copy,
+            source: "manual".into(),
+        };
+        let inp = ModdedInputs {
+            exports: vec![export_file.clone()],
+            mods: vec![ModSource { id: "steady".into(), dir: mod_dir.clone(), origin: "game".into() }],
+            game: Some(game),
+            ..Default::default()
+        };
+
+        let _info = build(&inp, &art, &mut crate::task::NoProgress).unwrap();
+        assert!(current(&inp, &art));
+
+        // 1. Repeated poll with unchanged stats hits the in-memory hash cache without re-reading files.
+        let before_report = modded_fp::compute_count_for(&report_file);
+        let before_pack = modded_fp::compute_count_for(&pack_file);
+        let before_export = modded_fp::compute_count_for(&export_file);
+        assert!(current(&inp, &art));
+        assert_eq!(modded_fp::compute_count_for(&report_file), before_report, "unchanged report must not be re-hashed");
+        assert_eq!(modded_fp::compute_count_for(&pack_file), before_pack, "unchanged pack must not be re-hashed");
+        assert_eq!(modded_fp::compute_count_for(&export_file), before_export, "unchanged export must not be re-hashed");
+
+        // 2. Same content with a newer mtime (e.g. game rewriting an identical block report or pack) -> still current.
+        let later = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000);
+        for p in [&report_file, &pack_file] {
+            std::fs::File::options().write(true).open(p).unwrap().set_modified(later).unwrap();
+        }
+        assert!(current(&inp, &art), "same content with a new mtime must not trigger work");
+        assert_eq!(modded_fp::compute_count_for(&report_file), before_report + 1, "touched report must be re-hashed once");
+        assert_eq!(modded_fp::compute_count_for(&pack_file), before_pack + 1, "touched pack must be re-hashed once");
+        assert_eq!(modded_fp::compute_count_for(&export_file), before_export, "untouched export must stay cached");
+        assert!(current(&inp, &art));
+        assert_eq!(modded_fp::compute_count_for(&report_file), before_report + 1, "subsequent poll must hit cache again");
+        assert_eq!(modded_fp::compute_count_for(&pack_file), before_pack + 1, "subsequent poll must hit cache again");
+
+        // 3. Changing only the `"written"` stamp in content-definitions.json (even to a different length) -> still current.
+        let later2 = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_123);
+        std::fs::write(&export_file, format!("{{\"format\": 1, \"written\": \"2027-01-01T00:00:00.123456Z\", \"definitions\": {defs}}}\n")).unwrap();
+        std::fs::File::options().write(true).open(&export_file).unwrap().set_modified(later2).unwrap();
+        assert!(current(&inp, &art), "a changed `written` stamp alone must not trigger work");
+
+        // 4. Changing real content in the export -> stale!
+        let defs2 = r#"[{"kind":"item","guid":"7d3e9b52-1c84-4f0a-a6d7-5e2b8c9f1a03","id":"0x1","name":"Kiln_Steady_Code","base":"Material_T1_Resin","definition":{"name":"Kiln_Steady_Renamed"}}]"#;
+        let later3 = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_234);
+        std::fs::write(&export_file, format!("{{\"format\": 1, \"written\": \"2027-01-01T00:00:00.123456Z\", \"definitions\": {defs2}}}\n")).unwrap();
+        std::fs::File::options().write(true).open(&export_file).unwrap().set_modified(later3).unwrap();
+        assert!(!current(&inp, &art), "changed export content must invalidate");
+
+        // Rebuild on new export, then verify changing real content in a block report invalidates too.
+        build(&inp, &art, &mut crate::task::NoProgress).unwrap();
+        assert!(current(&inp, &art));
+        let later4 = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_345);
+        std::fs::write(&report_file, r#"{"format":1,"mod":"steady","blocks":{"x":{"bodyLook":"hair"}},"programs":{},"errors":[],"warnings":[]}"#).unwrap();
+        std::fs::File::options().write(true).open(&report_file).unwrap().set_modified(later4).unwrap();
+        assert!(!current(&inp, &art), "changed report content must invalidate");
 
         std::fs::remove_dir_all(&root).unwrap();
     }

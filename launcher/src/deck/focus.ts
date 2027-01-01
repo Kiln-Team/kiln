@@ -8,6 +8,7 @@
 // - no wrap-around: at the edge nothing moves (predictable);
 // - a control scrolled out of sight at a box's lower end is still on the way: down comes to it before it leaves the box,
 //   and up from below the box when nothing else is above;
+// - a tick box in a [data-deck-row] is as wide as that row: it is on the way from every column;
 // - nothing focused yet: the layer's [data-deck-autofocus], else its first candidate.
 import { byPlayer } from "./settle";
 import type { Dir } from "./input";
@@ -95,10 +96,13 @@ function scrollers(el: HTMLElement): HTMLElement[] {
   return found;
 }
 
+/** Where a control stands on the way to it. */
+const spot = (el: HTMLElement): DOMRect => (el.closest("[data-deck-row]") ?? el).getBoundingClientRect();
+
 /** A control under the fold of a scrolling box, seen from below that box (a window's last tick box, seen from the
  *  window's buttons): it stands at the box's lower edge. Anything else stands where it is. */
 function underFold(el: HTMLElement, from: Box): Box {
-  const r = el.getBoundingClientRect();
+  const r = spot(el);
   for (const p of scrollers(el)) {
     const view = p.getBoundingClientRect();
     if (from.top >= view.bottom - 1 && r.bottom > view.bottom) return { left: r.left, right: r.right, top: view.bottom - r.height, bottom: view.bottom };
@@ -122,8 +126,8 @@ function beforeLeaving<T extends { el: HTMLElement; rect: Box }>(cur: HTMLElemen
 export function move(scope: Element, dir: Dir): boolean {
   const cur = document.activeElement as HTMLElement | null;
   if (!cur || !scope.contains(cur) || cur === scope || !focusable(cur)) return !!focusFirst(scope);
-  const from = cur.getBoundingClientRect();
-  const items = candidates(scope).filter((el) => el !== cur && !cur.contains(el)).map((el) => ({ el, rect: el.getBoundingClientRect() }));
+  const from = spot(cur);
+  const items = candidates(scope).filter((el) => el !== cur && !cur.contains(el)).map((el) => ({ el, rect: spot(el) }));
   // nothing above: what is under the fold of a box above comes next
   let next = nearest(from, items, dir)
     ?? (dir === "up" ? nearest(from, items.map(({ el }) => ({ el, rect: underFold(el, from) })), dir) : null);

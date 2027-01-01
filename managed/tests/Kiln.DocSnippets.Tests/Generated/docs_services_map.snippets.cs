@@ -203,7 +203,7 @@ namespace DocSnippets.docs_services_map_10
     {
         public async Task Run()
         {
-#line 492 "docs/kiln/services/map.md"
+#line 494 "docs/kiln/services/map.md"
 if (!Map.CanSetZoomSteps) return;
 var steps = Map.SetZoomSteps(0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 64f);   // farther out and closer in than the game's
 // keep it while the mod wants them: steps.Dispose() (or the mod's unload) gives the game's own steps back
@@ -225,7 +225,7 @@ namespace DocSnippets.docs_services_map_11
     {
         public async Task Run()
         {
-#line 517 "docs/kiln/services/map.md"
+#line 519 "docs/kiln/services/map.md"
 if (!MapGameMarkers.RulesAvailable) return; // MapGameMarkers.RulesUnavailableReason says why (also guards the rows)
 var rules = MapGameMarkers.SetRules(
     MapGameMarkerRule.Hide(chestType),                              // types of the game's icon catalog (Markers.Icons)
@@ -242,7 +242,7 @@ namespace DocSnippets.docs_services_map_12
 {
     public sealed partial class Snippet : Mod
     {
-#line 585 "docs/kiln/services/map.md"
+#line 587 "docs/kiln/services/map.md"
 IDisposable? _smallPins;
 
 void SetDotsVisible(bool on)
@@ -267,7 +267,7 @@ namespace DocSnippets.docs_services_map_13
     {
         public async Task Run()
         {
-#line 639 "docs/kiln/services/map.md"
+#line 641 "docs/kiln/services/map.md"
 if (!Map.HoldAvailable) return;
 MapHold hold = Map.Hold();   // the player pressed on your point
 // each frame: move the point to Map.CursorPosition; stop when hold.IsAlive turns false
@@ -290,7 +290,7 @@ namespace DocSnippets.docs_services_map_14
     {
         public async Task Run()
         {
-#line 666 "docs/kiln/services/map.md"
+#line 668 "docs/kiln/services/map.md"
 Map.Clicked += click => { if (click.Button == MapButton.Left) StartDrag(click.Position); };
 Map.Released += release =>
 {
@@ -315,7 +315,7 @@ namespace DocSnippets.docs_services_map_15
     {
         public async Task Run()
         {
-#line 698 "docs/kiln/services/map.md"
+#line 700 "docs/kiln/services/map.md"
 if (!Map.MarkerSelectionAvailable) return;  // Map.MarkerSelectionUnavailableReason says why
 
 // the player points at a row of your own list: the map shows that marker's card
@@ -335,7 +335,7 @@ namespace DocSnippets.docs_services_map_16
     {
         public async Task Run()
         {
-#line 732 "docs/kiln/services/map.md"
+#line 734 "docs/kiln/services/map.md"
 if (!MapFog.CanSetLook) return;  // MapFog.SetLookUnavailableReason says why
 IDisposable look = MapFog.SetLook(new MapFogLook(new Color(20, 40, 70), 0.6f));  // dark blue, the terrain shines through
 #line default
@@ -357,7 +357,7 @@ namespace DocSnippets.docs_services_map_17
     {
         public async Task Run()
         {
-#line 763 "docs/kiln/services/map.md"
+#line 765 "docs/kiln/services/map.md"
 if (!MapGameMarkers.MarkerRulesAvailable) return;  // MarkerRulesUnavailableReason says why
 var rules = MapGameMarkers.SetMarkerRules(
 [
@@ -388,7 +388,7 @@ namespace DocSnippets.docs_services_map_18
     {
         public async Task Run()
         {
-#line 813 "docs/kiln/services/map.md"
+#line 815 "docs/kiln/services/map.md"
 if (!MapGameMarkers.CanWatchHidden) return;
 using var watch = MapGameMarkers.WatchHidden();
 await Task.Delay(1000);  // the next client step fills the list
@@ -412,7 +412,7 @@ namespace DocSnippets.docs_services_map_19
     {
         public async Task Run()
         {
-#line 830 "docs/kiln/services/map.md"
+#line 832 "docs/kiln/services/map.md"
 if (!MapMarkerTypes.Available || !Capabilities.Is("markers.local") || !Capabilities.Is("markers.catalog")) return;
 if (!Markers.Icons.IsReady) return;  // Markers.CatalogChanged says when the icons are ready
 var camps = MapMarkerTypes.Register(new MapMarkerTypeSpec("camp", "Bandit camp", spireType)
@@ -433,7 +433,7 @@ namespace DocSnippets.docs_services_map_20
     public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }
     public sealed partial class Snippet : Mod
     {
-#line 962 "docs/kiln/services/map.md"
+#line 964 "docs/kiln/services/map.md"
 MapLayer? roads;
 public override void OnLoad()
 {
@@ -457,7 +457,7 @@ namespace DocSnippets.docs_services_map_21
     {
         public async Task Run()
         {
-#line 1078 "docs/kiln/services/map.md"
+#line 1080 "docs/kiln/services/map.md"
 if (!MapTerrain.Available)
 {
     Log.Info($"no terrain heights here: {MapTerrain.UnavailableReason}");
@@ -477,7 +477,7 @@ namespace DocSnippets.docs_services_map_22
     {
         public async Task Run()
         {
-#line 1248 "docs/kiln/services/map.md"
+#line 1250 "docs/kiln/services/map.md"
 if (!MapCustomPins.Available || !Capabilities.Is("markers.catalog") || !Markers.Icons.IsReady) return;
 var resolved = Markers.Icons.Resolve("icon_chest");
 if (!resolved.Ok || resolved.Icon is not { } chest) return;

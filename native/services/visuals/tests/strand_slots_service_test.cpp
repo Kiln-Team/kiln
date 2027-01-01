@@ -1070,8 +1070,13 @@ int main(int argc, char** argv) {
         CHECK(most(0, 10) == 0);
         CHECK(off(3) == 0 || off(3) < 0);
         CHECK(most(3, 20) > 0.02f && most(3, 100) > 0 && most(3, 5) < 1e-4f && off(0) > 0 && most(0, 20) > 0.02f);
-        CHECK(g_own_bones->set_spring_strength(kModOwner, 0, 0) == KILN_OK && most(3, 20) == 0 && most(0, 20) == 0);
+        CHECK(g_own_bones->set_spring_strength(kModOwner, 0, 0) == KILN_OK && most(0, 20) < 0.05f && most(3, 20) == 0 && most(0, 20) == 0);
         CHECK(g_own_bones->set_spring_strength(kModOwner, 0, 1) == KILN_OK && most(0, 5) == 0 && most(3, 20) > 0.02f && most(0, 120) > 0);
+        KilnOwnBonesTuning stiff{0, 0, 1, 10, 1, 1, 1, 1, 1};
+        CHECK(g_own_bones->set_spring_tuning(kModOwner, parsed.set.number, &stiff, 1, sizeof stiff) == KILN_OK && most(0, 20) == 0);
+        CHECK(most(3, 20) < 0.015f && most(0, 120) > 0);
+        CHECK(g_own_bones->set_spring_tuning(kModOwner, parsed.set.number, nullptr, 0, sizeof stiff) == KILN_OK && most(0, 20) == 0);
+        CHECK(most(3, 20) > 0.02f && most(0, 120) > 0);
         const KilnOwnBonesShape slider{parsed.set.number, 102, 0, {0, 0, 0, 1}, {0, 0.04f, 0}, {1, 1, 1}};
         CHECK(g_own_bones->set_shapes(kModOwner, kEntity, &slider, 1, sizeof slider) == KILN_OK);
         for (int i = 0; i < 20; ++i) CHECK(std::fabs(off(0, 1) - 0.04f) < 1e-5f);

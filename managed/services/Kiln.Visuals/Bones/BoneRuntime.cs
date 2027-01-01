@@ -754,6 +754,7 @@ internal static class BoneRuntime
                 sink?.Clips(clips);
             }
         _filesTold = files;
+        SpringStrengths.Retell();
         var table = _host.IsServer ? Server : Received;
         foreach (var entity in table.Keys.Concat(Turned.Keys).Concat(OwnClips).Concat(PlayerClips).Concat(OwnTurns).Concat(PlayerTurns).Distinct().ToList())
             PushLocked(entity);

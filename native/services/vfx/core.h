@@ -187,9 +187,17 @@ public:
     virtual bool server_has(uint32_t /*entity*/) { return false; }
     virtual uint32_t create_direct(const Frame& f, const uint8_t guid[16]) = 0;  // the game's RenderCreateVfx, returns the instance
     virtual void preload(const Frame& f, const uint8_t guid[16]) = 0;
-    // Whether a preload may keep its reference now. It pins the VFX's textures in the effects' texture pool for the session
-    // (texture_pool.h), so the real game says no while the mods' textures do not all fit.
+    // Whether preloads may keep their references now, and whether this one may. One pins the VFX's textures in the effects' texture pool
+    // for the session (texture_pool.h), so while the mods' textures do not all fit, the real game holds what the plan says.
     virtual bool may_hold() const { return true; }
+    virtual bool holds(const uint8_t /*guid*/[16]) const { return true; }
+    // Where a VFX's textures and data are now (KILN_VFX_UNLOADED..; -1: not known), what its textures take (false: not one Kiln built), and
+    // the pool they share (false: no textures of mods, or not known). Any thread; the first two with the last system seen.
+    virtual int load_state(const uint8_t /*guid*/[16]) { return -1; }
+    virtual bool pictures_of(const uint8_t /*guid*/[16], uint32_t* /*count*/, uint64_t* /*bytes*/) const { return false; }
+    virtual bool picture_use(KilnVfxPictureUse* /*out*/) const { return false; }
+    // Makes room in that pool for effects whose textures find none (texture_turns.h). Once an update, not inside the queue's lock.
+    virtual void make_room(void* /*fxc*/) {}
     // The effects' data store, one buffer every loaded VFX takes a block of (data_store.h): what a VFX takes in it (fxc may be null:
     // the last system seen; -1: not known), and the bytes preloads may hold.
     virtual int64_t data_bytes(void* /*fxc*/, const uint8_t /*guid*/[16]) { return -1; }
@@ -251,6 +259,10 @@ KilnResult core_usage(KilnVfxUsage* out);
 KilnResult core_get_culling(KilnOwner, const uint8_t*, KilnVfxCullingInfo*);
 KilnResult core_set_culling(KilnOwner, const uint8_t*, float, float);
 KilnResult core_clear_culling(KilnOwner, const uint8_t*);
+KilnResult core_prepare(KilnOwner, const uint8_t guid[16], float seconds);  // since 1.0.5, as the next two
+KilnResult core_load_info(KilnOwner, const uint8_t guid[16], KilnVfxLoadInfo*);
+KilnResult core_picture_use(KilnVfxPictureUse*);
+void core_prepare_retire(KilnOwner);
 void core_culling_frame(void* renderer);
 void core_culling_retire(KilnOwner);
 

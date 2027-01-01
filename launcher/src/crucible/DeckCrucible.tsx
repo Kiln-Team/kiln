@@ -17,7 +17,8 @@ import { DeckSignIn } from "../community/SignIn";
 import { DeckButton, Dialog, Row, Word } from "../deck/ui";
 import { anyChange, checksLine, codeInput, countsOf, crucibleTarget } from "./code";
 import { installBlock, openCrucible, sizeLine, useInstallPack, usePreview, type PreviewModel } from "./Preview";
-import { ShareConfirm, changeWords, deckShare, fixShare, startShare, useProfileShare, useShareRefusal } from "./Share";
+import { DeleteShareDialog, type DeleteShare } from "./DeleteShare";
+import { ShareConfirm, changeWords, deckShare, fixShare, shareDeleted, startShare, useDeletable, useProfileShare, useShareRefusal } from "./Share";
 import { useCrucibleLinks } from "./Host";
 import { DeckExportDialog } from "./DeckExport";
 import { kilnOld } from "./KilnOld";
@@ -36,10 +37,13 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
   const task = useTasks((s) => (run?.taskId ? s.tasks[run.taskId] : undefined));
   const [signIn, setSignIn] = useState<false | "share" | "newLink">(false);
   const [exporting, setExporting] = useState(false);
+  const deletable = useDeletable(profileId);
+  const [deleting, setDeleting] = useState<DeleteShare | null>(null);
   const refusal = useShareRefusal(profileId);
   const fix = refusal && packRefusalFix(refusal);
   useEffect(() => { deckShare.open = true; return () => { deckShare.open = false; }; }, []);
   if (exporting) return <DeckExportDialog profileId={profileId} profileName={profileName} onClose={() => setExporting(false)} />;
+  if (deleting) return <DeleteShareDialog share={deleting} deck onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); shareDeleted(qc, profileId); onClose(); }} />;
   const signedIn = !!status.data?.signedIn;
   const s = shared.data;
   const needsSignIn = (!signedIn && !!(s?.requiresSignIn ?? s?.pack.owner?.id)) || run?.error?.code === "auth_failed";
@@ -100,6 +104,7 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
     <>
       <Dialog name="crucible-share" title={t("crucible.deck.shareTitle", { name: profileName })} wide onClose={onClose} backLabel={t("common.close")} buttons={<>
         {!uploading && <DeckButton id="crucible-save-file" onClick={() => setExporting(true)}>{t("crucible.share.saveInstead")}</DeckButton>}
+        {deletable && <DeckButton danger id="crucible-share-delete" onClick={() => setDeleting(deletable)}>{t("crucible.delete.button")}</DeckButton>}
         {buttons}
       </>}>
         {body}

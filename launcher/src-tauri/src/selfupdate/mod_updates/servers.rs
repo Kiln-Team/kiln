@@ -159,7 +159,7 @@ pub(super) fn changes(ctx: &Ctx, server: &str) -> Result<Value, Error> {
             added: e.mods.iter().filter(|m| m.from.is_none()).map(|m| m.to.clone()).collect(),
             switched_on: Vec::new(),
             removed: e.mods.iter().filter(|m| m.removed).filter_map(|m| Some(apply::LeavingMod {
-                kind: m.kind, id: m.id.clone(), name: m.name.clone(), from: m.from.clone()?, enabled: true })).collect(),
+                kind: m.kind, id: m.id.clone(), name: m.name.clone(), from: m.from.clone()?, enabled: true, chosen: m.chosen })).collect(),
             taken: Default::default(),
             notes: e.notes.clone(),
             undone: matches!(e.state, State::TakenBack | State::WentBack),

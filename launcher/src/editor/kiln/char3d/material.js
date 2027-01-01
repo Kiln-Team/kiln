@@ -175,6 +175,11 @@ export function createMaterial(desc, { maps = {}, shared, slot = '', pass = 'opa
   // vMapUv carries texCoordScaling to every layer-0 sample (masks and params read it), so a map always exists
   mat.map = scaled(maps.albedo ?? white);
   if (maps.normal) mat.normalMap = scaled(maps.normal);
+  if (maps.emissive) {
+    mat.emissive = new THREE.Color(0xffffff);
+    mat.emissiveMap = scaled(maps.emissive);
+    mat.emissiveIntensity = typeof desc.emissiveStrength === 'number' && Number.isFinite(desc.emissiveStrength) ? desc.emissiveStrength : 1;
+  }
   mat.side = f.has('DoubleSided') ? THREE.DoubleSide : THREE.FrontSide;
   if (f.has('EnableAnisotropicSpecular') && desc.anisotropyStrength > 0 && look.anisotropy !== false) mat.anisotropy = desc.anisotropyStrength;
   if ((desc.constantReflectance ?? 0.5) >= 0) mat.specularIntensity = reflectanceToSpecularIntensity(desc.constantReflectance ?? 0.5);
@@ -241,6 +246,6 @@ export function patchShader(sh, defines, uniforms) {
 
 /** Frees a material and the UV-scaled copies of textures it made (the textures themselves belong to the caller's pool). */
 export function disposeMaterial(mat) {
-  for (const t of [mat.map, mat.normalMap, mat.userData.kiln?.uniforms.kParams.value]) if (t?.userData?.kilnClone) t.dispose();
+  for (const t of [mat.map, mat.normalMap, mat.emissiveMap, mat.userData.kiln?.uniforms.kParams.value]) if (t?.userData?.kilnClone) t.dispose();
   mat.dispose();
 }

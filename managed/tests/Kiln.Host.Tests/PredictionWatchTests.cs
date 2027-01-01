@@ -512,6 +512,7 @@ public sealed class PredictionWatchTests
 
     private static unsafe void* s_client, s_combat, s_world, s_tickStats;
     private static byte s_teleports = 3;
+    private static uint s_seat;  // the seat component the fake world answers with; 0: none
     private static float s_gc;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -542,7 +543,7 @@ public sealed class PredictionWatchTests
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe void* FakeComponent(uint entity, uint hash, uint* size)
     {
-        if (entity != 7 || hash != 0xbffe34ef) return null;
+        if (entity != 7 || (hash != 0xbffe34ef && hash != s_seat)) return null;
         *size = 16;
         fixed (byte* p = &s_teleports) return p;
     }
@@ -578,6 +579,11 @@ public sealed class PredictionWatchTests
             Backend.Current = host;
             var player = host.ReadLocalPlayer();
             Assert.Equal(new PredictionWatch.Player(7, true, 3), player);
+            foreach (var seat in new[] { 0x73d5ab7du, 0x430f162du })  // EntityAttachment, ServerSlotAttachment
+            {
+                s_seat = seat;
+                Assert.Equal(new PredictionWatch.Player(7, true, 3, Attached: true), host.ReadLocalPlayer());
+            }
 
             PreTiming.ResetForTests();
             PreTiming.Pause = () => pause;
@@ -599,6 +605,7 @@ public sealed class PredictionWatchTests
         {
             Backend.Current = backend;
             s_client = s_combat = s_world = s_tickStats = null;
+            s_seat = 0;
             PreTiming.ResetForTests();
         }
     }
@@ -708,6 +715,46 @@ public sealed class PredictionWatchTests
         ms += 60_000;
         watch.Sample(ms, Start.AddSeconds(64), in c, new(7, false, 1), default, out var cl);
         Assert.Null(cl);
+    }
+
+    [Fact]
+    public void Corrections_of_a_rider_are_not_counted_and_the_line_says_how_many()
+    {
+        var watch = new PredictionWatch(new PredictionHistory());
+        PredictionWatch.Counters c = new(60, 60, 108, 48, 30_000_000, 0, 0);
+        long ms = 1_000_000;
+        PredictionWatch.Player foot = new(7, false, 0), rider = foot with { Attached = true };
+        var lines = new List<PredictionRule.Line>();
+        void Second(PredictionWatch.Player p, uint count = 0, float max = 0)
+        {
+            ms += 1000;
+            watch.Sample(ms, Start, in c, in p, new(count, max, 20f, 20f, 15f, "game step"), out var line);
+            if (line is { } l) lines.Add(l);
+        }
+        Second(foot);  // the entity appears
+        Second(foot);  // the window starts
+        Second(foot, 2, 0.40f);
+        Second(rider, 5, 3.0f);  // got on within this second
+        for (var i = 0; i < 20; i++) Second(rider, 10, 6.0f);
+        Second(foot, 4, 4.0f);  // got off within this second
+        Second(foot, 1, 0.30f);
+        for (var i = 0; i < 40; i++) Second(foot);
+        Assert.Equal("prediction: 3 corrections over 0.25 m in 60 s (largest 0.40 m; longest server step in the 0.5 s before: " +
+            "20 ms, 15 ms in game step; 209 more while riding not counted)", Assert.Single(lines).Text);
+
+        // a minute of nothing but riding says nothing, and the next line doesn't carry its number
+        for (var i = 0; i < 70; i++) Second(rider, 10, 6.0f);
+        for (var i = 0; i < 60; i++) Second(foot);
+        Assert.Single(lines);
+        Second(foot, 1, 0.50f);
+        for (var i = 0; i < 60; i++) Second(foot);
+        Assert.Equal(2, lines.Count);
+        Assert.DoesNotContain("riding", lines[1].Text);
+
+        // the world closes while riding
+        for (var i = 0; i < 61; i++) Second(rider, 10, 6.0f);
+        Assert.Null(watch.FlushCorrections(ms + 500, new(10, 6.0f, 20f, 20f, 15f, "game step")));
+        Assert.Equal(2, lines.Count);
     }
 
     private static string? s_stepTopName;

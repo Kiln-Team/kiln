@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_services_content_1
 {
-#line 231 "docs/kiln/services/content.md"
+#line 233 "docs/kiln/services/content.md"
 public sealed class AtLeastTwoItems : Mod
 {
     private IDisposable? _roll;
@@ -28,7 +28,7 @@ public sealed class AtLeastTwoItems : Mod
 
 namespace DocSnippets.docs_services_content_2
 {
-#line 257 "docs/kiln/services/content.md"
+#line 259 "docs/kiln/services/content.md"
 public sealed class FixedLootLevel : Mod
 {
     private IDisposable? _roll;
@@ -47,7 +47,7 @@ public sealed class FixedLootLevel : Mod
 namespace DocSnippets.docs_services_content_3
 {
     using System.Threading;
-#line 284 "docs/kiln/services/content.md"
+#line 286 "docs/kiln/services/content.md"
 
 
 public sealed class OpenerLevelLootFloor : Mod
@@ -91,7 +91,7 @@ namespace DocSnippets.docs_services_content_7
         public async Task Run()
         {
 #pragma warning disable KILN121
-#line 819 "docs/kiln/services/content.md"
+#line 821 "docs/kiln/services/content.md"
 Content.Recipes.Register(new RecipeDefinition
 {
     Guid = new("2b6a0f3d-5c11-4f0e-9a52-7d0c1e9b4a21"), Name = "MyMod_Flint_Axe", Station = "0xbddd74e6",
@@ -114,7 +114,7 @@ namespace DocSnippets.docs_services_content_10
     {
         public async Task Run()
         {
-#line 1373 "docs/kiln/services/content.md"
+#line 1377 "docs/kiln/services/content.md"
 var tag = Texts.TagOf(nameGuid);                 // a LocaTag GUID, e.g. an item's ItemInfo name
 string? mine = Texts.Own(tag, "de");             // Kiln's own text alone: "Frostlanze", or null (the tag is the game's)
 string? any  = Texts.Of(tag, "de");              // Kiln's own text, else the game's table of that language, else English
@@ -129,7 +129,7 @@ namespace DocSnippets.docs_services_content_13
     {
         public async Task Run()
         {
-#line 1588 "docs/kiln/services/content.md"
+#line 1592 "docs/kiln/services/content.md"
 // Find-style chest filter: the group heading in the player's language, refreshed until the game's words are there.
 string Heading(ItemInfo item) => $"{Content.CategoryLabel(item.Category)} · {Content.RarityLabel(item.Rarity)}";
 var label = Content.RarityLabel(ItemRarity.Legendary, "fr-fr");
@@ -151,7 +151,7 @@ namespace DocSnippets.docs_services_content_14
     {
         public async Task Run()
         {
-#line 1648 "docs/kiln/services/content.md"
+#line 1652 "docs/kiln/services/content.md"
 // Sort a chest's stacks under the game's headings (a client; on a server ItemGroup is the category fallback).
 foreach (var stack in stacks)
     if (Items.Get(stack.Item) is { } info)
@@ -180,7 +180,7 @@ namespace DocSnippets.docs_services_content_15
         {
             if (!Kiln.Registry.Registries.Available) return;
             var registry = Kiln.Registry.Registries.For(context);
-#line 1677 "docs/kiln/services/content.md"
+#line 1681 "docs/kiln/services/content.md"
 registry.Alter(stage =>
 {
     foreach (var item in stage.Items.Select("game:ammo_*"))

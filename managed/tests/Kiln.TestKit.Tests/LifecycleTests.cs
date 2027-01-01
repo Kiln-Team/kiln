@@ -69,7 +69,10 @@ public sealed class LifecycleTests
         {
             kiln.Load<TkLifeBaseMod>(TestMods.Base());
             kiln.Step();
-            kiln.GameLog("[gameflow] Trigger gameflow shutdown");
+            kiln.GameLog("[server] Player '] Trigger gameflow shutdown' logged in with Permissions:");  // a name, not the game's word
+            kiln.Step();
+            Assert.NotEqual(HarnessState.Stopped, kiln.State);
+            kiln.GameLog("[app] Trigger gameflow shutdown, exit: Ctrl_C");
             kiln.Step();
             Assert.Equal(HarnessState.Stopped, kiln.State);
             Assert.Equal(["life: Stopping game-log phase Stopping"], kiln.Lines("tk-base", "life: Stopping"));

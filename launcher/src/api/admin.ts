@@ -416,6 +416,10 @@ export interface AdminHost {
   /** A hook: what the Map page says while it has no map art, given the art's state (useArtStatus); undefined: the
    *  launcher's words. Called on every render of the map, art or not. */
   useMapNoArt: (art: AdminArtStatus | undefined) => AdminMapNoArt | undefined;
+  /** A hook: true while the map should draw its flat tiles instead of the relief, which holds about 200 MB of graphics
+   *  memory (the launcher: a game runs and nobody uses the window). The relief is made again after it. Absent: always
+   *  the relief. Since 1.0.5; a host must not rely on it with an older @kiln/admin-ui. */
+  useMapFlat?: () => boolean;
   /** The launcher reads a stopped server's crash reports from its folder. */
   crashReportsFromDisk?: (serverId: ServerId) => Promise<AdminCrashFile[]>;
   /** The launcher restarts a server it manages (its own server_restart command, not Kiln.Admin's op). */

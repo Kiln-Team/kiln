@@ -2812,7 +2812,7 @@ fn restore_changed(dirs: &DataDirs, r: &LibraryRef, old: &ImportRecord, folder: 
     // a cook of a Kiln mod in its Library folder writes there (and is one reason it reads as changed): held to the end
     let _cook = if r.kind == ModKind::Kiln {
         Some(crate::state::lock_cook_folder(folder, std::time::Duration::ZERO, &|| false,
-            &format!("{what}, but Kiln is cooking it right now: wait until that is done, then try again."))?)
+            &format!("{what}, but Kiln is preparing it right now: wait until that is done, then try again."))?)
     } else { None };
     let entry_name = file_name(folder);
     let kept_in = dirs.library().join(CHANGED_DIR).join(r.kind.as_str()).join(&r.id);
@@ -3428,7 +3428,7 @@ pub fn take_over_with(dirs: &DataDirs, r: &LibraryRef, find: &mut dyn FnMut(&Pat
     // a cook of a Kiln mod in its Library folder writes there, and is why it may read as changed right now
     let _cook = if r.kind == ModKind::Kiln {
         Some(crate::state::lock_cook_folder(&folder, std::time::Duration::ZERO, &|| false,
-            &format!("Kiln is cooking {} right now: wait until that is done, then try again.", shown(&rec)))?)
+            &format!("Kiln is preparing {} right now: wait until that is done, then try again.", shown(&rec)))?)
     } else { None };
     let hash = recorded_hash(&folder, &rec)?;
     if hash == rec.hash {
@@ -3438,7 +3438,7 @@ pub fn take_over_with(dirs: &DataDirs, r: &LibraryRef, find: &mut dyn FnMut(&Pat
     let to = LibraryRef { kind: r.kind, id: to_rec.id.clone(), version: to_rec.version.clone(), hash: to_rec.hash.clone() };
     let name = shown(&to_rec);
     let Some(left) = move_entry(dirs, &folder, &rec, to_rec, None, &mut *find)? else {
-        return Err(Error::new(ErrorCode::Busy, format!("{name}: its new Library entry is in use right now (a game, a server or a cook reads it). Try again when it is done.")));
+        return Err(Error::new(ErrorCode::Busy, format!("{name}: its new Library entry is in use right now (a game or a server reads it, or Kiln is preparing it). Try again when it is done.")));
     };
     let note = match left {
         Left::Nothing => None,
@@ -3582,7 +3582,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, root: &ImportRoot<'_>,
                 (copy_mod_tree(src, &work)?, false)
             };
             if cooked_left_out {
-                report.note(&d.path, format!("{}: its cooked files (assets/cooked) were left out. They are made on each PC from its own game, never shipped: cook the mod on this one (kiln cook).",
+                report.note(&d.path, format!("{}: its prepared files (assets/cooked) were left out. They are made on each PC from its own game, never shipped: Kiln prepares the mod on this one (or run kiln cook).",
                     d.name.clone().or_else(|| d.id.clone()).unwrap_or_else(|| d.path.clone())));
             }
             let mut hash = crate::hash::of_mod(kind, &work)?;

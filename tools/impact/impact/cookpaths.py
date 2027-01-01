@@ -77,6 +77,48 @@ def _server_files():
     sys.addaudithook(check)
 
 
+def _enable_long_paths():
+    """Allow plain paths of 260 characters or more on Windows 10 (1703) or later (native/core/src/long_paths.h)."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        class _OsVersionInfoW(ctypes.Structure):
+            _fields_ = [
+                ("dwOSVersionInfoSize", ctypes.c_uint32),
+                ("dwMajorVersion", ctypes.c_uint32),
+                ("dwMinorVersion", ctypes.c_uint32),
+                ("dwBuildNumber", ctypes.c_uint32),
+                ("dwPlatformId", ctypes.c_uint32),
+                ("szCSDVersion", ctypes.c_uint16 * 128),
+            ]
+
+        ntdll = ctypes.WinDLL("ntdll")
+        rtl_get_version = ntdll.RtlGetVersion
+        rtl_get_version.argtypes = [ctypes.POINTER(_OsVersionInfoW)]
+        rtl_get_version.restype = ctypes.c_int32
+        ver = _OsVersionInfoW(dwOSVersionInfoSize=ctypes.sizeof(_OsVersionInfoW))
+        if rtl_get_version(ctypes.byref(ver)) != 0:
+            return False
+        if (ver.dwMajorVersion, ver.dwMinorVersion, ver.dwBuildNumber) < (10, 0, 15063):
+            return False
+        rtl_get_current_peb = ntdll.RtlGetCurrentPeb
+        rtl_get_current_peb.argtypes = []
+        rtl_get_current_peb.restype = ctypes.c_void_p
+        peb = rtl_get_current_peb()
+        if not peb:
+            return False
+        bit_field = ctypes.c_uint8.from_address(peb + 3)
+        if not (bit_field.value & 0x80):
+            bit_field.value |= 0x80
+        return bool(bit_field.value & 0x80)
+    except Exception:
+        return False
+
+
+_enable_long_paths()
+
 if os.environ.get("KILN_SERVER_COOK") == "1":
     _server_files()
 

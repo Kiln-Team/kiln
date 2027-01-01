@@ -46,6 +46,15 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../src
 "$out/ws_value_test"
 }
 par ws_value t_ws_value
+t_world_slots() {
+# per-slot EMF world data isolation (src/world_slots.h + src/api_game.cpp + SaveWriter + io::Worker)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread -ffunction-sections -fdata-sections \
+    -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
+    "$here/world_slots_test.cpp" "$here/../src/api_game.cpp" "$here/../src/v26_model.cpp" "$here/../src/util_text.cpp" \
+    -Wl,--gc-sections -o "$out/world_slots_test"
+"$out/world_slots_test"
+}
+par world_slots t_world_slots
 t_client_probe() {
 g++ -std=c++20 -Wall -Wextra -I"$here/host" -I"$here/../include" "$here/client_probe_test.cpp" -o "$out/client_probe_test"
 "$out/client_probe_test"

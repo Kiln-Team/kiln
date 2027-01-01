@@ -77,6 +77,7 @@
 #include "vk_resolvers.h"
 #include "vk_rtss_stubs.h"
 #include "vk_memory_budget.h"
+#include "vram_return.h"
 #include "vk_swap_resources.h"
 #include "vk_work_gate.h"
 #include "imgui_vulkan_memory.h"
@@ -461,6 +462,51 @@ bool overlay_budget(uint64_t bytes, uint32_t memory_type) {
                 "the overlay needs %llu bytes for its next memory allocation, but Vulkan's budget has only %llu bytes free on its selected heap and Kiln allows %llu bytes over it; that allocation and further GPU work were not attempted. To turn this check off, set \"overlayMemoryCheck\": false in the \"ui\" section of kiln.json, or set KILN_UI_MEMORY_CHECK=0 (with it off, a card that is truly out of memory can stutter or crash the game)",
                 static_cast<unsigned long long>(bytes), static_cast<unsigned long long>(available),
                 static_cast<unsigned long long>(vkmem::slack(heap)));
+}
+
+// ---- the game's memory back into graphics memory (vram_return.h): NVIDIA's driver under Wine only ----
+// On unless kiln.json "ui": {"videoMemoryReturn": false} or KILN_UI_VIDEO_MEMORY_RETURN=0 (the variable, 0 or 1, wins).
+// Read once at start (vk_memory_return_start).
+std::atomic<bool> g_vram_on{true};
+// Its own lock, held over the ask: hk_destroy_device waits for it, so the device never goes away under the ask. Nothing
+// else is taken while it is held; a present never waits for it.
+std::mutex g_vram_mu;
+vram::Session g_vram;  // under g_vram_mu
+
+// A device the game just made (`game`: its own create info). Devices Kiln did not see being made are never asked.
+void vram_device_made(Device& d, const VkDeviceCreateInfo* game) {
+    if (!g_vram_on.load(std::memory_order_relaxed) || !g_wine.load(std::memory_order_relaxed)) return;  // nothing is even looked up
+    vram::Target t;
+    t.instance = d.instance, t.physical = d.physical, t.device = d.device;
+    t.memory = d.memory_budget;
+    t.allocate = dfn<PFN_vkAllocateMemory>(d, "vkAllocateMemory");
+    t.free = dfn<PFN_vkFreeMemory>(d, "vkFreeMemory");
+    vram::Found f;
+    f.on = f.wine = true;
+    f.game = game;
+    if (const auto gipa = R.gipa.load(); g_properties2 && gipa && d.instance)
+        f.properties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(gipa(d.instance,
+            g_instance_api >= VK_API_VERSION_1_1 ? "vkGetPhysicalDeviceProperties2" : "vkGetPhysicalDeviceProperties2KHR"));
+    const vram::Why why = vram::check(t, f);
+    if (why == vram::Why::not_nvidia) return;
+    if (why != vram::Why::ok) {
+        logf(KILN_LOG_INFO, "ui: graphics memory: Kiln can't bring the game's memory back onto the card if it gets pushed out: %s", vram::why_text(why));
+        return;
+    }
+    std::lock_guard<std::mutex> lk(g_vram_mu);
+    g_vram.device_made(t);
+    logf(KILN_LOG_INFO, "ui: graphics memory: if the card is full while the game takes its memory, Kiln asks NVIDIA's driver to bring "
+         "that memory back once more than %llu MiB have been free for %llu seconds (\"videoMemoryReturn\": false under \"ui\" in "
+         "kiln.json turns this off)", static_cast<unsigned long long>(g_vram.rule.rules().room_bytes / vram::kMiB),
+         static_cast<unsigned long long>(g_vram.rule.rules().room_ms / 1000));
+}
+void vram_device_gone(VkDevice dev) {
+    std::lock_guard<std::mutex> lk(g_vram_mu);  // an ask on it ends first
+    g_vram.device_gone(dev);
+}
+void vram_instance_gone(VkInstance instance) {
+    std::lock_guard<std::mutex> lk(g_vram_mu);
+    g_vram.instance_gone(instance);
 }
 
 // The external images' Vulkan calls on one device (g_mu held): Kiln's views, and descriptor sets from ImGui's pool while
@@ -1246,6 +1292,7 @@ void VKAPI_CALL hk_destroy_instance(VkInstance inst, const VkAllocationCallbacks
         std::lock_guard<std::mutex> lk(g_usage_mu);  // a reader in the driver finishes first
         if (g_usage_instance == inst) g_usage_instance = VK_NULL_HANDLE, g_usage_physical = VK_NULL_HANDLE, g_usage_query = nullptr;
     }
+    vram_instance_gone(inst);
     {
         std::lock_guard<std::mutex> lk(g_mu);
         if (g_instance == inst) g_instance = VK_NULL_HANDLE;
@@ -1323,6 +1370,7 @@ VkResult VKAPI_CALL hk_create_device(VkPhysicalDevice phys, const VkDeviceCreate
     load_device_fns(*d);
     if (!g_gpu_said) describe_layers("device", layers);
     describe_gpu(*d);
+    vram_device_made(*d, ci);
     g_unseen_queues.erase(*out);  // of an older device that had this handle
     vk_present::take_handed(handed, *out, d->queue_family, d->tool_queues);
     for (const HandedQueue& h : handed) {  // another device's (unusual): to the device being made around this one, or
@@ -1345,6 +1393,7 @@ VkResult VKAPI_CALL hk_create_device(VkPhysicalDevice phys, const VkDeviceCreate
 
 void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) {
     if (upscale::reentry::inside()) return R.destroy_device.load()(dev, a);  // the backend's own (upscale_reentry.h)
+    vram_device_gone(dev);
     upscale_device_destroy(dev);  // the upscaler backend's Vulkan objects on this device go first (it waits for the GPU)
     VkDevice was = dev;
     if (g_swap_device.compare_exchange_strong(was, VK_NULL_HANDLE)) stages::invalidate(KILN_RENDER_STAGES_DEVICE);
@@ -1800,6 +1849,42 @@ void guarded_collect_external() {
     g_mu.unlock();
 }
 
+// After the real present came back, before the game gets its result: never inside one of the game's memory calls, and no
+// swapchain or device of it can be made anew or end meanwhile. Almost always two comparisons; twice a second a read of the
+// budget. A fault in the driver turns it off for the session, as a failed call does.
+bool vram_step(VkResult present, vram::Session::Step* step) {
+    bool faulted = false;
+    __try {
+        *step = g_vram.after_present(g_swap_device.load(std::memory_order_relaxed), present,
+                                     g_swapchain_count.load(std::memory_order_relaxed), now_ms());
+    } __except (fault_filter(GetExceptionInformation())) {
+        g_vram.rule.stop();
+        faulted = true;
+    }
+    return !faulted;
+}
+void vram_after_present(VkResult present) {
+    if (!g_vram_on.load(std::memory_order_relaxed)) return;
+    if (!g_vram_mu.try_lock()) return;  // another thread's present is at it, or the device is going
+    vram::Session::Step step;
+    const bool ok = vram_step(present, &step);
+    const uint32_t returns = g_vram.rule.returns(), most = g_vram.rule.rules().max_returns;
+    g_vram_mu.unlock();
+    if (!ok)
+        logf(KILN_LOG_WARN, "ui: graphics memory: asking the driver to bring the game's memory back faulted (0x%08x at %p); Kiln does not "
+             "ask again in this session", g_fault_code, g_fault_addr);
+    else if (step.asked && step.ask.result != VK_SUCCESS)
+        logf(KILN_LOG_WARN, "ui: graphics memory: Kiln could not ask the driver to bring the game's memory back (vkAllocateMemory returned "
+             "%d, %s); it does not ask again in this session", static_cast<int>(step.ask.result), vk_name(step.ask.result));
+    else if (step.returned)
+        logf(KILN_LOG_INFO, "ui: graphics memory: there was room on the card again (%llu MiB), and Kiln asked the driver to bring the "
+             "game's memory back: the game has %llu MiB more on the card now (%llu MiB in all). The picture stood still for %.0f ms "
+             "(%u of at most %u times in this session)",
+             static_cast<unsigned long long>(step.ask.before.room() / vram::kMiB),
+             static_cast<unsigned long long>(step.ask.back() / vram::kMiB),
+             static_cast<unsigned long long>(step.ask.after.usage / vram::kMiB), step.ask.take_ms + step.ask.free_ms, returns, most);
+}
+
 // Present waits may still be pending when it returns (OUT_OF_DATE still enqueues them). Leave error targets
 // alone until recreation; a fresh swapchain gets fresh per-image semaphores and resumes drawing. VK_SUBOPTIMAL_KHR
 // is a success code (presentation succeeded and image ownership returns on reacquire), so the overlay keeps drawing.
@@ -1903,6 +1988,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
         fog_shader_after_present();  // kiln#203: counts toward the "light loop not found" line
         mesh_glow_shader_after_present();  // kiln#325: counts toward the G-buffer watch on pass-through presents too
         surface_shader_after_present();  // transparent materials: a switched-off patch is told to kiln.vfx from here
+        vram_after_present(result);
         return result;
     }
     // the crash guard watches the overlay's first draw of this process from inside draw(), once its checks found a
@@ -1945,6 +2031,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
     fog_shader_after_present();
     mesh_glow_shader_after_present();
     surface_shader_after_present();
+    vram_after_present(result);
     return result;
 }
 
@@ -2530,6 +2617,16 @@ void vk_memory_check_start() {
              "graphics memory budget, and a card that is truly out of memory can stutter or crash the game; remove that setting "
              "to turn the check back on",
              forced == 0 ? "KILN_UI_MEMORY_CHECK=0" : "kiln.json ui.overlayMemoryCheck");
+}
+// Plugin main, right after it: the game's memory back into graphics memory (vram_return.h), read once (kiln.json
+// ui.videoMemoryReturn, KILN_UI_VIDEO_MEMORY_RETURN; the variable wins). One kiln.log line when it is off.
+void vk_memory_return_start() {
+    const int forced = chat_env_switch("KILN_UI_VIDEO_MEMORY_RETURN");
+    const bool on = setting_with_env(forced, chat_kiln_json_option("videoMemoryReturn", true));
+    g_vram_on.store(on, std::memory_order_relaxed);
+    if (!on)
+        logf(KILN_LOG_INFO, "ui: graphics memory: Kiln does not bring the game's memory back onto the card (%s)",
+             forced == 0 ? "KILN_UI_VIDEO_MEMORY_RETURN=0" : "kiln.json ui.videoMemoryReturn");
 }
 bool vk_video_memory(uint64_t* used, uint64_t* budget) {
     std::lock_guard<std::mutex> lk(g_usage_mu);

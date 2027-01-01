@@ -197,7 +197,7 @@ class Harness:
 
             self.check("start1.world-came-up", r1.returncode == 0 and "LoadEcsScene to Run" in r1.stdout, r1.stdout + r1.stderr)
 
-            cook_line = "kilnctl: cooking mod 1 of 1: Autocook Good Models"
+            cook_line = "kilnctl: preparing mod 1 of 1: Autocook Good Models"
             start_line = f"kilnctl: starting {INST}:"
             cook_pos = run1.find(cook_line)
             start_pos = run1.find(start_line)
@@ -264,10 +264,10 @@ class Harness:
             self.check("start2.world-came-up", r2.returncode == 0 and "LoadEcsScene to Run" in r2.stdout, r2.stdout + r2.stderr)
             self.check(
                 "start2.prepares-nothing",
-                "cooking mod" not in run2
-                and "preparing to cook" not in run2
-                and "warning: could not cook" not in run2
-                and "cooking mod" not in r2.stderr
+                "preparing mod" not in run2
+                and "kilnctl: preparing " not in run2
+                and "warning: could not prepare" not in run2
+                and "preparing mod" not in r2.stderr
                 and len(w2.snapshots) == 0
                 and before_meta == after_meta,
                 f"run2={run2[:500]!r} stderr={r2.stderr!r} snapshots={w2.snapshots} files_changed={before_meta != after_meta}",
@@ -295,7 +295,7 @@ class Harness:
                 print(f"start3 stderr: {r3.stderr.strip()}", flush=True)
 
             self.check("start3.server-starts-despite-broken-model", r3.returncode == 0 and "LoadEcsScene to Run" in r3.stdout, r3.stdout + r3.stderr)
-            warn_prefix = "kilnctl: warning: could not cook Autocook Broken Model ("
+            warn_prefix = "kilnctl: warning: could not prepare Autocook Broken Model ("
             self.check(
                 "start3.console-names-broken-mod-and-reason",
                 warn_prefix in run3
@@ -372,7 +372,7 @@ class Harness:
             self.save_evidence("start5-after-direct", r5, w5.snapshots)
             self.check("start5.world-came-up", r5.returncode == 0 and "LoadEcsScene to Run" in r5.stdout, r5.stdout + r5.stderr)
             log5 = (self.lab / "kiln/logs/kiln.log").read_text(encoding="utf-8", errors="replace")
-            self.check("start5.not-prepared-twice", "cooking mod" not in run5 and "cook: cooking " not in log5 and before5 == file_meta(cooked_dir),
+            self.check("start5.not-prepared-twice", "preparing mod" not in run5 and "cook: cooking " not in log5 and before5 == file_meta(cooked_dir),
                        f"run5={run5[:500]!r} files_changed={before5 != file_meta(cooked_dir)}")
             stop5 = self.run_ctl(["stop", INST, "--timeout", "90"], timeout=120)
             print(f"start5 stop: {stop5.stdout.strip()}", flush=True)

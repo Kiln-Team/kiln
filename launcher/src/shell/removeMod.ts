@@ -10,9 +10,9 @@ import * as api from "../api/commands";
 import type { LibraryRef, ModKind, Profile, ProfileSummary, SettingsRemoval } from "../api/commands";
 import { useProfiles } from "../api/hooks";
 import { NOT_RUNNING_KINDS } from "../api/kinds";
-import { hasCompanionOptOut, names, rowLabel, sameNameCounterparts, setCompanionOptOut, type CompanionPair, type ModRow } from "./mods";
+import { engineOf, hasCompanionOptOut, modIds, names, needsOf, rowLabel, sameNameCounterparts, setCompanionOptOut, type CompanionPair, type ModRow } from "./mods";
 import { forgetSelected } from "./selection";
-import { t } from "../i18n";
+import { currentLocale, t } from "../i18n";
 
 export interface RemoveTarget {
   row: ModRow;
@@ -159,6 +159,33 @@ export function removalSameNameNote(
   return removing.length === 1
     ? t("companions.removeSameName", { count: others.length, others: otherLabels, target: rowLabel(removing[0], shared) })
     : t("companions.removeSameNameMany", { count: others.length, others: otherLabels });
+}
+
+/** The mods of the profile that need one of `removing` and stay behind without it, named before the removal; it forbids
+ *  nothing. Declared companions have their own sentence (`coveredPairs`). `keepsCopy`: the mod itself stays usable. */
+export function removalNeededNote(
+  removing: readonly ModRow[],
+  allRows: readonly ModRow[],
+  coveredPairs: readonly CompanionPair[],
+  shared: ReadonlySet<string>,
+  keepsCopy = false,
+): string | null {
+  if (keepsCopy) return null;
+  const quiet = new Set([...removing, ...coveredPairs.flatMap((p) => p.settings)].map((r) => r.key));
+  const needed = new Set<ModRow>();
+  const needing = allRows.filter((row) => {
+    if (!row.entry || quiet.has(row.key)) return false;
+    const needs = needsOf(row);
+    const hits = removing.filter((r) => engineOf(r) === engineOf(row) && modIds(r).some((id) => needs.has(id)));
+    hits.forEach((r) => needed.add(r));
+    return hits.length > 0;
+  });
+  if (!needing.length) return null;
+  // (every one of them: the player decides by their names)
+  const mods = new Intl.ListFormat(currentLocale(), { style: "long", type: "conjunction" }).format(needing.map((r) => rowLabel(r, shared)));
+  return needed.size === 1
+    ? t("companions.removeNeeded", { count: needing.length, mods, target: rowLabel([...needed][0], shared) })
+    : t("companions.removeNeededMany", { count: needing.length, mods });
 }
 
 /** The settings removal's notes (what stayed, why), or null when it took everything it found. */

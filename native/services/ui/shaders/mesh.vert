@@ -5,6 +5,7 @@ layout(location = 1) in vec2 uv;
 layout(location = 2) in vec4 tint;
 layout(location = 0) out vec2 st;
 layout(location = 1) out vec4 colour;
+layout(location = 4) flat out float pixel; // a screen pixel's size in render pixels (mesh.frag's filter)
 #ifdef MATERIAL
 layout(location = 3) in vec4 parameters;
 layout(location = 4) in vec4 frame;
@@ -28,6 +29,8 @@ void main() {
     gl_Position = clip;
     st = uv;
     colour = tint;
+    // The draw's first instance: under an upscaler, its output pixel in render pixels, in 1/65536. 0: one to one.
+    pixel = gl_InstanceIndex > 0 ? float(gl_InstanceIndex) / 65536.0 : 1.0;
 #ifdef MATERIAL
     args=parameters;
     view=frame;

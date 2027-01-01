@@ -31,7 +31,7 @@ namespace DocSnippets.docs_modding_world_blocks_9
     {
         public override void OnLoad()
         {
-#line 365 "docs/kiln/modding/world-blocks.md"
+#line 369 "docs/kiln/modding/world-blocks.md"
 Blocks.Define("bookshelf", new ContainerBlock
 {
     Name = "Bookshelf", Slots = 16, Visual = new VisualBlock { Model = "item:Prop_Decoration_T1_Shelf_Carved_Wooden" },
@@ -52,7 +52,7 @@ namespace DocSnippets.docs_modding_world_blocks_10
     {
         public override void OnLoad()
         {
-#line 398 "docs/kiln/modding/world-blocks.md"
+#line 402 "docs/kiln/modding/world-blocks.md"
 Blocks.Define("large-pantry", new ContainerBlock { Name = "Large Pantry", Slots = 48, Accepts = ItemSelector.Where("category", "food") });
 Blocks.Define("pantry", new ContainerBlock
 {
@@ -71,7 +71,7 @@ namespace DocSnippets.docs_modding_world_blocks_12
     {
         public async Task Run()
         {
-#line 506 "docs/kiln/modding/world-blocks.md"
+#line 510 "docs/kiln/modding/world-blocks.md"
 var mirrors = Blocks.Define("mirrors", new GameFurnitureBlock
 {
     Pieces = ["Prop_Decoration_T5_Mirror_*"],
@@ -110,7 +110,7 @@ namespace DocSnippets.docs_modding_world_blocks_13
     {
         public async Task Run()
         {
-#line 559 "docs/kiln/modding/world-blocks.md"
+#line 563 "docs/kiln/modding/world-blocks.md"
 if (GameFurniture.Of(entity) is { } piece)
     Log.Info($"{piece.DisplayName}: {piece.Block}, {piece.Status} {piece.Reason}");
 if (Blocks.Find("mirrors") is BlockHandle<GameFurnitureBlock> known)

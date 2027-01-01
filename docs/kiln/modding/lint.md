@@ -771,6 +771,14 @@ blocks/fox.json:4:72: error KL327: animation fox-moves: models/fox.gltf has no a
 ```
 Fix: use the animation's name as the file has it, or add the animation or the file. A block written in code is not checked.
 
+### KL329 vfx-kiln
+Warning. An effect in `blocks/*.json` has `load` ([new in 1.0.5](vfx.md#when-an-effect-loads)), and the manifest still lets an older Kiln load
+the mod. That Kiln refuses the effect, so nothing of it shows. An effect written in code is not checked.
+```text
+kiln.mod.json:6:29: warning KL329: effect "meteor_hit" in blocks/effects.json has "load", new in Kiln 1.0.5: an older Kiln loads this mod and refuses that effect. Write "kiln": ">=1.0.5" under "dependencies"
+```
+Fix: `"dependencies": { "kiln": ">=1.0.5" }`.
+
 ### KL330 material-budget
 Error. More `buildingMaterials` than the game has ids for: 49 across every mod, counted over the mods checked together (a profile); or more `terrainMaterials` than their
 own 11. A material's id is a byte in a cell, so the room can't grow. At boot, kiln.worldtables gives ids in sorted GUID order and refuses the rest by name, so which block is over depends on the other mods.
@@ -817,6 +825,15 @@ blocks/s.json:3:37: error KL333: tex/odd.png: 6x8 is not a power of two on both 
 blocks/s.json:6:84: warning KL333: tex/normal_grey.png is greyscale: a normal map's red and green are its direction, so this one is flat
 ```
 Fix: resize or re-save the image: colour maps (albedo, emissive) in sRGB, data maps (roughness, metallic, reflectance, height, AO) as greyscale, normal maps as RGB.
+
+### KL338 spring-kiln
+Warning. A bone set in `blocks/*.json`, or a `boneSet` step of `assets/cook.json`, has `followSprings`
+([new in 1.0.5](springs.md#an-add-on-whose-springs-follow-another-mods-since-105)), and the manifest still lets an older Kiln load the mod. That
+Kiln refuses the set, so its bones aren't there. A set written in code is not checked.
+```text
+kiln.mod.json:6:29: warning KL338: bone set "dress-bones" in blocks/dress.json has "followSprings", new in Kiln 1.0.5: an older Kiln loads this mod and refuses that set. Write "kiln": ">=1.0.5" under "dependencies"
+```
+Fix: `"dependencies": { "kiln": ">=1.0.5" }`.
 
 ### KL340 run-binding
 An effect's `"run": "<modid>.<Name>"` (since 0.2.0-dev.29) whose native, as this mod's `impact/natives.json` declares it, has a

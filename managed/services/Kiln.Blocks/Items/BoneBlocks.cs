@@ -49,6 +49,13 @@ public sealed record BoneSetBlock : IBlock
     /// 0.2.0-dev.33.46 (mod API 0.2.86). Not yet seen in a real game.</summary>
     public IReadOnlyList<SpringBlock> Springs { get; init; } = [];
 
+    /// <summary>For bones that belong to another mod's, as an add-on's do: the full name of a bone set, <c>"&lt;mod id&gt;:&lt;set&gt;"</c>. What its mod
+    /// says with <see cref="CharacterBones.SetSpringTuning"/> and <see cref="CharacterBones.SetSpringStrength"/> then counts for this set's
+    /// <see cref="Springs"/> too, for the whole set and for each bone of the same name, as soon as it is said. While that set isn't there these
+    /// springs are as they were made, and nothing is wrong. Both keep their own bones and springs. A set can only follow one that follows none. Null:
+    /// it follows none. Since 1.0.5, not yet seen in a real game.</summary>
+    public string? FollowSprings { get; init; }
+
     /// <summary>Optional glTF or GLB file in the mod's folder holding the resting pose of the set's own bones (no mesh needed; only for
     /// sets with <see cref="Strands"/>, <see cref="FollowProportions"/>, <see cref="Adjustable"/> or <see cref="Springs"/>). Null: use the
     /// bind pose from <see cref="Model"/>. Not yet seen in a real game.</summary>
@@ -210,7 +217,7 @@ internal static partial class Compiler
             if (bones.Count > MaxOwnBones) throw new BlockError(ctx.Block, "model", $"{s.Model} has {bones.Count} bones of its own: a set takes {MaxOwnBones}");
         }
         CheckSwing(ctx, s, gltf, swinging);
-        BoneRig.Check(ctx, s, gltf);
+        BoneRig.Check(ctx, s, full, gltf);
         BoneStrands.Check(ctx, s, gltf);
         if (s.Rest is not null)
         {
@@ -264,7 +271,7 @@ internal static partial class Compiler
         var entry = new BoneSetEntry(mod, name, number, string.IsNullOrWhiteSpace(s.Name) ? name : s.Name, bones, joints, swinging, cooked, s.Was,
             [.. s.Swing.Select(l => new SwingingLine(l.RootJoint, l.TipJoint, l.Wind ?? 0))],
             [.. s.Strands.Select(st => new StrandInfo(st.RootJoint, st.TipJoint, st.Preset ?? BoneStrands.DefaultPreset))], strandModels,
-            BoneRig.Entry(s, bones));
+            BoneRig.Entry(s, bones), s.FollowSprings);
         var handle = new BlockHandle<BoneSetBlock>(mod, name, BlockIds.Derive(mod, "bone-set", s.Was ?? name), $"{mod}.{name}", s);
         BoneSetsCompiled.AddOrUpdate(handle, entry);
         low.Json["boneSet"] = new JsonObject
@@ -277,6 +284,7 @@ internal static partial class Compiler
             low.Json["boneSet"]!["following"] = rig.Following.Count;
             low.Json["boneSet"]!["adjustable"] = rig.Adjustable.Count;
             low.Json["boneSet"]!["springs"] = rig.Springs.Count;
+            if (s.FollowSprings is { } other) low.Json["boneSet"]!["followSprings"] = other;
         }
         low.AfterCommit(() => BoneCatalog.Register(entry));
         return handle;

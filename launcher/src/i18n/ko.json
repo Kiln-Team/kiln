@@ -71,6 +71,14 @@
     "removeSameNameMany": {
       "one": "같은 이름이지만 다른 엔진을 쓰는 모드가 목록에 남아 있습니다: {others}. 나열된 모드만 제거됩니다.",
       "other": "같은 이름이지만 다른 엔진을 쓰는 모드가 목록에 남아 있습니다: {others}. 나열된 모드만 제거됩니다."
+    },
+    "removeNeeded": {
+      "one": "{mods}에는 {target}이(가) 필요하며, 없으면 작동하지 않습니다.",
+      "other": "{mods}에는 {target}이(가) 필요하며, 없으면 작동하지 않습니다."
+    },
+    "removeNeededMany": {
+      "one": "{mods}에는 이 모드들 중 일부가 필요하며, 없으면 작동하지 않습니다.",
+      "other": "{mods}에는 이 모드들 중 일부가 필요하며, 없으면 작동하지 않습니다."
     }
   },
   "updates": {
@@ -2489,9 +2497,9 @@
       },
       "unselect": "선택 해제",
       "selected": "{count}개 선택됨",
-      "cooking": "쿡 중",
-      "cookAgain": "다시 쿡",
-      "notCooked": "쿡 실패",
+      "cooking": "준비 중",
+      "cookAgain": "다시 준비",
+      "notCooked": "준비 안 됨",
       "noProfile": "불러온 프로필이 없습니다. 게임 폴더의 모드가 그대로 로드됩니다.",
       "notReadable": "모드를 읽을 수 없습니다: {error}",
       "reading": "모드를 읽고 있습니다.",
@@ -2846,6 +2854,7 @@
       "openFilesFailed": "파일을 열 수 없습니다",
       "libraryRefused": "{name}을(를) 라이브러리에 추가하지 못했습니다",
       "isOn": "{name} 켜짐",
+      "alsoOn": "함께 켠 모드: {mods}",
       "writtenToGame": "게임에 기록했습니다.",
       "addFailed": "{name}을(를) 추가할 수 없습니다",
       "loadDropins": "게임 폴더의 {kind} 모드 불러오기",
@@ -2860,9 +2869,9 @@
       "replaceDllMenu": "DLL 교체…",
       "settings": "설정",
       "configs": "구성",
-      "cookAgain": "다시 쿡",
-      "cooking": "쿡 중",
-      "notCooked": "쿡 실패",
+      "cookAgain": "다시 준비",
+      "cooking": "준비 중",
+      "notCooked": "준비 안 됨",
       "useVersion": "{version} 사용",
       "rollBack": "{version}(으)로 되돌리기",
       "rollBackEarlier": "{version}(으)로 되돌리기 (이전 빌드)",
@@ -6899,41 +6908,44 @@
       "empty": "OnBoot 모드용 게임 데이터에 {kinds}이(가) 없습니다 (게임 아카이브에서 가져오지 못함). OnBoot에서 읽어도 아무것도 찾지 못합니다."
     },
     "cook": {
-      "reasonNotCooked": "아직 이 게임용으로 쿡하지 않았습니다",
-      "reasonModChanged": "마지막 쿡 이후 모드가 바뀌었습니다",
-      "reasonGameChanged": "마지막 쿡 이후 게임이 업데이트되었습니다",
-      "reasonLastFailed": "마지막 쿡이 실패했습니다",
-      "reasonNewerKiln": "쿡할 때 쓴 Kiln보다 더 새로운 Kiln이 필요합니다",
-      "reasonFilesGone": "쿡된 파일이 없거나 바뀌었습니다",
+      "reasonNotCooked": "아직 이 게임용으로 준비되지 않았습니다",
+      "reasonModChanged": "마지막 준비 이후 모드가 바뀌었습니다",
+      "reasonGameChanged": "마지막 준비 이후 게임이 업데이트되었습니다",
+      "reasonLastFailed": "마지막 준비가 실패했습니다",
+      "reasonNewerKiln": "준비할 때 쓴 Kiln보다 더 새로운 Kiln이 필요합니다",
+      "reasonFilesGone": "준비된 파일이 없거나 바뀌었습니다",
       "reasonAsked": "직접 요청했습니다",
       "notCookedText": "{name}:\n{error}",
-      "noWord": "쿡이 아무 메시지 없이 실패했습니다",
-      "oneCooked": "{name} 쿡 완료",
-      "manyCooked": "모드 {count}개 쿡 완료",
+      "noWord": "준비가 아무 메시지 없이 실패했습니다",
+      "oneCooked": "{name} 준비 완료",
+      "manyCooked": "모드 {count}개 준비 완료",
       "cookedDetail": "모델, 애니메이션, 사운드를 이 게임에 맞게 만들었습니다.",
-      "oneNotCooked": "{name}을(를) 쿡하지 못했습니다",
-      "manyNotCooked": "모드 {count}개를 쿡하지 못했습니다",
-      "failedRestOthers.other": "다른 모드 {count}개는 쿡했습니다. 게임은 그대로 시작하며, 쿡하지 못한 모드는 가지고 있는 파일로 계속 실행됩니다. 마지막 쿡의 파일이거나, 여기서 쿡한 적이 없다면 아무 파일도 없습니다. 모드 메뉴의 \"다시 쿡\"으로 다시 시도하세요.",
-      "failedRest": "게임은 그대로 시작하며, 쿡하지 못한 모드는 가지고 있는 파일로 계속 실행됩니다. 마지막 쿡의 파일이거나, 여기서 쿡한 적이 없다면 아무 파일도 없습니다. 모드 메뉴의 \"다시 쿡\"으로 다시 시도하세요.",
-      "cookingOne": "{name} 쿡 중",
-      "cookingMany": "모드 {count}개 쿡 중",
+      "oneNotCooked": "{name}을(를) 준비하지 못했습니다",
+      "manyNotCooked": "모드 {count}개를 준비하지 못했습니다",
+      "failedRestOthers.other": "다른 모드 {count}개는 준비했습니다. 준비는 모드 파일을 이 게임 버전에 맞추는 작업입니다. 게임은 그대로 시작하며, 준비하지 못한 모드는 가지고 있는 파일, 즉 지난번에 만든 파일로 계속 실행됩니다. 여기서 준비한 적이 없다면 그런 파일 없이 실행됩니다. “다시 준비”는 모드 메뉴에도 있습니다.",
+      "failedRest": "준비는 모드 파일을 이 게임 버전에 맞추는 작업입니다. 게임은 그대로 시작하며, 준비하지 못한 모드는 가지고 있는 파일, 즉 지난번에 만든 파일로 계속 실행됩니다. 여기서 준비한 적이 없다면 그런 파일 없이 실행됩니다. “다시 준비”는 모드 메뉴에도 있습니다.",
+      "cookingOne": "{name} 준비 중",
+      "cookingMany": "모드 {count}개 준비 중",
       "cookingDetail": "게임 파일로 모델, 애니메이션, 사운드를 만든 뒤 게임을 시작합니다.",
       "bootData": "OnBoot 모드용 게임 데이터",
-      "notCookedTitle": "모드를 쿡하지 못했습니다",
+      "notCookedTitle": "모드를 준비하지 못했습니다",
       "startsAnyway": "{error} 게임은 그대로 시작합니다.",
-      "currentTitle": "{name}은(는) 이미 쿡되어 있습니다",
-      "currentDetail": "이 게임과 이 모드 버전에 맞게 파일이 만들어져 있어 쿡할 것이 없습니다.",
-      "cookAnyway": "그래도 쿡",
+      "currentTitle": "{name}은(는) 이미 준비되어 있습니다",
+      "currentDetail": "이 게임과 이 모드 버전에 맞게 파일이 만들어져 있어 준비할 것이 없습니다.",
+      "cookAnyway": "그래도 준비",
       "bootDataNotMade": "OnBoot 모드용 게임 데이터를 만들지 못함",
-      "taskMulti": "모드 {active}개 쿡 중 ({total}개 중 {done}개 완료)",
-      "taskMultiFailed": "모드 {active}개 쿡 중 ({total}개 중 {done}개 완료, {failed}개 실패)",
-      "taskOneOf": "{name} 쿡 중 ({n}/{total})",
+      "taskMulti": "모드 {active}개 준비 중 ({total}개 중 {done}개 완료)",
+      "taskMultiFailed": "모드 {active}개 준비 중 ({total}개 중 {done}개 완료, {failed}개 실패)",
+      "taskOneOf": "{name} 준비 중 ({n}/{total})",
       "taskWaiting": "런처의 다른 작업이 끝날 때까지 대기 중",
       "taskPausedRunning": "게임 실행 중 일시 중지됨",
       "taskPausedStarting": "게임 시작 중 일시 중지됨",
       "taskPausedSteam": "Steam 게임 업데이트 중 일시 중지됨",
-      "taskDone": "{count}개 쿡 완료",
-      "taskDoneFailed": "{done}개 쿡 완료, {failed}개 실패 ({names})",
+      "taskRestGame": "모드 {total}개 중 {ready}개가 준비되었습니다. 게임을 닫으면 준비를 이어서 합니다.",
+      "taskRestSteam": "모드 {total}개 중 {ready}개가 준비되었습니다. Steam 업데이트가 끝나면 준비를 이어서 합니다.",
+      "taskLastStepAgain": "마지막 단계가 중단되어 처음부터 다시 합니다. 준비된 모드는 그대로 유지됩니다.",
+      "taskDone": "{count}개 준비 완료",
+      "taskDoneFailed": "{done}개 준비 완료, {failed}개 실패 ({names})",
       "prepNextStartCount": "다음 시작을 위해 모드를 준비하는 중: {done}/{total}",
       "prepNextStart": "다음 시작을 위해 모드를 준비하는 중",
       "prepNextStartDone": "다음 시작을 위한 모드 준비 완료"
@@ -7411,7 +7423,7 @@
     "startPanel": {
       "barAria": "게임 시작 중",
       "stepsAria": "시작 단계",
-      "cookingMods": "모드 쿡 중"
+      "cookingMods": "모드 준비 중"
     },
     "stoppedStart": {
       "rosterNames": "이 모드들이 생존자 명단에 게임이 감당할 수 있는 것보다 많은 NPC를 추가합니다: {names}",
@@ -7628,9 +7640,9 @@
       "extractingMapArt": "지도 아트 추출 중",
       "importingEditorArt": "편집기 아트 가져오는 중",
       "importingMapAssets": "지도 에셋 가져오는 중",
-      "cookingMods": "모드 쿡 중",
-      "cookingModsBackground": "백그라운드에서 모드 쿡 중",
-      "cookingMod": "{name} 쿡 중",
+      "cookingMods": "모드 준비 중",
+      "cookingModsBackground": "백그라운드에서 모드 준비 중",
+      "cookingMod": "{name} 준비 중",
       "bootSnapshot": "OnBoot 모드용 게임 데이터 준비 중",
       "updatingLauncher": "런처 업데이트 중",
       "switchingToBeta": "베타로 전환 중",
@@ -8582,6 +8594,7 @@
       "headBy": "{name} {change} ({by})",
       "line": "{head}: {changes}.",
       "ready": "{head}: 업데이트가 준비되었습니다.",
+      "needsKiln": "새 버전 {version}이(가) 있습니다. Kiln {needs} 이상이 필요하지만 현재 {has}입니다.",
       "seeChanges": "변경 사항 보기"
     },
     "change": {
@@ -8829,6 +8842,32 @@
       "keptMods": {
         "other": "모드 {count}개"
       }
+    },
+    "delete": {
+      "button": "공유한 팩 삭제",
+      "title": "공유한 팩을 삭제할까요?",
+      "link": "링크와 코드({code})는 바로 작동을 멈춥니다.",
+      "public": "팩이 Crucible에서 사라지고 아무도 볼 수 없게 됩니다.",
+      "publicFiles": "이미 팩을 가지고 있는 사람은 앞으로 30일 동안 설치할 수 있습니다. 그 뒤에는 완전히 사라집니다.",
+      "installed": "이미 설치한 사람은 계속 쓸 수 있지만, 더 이상 업데이트를 받지 못합니다.",
+      "keepsProfile": "이 PC의 프로필은 그대로 남습니다.",
+      "keepsServer": "서버와 서버의 모드는 그대로 남습니다.",
+      "keepsStudio": "팩은 프로필과 이 PC에 보관된 버전과 함께 이곳 Pack Studio에 남습니다.",
+      "undo": "되돌릴 수 없습니다. 다시 공유하면 새 링크와 새 코드가 만들어집니다.",
+      "uploading": "아직 업로드 중입니다. 먼저 업로드를 중지합니다.",
+      "deleting": "삭제하는 중…",
+      "done": "공유한 팩을 삭제했습니다",
+      "doneText": "링크와 코드는 더 이상 작동하지 않습니다.",
+      "signIn": "이 팩은 내 Discord 계정에 속해 있습니다. 삭제하려면 로그인하세요.",
+      "banned": "이 계정은 Crucible에서 차단되어 팩을 삭제할 수 없습니다. 잘못된 차단이라고 생각하면 Kiln Discord에서 Kiln 팀에 문의하세요.",
+      "changed": "그사이 공유한 팩이 바뀌어서 아무것도 삭제하지 않았습니다. 어떤 일이 일어나는지 다시 읽은 뒤 삭제를 선택하세요.",
+      "notThisPc": "Crucible이 이 PC를 팩을 공유한 PC로 인식하지 않아 여기서는 삭제할 수 없습니다. 링크는 계속 작동합니다. 꼭 없애야 한다면 Kiln Discord에서 Kiln 팀에 문의하세요.",
+      "notFound": "지금은 Crucible이 이 팩을 삭제할 수 없습니다. 검토 중이거나 내려졌을 수 있습니다. 나중에 다시 시도하세요.",
+      "notYours": "Crucible이 내 계정에서 이 팩을 찾지 못했습니다. 다른 Discord 계정으로 공유했다면 그 계정으로 로그인하세요. 그렇지 않다면 나중에 다시 시도하세요.",
+      "busy": "지금 Crucible이 바쁩니다. 1분 정도 기다린 뒤 다시 시도하세요.",
+      "later": "지금은 Crucible이 팩을 삭제할 수 없습니다. 나중에 다시 시도하세요.",
+      "offline": "Kiln이 Crucible에 연결할 수 없습니다. 인터넷 연결을 확인하고 다시 시도하세요.",
+      "stillUploading": "팩이 아직 업로드 중입니다. 업로드를 중지한 뒤 다시 시도하세요."
     },
     "deck": {
       "shareTitle": "{name} 공유",
@@ -9545,6 +9584,8 @@
         "undrawable": "이 외형은 아직 3D로 그릴 수 없습니다.",
         "loadFailed": "3D 보기를 시작하지 못했습니다.",
         "modPart": "일부 모드 외형은 아직 3D로 표시할 수 없어 게임 외형으로 대신합니다.",
+        "modTooLarge": "{mods}의 일부 모델이나 텍스처가 너무 커서 3D 미리보기에 표시할 수 없습니다.",
+        "modPartTooLarge": "모드 모델이 너무 커서 3D 미리보기에 표시할 수 없어 게임 외형으로 대신합니다.",
         "restoring": "3D 보기를 복구하는 중…",
         "noStatus": "런처가 3D 캐릭터 파일을 확인하지 못했습니다.",
         "actions": {
@@ -10618,7 +10659,7 @@
       },
       "mod-cook": {
         "title": "모드 리소스를 준비하지 못했습니다",
-        "text": "{mods}의 모델, 애니메이션 또는 사운드가 없거나 오래되었을 수 있습니다. 모드 목록에서 해당 모드의 메뉴를 열고 ‘다시 쿡’을 선택하세요. 게임을 시작할 때도 자동으로 다시 시도합니다."
+        "text": "{mods}의 모델, 애니메이션 또는 사운드가 없거나 오래되었을 수 있습니다. 여기 또는 모드 목록의 해당 모드 메뉴에서 “다시 준비”를 선택하세요. 게임을 시작할 때도 자동으로 다시 시도합니다."
       },
       "game-data": {
         "title": "게임에 데이터의 깨끗한 사본이 필요할 수 있습니다",
@@ -10763,9 +10804,13 @@
         "unknown": "알 수 없는 모드({programs}개)",
         "more": "기타 모드 {groups}개(총 {programs}개)"
       },
+      "windows-blocked": {
+        "title": "Windows가 모드 또는 Kiln의 파일을 차단했습니다",
+        "text": "지난 시작 때 게임이 다음 파일을 불러오는 것을 Windows가 막았습니다: {files}. Windows의 앱 컨트롤은 신뢰하지 않는 파일을 차단합니다. 그 파일을 쓰는 모드나 기능은 실행되지 않았습니다."
+      },
       "effect-textures": {
         "title": "효과가 보이지 않음: 텍스처를 넣을 공간이 없음",
-        "text": "게임은 모든 효과의 텍스처를 하나의 그래픽 메모리 영역에 보관하는데, 전부 들어가지 않았습니다. 게임이나 모드의 일부 효과가 보이지 않습니다.",
+        "text": "그래픽 메모리에 들어갈 수 있는 것보다 많은 효과가 한꺼번에 표시되었습니다. 게임이나 모드의 일부 효과가 그 순간 보이지 않았습니다.",
         "texture": "처음으로 빠진 텍스처: {texture}.",
         "mods": "효과 텍스처가 가장 많은 모드: {mods}."
       },
@@ -10862,7 +10907,8 @@
       "creature-room": "모드별 사용량을 보려면 관리자가 채팅에 /kiln.templates 를 입력하세요.\n어떤 모드의 생물이 보이지 않거나 반응하지 않으면, Kiln과 모드를 업데이트한 다음 다시 시작하세요. 계속 그러면 무엇이 공간을 차지하는지 확인할 수 있도록 Kiln에서 지원 보고서를 보내 주세요.",
       "model-room": "게임을 종료하고 다시 시작하세요. 영역은 빈 상태로 시작합니다.\n주변에 한꺼번에 있는 탈것, 생물, 건축 조각의 종류를 줄이면 도움이 될 수 있습니다.\n모드를 업데이트하세요. 새 버전은 더 작은 모델을 쓸 수 있습니다.\n계속 보이지 않으면 무엇이 공간을 차지하는지 확인할 수 있도록 Kiln에서 지원 보고서를 보내 주세요.",
       "program-room": "kiln/config/content.json에 \"expandedRoom\": false가 있으면 true로 바꾸세요.\nKiln과 모드를 업데이트한 다음 게임을 다시 시작하세요.\n주문이나 버프가 계속 작동하지 않으면 이유를 확인할 수 있도록 Kiln에서 지원 보고서를 보내 주세요.",
-      "effect-textures": "게임을 종료하고 다시 시작하세요. 들어가지 못한 것은 새로 불러옵니다.\n모드를 업데이트하세요. 새 버전은 더 작은 텍스처를 쓸 수 있습니다.\n계속 보이지 않으면 무엇이 공간을 차지하는지 확인할 수 있도록 Kiln에서 지원 보고서를 보내 주세요.",
+      "windows-blocked": "그 파일이 속한 모드에 새 버전이 있는지 보고 업데이트하세요.\nWindows가 그것도 차단하면 모드 제작자에게 파일 이름을 알려 주세요. Kiln 자체 파일이면 Kiln에서 지원 보고서를 보내 주세요.\n다른 사람이 이 PC를 관리한다면 그 사람에게 문의하세요.",
+      "effect-textures": "따로 할 일은 없습니다. 빠진 효과도 다음에 재생될 때는 보일 수 있습니다.\n모드를 업데이트하세요. 새 버전은 더 작은 텍스처를 쓸 수 있습니다.\n효과가 계속 보이지 않으면 게임을 다시 시작하세요. 그래도 보이지 않으면 무엇이 공간을 차지하는지 확인할 수 있도록 Kiln에서 지원 보고서를 보내 주세요.",
       "effect-data": "게임을 종료하고 다시 시작하세요.\nKiln과 모드를 업데이트하세요.\n계속 보이지 않으면 무엇이 공간을 차지하는지 확인할 수 있도록 Kiln에서 지원 보고서를 보내 주세요.",
       "missing-content": {
         "copied": "게임을 닫거나 서버를 중지하세요. 그 전에 이 월드에서 계속 플레이하지 마세요. 사본에는 그 뒤에 일어난 일이 들어 있지 않습니다.\n빠진 모드를 다시 설치하세요. 설치되어 있지만 오류가 있었다면 업데이트하거나 복구하세요.\n세이브 페이지(서버라면 그 서버의 백업 페이지)에서 '모드 콘텐츠 보호용 사본'이라고 표시된 사본을 복원하세요. 이 월드만 되돌립니다.\nKiln으로 다시 시작하세요.",
@@ -11122,6 +11168,7 @@
       "gone": "되돌릴 수 없습니다.",
       "profileMods": "모드 목록은 사라지고, 모드는 라이브러리에 남습니다.",
       "usedBy": "사용 중: {users}",
+      "neededBy": "이 모드가 필요한 모드: {mods}",
       "settings": "설정도 함께 제거됩니다(사본은 런처 백업에 남습니다).",
       "packProfile": "팩의 프로필과 전용 파일이 사라집니다. 다른 프로필이 쓰는 모드는 라이브러리에 남습니다.",
       "serverMods": "제거: {names}",
@@ -11589,7 +11636,7 @@
       "oldData": "이전 데이터 사용",
       "alsoFor": "{profiles}의 데이터도 바뀝니다.",
       "noCopy": "이전 데이터의 복사본이 없어 지금 데이터가 남습니다.",
-      "leaves": "업데이트가 추가한 모드라서 함께 제거: {names}"
+      "leaves": "다시 제거합니다: {names}"
     },
     "history": {
       "open": "바뀐 내용",
@@ -11678,6 +11725,23 @@
       "other": "모드 {count}개가 게임 시작을 중단시키지만 월드에 필요합니다"
     },
     "kept": "이 모드가 없으면 월드에서 다음을 잃을 수 있습니다: {world}. 모드를 업데이트하거나 끄세요. 끄면 Kiln이 먼저 월드를 복사합니다."
+  },
+  "worldMods": {
+    "title": {
+      "other": "월드에 필요한 모드가 꺼져 있습니다"
+    },
+    "row": "{world}: {mods}",
+    "note": "꺼져 있는 모드의 물건은 보이지 않거나 다르게 보일 수 있습니다. 그 물건이 있는 월드를 플레이하면 일부를 잃을 수도 있습니다.",
+    "also": "“{button}”를 누르면 함께 켜지는 모드: {mods}",
+    "switchOn": "켜고 플레이",
+    "quiet": {
+      "other": "표시된 월드에 대해 다시 묻지 않기"
+    },
+    "quietNote": {
+      "other": "월드 {count}개에서는 플레이하기 전에 꺼진 모드에 대해 묻지 않습니다."
+    },
+    "askAgain": "다시 묻기",
+    "failed": "모드를 켜지 못해 게임을 시작하지 않았습니다"
   },
   "memoryNotice": {
     "statLabel": "메모리",

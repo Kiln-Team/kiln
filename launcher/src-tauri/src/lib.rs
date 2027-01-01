@@ -273,6 +273,7 @@ pub fn run(program: &'static program::Program) {
             commands::saves::saves_inspect_transfer,
             commands::saves::saves_import_transfer,
             commands::saves::saves_voxel_envelope,
+            commands::saves::saves_world_needs,
             commands::editor::editor_list_saves,
             commands::editor::editor_file_info,
             commands::editor::editor_read_file,
@@ -464,6 +465,7 @@ pub fn run(program: &'static program::Program) {
             commands::app::app_render_force_set,
             commands::app::app_render_report,
             commands::app::app_render_stall,
+            commands::app::app_rest,
             commands::updates::updates_check,
             commands::updates::updates_crucible_install,
             commands::app::app_desktop_set,
@@ -539,6 +541,7 @@ pub fn run(program: &'static program::Program) {
             commands::crucible::server_players_pack_set,
             commands::crucible::crucible_share_server,
             commands::crucible::crucible_server_shared,
+            commands::crucible::crucible_unshare,
             commands::crucible::crucible_server_preview,
             commands::crucible::crucible_server_put,
             commands::crucible::crucible_trust,
@@ -768,10 +771,11 @@ fn gated(
     handler: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
 ) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     move |invoke| {
-        // the close path's commands and the Windows frame-stall probe always get through: closing and frame recovery
-        // never wait for the folder (webproc.rs, winframes.rs; winframes never writes a held folder)
+        // the close path's commands, the Windows frame-stall probe and WebView2's memory target always get through:
+        // closing and frame recovery never wait for the folder (webproc.rs, winframes.rs; winframes never writes a held
+        // folder), and WebView2 never stays on "low"
         let cmd = invoke.message.command();
-        if let Some(e) = (!webproc::CLOSE_COMMANDS.contains(&cmd) && cmd != "app_render_stall")
+        if let Some(e) = (!webproc::CLOSE_COMMANDS.contains(&cmd) && !matches!(cmd, "app_render_stall" | "app_rest"))
             .then(|| folder::current().command_refusal(cmd))
             .flatten()
         {

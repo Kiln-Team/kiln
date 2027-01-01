@@ -1,4 +1,4 @@
-// The background cook in the window (src/shell/cookAhead.tsx): which row says "Cooking", and that a mod it could not cook
+// The background cook in the window (src/shell/cookAhead.tsx): which row says "Preparing", and that a mod it could not cook
 // is said once, whatever view or page load asks.
 import { expect, test } from "bun:test";
 import type { Task } from "../src/api/commands";
@@ -19,7 +19,7 @@ import ru from "../src/i18n/ru.json";
 import zhCN from "../src/i18n/zh-CN.json";
 
 const task = (id: string, stage: string | undefined, state: Task["state"] = "running", kind = COOK_AHEAD, message: string | null = null): Task =>
-  ({ id, kind, title: "Cook mods in the background", state, stage, progress: 0, message, started: "now", finished: null });
+  ({ id, kind, title: "Preparing mods in the background", state, stage, progress: 0, message, started: "now", finished: null });
 const at = (gameId: string, ...tasks: Task[]) => cookingMod(Object.fromEntries(tasks.map((x) => [x.id, x])), tasks.map((x) => x.id), gameId)?.id ?? null;
 const allAt = (gameId: string, ...tasks: Task[]) => cookingMods(Object.fromEntries(tasks.map((x) => [x.id, x])), tasks.map((x) => x.id), gameId)?.ids ?? [];
 
@@ -30,7 +30,7 @@ test("the row of the mod that is cooked now says so, in its own game only", () =
   expect(at("steam", task("b", "beta/cow"), task("a", "steam/horse"))).toBe("horse");
 });
 
-test("several rows show Cooking at once when mods cook side by side", () => {
+test("several rows show Preparing at once when mods cook side by side", () => {
   expect(allAt("steam", task("a", "steam/alpha,beta,gamma"))).toEqual(["alpha", "beta", "gamma"]);
   expect(at("steam", task("a", "steam/alpha,beta,gamma"))).toBe("alpha");
   expect(allAt("beta", task("a", "steam/alpha,beta"))).toEqual([]);
@@ -67,9 +67,9 @@ test("backgroundPrep formats Mods-page preparation text and hides when nothing i
   // Active ShroudForge prepass & Kiln cooks -> unified "Preparing mods for the next start: N of M"
   expect(prep("steam", null, task("a", "steam/prepass", "running", COOK_AHEAD, "Preparing mods for the next start: 3 of 14"))?.text)
     .toBe("Preparing mods for the next start: 3 of 14");
-  expect(prep("steam", null, task("a", "steam/alpha,beta", "running", COOK_AHEAD, "Cooking 2 mods (1 of 4 done)"))?.text)
+  expect(prep("steam", null, task("a", "steam/alpha,beta", "running", COOK_AHEAD, "Preparing 2 mods (1 of 4 done)"))?.text)
     .toBe("Preparing mods for the next start: 1 of 4");
-  expect(prep("steam", null, task("a", "steam/horse", "running", COOK_AHEAD, "Cooking Horse (2 of 5)"))?.text)
+  expect(prep("steam", null, task("a", "steam/horse", "running", COOK_AHEAD, "Preparing Horse (2 of 5)"))?.text)
     .toBe("Preparing mods for the next start: 2 of 5");
   // Raw tool line keeps remembered count without flickering
   expect(prep("steam", { done: 2, total: 5 }, task("a", "steam/horse", "running", COOK_AHEAD, "Horse: building mesh"))?.text)
@@ -80,7 +80,7 @@ test("backgroundPrep formats Mods-page preparation text and hides when nothing i
     .toBe("Waiting for the launcher's other work");
   expect(parsePrepCount("Preparing ShroudForge mods: Alpha (3 of 14)")).toEqual({ done: 3, total: 14 });
   // Monotonicity: switching from 1-based single-mod cook ("2 of 3") to 0-based multi-mod cook ("1 of 3 done") must never go backward.
-  expect(prep("steam", { done: 2, total: 3 }, task("a", "steam/alpha,beta", "running", COOK_AHEAD, "Cooking 2 mods (1 of 3 done)"))?.text)
+  expect(prep("steam", { done: 2, total: 3 }, task("a", "steam/alpha,beta", "running", COOK_AHEAD, "Preparing 2 mods (1 of 3 done)"))?.text)
     .toBe("Preparing mods for the next start: 2 of 3");
 });
 
@@ -129,18 +129,22 @@ test("cook task messages translate in all 11 locales and leave raw tool lines un
     ["ja", ja], ["ko", ko], ["pl", pl], ["pt-BR", ptBR], ["ru", ru], ["zh-CN", zhCN],
   ] as const;
   const samples = [
-    "Cooking 3 mods (1 of 4 done)",
-    "Cooking 2 mods (2 of 4 done, 1 failed)",
-    "Cooking New Items (1 of 1)",
+    "Preparing 3 mods (1 of 4 done)",
+    "Preparing 2 mods (2 of 4 done, 1 failed)",
+    "Preparing New Items (1 of 1)",
     "Waiting for the launcher's other work",
     "Paused while the game runs",
     "Paused while the game starts",
     "Paused while Steam updates the game",
-    "3 cooked",
-    "2 cooked, 1 failed (bad-mod)",
+    "12 of 64 mods are ready. Preparing goes on when you close the game.",
+    "12 of 64 mods are ready. Preparing goes on after Steam's update.",
+    "The last step was cut off and begins again. Mods that are ready stay ready.",
+    "3 prepared",
+    "2 prepared, 1 failed (bad-mod)",
     "Preparing mods for the next start: 3 of 14",
     "Preparing mods for the next start",
     "Mods prepared for the next start",
+    "ShroudForge's startup pass failed",
     "Preparing the game's files: Alpha Stacker, 3 of 14",
     "Preparing the game's files: writing game data",
     "Preparing the game's files",
@@ -155,9 +159,9 @@ test("cook task messages translate in all 11 locales and leave raw tool lines un
         if (code === "en") expect(out).toBe(s);
         else expect(out).not.toBe(s);
       }
-      // Raw tool lines pass through untouched.
+      // A tool's own line: only its first word is the player's.
       expect(displayTaskMessage("New Items: kiln: cooking assets/cook.json (modelcook)", t))
-        .toBe("New Items: kiln: cooking assets/cook.json (modelcook)");
+        .toBe("New Items: kiln: preparing assets/cook.json (modelcook)");
     }
   } finally {
     setLanguage("en");

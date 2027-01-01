@@ -594,6 +594,7 @@ struct FakePreviewGame {
     }
     std::vector<kop::ShapeRow> shapes(uint32_t, uint32_t set) { return table->preview_shapes_of(save_slot, set); }
     float spring_strength(uint32_t set) { return table->spring_strength(set); }
+    uint32_t spring_tunings(uint32_t set, uint32_t known, std::vector<kop::TuningRow>& out) { return table->spring_tunings(set, known, out); }
 
     bool entity_thickness(uint32_t, float out[kop::kGameJoints]) {
         if (!has_shape_thickness) return false;
@@ -2211,8 +2212,22 @@ void test_springs_on_a_figure() {
         CHECK(most(20) < 1e-5f);
     }
 
+    // How a mod tunes them counts here, and as cooked again without it.
+    const float cooked = most(10, 0.15f);
+    (void)most(120);
+    CHECK(game.table->tune_springs(1, 71, {{0, 0, {.stiffness = 3.f}}}));
+    (void)most(12);
+    const float stiff = most(10, 0.15f);
+    (void)most(120);
+    CHECK(game.table->tune_springs(1, 71, {}) && stiff < 0.7f * cooked);
+    (void)most(12);
+    CHECK(std::fabs(most(10, 0.15f) - cooked) < 1e-4f);
+    (void)most(120);
+
     // The player's strength counts here too. Another character in the preview, and a clock that goes back: from rest.
-    CHECK(game.table->set_spring_strength(1, 0, 0) && most(10, 0.15f) == 0);
+    CHECK(game.table->set_spring_strength(1, 0, 0));
+    (void)most(12);
+    CHECK(most(10, 0.15f) == 0);
     CHECK(game.table->set_spring_strength(1, 0, 1) && most(60) < 1e-5f && most(10, 0.15f) > 0.02f);
     opt.subject.figure_generation = 2;
     CHECK(update() < 1e-6f && most(20) < 1e-6f);

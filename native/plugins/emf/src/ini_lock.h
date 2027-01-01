@@ -22,15 +22,16 @@ class Lock {
     int file_ = -1;
 #endif
 public:
-    explicit Lock(std::filesystem::path ini) {
+    explicit Lock(std::filesystem::path ini, std::chrono::milliseconds wait = std::chrono::seconds(2)) {
         std::error_code ec;
         std::filesystem::create_directories(ini.parent_path(), ec);
         if (ec) return;
         ini += ".lock";
-        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        const auto until = std::chrono::steady_clock::now() + wait;
         for (;;) {
 #ifdef _WIN32
-            file_ = CreateFileW(ini.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            // Every taker asks for write access, so sharing reads still lets only one in (and a backup can copy the folder).
+            file_ = CreateFileW(ini.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (file_ != INVALID_HANDLE_VALUE) return;
             const auto error = GetLastError();
             if (error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION) return;

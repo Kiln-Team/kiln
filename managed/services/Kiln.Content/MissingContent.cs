@@ -190,7 +190,8 @@ internal static unsafe class MissingContent
             if (_ctx is null || !HasServerWorld || !Content.Ready) return;
             if (newWorld && Kiln.Client.IsClient && Saves.WorldId is null)
             {
-                // a brand-new hosted world has no world id or saved record yet: nothing from earlier worlds' stand-ins belongs to it
+                // a new hosted world whose id is not known has no saved record yet: nothing from earlier worlds' stand-ins belongs
+                // to it (the game gives a new world its id before the load ends, so its record is read below like any other's)
                 _world = null;
                 _stalled = false;
                 _seen = null;

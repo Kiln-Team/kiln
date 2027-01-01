@@ -73,12 +73,15 @@
     "beta": "Esta é uma versão beta: o projeto ainda não tem versão final.",
     "brings": "Também adiciona {name} {version}.",
     "needs": "Também adiciona {name} {version}, de que {by} precisa.",
+    "newer": "{by} precisa desta versão.",
     "leaves": "Tira {name}: a versão nova não o tem mais."
   },
   "undo": {
-    "returns": "Volta, porque a atualização tinha tirado: {names}",
+    "returns": "Volta: {names}",
     "takenDown": "{name} {version} foi removido do site, então o Kiln não o coloca de volta. Atualize o mod ou remova-o.",
-    "takenDownPack": "{name} {version} foi removido do site, então o Kiln não volta atrás. Atualize o pacote ou remova o mod."
+    "takenDownPack": "{name} {version} foi removido do site, então o Kiln não volta atrás. Atualize o pacote ou remova o mod.",
+    "removed": "Removido: {name}",
+    "removedLater": "Sai quando você fechar o jogo."
   },
   "server": {
     "recalled": "Esta atualização foi removida do site antes de o servidor reiniciar, então o Kiln a retirou. O servidor continua como está.",
@@ -151,8 +154,10 @@
       "client": "só no jogo",
       "server": "só no servidor"
     },
+    "updates": "Também atualiza:",
     "also": "Também instala:",
     "neededBy": "exigido por {by}",
+    "partOf": "vem com {by}",
     "leaves": "Não faz mais parte, então sai do perfil: {names}",
     "leavesServer": "Não faz mais parte, então sai do servidor: {names}",
     "players": "Quem entrar também pode precisar destes: {names}",
@@ -172,7 +177,77 @@
     "serverStaged": "O servidor continua ligado. Passa a valer na próxima reinicialização.",
     "working": "Instalando…",
     "done": "{name} instalado",
-    "failed": "Nada foi instalado"
+    "linked": "{name}: as atualizações agora vêm do kiln.nexus",
+    "failed": "Nada foi instalado",
+    "optional": {
+      "title": "Arquivos opcionais",
+      "needs": "Precisa de {names}",
+      "github": "Substitui {name} {version} do GitHub.",
+      "nexus": "Substitui {name} {version} do Nexus Mods.",
+      "file": "Substitui {name} {version} instalado de um arquivo.",
+      "newerKiln": "Precisa de um Kiln mais novo.",
+      "olderKiln": "Feito para um Kiln mais antigo.",
+      "byHand": "A página do mod tem mais arquivos para baixar manualmente.",
+      "unknown": "Não foi possível verificar os arquivos opcionais agora.",
+      "menu": "Arquivos opcionais…",
+      "done": "Arquivos opcionais de {name} alterados",
+      "differ": "Só em alguns lugares: {names}. Cada lugar mantém os arquivos que tem até você marcar ou desmarcar uma caixa. Depois disso, as marcações valem para todos.",
+      "goes": "Remove: {names}",
+      "stay": "Os arquivos opcionais daqui ficam como estão."
+    },
+    "pickOne": "Escolha pelo menos um lugar.",
+    "multi": {
+      "installIn": {
+        "one": "Instalar em {count} lugar",
+        "other": "Instalar em {count} lugares"
+      },
+      "anywayIn": {
+        "one": "Instalar mesmo assim em {count} lugar",
+        "other": "Instalar mesmo assim em {count} lugares"
+      },
+      "new": "Novo",
+      "inLibrary": "Já está na Biblioteca",
+      "already": "Já está lá",
+      "done": {
+        "one": "Instalado em {count} lugar",
+        "other": "Instalado em {count} lugares"
+      },
+      "failedHead": {
+        "one": "Falhou em {count} lugar",
+        "other": "Falhou em {count} lugares"
+      },
+      "alreadyHead": "Já está lá",
+      "asksHead": "Com uma pergunta pendente",
+      "skippedHead": "Não instalado",
+      "changed": "Algo mudou aqui, então nada foi instalado.",
+      "lookAgain": "Ver de novo",
+      "serverAsks": "Baixado. Antes há uma pergunta.",
+      "installed": "Instalado",
+      "undone": "Desfeito",
+      "working": "Instalando em {place}…",
+      "doneToast": {
+        "one": "{name} instalado em {count} lugar",
+        "other": "{name} instalado em {count} lugares"
+      },
+      "partialToast": "{name}: instalado em {done}, falhou em {failed}"
+    },
+    "progress": {
+      "waiting": "Aguardando outra instalação",
+      "downloading": "Baixando",
+      "checking": "Verificando o download",
+      "unpacking": "Descompactando",
+      "placing": "Colocando em {place}",
+      "placingAny": "Colocando no lugar",
+      "linking": "Vinculando ao kiln.nexus",
+      "of": "{done} de {total}",
+      "resumed": "Continua a partir de {at}",
+      "itemOf": "{item} de {items}",
+      "etaSec": "faltando cerca de {n} s",
+      "etaMin": "faltando cerca de {n} min",
+      "etaHour": "faltando cerca de {h} h {m} min",
+      "stalled": "Sem dados do kiln.nexus há {seconds} segundos, ainda tentando",
+      "stalledAny": "Sem dados há {seconds} segundos, ainda tentando"
+    }
   },
   "pack": {
     "linked.one": "{count} mod vem da própria página no kiln.nexus.",
@@ -503,6 +578,7 @@
       "tabs": "Partes desta página",
       "tab": {
         "about": "Descrição",
+        "addons": "Complementos",
         "pictures": "Imagens",
         "versions": "Versões",
         "changes": "Alterações"
@@ -525,6 +601,10 @@
       "open": "Abrir no kiln.nexus",
       "report": "Denunciar",
       "reportHint": "Abre a página dele no seu navegador, onde você pode denunciá-lo"
+    },
+    "addons": {
+      "lead": "Extras para {title}. Cada um é um mod à parte e só funciona com ele.",
+      "for": "Complemento para {title}"
     },
     "version": {
       "here": "Você tem esta",

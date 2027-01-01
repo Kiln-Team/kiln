@@ -64,7 +64,14 @@ internal interface ISpringSink
 {
     /// <summary>The strength of one set's springs, or with set 0 the player's own setting for all of them.</summary>
     void Strength(uint set, float strength);
+
+    /// <summary>What one set's springs are multiplied by, on top of that strength (empty: nothing).</summary>
+    void Tuning(uint set, IReadOnlyList<SpringTuningRow> rows);
 }
+
+/// <summary>What the springs of one set are multiplied by. <paramref name="Joint"/>: one bone's, or 0 for the whole set; a bone gets
+/// both.</summary>
+internal readonly record struct SpringTuningRow(ushort Joint, SpringTuning By);
 
 /// <summary>One bone's factors of the game's length and thickness.</summary>
 internal readonly record struct BoneSizeRow(ushort Joint, float Length, float Thickness);

@@ -14,7 +14,8 @@ use crate::task::Progress;
 use crate::{ErrorCode, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,11 +81,37 @@ pub fn precheck(st: &studio::Studio, req: &PublishRequest) -> Vec<String> {
     out
 }
 
+/// The pack sources being published now: a pack is not deleted under its own upload (delete.rs).
+static PUBLISHING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+pub(super) fn publishing(dir: &Path) -> bool {
+    PUBLISHING.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|d| d == dir)
+}
+
+struct Publishing<'a>(&'a Path);
+
+impl<'a> Publishing<'a> {
+    fn of(dir: &'a Path) -> Publishing<'a> {
+        PUBLISHING.lock().unwrap_or_else(PoisonError::into_inner).push(dir.into());
+        Publishing(dir)
+    }
+}
+
+impl Drop for Publishing<'_> {
+    fn drop(&mut self) {
+        let mut all = PUBLISHING.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(i) = all.iter().position(|d| d == self.0) {
+            all.swap_remove(i);
+        }
+    }
+}
+
 /// Publishes the next version of the pack source in dir.
 pub fn publish(dirs: &DataDirs, c: &Crucible, dir: &Path, req: &PublishRequest, game: Option<&GameInstall>, progress: &mut dyn Progress) -> Result<PublishResult> {
     if !c.signed_in() {
         return Err(err(ErrorCode::AuthFailed, "Sign in with Discord to publish."));
     }
+    let _publishing = Publishing::of(dir);
     let mut st = studio::open(dirs, dir)?;
     if !st.source.links.is_empty() {
         // the chosen links are looked up again: a mod that got a new version is linked when that one has a page too
@@ -123,7 +150,7 @@ pub fn publish(dirs: &DataDirs, c: &Crucible, dir: &Path, req: &PublishRequest, 
         let create = || -> Result<ShareAnswer> {
             read(c.call(Method::Post, "/packs", Some(&json!({ "index": files.index, "title": st.source.name, "summary": summary, "body": body, "tags": st.source.tags, "changes": files.index.changes })), true)?)
         };
-        let known = st.source.published.clone().filter(|_| !req.fresh);
+        let known = st.source.on_site().filter(|_| !req.fresh).cloned();
         // a version Crucible has from a publish that stopped midway: resume it (the archives are the same bytes)
         let resume = known.as_ref().and_then(|p| p.versions.last().filter(|v| v.pending && v.version == files.index.version).map(|v| (p.pack.clone(), v.id.clone())));
         let (answer, existing) = match (&resume, known.as_ref().map(|p| p.pack.clone())) {
@@ -148,7 +175,7 @@ pub fn publish(dirs: &DataDirs, c: &Crucible, dir: &Path, req: &PublishRequest, 
         let pack_id = answer.pack.as_ref().map(|p| p.id.clone()).or(existing).ok_or_else(|| err(ErrorCode::Network, "Crucible sent an answer Kiln cannot read."))?;
         let version_id = answer.version.id.clone();
         // remember it at once: a publish that stops from here on resumes this pack and version
-        // a new pack (first publish, fresh, or gone without a trace) keeps the local history of versions
+        // a new pack (first publish, fresh, deleted, or gone without a trace) keeps the local history of versions
         let history = st.source.published.clone().map(|p| p.versions).unwrap_or_default();
         let mut rec: Published = known.clone().filter(|p| p.pack == pack_id).unwrap_or_else(|| Published { versions: history, ..Default::default() });
         rec.pack = pack_id.clone();
@@ -241,7 +268,7 @@ pub fn set_visibility(dirs: &DataDirs, c: &Crucible, dir: &Path, visibility: Vis
         return Err(err(ErrorCode::AuthFailed, "Sign in with Discord to publish."));
     }
     let st = studio::open(dirs, dir)?;
-    let mut rec = st.source.published.clone().ok_or_else(|| err(ErrorCode::NotFound, "publish the pack first"))?;
+    let mut rec = st.source.on_site().cloned().ok_or_else(|| err(ErrorCode::NotFound, "publish the pack first"))?;
     if visibility == Visibility::Public {
         let mut why = studio::public_needs(&st);
         if !attest {

@@ -81,4 +81,13 @@ test("a material: maps, UV scale, two-sided, anisotropy, reflectance, the cornea
   cap.map!.addEventListener("dispose", () => freed++);
   Mat.disposeMaterial(cap);
   expect(freed).toBe(1);
+  // emissive map + strength, and freeing a UV-scaled emissive copy
+  const glow = Mat.createMaterial(desc({ texCoordScaling: [2, 2], emissiveStrength: 3.5 }),
+    { maps: { albedo: tex(), emissive: tex() }, shared });
+  expect(glow.emissiveMap).not.toBeNull();
+  expect(glow.emissiveIntensity).toBe(3.5);
+  let glowFreed = 0;
+  glow.emissiveMap!.addEventListener("dispose", () => glowFreed++);
+  Mat.disposeMaterial(glow);
+  expect(glowFreed).toBe(1);
 });

@@ -96,7 +96,7 @@ function StudioIndex() {
                 <span className="kst-pack-text">
                   <span className="kst-pack-name">{p.name}</span>
                   <span className="kst-pack-sub" data-menu-copy={p.version}>{t("studio.packLine", { version: p.version, count: count(p.mods, i), ago: fmtAgo(p.updated) })}</span>
-                  {p.published && <span className="kst-pack-pub" data-menu-copy={p.published.code ?? undefined}>{p.published.visibility === "public" ? t("studio.state.public") : t("studio.state.link")}{p.published.code ? " · " + p.published.code : ""}</span>}
+                  {p.published?.pack && <span className="kst-pack-pub" data-menu-copy={p.published.code ?? undefined}>{p.published.visibility === "public" ? t("studio.state.public") : t("studio.state.link")}{p.published.code ? " · " + p.published.code : ""}</span>}
                 </span>
               </NavLink>
             </li>
@@ -161,7 +161,7 @@ function StudioPack({ packId, tab }: { packId: string; tab: StudioTab }) {
     mods: t("studio.tab.mods"), settings: t("studio.tab.settings"), data: t("studio.tab.data"), order: t("studio.tab.order"),
     test: t("studio.tab.test"), credits: t("studio.tab.credits"), publish: t("studio.tab.publish"),
   };
-  const state = s.published ? (s.published.visibility === "public" ? t("studio.state.public") : t("studio.state.link")) : t("studio.state.draft");
+  const state = s.published?.pack ? (s.published.visibility === "public" ? t("studio.state.public") : t("studio.state.link")) : t("studio.state.draft");
   return (
     <Page wide>
       <PageHeader title={s.name} meta={<span className="kst-meta" data-testid="studio-state">{state}</span>}

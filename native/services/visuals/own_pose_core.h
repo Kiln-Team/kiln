@@ -18,6 +18,7 @@
 #include "../owner_retire.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -148,6 +149,27 @@ constexpr uint32_t kMaxShapes = 256;
 constexpr float kMaxSpringStrength = 4.f;
 constexpr int32_t kFigure = -1;  // the preview that is no save slot of the character list
 
+// What a spring's cooked numbers are multiplied by (since 1.0.5; spring_motion_core.h does it, within a cooked spring's ranges).
+struct SpringTuning {
+    float strength = 1.f, stiffness = 1.f, damping = 1.f, gravity = 1.f, inertia = 1.f, tilt = 1.f, squash = 1.f;
+
+    friend bool operator==(const SpringTuning&, const SpringTuning&) = default;
+    bool only_strength() const { return *this == SpringTuning{.strength = strength}; }
+    template <class F>
+    void each(const SpringTuning& other, F&& f) {
+        f(strength, other.strength), f(stiffness, other.stiffness), f(damping, other.damping), f(gravity, other.gravity);
+        f(inertia, other.inertia), f(tilt, other.tilt), f(squash, other.squash);
+    }
+};
+struct TuningRow {
+    uint16_t joint, reserved;  // joint 0: every spring of the set
+    SpringTuning by;
+};
+// kiln-game-value: not a game value: Kiln's own row, and its limits for one: a factor, and a row for each bone and one for the set
+static_assert(sizeof(TuningRow) == 32, "KilnOwnBonesTuning's layout");
+constexpr float kMaxTuning = 100.f;
+constexpr uint32_t kMaxTunings = kMaxOwn + 1;
+
 inline bool valid(const ClipRow& r) {
     return std::isfinite(r.weight) && std::isfinite(r.speed) && std::isfinite(r.fade_in) && std::isfinite(r.fade_out) &&
            (std::isnan(r.place) || std::isfinite(r.place));
@@ -170,6 +192,12 @@ inline bool valid(const ShapeRow& r) {
     for (float f : r.scale)
         if (!(f > 0.f && f <= 1000.f)) return false;
     return length >= 0.25f && r.set && !r.reserved && r.joint >= kGameJoints && r.joint < kGameJoints + kMaxOwn;
+}
+
+inline bool valid(TuningRow r) {
+    bool fits = !r.reserved && (!r.joint || (r.joint >= kGameJoints && r.joint < kGameJoints + kMaxOwn));
+    r.by.each(r.by, [&](float f, float) { fits = fits && f >= 0.f && f <= kMaxTuning; });  // not a number compares false
+    return fits;
 }
 
 // Where a bone was last submitted, in the character's space and relative to its parent.
@@ -412,6 +440,27 @@ public:
                 if (const auto s = o.strengths.find(which); s != o.strengths.end()) all *= s->second;
         return std::min(all, kMaxSpringStrength);
     }
+    // How this owner tunes the springs of one set; no rows: as cooked.
+    bool tune_springs(uint64_t owner, uint32_t set, std::vector<TuningRow> rows) {
+        std::lock_guard lock(mu_);
+        if (kiln::retire::gone(owner)) return false;
+        if (rows.empty())
+            owners_[owner].tunings.erase(set);
+        else
+            owners_[owner].tunings[set] = std::move(rows);
+        tuned_.fetch_add(1, std::memory_order_release);
+        return true;
+    }
+    // Everybody's rows for one set into `out`, and the number they stand at. Nothing is read, and `out` stays, while that is `known`
+    // (0: nobody ever tuned one): what a step asks costs one load then.
+    uint32_t spring_tunings(uint32_t set, uint32_t known, std::vector<TuningRow>& out) {
+        if (tuned_.load(std::memory_order_acquire) == known) return known;
+        std::lock_guard lock(mu_);
+        out.clear();
+        for (const auto& [owner, o] : owners_)
+            if (const auto rows = o.tunings.find(set); rows != o.tunings.end()) out.insert(out.end(), rows->second.begin(), rows->second.end());
+        return tuned_.load(std::memory_order_relaxed);
+    }
     // The rows of one set, by the owners' and their lists' order.
     std::vector<ShapeRow> shapes_of(uint32_t entity, uint32_t set) {
         std::lock_guard lock(mu_);
@@ -427,7 +476,11 @@ public:
     }
     void retire(uint64_t owner) {
         std::lock_guard lock(mu_);
-        if (owners_.erase(owner)) merge_clips();
+        const auto it = owners_.find(owner);
+        if (it == owners_.end()) return;
+        if (!it->second.tunings.empty()) tuned_.fetch_add(1, std::memory_order_release);
+        owners_.erase(it);
+        merge_clips();
     }
 
     // ---- the parts' stage and the drawing of thickness ----
@@ -646,6 +699,7 @@ private:
         std::map<uint32_t, std::vector<ShapeRow>> shapes;
         std::map<int32_t, std::vector<ShapeRow>> preview_shapes;  // by save slot; kFigure
         std::map<uint32_t, float> strengths;                      // by set; 0: every one
+        std::map<uint32_t, std::vector<TuningRow>> tunings;       // by set
     };
     struct Entry {
         std::shared_ptr<const Set> set;  // as of this step: own_poses hands out its parents
@@ -697,6 +751,7 @@ private:
 
     std::mutex mu_;
     std::map<uint64_t, Owner> owners_;
+    std::atomic<uint32_t> tuned_{0};  // how often a tuning changed
     Clips clips_;  // every owner's
     std::vector<uint16_t> player_;
     std::map<Key, Entry> entries_;

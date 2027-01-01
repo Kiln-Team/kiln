@@ -282,7 +282,7 @@ key, a wrong type or a value out of its bound gives the default and one kiln.log
 (`kiln.map trace` lines in kiln.log); the environment variable `KILN_MAP_LAYERS_TRACE=1` does the same; off by default, a side
 section's value replaces the top-level one ([services/map.md](services/map.md#diagnosing-a-layer-that-never-draws)).
 `"developer_debugging"`: `true` writes `kiln/state/debug/<pid>.json` and serves a local control pipe, so `kiln debug` can prove which process it attaches to ([modding/debugging.md](modding/debugging.md)); default `false`, and a side section's value replaces the top-level one.
-`"cooked"`: what kiln.assets does with a mod's cooked file no cook of this game made (no receipt lists it,
+`"cooked"`: what kiln.assets does with a mod's prepared file (mod authors call preparing cooking) that was not made from this game (no receipt lists it,
 [modding/cooking.md](modding/cooking.md)): `"warn"` (the default, `kCookedDefault` in `native/services/assets/cooktrust.h`)
 loads it with one warning per mod, `"local"` does not load it, `"any"` loads it (development servers); read by
 kiln.assets itself, with the same side sections.
@@ -370,6 +370,33 @@ out to system memory instead of failing, so a little over is safe. Only an alloc
 check off the overlay never asks: a card that is truly out of memory can then stutter, or crash the game, where the check
 would have switched only the overlay off. Turn it off only if the looser check still switches the overlay off on a card
 that runs the game and the overlay fine without it.
+
+`"ui": {"videoMemoryReturn": false}` (1.0.5): Kiln does not bring the game's memory back onto the graphics card, as
+`KILN_UI_VIDEO_MEMORY_RETURN=0` (which wins where it is set; `1` turns it on over kiln.json). On by default, read by
+kiln.ui at start, not shown in any settings page. It does something only under Wine or Proton with NVIDIA's own driver,
+with the overlay's Vulkan hooks in place (so not with `KILN_UI_OVERLAY=0`); everywhere else Kiln asks nothing.
+What it is for: when other programs have filled the card while the game takes its memory, NVIDIA's driver puts part of
+the game's memory into normal memory and leaves it there, also once those programs are closed, and the game stays slow.
+So when more than 512 MiB of graphics memory have been free for 5 seconds without a break, Kiln takes 1 MiB at the
+highest priority and gives it back at once; the driver then brings the memory back, all of it if there is room enough,
+otherwise a part. **The picture stands still while it does:** about 0.35 seconds for 2.7 GB and 0.6 seconds for 4.6 GB
+on an RTX 3080 Ti. Kiln asks at most every 30 seconds, at the earliest 5 minutes after a time that brought back 64 MiB
+or more or held up the picture for 0.1 seconds or more, and after three such times not again until the next start. After
+an ask that brought nothing it waits 5 minutes too, unless there are 64 MiB more room by then. An ask with nothing to
+bring back takes less than a millisecond as a rule. A failed call turns it off for the session. While the other program
+stays open there is no room, and nothing can help. Nobody has seen it work in the game yet: the times are from a test
+program that takes its memory as the game does. kiln.log has these lines, all beginning with `ui: graphics memory:`
+
+- at the start, either that Kiln will ask (`if the card is full while the game takes its memory, Kiln asks NVIDIA's driver
+  to bring that memory back ...`) or, with NVIDIA's driver under Wine, what is missing for it (`Kiln can't bring the game's
+  memory back onto the card if it gets pushed out: ...`);
+- after each time it worked: `there was room on the card again (8015 MiB), and Kiln asked the driver to bring the game's
+  memory back: the game has 4740 MiB more on the card now (6780 MiB in all). The picture stood still for 561 ms (1 of at
+  most 3 times in this session)`. The amount is how much the driver's own count for the game rose during the call; it is
+  too low, down to 0, when the game itself gave memory back meanwhile;
+- once, when a call failed or faulted: `... it does not ask again in this session`;
+- when it is switched off: `Kiln does not bring the game's memory back onto the card (...)` with the switch that did it.
+
 `"ui": {"fogPatch": false}` (kiln#203): Kiln's change to the game's fog shader off, as `KILN_FOG_PATCH=0` (which wins where it is
 set; `KILN_FOG_PATCH=1` turns it on over kiln.json). On by default, read by kiln.ui at start, not shown in the launcher's Settings.
 While the game loads, kiln.ui makes a copy of the one shader that adds the point lights up in the volumetric fog, so a mod's
@@ -569,6 +596,9 @@ Context.Scheduler.Post(() => { /* server tick thread: call services here */ });
   ```csharp
   if (Mods.Side != ModSide.Server && !Game.IsHost) return;   // a joined client, or the main menu
   ```
+
+  `Context.Tick` needs it as well: `Pre` and `Post` go on when a player leaves the world they hosted and joins another in
+  the same game, now as steps of the client world. End or skip there what the mod does for its own server world.
 - `ClientWorldSession`, `ServerWorldSession` and `ClientWorldSteps` count worlds and steps. `IsClientThread` tells
   whether the caller is on the main thread.
 - `NextTick()`: `await Client.NextTick()` continues on the main thread. An `await` inside a `Client.Tick` handler also
@@ -663,8 +693,8 @@ and its KAP/1 listener binds 127.0.0.1 only.
   a mod's `OnLoad`, wait for the read as before), and Kiln.Replication disconnects no client on its default while
   replication.json is unread. Files whose defaults would allow more (permissions, bans, base members) are never answered
   from before they are read; the ban list and the base members file are read on the pool at the start too. Each loaded
-  mod's `blocks/`, `quests/` and `mod-values/` folders, and whether it has cooked audio, are looked up once per load of
-  the mod, and Kiln.Audio's first index of the mods' cooked audio is built on the pool.
+  mod's `blocks/`, `quests/` and `mod-values/` folders, and whether it has prepared audio, are looked up once per load of
+  the mod, and Kiln.Audio's first index of the mods' prepared audio is built on the pool.
 - Stop: the game destroys the server world when the player leaves to the menu, joins another server or quits.
   `KILN_WORLD_STOPPING` arrives on the server thread with the world intact: `ServerStoppingEvent` (`Reason`
   `world-stopping`) to every mod, then each `server` mod unloads (dependents first, `OnUnload`, its owner revoked: its

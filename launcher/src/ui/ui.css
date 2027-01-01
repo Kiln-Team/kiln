@@ -426,7 +426,8 @@
 .k-toast-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .k-toast-title { font-family: var(--k-font-label); font-weight: 500; letter-spacing: .012em; font-size: 18px; color: var(--k-text-0); overflow-wrap: anywhere; }
 :is(.k-toast-err, .k-toast-gone[data-kind="err"]) .k-toast-title { color: var(--k-err); }
-.k-toast-detail { color: var(--k-text-2); font-size: 15.5px; line-height: 1.4; overflow-wrap: anywhere; max-height: calc(4 * 1.4em); overflow: hidden; }
+/* pre-line: a text of several lines (what a tool said, one mod after the other) keeps them */
+.k-toast-detail { color: var(--k-text-2); font-size: 15.5px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-line; max-height: calc(4 * 1.4em); overflow: hidden; }
 .k-toast-detail[data-cut] { -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent); mask-image: linear-gradient(to bottom, #000 60%, transparent); }
 .k-toast-detail[data-open] { max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
 .k-toast-more { align-self: flex-start; margin-top: 2px; font-size: 14.5px; }
@@ -700,6 +701,7 @@ button.k-sform-arrow:focus-visible { outline: 2px solid var(--k-ember-400); outl
 .k-menu-item:disabled { opacity: .42; cursor: not-allowed; }
 .k-menu-item.danger { color: var(--k-err); }
 .k-menu-item svg { display: none; }
+.k-menu-item svg.k-menu-check { display: block; flex: none; align-self: center; width: 16px; height: 16px; margin-left: auto; color: var(--k-ember-400); }
 .k-menu-item .k-mono { font-size: 14.5px; color: var(--k-text-2); margin-left: auto; white-space: nowrap; }
 .k-menu-sep { height: 1px; margin: 5px 8px; background: var(--k-line); }
 .k-skeleton { background: var(--k-bg-2); border-radius: var(--k-radius-s); height: 18px; }

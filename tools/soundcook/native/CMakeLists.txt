@@ -7,8 +7,9 @@
 cmake_minimum_required(VERSION 3.20)
 project(kiln-soundcook LANGUAGES C)
 set(KILN_TP "${CMAKE_CURRENT_SOURCE_DIR}/../../../native/third_party")
+set(KILN_CORE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../../native/core/src")
 add_executable(kiln-soundcook src/soundcook.c src/qoa_frameless.c src/decoders.c src/vorbis.c "${KILN_TP}/speexdsp/resample.c")
-target_include_directories(kiln-soundcook PRIVATE src "${KILN_TP}")
+target_include_directories(kiln-soundcook PRIVATE src "${KILN_TP}" "${KILN_CORE_SRC}")
 set_source_files_properties("${KILN_TP}/speexdsp/resample.c" PROPERTIES
     COMPILE_DEFINITIONS "OUTSIDE_SPEEX;RANDOM_PREFIX=kiln_speex;FLOATING_POINT;EXPORT=")
 set_source_files_properties(src/decoders.c src/vorbis.c "${KILN_TP}/speexdsp/resample.c" PROPERTIES COMPILE_OPTIONS

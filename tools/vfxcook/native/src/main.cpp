@@ -46,6 +46,7 @@
 #include "vfxcook.h"
 #include "../generated.h"
 #include "../shaders/kiln_vfx_params.h"
+#include "long_paths.h"
 #include "services/kiln_limits_util.hpp"
 
 namespace fs = std::filesystem;
@@ -952,6 +953,7 @@ int cmd_surface(const Args& a) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    (void)kiln_enable_long_paths();
     if (argc < 2) {
         std::fprintf(stderr, "usage: kiln-vfxcook cook|check|hash|modules|id|fingerprint|budget|material-roundtrip|shader|surface ... (docs/kiln/services/vfx-cook.md)\n");
         return 2;

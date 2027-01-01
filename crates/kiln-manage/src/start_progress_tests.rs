@@ -222,7 +222,7 @@ fn the_owners_first_start_names_its_steps_and_gives_no_number() {
     let cook = at(30);
     assert_eq!(cook.phase, Phase::Launcher);
     let r = &cook.steps[cook.running.unwrap()];
-    assert_eq!((r.id.as_str(), r.label.as_str(), r.done, r.total), ("cook", "Cooking BetterDummies (2 of 3)", Some(1), Some(3)));
+    assert_eq!((r.id.as_str(), r.label.as_str(), r.done, r.total), ("cook", "Preparing BetterDummies (2 of 3)", Some(1), Some(3)));
     assert_eq!(r.detail.as_deref(), Some("kiln: cooking assets/cook.json (modelcook)"));
     assert_eq!(cook.estimate.steps_planned, 3 + 11, "before the runtime speaks: the contract's list is counted");
     let services = at(105);
@@ -342,7 +342,7 @@ fn a_mods_cook_has_its_own_history_so_the_second_start_says_how_long_it_still_co
     two.cook.truncate(1);
     let (tl, _, _) = two.at(10_000, std::slice::from_ref(&first));
     let cook = &tl.steps[tl.running.unwrap()];
-    assert_eq!((cook.label.as_str(), cook.usual_ms), ("Cooking Kiln Equipment", Some(26_000)));
+    assert_eq!((cook.label.as_str(), cook.usual_ms), ("Preparing Kiln Equipment", Some(26_000)));
     assert_eq!(tl.estimate.left_ms, Some(16_000 + 1_000 + 5_000 + 61_600), "the rest of its cook, then the usual times");
     assert!(tl.estimate.same);
     // A new identity falls back to this mod's earlier builds. The other two mods' cook times do not count.

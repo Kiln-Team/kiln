@@ -55,6 +55,9 @@ pub struct Moved {
     /// It is taken off the server; `from` and `to` are what it was.
     #[serde(default)]
     pub removed: bool,
+    /// Taken off because the player took its optional file away.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chosen: bool,
     /// When the server took it, by the server's own clock: its records are compared with this.
     #[serde(default)]
     pub since: Option<String>,

@@ -1524,7 +1524,7 @@ const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KI
                                               &t_resource_generation, &t_resource_owner};
 
 // The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
-void KILN_CALL on_unload(void*) { carry_unload(); }
+void KILN_CALL on_unload(void*) { carry_end("the process is exiting"); }
 
 const KilnAssetsVfxApi kVfxTable = {
     {sizeof(KilnAssetsVfxApi), KILN_ASSETS_VFX_VERSION}, &op_vfx_budget, &op_vfx_set_capacity, &op_vfx_resource_put,

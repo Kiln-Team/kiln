@@ -85,11 +85,13 @@ rules! {
     VFX_UNTEXTURED = "KL325", "vfx-untextured", Warning, "an additive sprite with no texture: it draws the game's soft round glow (a hard white square before 0.2.0-dev.32.37)";
     VFX_HOOK_KILN = "KL326", "vfx-hook-kiln", Warning, "a hook module of ABI 2 in a mod that still loads on a Kiln older than 0.2.0-dev.33.28, which draws its particles without the hook";
     BLOCK_COOK = "KL327", "block-cook", Error, "a model file or clip an animation or body block names that is not there: its cook fails, and a player's game goes on without the block";
+    VFX_KILN = "KL329", "vfx-kiln", Warning, "an effect with a field of Kiln 1.0.5 in a mod that still loads on an older Kiln, which refuses the effect";
     MATERIAL_BUDGET = "KL330", "material-budget", Error, "more new building materials than the game has ids for";
     MATERIAL_COUNT = "KL331", "material-count", Warning, "a mod with many building materials, which every mod shares room for";
     MATERIAL_REF = "KL332", "material-reference", Warning, "a game material the catalog does not have";
     MATERIAL_POOL = "KL334", "material-pool", Error, "a building material pool, or a blueprint's materialPool, that kiln.worldtables refuses";
     SURFACE_TEXTURE = "KL333", "surface-texture", Error, "a building surface's PNG that kiln.surfaces refuses, or reads otherwise than it looks";
+    SPRING_KILN = "KL338", "spring-kiln", Warning, "a bone set with followSprings in a mod that still loads on a Kiln older than 1.0.5, which refuses the set";
     RUN_BINDING = "KL340", "run-binding", Error, "an effect's run native with a parameter Blocks cannot bind, or a required one with nothing to bind in that effect";
     LEECH_PLACE = "KL341", "leech-place", Error, "a leech in a spell block: a spell's program reads no hit, so leech works only in a weapon's, armour's, perk's or talent's onHit or onKill";
     PERK_VALUE = "KL342", "perk-value", Warning, "a perk that changes a stat or has an on-hit chance and no value: its tooltip shows no number, as Kiln guesses none";

@@ -4,7 +4,8 @@
 import { expect, test } from "bun:test";
 import type { Activation, CrucibleUpdate, CrucibleUpdateResult, PackPreview, PackUpdateOutcome } from "../src/api/commands";
 import { fromFile } from "../src/crucible/Preview";
-import { UPDATE_STEPS, resultLine, stepAt, stepsFor, stepWord, tookWords, updateLine } from "../src/crucible/Update";
+import { newerNeedsKiln } from "../src/crucible/KilnOld";
+import { UPDATE_STEPS, resultLine, stepAt, stepsFor, stepWord, tookWords } from "../src/crucible/Update";
 
 const updated = { instance: { version: "1.1.0" } } as unknown as CrucibleUpdateResult;
 const outcome = (o: Partial<PackUpdateOutcome>): PackUpdateOutcome => ({ activated: [], notActivated: [], downloaded: 0, tookMs: 3200, ...o });
@@ -16,12 +17,11 @@ test("the steps: all five for a loaded profile, no game step when it is loaded n
   for (const s of UPDATE_STEPS) expect(stepWord(s)).not.toContain("crucible.update");
 });
 
-test("the banner's line says when the new version needs a newer Kiln", () => {
+test("a newer version that needs another Kiln: the pack's line names it, the Kiln it needs and the one that is here", () => {
   const u: CrucibleUpdate = { profile: "p1", pack: "pk", name: "Ember run", from: { version: "1.0.0", number: 1 }, to: { versionId: "pv_2", version: "1.1.0", number: 2 } };
-  const line = updateLine(u);
-  expect(line).not.toContain("Needs Kiln");
-  expect(updateLine({ ...u, kiln: { needs: ">=1.0.0", ok: true } })).toBe(line);
-  expect(updateLine({ ...u, kiln: { needs: ">=1.1.0", ok: false } })).toBe(line + " Needs Kiln 1.1.0 or newer.");
+  expect(newerNeedsKiln(u, "1.0.4")).toBeNull(); // its index could not be read
+  expect(newerNeedsKiln({ ...u, kiln: { needs: ">=1.0.0", ok: true } }, "1.0.4")).toBeNull();
+  expect(newerNeedsKiln({ ...u, kiln: { needs: ">=1.1.0", ok: false } }, "1.0.4")).toBe("There is a newer version, 1.1.0. It needs Kiln 1.1.0 or newer, you have 1.0.4.");
 });
 
 test("the step a task is at follows its stage; before the first stage (or an unknown one) the first step", () => {

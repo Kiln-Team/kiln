@@ -81,6 +81,18 @@
       "few": "Inne mody o tej samej nazwie używają innego silnika i pozostaną na liście: {others}. Usunięte zostaną tylko wymienione mody.",
       "many": "Inne mody o tej samej nazwie używają innego silnika i pozostaną na liście: {others}. Usunięte zostaną tylko wymienione mody.",
       "other": "Inne mody o tej samej nazwie używają innego silnika i pozostaną na liście: {others}. Usunięte zostaną tylko wymienione mody."
+    },
+    "removeNeeded": {
+      "one": "{mods} potrzebuje moda {target} i nie będzie bez niego działać.",
+      "few": "{mods} potrzebują moda {target} i nie będą bez niego działać.",
+      "many": "{mods} potrzebują moda {target} i nie będą bez niego działać.",
+      "other": "{mods} potrzebują moda {target} i nie będą bez niego działać."
+    },
+    "removeNeededMany": {
+      "one": "{mods} potrzebuje niektórych z tych modów i nie będzie bez nich działać.",
+      "few": "{mods} potrzebują niektórych z tych modów i nie będą bez nich działać.",
+      "many": "{mods} potrzebują niektórych z tych modów i nie będą bez nich działać.",
+      "other": "{mods} potrzebują niektórych z tych modów i nie będą bez nich działać."
     }
   },
   "updates": {
@@ -2993,6 +3005,7 @@
       "openFilesFailed": "Nie udało się otworzyć plików",
       "libraryRefused": "Biblioteka nie przyjęła {name}",
       "isOn": "{name} jest włączony",
+      "alsoOn": "Włączono też: {mods}",
       "writtenToGame": "Zapisano do gry.",
       "addFailed": "Nie udało się dodać {name}",
       "loadDropins": "Wczytaj mody {kind} z folderu gry",
@@ -7324,11 +7337,11 @@
       "cookedDetail": "Ich modele, animacje i dźwięki są gotowe dla tej gry.",
       "oneNotCooked": "Nie przygotowano {name}",
       "manyNotCooked": "Nie przygotowano modów: {count}",
-      "failedRestOthers.one": "Przygotowano {count} inny mod. Gra i tak startuje, a mod, którego nie udało się przygotować, działa na plikach, które ma: z ostatniego przygotowania albo bez żadnych, jeśli nigdy go tu nie przygotowano. \"Przygotuj ponownie\" w menu moda próbuje jeszcze raz.",
-      "failedRestOthers.few": "Przygotowano {count} inne mody. Gra i tak startuje, a mod, którego nie udało się przygotować, działa na plikach, które ma: z ostatniego przygotowania albo bez żadnych, jeśli nigdy go tu nie przygotowano. \"Przygotuj ponownie\" w menu moda próbuje jeszcze raz.",
-      "failedRestOthers.many": "Przygotowano {count} innych modów. Gra i tak startuje, a mod, którego nie udało się przygotować, działa na plikach, które ma: z ostatniego przygotowania albo bez żadnych, jeśli nigdy go tu nie przygotowano. \"Przygotuj ponownie\" w menu moda próbuje jeszcze raz.",
-      "failedRestOthers.other": "Przygotowano {count} innych modów. Gra i tak startuje, a mod, którego nie udało się przygotować, działa na plikach, które ma: z ostatniego przygotowania albo bez żadnych, jeśli nigdy go tu nie przygotowano. \"Przygotuj ponownie\" w menu moda próbuje jeszcze raz.",
-      "failedRest": "Gra i tak startuje, a mod, którego nie udało się przygotować, działa na plikach, które ma: z ostatniego przygotowania albo bez żadnych, jeśli nigdy go tu nie przygotowano. \"Przygotuj ponownie\" w menu moda próbuje jeszcze raz.",
+      "failedRestOthers.one": "Przygotowano {count} inny mod. Przygotowanie dopasowuje pliki moda do tej wersji gry. Gra i tak startuje, a mod, którego nie udało się przygotować, działa na plikach, które ma: z ostatniego razu albo bez żadnych, jeśli nigdy go tu nie przygotowano. „Przygotuj ponownie” jest też w menu moda.",
+      "failedRestOthers.few": "Przygotowano {count} inne mody. Przygotowanie dopasowuje pliki moda do tej wersji gry. Gra i tak startuje, a mod, którego nie udało się przygotować, działa na plikach, które ma: z ostatniego razu albo bez żadnych, jeśli nigdy go tu nie przygotowano. „Przygotuj ponownie” jest też w menu moda.",
+      "failedRestOthers.many": "Przygotowano {count} innych modów. Przygotowanie dopasowuje pliki moda do tej wersji gry. Gra i tak startuje, a mod, którego nie udało się przygotować, działa na plikach, które ma: z ostatniego razu albo bez żadnych, jeśli nigdy go tu nie przygotowano. „Przygotuj ponownie” jest też w menu moda.",
+      "failedRestOthers.other": "Przygotowano {count} innych modów. Przygotowanie dopasowuje pliki moda do tej wersji gry. Gra i tak startuje, a mod, którego nie udało się przygotować, działa na plikach, które ma: z ostatniego razu albo bez żadnych, jeśli nigdy go tu nie przygotowano. „Przygotuj ponownie” jest też w menu moda.",
+      "failedRest": "Przygotowanie dopasowuje pliki moda do tej wersji gry. Gra i tak startuje, a mod, którego nie udało się przygotować, działa na plikach, które ma: z ostatniego razu albo bez żadnych, jeśli nigdy go tu nie przygotowano. „Przygotuj ponownie” jest też w menu moda.",
       "cookingOne": "Przygotowywanie {name}",
       "cookingMany": "Przygotowywanie modów: {count}",
       "cookingDetail": "Tworzenie ich modeli, animacji i dźwięków z twojej gry, potem gra wystartuje.",
@@ -7346,6 +7359,9 @@
       "taskPausedRunning": "Wstrzymano, gdy gra jest uruchomiona",
       "taskPausedStarting": "Wstrzymano podczas uruchamiania gry",
       "taskPausedSteam": "Wstrzymano, gdy Steam aktualizuje grę",
+      "taskRestGame": "Gotowe mody: {ready} z {total}. Przygotowywanie ruszy dalej, gdy zamkniesz grę.",
+      "taskRestSteam": "Gotowe mody: {ready} z {total}. Przygotowywanie ruszy dalej po aktualizacji Steam.",
+      "taskLastStepAgain": "Ostatni krok został przerwany i zacznie się od nowa. Gotowe mody pozostają gotowe.",
       "taskDone": "Przygotowano: {count}",
       "taskDoneFailed": "Przygotowano: {done}, błędy: {failed} ({names})",
       "prepNextStartCount": "Przygotowywanie modów do następnego uruchomienia: {done} z {total}",
@@ -9134,6 +9150,7 @@
       "headBy": "{name} {change} od {by}",
       "line": "{head}: {changes}.",
       "ready": "{head}: aktualizacja jest gotowa.",
+      "needsKiln": "Jest nowsza wersja, {version}. Wymaga Kiln {needs} lub nowszego, a masz {has}.",
       "seeChanges": "Zobacz zmiany"
     },
     "change": {
@@ -9462,6 +9479,32 @@
         "many": "{count} modów",
         "other": "{count} modu"
       }
+    },
+    "delete": {
+      "button": "Usuń udostępnioną paczkę",
+      "title": "Usunąć udostępnioną paczkę?",
+      "link": "Link i kod {code} od razu przestaną działać.",
+      "public": "Paczka zniknie z Crucible dla wszystkich.",
+      "publicFiles": "Kto ma już tę paczkę, może ją instalować jeszcze przez 30 dni. Potem zniknie na dobre.",
+      "installed": "Kto ją zainstalował, zachowa ją, ale nie dostanie już aktualizacji.",
+      "keepsProfile": "Twój profil na tym PC zostaje bez zmian.",
+      "keepsServer": "Twój serwer i jego mody zostają bez zmian.",
+      "keepsStudio": "Paczka zostaje tutaj w Pack Studio, razem z profilem i wersjami zapisanymi na tym PC.",
+      "undo": "Tego nie da się cofnąć. Jeśli udostępnisz ją ponownie, dostanie nowy link i nowy kod.",
+      "uploading": "Paczka jest jeszcze wysyłana. Najpierw wysyłanie zostanie zatrzymane.",
+      "deleting": "Usuwanie…",
+      "done": "Usunięto udostępnioną paczkę",
+      "doneText": "Jej link i kod już nie działają.",
+      "signIn": "Ta paczka należy do twojego konta Discord. Zaloguj się, aby ją usunąć.",
+      "banned": "Twoje konto jest zbanowane w Crucible, więc nie może usuwać paczek. Jeśli uważasz, że to pomyłka, zapytaj zespół Kiln na Discordzie Kiln.",
+      "changed": "W międzyczasie udostępniona paczka się zmieniła, więc nic nie zostało usunięte. Przeczytaj jeszcze raz, co się stanie, i wybierz Usuń.",
+      "notThisPc": "Crucible nie rozpoznaje tego PC jako tego, z którego udostępniono paczkę, więc nie da się jej stąd usunąć. Link nadal działa. Jeśli musi zniknąć, zapytaj zespół Kiln na Discordzie Kiln.",
+      "notFound": "Crucible nie może teraz usunąć tej paczki. Może być sprawdzana albo została zdjęta. Spróbuj ponownie później.",
+      "notYours": "Crucible nie znajduje tej paczki na twoim koncie. Jeśli udostępniono ją z innego konta Discord, zaloguj się na nie. W innym razie spróbuj ponownie później.",
+      "busy": "Crucible jest teraz zajęty. Poczekaj minutę i spróbuj ponownie.",
+      "later": "Crucible nie może teraz usunąć paczki. Spróbuj ponownie później.",
+      "offline": "Kiln nie może połączyć się z Crucible. Sprawdź połączenie z internetem i spróbuj ponownie.",
+      "stillUploading": "Paczka jest jeszcze wysyłana. Zatrzymaj wysyłanie i spróbuj ponownie."
     },
     "deck": {
       "shareTitle": "Udostępnij {name}",
@@ -10257,6 +10300,8 @@
         "undrawable": "Tego wyglądu nie da się jeszcze narysować w 3D.",
         "loadFailed": "Nie udało się uruchomić widoku 3D.",
         "modPart": "Niektórych wyglądów z modów nie da się jeszcze pokazać w 3D; zastępuje je wygląd z gry.",
+        "modTooLarge": "Niektóre modele lub tekstury z {mods} są za duże do podglądu 3D.",
+        "modPartTooLarge": "Model z moda jest za duży do podglądu 3D; zastępuje go wygląd z gry.",
         "restoring": "Przywracanie widoku 3D…",
         "noStatus": "Launcher nie mógł sprawdzić plików postaci 3D.",
         "actions": {
@@ -11399,7 +11444,7 @@
       },
       "mod-cook": {
         "title": "Kiln nie mógł przygotować zasobów modów",
-        "text": "Modele, animacje lub dźwięki w {mods} mogą być nieaktualne lub niedostępne. Na liście modów otwórz menu moda i wybierz „Przygotuj ponownie”. Kiln ponowi próbę także przy uruchamianiu gry."
+        "text": "Modele, animacje lub dźwięki w {mods} mogą być nieaktualne lub niedostępne. Wybierz „Przygotuj ponownie” tutaj albo w menu moda na liście modów. Kiln ponowi próbę także przy uruchamianiu gry."
       },
       "game-data": {
         "title": "Gra może potrzebować czystej kopii swoich danych",
@@ -11562,9 +11607,13 @@
         "unknown": "Nieznany mod ({programs})",
         "more": "Pozostałe mody (łącznie {groups}) – {programs}"
       },
+      "windows-blocked": {
+        "title": "Windows zablokował plik moda albo Kiln",
+        "text": "Przy ostatnim uruchomieniu Windows nie pozwolił grze wczytać: {files}. Kontrola aplikacji w Windows blokuje pliki, którym nie ufa. To, co od nich zależy, nie działało."
+      },
       "effect-textures": {
         "title": "Niewidzialne efekty: brak miejsca na ich tekstury",
-        "text": "Gra trzyma tekstury wszystkich efektów w jednym bloku pamięci graficznej i nie wszystkie się zmieściły. Część efektów, z gry lub z moda, pozostaje niewidzialna.",
+        "text": "Naraz pokazało się więcej efektów, niż mieści pamięć graficzna. Część z nich, z gry lub z moda, pozostała w tym momencie niewidzialna.",
         "texture": "Pierwsza, która się nie zmieściła: {texture}.",
         "mods": "Mody z największą liczbą tekstur efektów: {mods}."
       },
@@ -11661,7 +11710,8 @@
       "creature-room": "Aby zobaczyć, ile używa każdy mod, administrator wpisuje na czacie /kiln.templates.\nJeśli brakuje stworzeń z moda lub nie reagują, zaktualizuj Kiln i mody, a potem uruchom ponownie. Jeśli to nie pomoże, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "model-room": "Zamknij grę i uruchom ją ponownie: blok zaczyna pusty.\nMoże pomóc, gdy w pobliżu jest naraz mniej różnych wierzchowców, stworzeń i elementów budowli.\nZaktualizuj mody: nowsza wersja może mieć mniejsze modele.\nJeśli modeli nadal brakuje, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "program-room": "Jeśli w kiln/config/content.json jest \"expandedRoom\": false, zmień to na true.\nZaktualizuj Kiln i mody, a potem uruchom grę ponownie.\nJeśli zaklęcia lub wzmocnienia nadal nic nie robią, wyślij z Kiln raport pomocy, abyśmy zobaczyli dlaczego.",
-      "effect-textures": "Zamknij grę i uruchom ją ponownie. To, co się nie zmieściło, wczyta się od nowa.\nZaktualizuj mody: nowsza wersja może mieć mniejsze tekstury.\nJeśli efekty nadal są niewidzialne, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
+      "windows-blocked": "Sprawdź, czy jest nowsza wersja moda, do którego należy plik, i zaktualizuj go.\nJeśli Windows zablokuje także tę wersję, podaj autorowi moda nazwę pliku. Jeśli to plik samego Kiln, wyślij nam z Kiln raport dla wsparcia.\nJeśli tym komputerem zajmuje się ktoś inny, zapytaj tę osobę.",
+      "effect-textures": "Nie musisz nic robić: pominięty efekt może pojawić się przy następnym odtworzeniu.\nZaktualizuj mody: nowsza wersja może mieć mniejsze tekstury.\nJeśli efekty nadal są niewidzialne, uruchom grę ponownie. Jeśli to nie pomoże, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "effect-data": "Zamknij grę i uruchom ją ponownie.\nZaktualizuj Kiln i mody.\nJeśli efekty nadal są niewidzialne, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "missing-content": {
         "copied": "Zamknij grę albo zatrzymaj serwer. Nie graj wcześniej dalej w tym świecie: kopia nie zawiera niczego, co dzieje się później.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nNa stronie zapisów (dla serwera: na jego stronie Kopie zapasowe) przywróć kopię oznaczoną „kopia ochronna treści z modów”. Przywraca tylko ten świat.\nUruchom ponownie przez Kiln.",
@@ -11935,6 +11985,7 @@
       "gone": "Tego nie można cofnąć.",
       "profileMods": "Jego lista modów znika; mody zostają w Bibliotece.",
       "usedBy": "Używany przez: {users}",
+      "neededBy": "Wymagany przez: {mods}",
       "settings": "Jego ustawienia też znikną (kopia zostaje w kopiach zapasowych launchera).",
       "packProfile": "Profil paczki i jej własne pliki znikną; mody używane przez inne profile zostają w Bibliotece.",
       "serverMods": "Usuwane: {names}",
@@ -12450,7 +12501,7 @@
       "oldData": "Użyj danych sprzed aktualizacji",
       "alsoFor": "Zmienia je to też dla: {profiles}.",
       "noCopy": "Nie ma kopii danych sprzed aktualizacji, więc zostają obecne.",
-      "leaves": "Usuwane, bo dodała to aktualizacja: {names}"
+      "leaves": "Usuwane: {names}"
     },
     "history": {
       "open": "Co się zmieniło",
@@ -12554,6 +12605,32 @@
       "other": "{count} moda przerywa start gry, ale świat ich potrzebuje"
     },
     "kept": "Bez niego świat mógłby stracić rzeczy: {world}. Zaktualizuj mod albo go wyłącz; Kiln najpierw skopiuje świat."
+  },
+  "worldMods": {
+    "title": {
+      "one": "Mod potrzebny twojemu światu jest wyłączony",
+      "few": "Mody potrzebne twojemu światu są wyłączone",
+      "many": "Mody potrzebne twojemu światu są wyłączone",
+      "other": "Mody potrzebne twojemu światu są wyłączone"
+    },
+    "row": "{world}: {mods}",
+    "note": "Rzeczy z wyłączonego moda mogą zniknąć lub wyglądać inaczej. Część może przepaść, jeśli zagrasz w świecie, w którym się znajdują.",
+    "also": "„{button}” włączy też: {mods}",
+    "switchOn": "Włącz i graj",
+    "quiet": {
+      "one": "Nie pytaj więcej o ten świat",
+      "few": "Nie pytaj więcej o te światy",
+      "many": "Nie pytaj więcej o te światy",
+      "other": "Nie pytaj więcej o te światy"
+    },
+    "quietNote": {
+      "one": "Dla {count} świata przed grą nie pada pytanie o wyłączone mody.",
+      "few": "Dla {count} światów przed grą nie pada pytanie o wyłączone mody.",
+      "many": "Dla {count} światów przed grą nie pada pytanie o wyłączone mody.",
+      "other": "Dla {count} świata przed grą nie pada pytanie o wyłączone mody."
+    },
+    "askAgain": "Pytaj znowu",
+    "failed": "Nie udało się włączyć modów, więc gra nie wystartowała"
   },
   "memoryNotice": {
     "statLabel": "Pamięć",

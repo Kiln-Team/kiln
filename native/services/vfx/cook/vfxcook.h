@@ -467,6 +467,7 @@ struct VfxDef {
     std::vector<DecalDef> decals;
     std::string sound;    // counted in the budget; not written yet (needs kiln_sound, docs/re/vfx.md 3.6)
     float cull_min = 50, cull_max = 75;
+    kvx::texpool::Load load = kvx::texpool::Load::automatic;  // when its textures load, where those of all mods do not fit (since 1.0.5)
     bool game_sprite = false;  // a diagnostic: draw with one of the game's own sprite modules (see kGameSpriteModules)
     ContentHash game_sprite_module{};  // which of those this game has; set by cook_mods
 };
@@ -1129,6 +1130,8 @@ struct CookResult {
     uint32_t max_curve_slack = 0;
     // Every texture served for mods' effects (their particles' PNGs): what the game's effect texture pool has to hold.
     std::vector<kvx::texpool::Texture> effect_textures;
+    // Every VFX served for mods, with the textures of them it names: what takes turns when the pool has no room for all.
+    std::vector<kvx::texpool::Effect> effect_pictures;
     // Every VFX served for mods, with what it takes in the game's effect data store: the store is made that much bigger (data_store.h).
     std::vector<kvx::datastore::Effect> effect_data;
     GameCounts game;

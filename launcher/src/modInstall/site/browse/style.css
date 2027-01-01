@@ -131,7 +131,7 @@
 .k-bw-tags { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .k-bw-card .k-bw-tags { font-size: var(--bw-f-xs); height: max(25px, calc(1.2em + 6px)); overflow: hidden; margin-top: auto; }
 .k-bw-card-foot { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 6px; min-height: 52px; padding: 9px 12px 11px 14px; border-top: 1px solid var(--k-line); }
-.k-bw-card-foot .k-bw-do { min-height: 1.5em; position: relative; z-index: 2; margin-left: auto; }
+.k-bw-card-foot .k-bw-do { min-height: max(var(--h), 1.5em); position: relative; z-index: 2; margin-left: auto; }
 /* "91,5 тыс." and "Установлен" side by side in the narrowest card */
 .k-bw-cards:not(.list) .k-bw-card-foot .k-bw-stats { gap: 8px; }
 .k-bw-cards:not(.list) .k-bw-card-foot .k-btn.k-bw-do { padding-inline: 9px; }
@@ -176,6 +176,11 @@ span.k-bw-do { cursor: default; }
 .k-btn.k-bw-do.going { position: relative; overflow: hidden; color: var(--k-text-0); }
 .k-bw-do.going .k-bw-faces { position: relative; }
 .k-bw-do-bar { position: absolute; inset: 0 auto 0 0; width: var(--p); background: linear-gradient(90deg, rgba(255, 112, 31, .3), rgba(255, 112, 31, .5)); transition: width .2s linear; }
+.k-bw-do.going.indeterminate .k-bw-do-bar { width: 38%; animation: k-bw-slide 1.25s ease-in-out infinite; transition: none; }
+@keyframes k-bw-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(290%); } }
+.k-bw-do-wrap { position: relative; display: inline-flex; }
+.k-bw-do-tip { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 20; width: max-content; max-width: 300px; padding: 5px 8px; border: 1px solid var(--k-line-strong, var(--k-line)); border-radius: 6px; background: var(--k-bg-2); color: var(--k-text-0); font-size: 12px; line-height: 1.35; box-shadow: 0 4px 12px rgba(0, 0, 0, .35); pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .12s; }
+.k-bw-do-wrap:hover .k-bw-do-tip, .k-bw-do-wrap:focus-within .k-bw-do-tip { opacity: 1; visibility: visible; }
 .k-bw-do.wait { opacity: .5; }
 .k-bw-do-row { display: inline-flex; align-items: center; gap: 6px; }
 
@@ -243,6 +248,21 @@ span.k-bw-do { cursor: default; }
 .k-bw-deps small { display: block; margin-top: 1px; color: var(--k-text-2); font-size: var(--bw-f-xs); }
 .k-bw-deps li[data-type="incompatible"] > svg { color: var(--k-warn); }
 .k-bw-makers small { color: var(--k-text-2); }
+
+/* an add-on's main mod above its title, and a mod's add-ons */
+.k-bw-addon-of { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin-bottom: 3px; color: var(--k-text-1); font-size: var(--bw-f-s); text-decoration: none; }
+.k-bw-addon-of > span:last-child { min-width: 0; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--k-line-hot); text-underline-offset: 3px; }
+.k-bw-addon-of:hover { color: var(--k-ember-300); }
+.k-bw-addon-of .k-bw-icon { width: 24px; height: 24px; border-radius: 6px; font-size: 10px; }
+.k-bw-addons-lead { margin-bottom: 8px; }
+.k-bw-addons { margin: 0; padding: 0; list-style: none; }
+.k-bw-addons > li { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 13px 4px; border-bottom: 1px solid var(--k-line); }
+.k-bw-addons > li > .k-bw-do { margin-left: auto; }
+.k-bw-addon-text { flex: 1 1 260px; min-width: 0; display: grid; gap: 3px; }
+.k-bw-addon-text h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; margin: 0; font: 640 calc(var(--bw-f) + 1px)/1.3 var(--k-font-ui); }
+.k-bw-addon-text h3 a { min-width: 0; color: var(--k-text-0); text-decoration: none; overflow-wrap: anywhere; }
+.k-bw-addon-text h3 a:hover { color: var(--k-ember-300); text-decoration: underline; text-underline-offset: 3px; }
+.k-bw-addon-text p { margin: 0; font-size: var(--bw-f-s); line-height: 1.4; color: var(--k-text-1); overflow-wrap: anywhere; }
 
 /* the author's text */
 .k-bw-md { max-width: 76ch; font-size: calc(var(--bw-f) + .5px); line-height: 1.62; color: var(--k-text-1); overflow-wrap: anywhere; }
@@ -340,6 +360,10 @@ span.k-bw-do { cursor: default; }
 .deck-bw-gap { flex: 1; }
 .deck-bw-n { min-width: 1.5rem; padding: .0625rem .4375rem; border-radius: 99px; background: rgba(255, 190, 140, .18); font-size: 1rem; }
 .deck-bw-clip { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+.deck-bw-clip.wide { max-width: 26rem; }
+.deck-bw-hero .deck-btn .k-bw-icon { width: 2rem; height: 2rem; border-radius: .5625rem; font-size: .875rem; }
+.deck-row .deck-row-icon > .k-bw-icon { width: 3rem; height: 3rem; border-radius: .75rem; font-size: 1.125rem; }
+.deck-bw-addon-sum { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .deck .k-bw-place-mark { width: 2rem; height: 2rem; border-radius: .5625rem; font-size: .875rem; }
 .deck-bw-scroll > * + * { margin-top: .875rem; }
 .deck-bw-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
@@ -368,8 +392,9 @@ span.k-bw-do { cursor: default; }
 .deck-bw-hero.blank { grid-template-columns: 26rem; }
 .deck-bw-hero-text { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
 .deck-bw-hero-text .deck-line { display: block; line-height: 1.35; }
-.deck-bw-going { position: relative; }
+.deck-bw-going { position: relative; overflow: hidden; }
 .deck-bw-going > i { position: absolute; inset: 0 auto 0 0; background: rgba(255, 112, 31, .42); transition: width .2s linear; }
+.deck-bw-going.indeterminate > i { animation: k-bw-slide 1.25s ease-in-out infinite; transition: none; }
 .deck-bw-going > span { position: relative; }
 .deck-bw-h { margin: .5rem 0 -.375rem; font: 650 1.1875rem/1.3 var(--k-font-ui); color: var(--k-text-2); }
 .deck-bw-text { max-width: 62rem; }

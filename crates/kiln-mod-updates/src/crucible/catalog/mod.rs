@@ -42,6 +42,7 @@ pub mod flights;
 pub mod install;
 pub mod keys;
 mod link;
+pub mod optional;
 pub mod packs;
 pub mod server;
 mod record;

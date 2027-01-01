@@ -93,6 +93,8 @@ struct Sink<'p> {
     hasher: sha2::Sha256,
     /// Bytes in the part file (what was there plus what arrived).
     have: u64,
+    /// Bytes already in the part file before this request started.
+    resumed: u64,
     size: u64,
     meter: Meter,
     label: &'p str,
@@ -115,6 +117,7 @@ impl Write for Sink<'_> {
             let at = self.meter.done + self.have.min(self.size);
             let fraction = if self.meter.total == 0 { None } else { Some((at as f64 / self.meter.total as f64) as f32) };
             let msg = format!("Downloading {}: {} of {}", self.label, crate::util::human_size(self.have), crate::util::human_size(self.size));
+            self.progress.transfer(at, self.meter.total, self.resumed);
             self.progress.report(fraction, &msg);
         }
         Ok(buf.len())
@@ -215,11 +218,13 @@ fn fetch_once(part: &Path, f: &PinnedFile, client: &Client, meter: Meter, progre
         return Ok((Outcome::Restart, 0));
     }
     let start = have;
+    // (no stage here: whoever fetches names its own, as "runtime_download")
+    progress.transfer(meter.done + start, meter.total, start);
     let mut req = Request::get(f.url).header("Accept-Encoding", "identity").max_response(f.size - start).allow_redirect_to(f.redirects);
     if start > 0 {
         req = req.header("Range", &format!("bytes={start}-"));
     }
-    let mut sink = Sink { file, hasher, have, size: f.size, meter, label: f.label, progress, canceled: false, last: Instant::now() - Duration::from_secs(1) };
+    let mut sink = Sink { file, hasher, have, resumed: start, size: f.size, meter, label: f.label, progress, canceled: false, last: Instant::now() - Duration::from_secs(1) };
     let answer = client.download(req, &mut sink);
     let fetched = sink.have - start;
     // a part file this request made and left empty (a refusal, an error answer) is not kept
@@ -270,11 +275,12 @@ fn fetch_once(part: &Path, f: &PinnedFile, client: &Client, meter: Meter, progre
             return Err(Stop::Status(status));
         }
     }
-    let Sink { file, hasher, have, .. } = sink;
+    let Sink { file, hasher, have, progress, .. } = sink;
     file.sync_all().map_err(crate::util::io_at(part, "flushing"))?;
     drop(file);
     let sha = crate::hash::hex(hasher.finalize().as_slice());
     if have == f.size && sha == f.sha256 {
+        progress.transfer(meter.done + f.size, meter.total, start);
         return Ok((Outcome::Verified, fetched));
     }
     remove_plain(part)?;
@@ -382,5 +388,60 @@ mod tests {
         let just = format!("{}.zip", "a".repeat(246));
         assert_eq!(part(&just), format!("{just}.part"));
         assert_eq!(part(&format!("{}.zip", "a".repeat(251))), format!("{sha}.part"));
+    }
+
+    #[test]
+    fn fresh_and_resumed_fetches_count_from_where_they_start_and_name_no_stage() {
+        use crate::net::{Policy, Transport, WireRequest};
+
+        struct Fake { data: Vec<u8> }
+        impl Transport for Fake {
+            fn exchange(&self, _: WireRequest) -> Result<Response> { unreachable!() }
+            fn download(&self, req: WireRequest, sink: &mut dyn Write) -> Result<Response> {
+                if let Some((_, range)) = req.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("range")) {
+                    let start: usize = range.strip_prefix("bytes=").and_then(|s| s.strip_suffix('-')).unwrap().parse().unwrap();
+                    sink.write_all(&self.data[start..]).unwrap();
+                    return Ok(Response {
+                        status: 206,
+                        headers: vec![("Content-Range".into(), format!("bytes {start}-{}/{}", self.data.len() - 1, self.data.len()))],
+                        body: Vec::new(),
+                    });
+                }
+                sink.write_all(&self.data).unwrap();
+                Ok(Response { status: 200, headers: Vec::new(), body: Vec::new() })
+            }
+        }
+        #[derive(Default)]
+        struct Log { stages: Vec<String>, transfers: Vec<(u64, u64, u64)> }
+        impl Progress for Log {
+            fn report(&mut self, _: Option<f32>, _: &str) {}
+            fn stage(&mut self, id: &str) { self.stages.push(id.to_string()); }
+            fn transfer(&mut self, done: u64, total: u64, resumed: u64) { self.transfers.push((done, total, resumed)); }
+        }
+
+        let body = b"hello world sample payload bytes!".to_vec();
+        let sha = crate::hash::sha256_hex(&body);
+        let pinned = PinnedFile { name: "mod.zip", label: "Mod", url: "https://cdn.example/mod.zip", size: body.len() as u64, sha256: &sha, redirects: &[] };
+        let transport = Fake { data: body.clone() };
+        let client = Client::new(Policy::new("test").plain_host("cdn.example"), &transport, "kiln-test");
+
+        // A fresh download counts from 0 to its whole size. The stage is the caller's: the runtime's download has its own.
+        let temp1 = crate::library::TempDir::new(&std::env::temp_dir(), "km-fetch-fresh").unwrap();
+        let mut log1 = Log::default();
+        let fetched = fetch(temp1.path(), &pinned, &client, Meter { done: 0, total: body.len() as u64 }, &mut log1).unwrap();
+        assert_eq!(fetched, body.len() as u64);
+        assert!(log1.stages.is_empty(), "{:?}", log1.stages);
+        assert_eq!(log1.transfers.first().copied(), Some((0, body.len() as u64, 0)));
+        assert_eq!(log1.transfers.last().copied(), Some((body.len() as u64, body.len() as u64, 0)));
+
+        // A continued one counts from what was there.
+        let temp2 = crate::library::TempDir::new(&std::env::temp_dir(), "km-fetch-resume").unwrap();
+        std::fs::write(pinned.part(temp2.path()), &body[..10]).unwrap();
+        let mut log2 = Log::default();
+        let fetched2 = fetch(temp2.path(), &pinned, &client, Meter { done: 0, total: body.len() as u64 }, &mut log2).unwrap();
+        assert_eq!(fetched2, (body.len() - 10) as u64);
+        assert!(log2.stages.is_empty(), "{:?}", log2.stages);
+        assert_eq!(log2.transfers.first().copied(), Some((10, body.len() as u64, 10)));
+        assert_eq!(log2.transfers.last().copied(), Some((body.len() as u64, body.len() as u64, 10)));
     }
 }

@@ -7,6 +7,7 @@
 // Order matters to the game. A blob is served before anything names it, and a VFX is put after the meshes and textures it names: a missing
 // blob is fatal ("error streaming vfx mesh data", "error streaming vfx pipeline").
 #include "kiln_mod_files.hpp"
+#include "../../core/src/long_paths.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -160,17 +161,28 @@ std::string api_path(int32_t kind) {
     return std::string(buf, n);
 }
 
+std::string read_fail_reason(const fs::path& p, unsigned long win_err, const char* fallback) {
+    std::error_code aec;
+    const size_t full_len = p.is_absolute() ? p.native().size() : fs::absolute(p, aec).native().size();
+    if (kiln_long_path_read_failed(full_len, win_err)) {
+        char buf[256];
+        kiln_format_long_path_error(full_len, buf, sizeof buf);
+        return buf;
+    }
+    return fallback;
+}
+
 bool read_all(const std::string& utf8, Bytes* out, std::string* why) {
     std::error_code ec;
     const fs::path p = to_path(utf8);
     const auto size = fs::file_size(p, ec);
     if (ec) {
-        *why = kvb::kNotInMod;
+        *why = read_fail_reason(p, static_cast<unsigned long>(ec.value()), kvb::kNotInMod);
         return false;
     }
     std::ifstream f(p, std::ios::binary);
     if (!f) {
-        *why = "can't open it";
+        *why = read_fail_reason(p, GetLastError(), "can't open it");
         return false;
     }
     out->resize(static_cast<size_t>(size));
@@ -1652,7 +1664,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         lb.served = true;
         kvx::surface::publish_build(r, opt);  // kiln.ui grafts it into the game's Grid shader
         if (real_client_mesh) mesh_room::note_committed_mods(g_game.mesh_bytes, r.used_mesh_bytes, mesh_archive_known);
-        texpool::set_mods(r.effect_textures);  // the game makes its texture pool after this
+        texpool::set_mods(r.effect_textures, r.effect_pictures);  // the game makes its texture pool after this
         datastore::set_mods(r.effect_data);    // and its effect data store after that
         for (const kvb::BuiltBlock& b : r.blocks) {
             ledger::BuiltVfx v;

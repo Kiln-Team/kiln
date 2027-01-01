@@ -689,6 +689,29 @@ int main() {
     remove(content, r3);
     g_game.erase(r1), g_game.erase(r2), g_game.erase(r3);
 
+    // Last, because it is for good: the game closed from the main menu. No world ever ran, so none stops; its shutdown line
+    // ends carrying before it frees its resources (kiln.log said "a call into the game ... faulted" there).
+    std::puts("-- the game's shutdown line ends carrying");
+    static KilnLogLineFn log_fn = nullptr;
+    api.size = sizeof api;
+    api.subscribe_world = [](KilnOwner, KilnWorldEventFn, void*, KilnHandle* out) -> KilnResult { return *out = 1, KILN_OK; };
+    api.session = [](KilnSessionInfo* out) -> KilnResult { return out->lifecycle = 1, KILN_OK; };
+    api.subscribe_log = [](KilnOwner, KilnLogLineFn fn, void*, KilnHandle* out) -> KilnResult { return log_fn = fn, *out = 2, KILN_OK; };
+    carry_lifecycle(&api, g_self);
+    const Key menu = key("ff000001-1111-2222-3333-444444444444", kCarryType);
+    g_game[menu] = {360, pattern(32, 'A')};
+    put(content, menu, game_bytes(menu), layout);
+    const auto say = [](const char* text) { log_fn(KILN_LOG_INFO, KilnStr{text, std::strlen(text)}, nullptr); };
+    say("[GameFramework] Initialize 'ResourceSystem' done");
+    say("[server] Player 'Trigger gameflow shutdown' logged in with Permissions:");  // a name, not the game's word
+    game_bytes(menu)[8] = '1';
+    check(carry_poll() == 1 && served(menu)[8] == '1', "in the main menu served copies follow the game's");
+    say("[app] Trigger gameflow shutdown");
+    game_bytes(menu)[8] = '2';
+    carry_resume();
+    check(carry_poll() == 0 && carry_now(served_ptr(menu), 8, 8) == 1 && served(menu)[8] == '1',
+          "after the shutdown line nothing reads the game's copy, not even when a world would start");
+
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

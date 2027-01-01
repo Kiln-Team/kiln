@@ -420,6 +420,76 @@ fn cancel_stops_it_and_it_waits_for_a_change() {
     assert_eq!(cooked(&w.pass(&ahead)), mods(&[("a", true), ("b", true)]));
 }
 
+/// One place, so that the mods are cooked one after the other.
+fn one_at_a_time(w: &World) -> Ahead {
+    Ahead::with_budget(kiln_manage::cook_pool::Budget { threads: 1, free_memory: Some(8 << 30), total_memory: Some(16 << 30),
+        steam_deck: false, other_game_busy: Some(false), places_dir: Some(w.root.0.join("places")) })
+}
+
+/// The launcher closes, or is killed, in the middle of many mods: the next one goes on with the mod that was cut off, and
+/// says how far it is. A mod that is added later is counted by itself.
+#[test]
+fn the_next_launcher_goes_on_where_the_last_one_was_cut_off() {
+    let Some(w) = world("goes-on") else { return };
+    profile(&w.game, &["a", "b", "c"]);
+    w.hold("b");
+    let first = one_at_a_time(&w);
+    std::thread::scope(|s| {
+        let round = s.spawn(|| w.pass(&first));
+        w.started("b");
+        assert_eq!(first.progress(), (vec!["b".to_string()], 1, 3));
+        first.stop(Duration::from_secs(20));
+        assert_eq!(cooked(&round.join().unwrap()), mods(&[("a", true)]));
+    });
+    assert_eq!((blob(&w.game, "a").as_deref(), blob(&w.game, "b")), (Some("cooked a one"), None));
+    std::fs::remove_file(w.ctl("b.started")).unwrap();
+
+    let next = one_at_a_time(&w);
+    std::thread::scope(|s| {
+        let round = s.spawn(|| w.pass(&next));
+        w.started("b");
+        assert_eq!(next.progress(), (vec!["b".to_string()], 1, 3), "it counts on");
+        w.release("b");
+        let r = round.join().unwrap();
+        assert_eq!((cooked(&r), r.stop), (mods(&[("b", true), ("c", true)]), Stop::Done));
+    });
+    assert_eq!(w.runs(), ["a", "b", "b", "c"], "a finished mod is not done again");
+
+    // done: a mod that comes later is one of one, as ever
+    profile(&w.game, &["a", "b", "c", "d"]);
+    w.hold("d");
+    std::thread::scope(|s| {
+        let round = s.spawn(|| w.pass(&next));
+        w.started("d");
+        assert_eq!(next.progress(), (vec!["d".to_string()], 0, 1));
+        w.release("d");
+        assert_eq!(cooked(&round.join().unwrap()), mods(&[("d", true)]));
+    });
+}
+
+/// Play's own preparation is stopped (its Cancel, or the game started from Steam): what was in the middle is put back and is
+/// no failed mod, so the background goes on with it, and with the rest.
+#[test]
+fn what_a_stopped_play_left_goes_on_in_the_background() {
+    let Some(w) = world("stopped-play") else { return };
+    profile(&w.game, &["a"]);
+    let ahead = one_at_a_time(&w);
+    assert_eq!(cooked(&w.pass(&ahead)), mods(&[("a", true)]));
+    profile(&w.game, &["a", "b", "c"]);
+    w.hold("b");
+    w.hold("c");
+    let ctl = w.ctl("b.started");
+    let e = cook::cook_due(&w.dirs, &w.game, None, &w.locate, &mut |_, _, _, _| {}, &|| ctl.is_file()).unwrap_err();
+    assert_eq!(e.code, kiln_manage::ErrorCode::Canceled);
+    assert_eq!((blob(&w.game, "b"), blob(&w.game, "c")), (None, None), "nothing half written stays");
+    let state = cook::read_state(&w.game.path);
+    assert_eq!(state.mods.keys().collect::<Vec<_>>(), ["a"], "a stopped mod is no failed one");
+    w.release("b");
+    w.release("c");
+    assert_eq!(cooked(&w.pass(&ahead)), mods(&[("b", true), ("c", true)]));
+    assert!(cook::read_state(&w.game.path).unfinished.is_empty());
+}
+
 #[test]
 fn a_failed_cook_is_not_repeated_until_the_mod_changes() {
     let Some(w) = world("failed") else { return };

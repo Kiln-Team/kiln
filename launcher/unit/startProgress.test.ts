@@ -38,8 +38,8 @@ const step = (o: Partial<StartStep>): StartStep => ({ id: "services", label: "St
 
 test("the running step's line names the step, what it works on and the count", () => {
   expect(stepLine(step({ detail: "kiln-vfx: building 85 materials", done: 14, total: 31 }))).toBe("Starting Kiln's services: kiln-vfx, building 85 materials (14 of 31)");
-  expect(stepLine(step({ id: "cook", label: "Cooking Kiln Equipment (1 of 3)", done: 0, total: 3, detail: "kiln: cooking assets/cook.json (modelcook)" })))
-    .toBe("Cooking Kiln Equipment (1 of 3): kiln, cooking assets/cook.json (modelcook)");
+  expect(stepLine(step({ id: "cook", label: "Preparing Kiln Equipment (1 of 3)", done: 0, total: 3, detail: "kiln: cooking assets/cook.json (modelcook)" })))
+    .toBe("Preparing Kiln Equipment (1 of 3): kiln, preparing assets/cook.json (modelcook)");
   // kiln-eml's own progress is the detail of the early plugins
   const prep = { message: "Preparing the game data for EML mods: 12.3 GiB of 48.6 GiB." } as never;
   expect(stepLine(step({ id: "early-plugins", label: "Starting ShroudForge" }), prep)).toBe("Preparing the game data for EML mods: 12.3 GiB of 48.6 GiB");
@@ -95,7 +95,7 @@ test("the scripted start: the first start is timed, the second counts down from 
     firsts.forEach((tl, i) => { if (i) expect(tl.estimate.fraction).toBeGreaterThanOrEqual(firsts[i - 1].estimate.fraction); });
     const w = startWords(firsts[30]);
     expect(w.left).toMatch(/^First start with these mods on this PC: Kiln is timing it\. Step 1 of 14\.$/);
-    expect(w.line).toBe("Cooking BetterDummies (2 of 3): kiln, cooking assets/cook.json (modelcook)");
+    expect(w.line).toBe("Preparing BetterDummies (2 of 3): kiln, preparing assets/cook.json (modelcook)");
     // the second identical start: a number within 3 s of the truth at every second
     mockBegin("g", "profile");
     let worst = 0;

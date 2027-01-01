@@ -41,7 +41,8 @@
 // again or ends, or the key's carrying ends; over 1024 reads or 64 MiB of baselines the oldest is lost, and its thread's next
 // put of that key without a read since is refused before anything is published (never compared with the wrong copy).
 //
-// Lifetime: every game read is under a lease. A stopping server or client world, and the process's exit, park carrying: the
+// Lifetime: every game read is under a lease. A stopping server or client world parks carrying, the game's shutdown (its log
+// line, seconds before it frees its resources: a game closed from the main menu stops no world) and the exit for good: the
 // park waits for the leases in flight (at most 250 ms) and no new one is given until a world starts again (assets.cpp
 // subscribes; without world events, a lease needs a world running, asked of the core before each one). A scalar write into a
 // served copy (carry_exchange) re-checks the caller's session after it took the lock.
@@ -61,10 +62,12 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <vector>
 
+#include "../shutdown_line.h"
 #include "assets.h"
 #include "services/kiln_types.h"
 
@@ -871,6 +874,12 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     else if (e->event == KILN_WORLD_STARTED) carry_resume();
 }
 
+// Kiln's log thread. Without a world no stop parks carrying, and the thread would ask a resource service that is gone.
+void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {
+    if (text.ptr && kiln::is_shutdown_line(std::string_view(text.ptr, text.len)))
+        carry_end("the game shuts down");
+}
+
 }  // namespace
 
 void carry_park(const char* why) {
@@ -895,13 +904,13 @@ void carry_resume() {
     g_parked_now.store(false, std::memory_order_release);
 }
 
-void carry_unload() {
+void carry_end(const char* why) {
     {
         std::lock_guard lock(g_life_mu);
         g_exit = true;
     }
     g_poll_cv.notify_all();
-    carry_park("the process is exiting");
+    carry_park(why);
 }
 
 void carry_lifecycle(const KilnApi* api, KilnOwner owner) {
@@ -913,6 +922,8 @@ void carry_lifecycle(const KilnApi* api, KilnOwner owner) {
     const bool stops = events && api->size >= offsetof(KilnApi, session) + sizeof(void*) && api->session && api->session(&s) == KILN_OK &&
                        s.lifecycle;
     g_gate.store(stops ? kGateEvents : kGateSession, std::memory_order_release);
+    if (api && api->size >= offsetof(KilnApi, subscribe_log) + sizeof(void*) && api->subscribe_log)
+        api->subscribe_log(owner, &on_game_log, nullptr, &h);  // without it the exit ends carrying, as before
     if (!stops)
         LOGI("assets: world stops are not seen here: served copies are kept in step with the game's copies only while a world runs "
              "(asked before each read)");

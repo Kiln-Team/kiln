@@ -19,6 +19,18 @@ use crate::Result;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
+/// The site's project as a mod's source.
+pub(super) fn source_info(project: &str) -> SourceInfo {
+    SourceInfo {
+        provider: Provider::Catalog,
+        destination: source_of(project),
+        origin: SourceOrigin::Receipt,
+        authenticated: false,
+        spec: None,
+        crucible: None,
+    }
+}
+
 /// The page of a project.
 pub(super) fn page(slug: &str) -> String {
     format!("https://kiln.nexus/mods/{slug}")
@@ -67,14 +79,16 @@ fn sourceless(ledger: &Ledger, receipts: &ReceiptFile, t: &Target) -> bool {
 }
 
 /// "Is this mod that project?", when one project holds the mod's identity: with the version when the file is the one
-/// the site lists for it. Several projects for one name: no question, no guess.
+/// the site lists for it. Several projects for one name: no question, no guess. A mod of an optional file is asked about
+/// by that file alone: by its name it is an ordinary mod.
 fn question(t: &Target, receipts: &ReceiptFile, feed: &Feed) -> std::result::Result<Option<Question>, Failure> {
     let r = &t.library_ref;
     let kind = r.kind.as_str();
     let sha = receipts.receipt(r).and_then(|x| x.artifact_sha256.as_deref()).or(t.package_sha256.as_deref());
     let by_file = match sha {
         Some(sha) => feed.by_file(kind, &r.id, sha)?
-            .map(|(p, e)| (p, Some(SameFile { version_id: e.mv.clone(), version: e.v.clone(), sha256: sha.to_string() }))),
+            .map(|found| (found, false)).or(feed.by_optional_file(kind, &r.id, sha)?.map(|found| (found, true)))
+            .map(|((p, e), optional)| (p, Some(SameFile { version_id: e.mv.clone(), version: e.v.clone(), sha256: sha.to_string(), optional }))),
         None => None,
     };
     let found = match by_file {
@@ -116,7 +130,7 @@ impl Site<'_> {
         let r = &t.library_ref;
         let entry = match feed.project(claim.project).and_then(|p| Ok(p.zip(feed.newest(claim.project)?))) {
             // (a project that no longer has this very mod offers nothing for it, whatever else it has)
-            Ok(Some((project, entry))) if project.holds(r.kind.as_str(), &r.id) => entry,
+            Ok(Some((project, entry))) if project.has(r.kind.as_str(), &r.id) => entry,
             // on hold, withdrawn, gone or somebody else's by now: not offered any more
             Ok(_) => return s.unknown(UnknownReason::ReleaseRemoved),
             Err(_) => return s.unknown(UnknownReason::Network),
@@ -150,15 +164,7 @@ impl Site<'_> {
     }
 
     fn status(&self, t: &Target, claim: &Claim, feed: Option<&Feed>, failed: Option<UnknownReason>, opts: &CheckOptions) -> ModUpdateStatus {
-        let source = SourceInfo {
-            provider: Provider::Catalog,
-            destination: source_of(claim.project),
-            origin: SourceOrigin::Receipt,
-            authenticated: false,
-            spec: None,
-            crucible: None,
-        };
-        let mut s = ModUpdateStatus::new(t.library_ref.clone(), &t.name, Some(source));
+        let mut s = ModUpdateStatus::new(t.library_ref.clone(), &t.name, Some(source_info(claim.project)));
         s.page_url = claim.copy.and_then(|c| c.slug.as_deref()).map(page);
         let Some(feed) = feed else { return s.unknown(failed.unwrap_or(UnknownReason::NotChecked)) };
         s.checked_at = Some(crate::util::rfc3339(feed.checked / 1000));

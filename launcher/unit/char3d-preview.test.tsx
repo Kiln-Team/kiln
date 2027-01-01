@@ -14,7 +14,7 @@ import type { SettingsCtx } from "../src/pages/settings/model";
 import { SettingsViewProvider, type SettingsView } from "../src/pages/settings/parts";
 import { ArtGroup } from "../src/pages/settings/sections/Advanced";
 // @ts-ignore: browser module
-import { FAIL_LINES, PREVIEW_LINES, failAction, failLine, modFallback, previewState } from "../src/editor/kiln/char3d/preview-state.js";
+import { FAIL_LINES, PREVIEW_LINES, failAction, failLine, modFallback, modPartTooLarge, previewState } from "../src/editor/kiln/char3d/preview-state.js";
 // @ts-ignore: browser module
 import { settleTiming, slowBc } from "../src/editor/kiln/char3d/glprobe.js";
 // @ts-ignore: browser module
@@ -64,7 +64,7 @@ test("the game running wins over everything (no WebGL context while a client gam
 test("every sentence and button label is in en.json", () => {
   for (const key of [...Object.values(PREVIEW_LINES), ...Object.values(FAIL_LINES)] as string[]) expect(has(key)).toBe(true);
   for (const a of ["prepare", "update", "retry", "cancel", "games", "render", "again", "refresh"]) expect(has(`editor.look.preview.actions.${a}`)).toBe(true);
-  for (const k of ["modPart", "restoring"]) expect(has(`editor.look.preview.${k}`)).toBe(true);
+  for (const k of ["modPart", "modTooLarge", "modPartTooLarge", "restoring"]) expect(has(`editor.look.preview.${k}`)).toBe(true);
   for (const k of ["characterFailed", "gameRunning"]) expect(has(`gameArt.${k}`)).toBe(true);
 });
 
@@ -87,6 +87,10 @@ test("a mod look the view can't draw is said: from the resolved look's fallbacks
   expect(modFallback({ fallbacks: [{ what: "hair", why: "mod-undrawable", detail: "Long Braid" }] }, [])).toBe(true);
   expect(modFallback({ fallbacks: [] }, [{ slot: "hair", part: "mod model looks/x.glb", why: "refused", drawn: "model m:hair:2" }])).toBe(true);
   expect(modFallback({ fallbacks: [] }, [{ slot: "chest", part: "model m:chest:1", why: "its model is not in the character art", drawn: null }])).toBe(false);
+  expect(modPartTooLarge([])).toBe(false);
+  expect(modPartTooLarge([{ slot: "head", part: "mod model x.glb", why: "mod model x.glb: its files are more than 268435456 bytes" }])).toBe(true);
+  expect(modPartTooLarge([{ slot: "head", mod: true, part: "material m", why: "mod material texture is larger than 128 MB" }])).toBe(true);
+  expect(modPartTooLarge([{ slot: "head", part: "mod model x.glb", why: "not a glTF" }])).toBe(false);
 });
 
 test("the camera each tab picks: hair and beard (and their colours) the head, eyes and eyebrows the eyes, the rest the body", () => {

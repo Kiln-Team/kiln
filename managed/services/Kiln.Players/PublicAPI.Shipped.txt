@@ -163,6 +163,17 @@ Kiln.KickResult.Name.get -> string!
 Kiln.KickResult.Ok.get -> bool
 Kiln.KickResult.Player.get -> Kiln.PlayerRef
 Kiln.KickResult.Reason.get -> string?
+Kiln.NearbyEnemy
+Kiln.NearbyEnemy.Deconstruct(out Kiln.EntityId Entity, out Kiln.WorldPosition Position, out double Distance) -> void
+Kiln.NearbyEnemy.Distance.get -> double
+Kiln.NearbyEnemy.Distance.init -> void
+Kiln.NearbyEnemy.Entity.get -> Kiln.EntityId
+Kiln.NearbyEnemy.Entity.init -> void
+Kiln.NearbyEnemy.Equals(Kiln.NearbyEnemy other) -> bool
+Kiln.NearbyEnemy.NearbyEnemy() -> void
+Kiln.NearbyEnemy.NearbyEnemy(Kiln.EntityId Entity, Kiln.WorldPosition Position, double Distance) -> void
+Kiln.NearbyEnemy.Position.get -> Kiln.WorldPosition
+Kiln.NearbyEnemy.Position.init -> void
 Kiln.Player
 Kiln.Player.<Clone>$() -> Kiln.Player!
 Kiln.Player.AccountId.get -> ulong
@@ -175,6 +186,9 @@ Kiln.Player.Can(Kiln.PlayerPermissions p) -> bool
 Kiln.Player.CharacterId.get -> System.Guid
 Kiln.Player.Check(Kiln.PlayerStateId state) -> bool?
 Kiln.Player.CurrentAction.get -> Kiln.PlayerAction?
+Kiln.Player.EndUpdraft() -> bool
+Kiln.Player.EnemiesNear(double reach = 20) -> System.Collections.Generic.IReadOnlyList<Kiln.NearbyEnemy>?
+Kiln.Player.EnemiesNearby.get -> bool?
 Kiln.Player.Entity.get -> Kiln.EntityId
 Kiln.Player.Entity.init -> void
 Kiln.Player.Equals(Kiln.Player? other) -> bool
@@ -188,7 +202,9 @@ Kiln.Player.HealthMax.get -> int?
 Kiln.Player.HeldItem.get -> Kiln.PlayerItem
 Kiln.Player.HideGear(Kiln.PlayerGearSlots slots) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
 Kiln.Player.HoldActions(Kiln.PlayerActions actions) -> Kiln.PlayerActionHold!
+Kiln.Player.HoldActionsWith(Kiln.PlayerActions actions, Kiln.PlayerActionHoldOptions? options = null) -> Kiln.PlayerActionHold!
 Kiln.Player.InGame.get -> bool
+Kiln.Player.InUpdraft.get -> bool
 Kiln.Player.Is(Kiln.PlayerStateId state) -> bool
 Kiln.Player.IsAdmin.get -> bool
 Kiln.Player.IsAdmin.init -> void
@@ -297,7 +313,9 @@ Kiln.PlayerActionEvent.SequenceName.get -> string!
 Kiln.PlayerActionEvent.Step.get -> ulong
 Kiln.PlayerActionEvent.Trigger.get -> Kiln.PlayerStateId
 Kiln.PlayerActionHold
+Kiln.PlayerActionHold.Actions.get -> Kiln.PlayerActions
 Kiln.PlayerActionHold.Dispose() -> void
+Kiln.PlayerActionHold.InProgress.get -> Kiln.PlayerActionHoldInProgress
 Kiln.PlayerActionHold.IsInstalled.get -> bool
 Kiln.PlayerActionHoldAvailability
 Kiln.PlayerActionHoldAvailability.Available.get -> Kiln.PlayerActions
@@ -310,12 +328,26 @@ Kiln.PlayerActionHoldAvailability.PlayerActionHoldAvailability() -> void
 Kiln.PlayerActionHoldAvailability.PlayerActionHoldAvailability(Kiln.PlayerActions Available, Kiln.PlayerActions Held, string! Reason) -> void
 Kiln.PlayerActionHoldAvailability.Reason.get -> string!
 Kiln.PlayerActionHoldAvailability.Reason.init -> void
+Kiln.PlayerActionHoldInProgress
+Kiln.PlayerActionHoldInProgress.Cut = 1 -> Kiln.PlayerActionHoldInProgress
+Kiln.PlayerActionHoldInProgress.LetFinish = 0 -> Kiln.PlayerActionHoldInProgress
+Kiln.PlayerActionHoldOptions
+Kiln.PlayerActionHoldOptions.<Clone>$() -> Kiln.PlayerActionHoldOptions!
+Kiln.PlayerActionHoldOptions.Equals(Kiln.PlayerActionHoldOptions? other) -> bool
+Kiln.PlayerActionHoldOptions.InProgress.get -> Kiln.PlayerActionHoldInProgress
+Kiln.PlayerActionHoldOptions.InProgress.init -> void
+Kiln.PlayerActionHoldOptions.PlayerActionHoldOptions() -> void
 Kiln.PlayerActions
+Kiln.PlayerActions.All = Kiln.PlayerActions.Movement | Kiln.PlayerActions.Glider | Kiln.PlayerActions.Dodge | Kiln.PlayerActions.Building | Kiln.PlayerActions.Attack | Kiln.PlayerActions.Cast | Kiln.PlayerActions.Block | Kiln.PlayerActions.UseItem -> Kiln.PlayerActions
+Kiln.PlayerActions.Attack = 16 -> Kiln.PlayerActions
+Kiln.PlayerActions.Block = 64 -> Kiln.PlayerActions
 Kiln.PlayerActions.Building = 8 -> Kiln.PlayerActions
+Kiln.PlayerActions.Cast = 32 -> Kiln.PlayerActions
 Kiln.PlayerActions.Dodge = 4 -> Kiln.PlayerActions
 Kiln.PlayerActions.Glider = 2 -> Kiln.PlayerActions
 Kiln.PlayerActions.Movement = 1 -> Kiln.PlayerActions
 Kiln.PlayerActions.None = 0 -> Kiln.PlayerActions
+Kiln.PlayerActions.UseItem = 128 -> Kiln.PlayerActions
 Kiln.PlayerAim
 Kiln.PlayerAim.<Clone>$() -> Kiln.PlayerAim!
 Kiln.PlayerAim.At(double metres) -> Kiln.WorldPosition
@@ -461,6 +493,16 @@ Kiln.PlayerAttributeSheet.TwoHandedDamage.get -> Kiln.AttributeRow
 Kiln.PlayerAttributeSheet.UnarmedDamage.get -> Kiln.AttributeRow
 Kiln.PlayerAttributeSheet.WandDamage.get -> Kiln.AttributeRow
 Kiln.PlayerAttributeSheet.WetDurationReduction.get -> Kiln.AttributeRow
+Kiln.PlayerAutoCollect
+Kiln.PlayerAutoCollect.Deconstruct(out bool On, out bool Held) -> void
+Kiln.PlayerAutoCollect.DisplayName.get -> string!
+Kiln.PlayerAutoCollect.Equals(Kiln.PlayerAutoCollect other) -> bool
+Kiln.PlayerAutoCollect.Held.get -> bool
+Kiln.PlayerAutoCollect.Held.init -> void
+Kiln.PlayerAutoCollect.On.get -> bool
+Kiln.PlayerAutoCollect.On.init -> void
+Kiln.PlayerAutoCollect.PlayerAutoCollect() -> void
+Kiln.PlayerAutoCollect.PlayerAutoCollect(bool On, bool Held) -> void
 Kiln.PlayerBannedEvent
 Kiln.PlayerBannedEvent.Ban.get -> Kiln.BanEntry!
 Kiln.PlayerBuff
@@ -540,6 +582,10 @@ Kiln.PlayerConsumedEvent.Item.get -> Kiln.PlayerItem
 Kiln.PlayerConsumedEvent.Kind.get -> Kiln.PlayerConsumeKind
 Kiln.PlayerConsumedEvent.Left.get -> int
 Kiln.PlayerConsumedEvent.Player.get -> Kiln.Player!
+Kiln.PlayerEnemiesNearbyEvent
+Kiln.PlayerEnemiesNearbyEvent.Enemies.get -> System.Collections.Generic.IReadOnlyList<Kiln.NearbyEnemy>!
+Kiln.PlayerEnemiesNearbyEvent.Nearby.get -> bool
+Kiln.PlayerEnemiesNearbyEvent.Player.get -> Kiln.Player!
 Kiln.PlayerEquipSlot
 Kiln.PlayerEquipSlot.ArmourArms = 7 -> Kiln.PlayerEquipSlot
 Kiln.PlayerEquipSlot.ArmourFeet = 9 -> Kiln.PlayerEquipSlot
@@ -660,6 +706,7 @@ Kiln.PlayerGlideEvent.Duration.get -> System.TimeSpan
 Kiln.PlayerGlideEvent.Ended.get -> bool
 Kiln.PlayerGlideEvent.Glider.get -> Kiln.PlayerItem
 Kiln.PlayerGlideEvent.Player.get -> Kiln.Player!
+Kiln.PlayerGlideEvent.ShownGlider.get -> Kiln.PlayerItem
 Kiln.PlayerGlideEvent.Started.get -> bool
 Kiln.PlayerHotbarChangedEvent
 Kiln.PlayerHotbarChangedEvent.Before.get -> int
@@ -1559,6 +1606,20 @@ Kiln.RespawnPoint.SceneId.get -> uint
 Kiln.RespawnPoint.SceneId.init -> void
 Kiln.RespawnPoint.SpawnPoint.get -> Kiln.EntityId
 Kiln.RespawnPoint.SpawnPoint.init -> void
+Kiln.SendRange
+Kiln.SendRange.Cut.get -> bool
+Kiln.SendRange.Deconstruct(out float Factor, out bool Resending, out float NearMetres, out float FarMetres) -> void
+Kiln.SendRange.Equals(Kiln.SendRange other) -> bool
+Kiln.SendRange.Factor.get -> float
+Kiln.SendRange.Factor.init -> void
+Kiln.SendRange.FarMetres.get -> float
+Kiln.SendRange.FarMetres.init -> void
+Kiln.SendRange.NearMetres.get -> float
+Kiln.SendRange.NearMetres.init -> void
+Kiln.SendRange.Resending.get -> bool
+Kiln.SendRange.Resending.init -> void
+Kiln.SendRange.SendRange() -> void
+Kiln.SendRange.SendRange(float Factor, bool Resending, float NearMetres, float FarMetres) -> void
 Kiln.SkillBuildCheck
 Kiln.SkillBuildCheck.<Clone>$() -> Kiln.SkillBuildCheck!
 Kiln.SkillBuildCheck.AssumedReset.get -> bool
@@ -1777,6 +1838,7 @@ Kiln.UnlockedSkillNode.UnlockedSkillNode(uint Id, int Level, int MaxLevel, int C
 [KILNX001]static Kiln.LabBots.DriveSample(int id) -> (uint Command, ulong ProducerStep, ulong CommandStep)?
 [KILNX001]static Kiln.LabBots.Info(int id) -> Kiln.LabBotInfo?
 [KILNX001]static Kiln.LabBots.Join(string! name, Kiln.LabBotGroup group = Kiln.LabBotGroup.Admin, int groupIndex = 0) -> int
+[KILNX001]static Kiln.LabBots.JoinKeepingSaves(string! name, bool savedCharacter = false, Kiln.LabBotGroup group = Kiln.LabBotGroup.Admin, int groupIndex = 0) -> int
 [KILNX001]static Kiln.LabBots.Leave(int id, bool drop = false) -> void
 [KILNX001]static Kiln.LabBots.SetCamera(int id, Kiln.WorldPosition position, System.Numerics.Quaternion rotation, float distance = 0) -> void
 [KILNX001]static Kiln.LabBots.SetDriveInput(int id, float x, float y, bool jump = false, bool sprint = false, bool sneak = false, bool glider = false) -> uint
@@ -1788,6 +1850,7 @@ Kiln.UnlockedSkillNode.UnlockedSkillNode(uint Id, int Level, int MaxLevel, int C
 [KILNX001]static Kiln.Progression.Diagnostics.SimResult.operator !=(Kiln.Progression.Diagnostics.SimResult left, Kiln.Progression.Diagnostics.SimResult right) -> bool
 [KILNX001]static Kiln.Progression.Diagnostics.SimResult.operator ==(Kiln.Progression.Diagnostics.SimResult left, Kiln.Progression.Diagnostics.SimResult right) -> bool
 [KILNX001]static Kiln.Progression.Diagnostics.Simulate(System.Collections.Generic.IReadOnlyList<(Kiln.Progression.Diagnostics.SimOp Op, uint Node)>! steps) -> System.Collections.Generic.IReadOnlyList<Kiln.Progression.Diagnostics.SimResult>!
+const Kiln.PlayerStates.EnemiesNearbyReach = 20 -> double
 const Kiln.PlayerStates.GearVisibilityCapability = "players.gear_visibility" -> string!
 const Kiln.Players.DefaultAimRange = 50 -> double
 const Kiln.Players.MaxAimRange = 200 -> double
@@ -1813,6 +1876,7 @@ override Kiln.BanEntry.ToString() -> string!
 override Kiln.KickResult.Equals(object? obj) -> bool
 override Kiln.KickResult.GetHashCode() -> int
 override Kiln.KickResult.ToString() -> string!
+override Kiln.NearbyEnemy.GetHashCode() -> int
 override Kiln.Player.Equals(object? obj) -> bool
 override Kiln.Player.GetHashCode() -> int
 override Kiln.Player.ToString() -> string!
@@ -1821,10 +1885,14 @@ override Kiln.PlayerAction.GetHashCode() -> int
 override Kiln.PlayerAction.ToString() -> string!
 override Kiln.PlayerActionEvent.ToString() -> string!
 override Kiln.PlayerActionHoldAvailability.GetHashCode() -> int
+override Kiln.PlayerActionHoldOptions.Equals(object? obj) -> bool
+override Kiln.PlayerActionHoldOptions.GetHashCode() -> int
+override Kiln.PlayerActionHoldOptions.ToString() -> string!
 override Kiln.PlayerAim.Equals(object? obj) -> bool
 override Kiln.PlayerAim.GetHashCode() -> int
 override Kiln.PlayerAim.ToString() -> string!
 override Kiln.PlayerAttributeSheet.ToString() -> string!
+override Kiln.PlayerAutoCollect.GetHashCode() -> int
 override Kiln.PlayerBuff.Equals(object? obj) -> bool
 override Kiln.PlayerBuff.GetHashCode() -> int
 override Kiln.PlayerBuff.ToString() -> string!
@@ -1888,6 +1956,7 @@ override Kiln.RespawnChoiceResult.ToString() -> string!
 override Kiln.RespawnPoint.Equals(object? obj) -> bool
 override Kiln.RespawnPoint.GetHashCode() -> int
 override Kiln.RespawnPoint.ToString() -> string!
+override Kiln.SendRange.GetHashCode() -> int
 override Kiln.SkillBuildCheck.Equals(object? obj) -> bool
 override Kiln.SkillBuildCheck.GetHashCode() -> int
 override Kiln.SkillBuildCheck.ToString() -> string!
@@ -1917,6 +1986,8 @@ static Kiln.Bans.Find(ulong steamOrAccountId) -> Kiln.BanEntry?
 static Kiln.Bans.Remove(ulong steamOrAccountId) -> bool
 static Kiln.KickResult.operator !=(Kiln.KickResult? left, Kiln.KickResult? right) -> bool
 static Kiln.KickResult.operator ==(Kiln.KickResult? left, Kiln.KickResult? right) -> bool
+static Kiln.NearbyEnemy.operator !=(Kiln.NearbyEnemy left, Kiln.NearbyEnemy right) -> bool
+static Kiln.NearbyEnemy.operator ==(Kiln.NearbyEnemy left, Kiln.NearbyEnemy right) -> bool
 static Kiln.Player.explicit operator Kiln.PlayerRef(Kiln.Player! player) -> Kiln.PlayerRef
 static Kiln.Player.operator !=(Kiln.Player? left, Kiln.Player? right) -> bool
 static Kiln.Player.operator ==(Kiln.Player? left, Kiln.Player? right) -> bool
@@ -1924,8 +1995,12 @@ static Kiln.PlayerAction.operator !=(Kiln.PlayerAction? left, Kiln.PlayerAction?
 static Kiln.PlayerAction.operator ==(Kiln.PlayerAction? left, Kiln.PlayerAction? right) -> bool
 static Kiln.PlayerActionHoldAvailability.operator !=(Kiln.PlayerActionHoldAvailability left, Kiln.PlayerActionHoldAvailability right) -> bool
 static Kiln.PlayerActionHoldAvailability.operator ==(Kiln.PlayerActionHoldAvailability left, Kiln.PlayerActionHoldAvailability right) -> bool
+static Kiln.PlayerActionHoldOptions.operator !=(Kiln.PlayerActionHoldOptions? left, Kiln.PlayerActionHoldOptions? right) -> bool
+static Kiln.PlayerActionHoldOptions.operator ==(Kiln.PlayerActionHoldOptions? left, Kiln.PlayerActionHoldOptions? right) -> bool
 static Kiln.PlayerAim.operator !=(Kiln.PlayerAim? left, Kiln.PlayerAim? right) -> bool
 static Kiln.PlayerAim.operator ==(Kiln.PlayerAim? left, Kiln.PlayerAim? right) -> bool
+static Kiln.PlayerAutoCollect.operator !=(Kiln.PlayerAutoCollect left, Kiln.PlayerAutoCollect right) -> bool
+static Kiln.PlayerAutoCollect.operator ==(Kiln.PlayerAutoCollect left, Kiln.PlayerAutoCollect right) -> bool
 static Kiln.PlayerBuff.operator !=(Kiln.PlayerBuff? left, Kiln.PlayerBuff? right) -> bool
 static Kiln.PlayerBuff.operator ==(Kiln.PlayerBuff? left, Kiln.PlayerBuff? right) -> bool
 static Kiln.PlayerCharacters.AccountOf(Kiln.Player! p) -> ulong
@@ -1966,6 +2041,7 @@ static Kiln.PlayerStateServiceStatus.operator !=(Kiln.PlayerStateServiceStatus? 
 static Kiln.PlayerStateServiceStatus.operator ==(Kiln.PlayerStateServiceStatus? left, Kiln.PlayerStateServiceStatus? right) -> bool
 static Kiln.PlayerStates.AimOf(Kiln.EntityId player) -> Kiln.PlayerAim?
 static Kiln.PlayerStates.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlayerStateInfo!>!
+static Kiln.PlayerStates.AutoCollectOf(Kiln.EntityId player) -> Kiln.PlayerAutoCollect?
 static Kiln.PlayerStates.Available.get -> bool
 static Kiln.PlayerStates.BuffsGivenBy(Kiln.PlayerItem item) -> System.Collections.Generic.IReadOnlyList<Kiln.PlayerBuff!>!
 static Kiln.PlayerStates.BuffsOf(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyList<Kiln.PlayerBuff!>!
@@ -1976,9 +2052,12 @@ static Kiln.PlayerStates.Diagnostics.LastPumpNanoseconds.get -> long
 static Kiln.PlayerStates.Diagnostics.PumpRuns.get -> long
 static Kiln.PlayerStates.Diagnostics.PumpTotalNanoseconds.get -> long
 static Kiln.PlayerStates.Diagnostics.Watch(Kiln.EntityId entity, bool on = true) -> void
+static Kiln.PlayerStates.EndUpdraft(Kiln.EntityId player) -> bool
+static Kiln.PlayerStates.EnemiesNear(Kiln.EntityId player, double reach = 20) -> System.Collections.Generic.IReadOnlyList<Kiln.NearbyEnemy>?
 static Kiln.PlayerStates.EquipmentOf(Kiln.EntityId player) -> Kiln.PlayerEquipment?
 static Kiln.PlayerStates.Find(string! gameName, Kiln.PlayerStateSource source = Kiln.PlayerStateSource.None) -> Kiln.PlayerStateId?
 static Kiln.PlayerStates.GearVisibilityOf(Kiln.EntityId player) -> Kiln.PlayerGearVisibility?
+static Kiln.PlayerStates.InUpdraft(Kiln.EntityId player) -> bool
 static Kiln.PlayerStates.InfoOf(Kiln.PlayerStateId state) -> Kiln.PlayerStateInfo?
 static Kiln.PlayerStates.InputFields.get -> Kiln.PlayerInputFields
 static Kiln.PlayerStates.InputOf(Kiln.PlayerInputSession session) -> Kiln.PlayerInputSample
@@ -1987,8 +2066,10 @@ static Kiln.PlayerStates.Is(Kiln.EntityId player, Kiln.PlayerStateId state) -> b
 static Kiln.PlayerStates.NameOf(Kiln.PlayerStateId state) -> string!
 static Kiln.PlayerStates.Raw(Kiln.PlayerStateSource source, int raw) -> Kiln.PlayerStateId
 static Kiln.PlayerStates.Read(Kiln.EntityId player) -> Kiln.PlayerSnapshot?
+static Kiln.PlayerStates.ReleaseAutoCollect(Kiln.EntityId player) -> bool
 static Kiln.PlayerStates.ReleaseGear(Kiln.EntityId player, Kiln.PlayerGearSlots slots) -> bool
 static Kiln.PlayerStates.ReleaseGear(Kiln.Player! player, Kiln.PlayerGearSlots slots) -> bool
+static Kiln.PlayerStates.SetAutoCollect(Kiln.EntityId player, bool on) -> bool
 static Kiln.PlayerStates.SetGearVisibility(Kiln.EntityId player, Kiln.PlayerGearSlots slots, Kiln.PlayerGearSlots hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
 static Kiln.PlayerStates.SetGearVisibility(Kiln.EntityId player, Kiln.PlayerGearSlots slots, bool hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
 static Kiln.PlayerStates.SetGearVisibility(Kiln.Player! player, Kiln.PlayerGearSlots slots, Kiln.PlayerGearSlots hidden) -> System.Threading.Tasks.Task<Kiln.PlayerGearVisibilityResult!>!
@@ -2024,9 +2105,11 @@ static Kiln.Players.Left -> System.Action<Kiln.Player!>!
 static Kiln.Players.OnJumpSelecting(Kiln.JumpSelectingHandler! handler) -> System.IDisposable!
 static Kiln.Players.PositionOf(Kiln.EntityId entity) -> Kiln.WorldPosition?
 static Kiln.Players.PreferredRespawnAltar() -> Kiln.RespawnAltar?
+static Kiln.Players.ResendWorld(Kiln.EntityId player) -> bool
 static Kiln.Players.RespawnPointOf(Kiln.EntityId player) -> Kiln.RespawnPoint?
 static Kiln.Players.Revive(Kiln.EntityId player, float healthShare, Kiln.EntityId reviver = default(Kiln.EntityId)) -> System.Threading.Tasks.Task<Kiln.PlayerReviveResult!>!
 static Kiln.Players.ReviveTargetOf(Kiln.EntityId reviver) -> Kiln.EntityId
+static Kiln.Players.SendRangeOf(Kiln.EntityId player) -> Kiln.SendRange?
 static Kiln.Players.SetInvisible(Kiln.EntityId player, bool invisible) -> void
 static Kiln.Players.SetRespawnAltar(Kiln.EntityId player, Kiln.EntityId altar) -> System.Threading.Tasks.Task<Kiln.RespawnChoiceResult!>!
 static Kiln.Players.Source.get -> Kiln.PlayerSource
@@ -2064,6 +2147,8 @@ static Kiln.RespawnChoiceResult.operator !=(Kiln.RespawnChoiceResult? left, Kiln
 static Kiln.RespawnChoiceResult.operator ==(Kiln.RespawnChoiceResult? left, Kiln.RespawnChoiceResult? right) -> bool
 static Kiln.RespawnPoint.operator !=(Kiln.RespawnPoint? left, Kiln.RespawnPoint? right) -> bool
 static Kiln.RespawnPoint.operator ==(Kiln.RespawnPoint? left, Kiln.RespawnPoint? right) -> bool
+static Kiln.SendRange.operator !=(Kiln.SendRange left, Kiln.SendRange right) -> bool
+static Kiln.SendRange.operator ==(Kiln.SendRange left, Kiln.SendRange right) -> bool
 static Kiln.SkillBuildCheck.operator !=(Kiln.SkillBuildCheck? left, Kiln.SkillBuildCheck? right) -> bool
 static Kiln.SkillBuildCheck.operator ==(Kiln.SkillBuildCheck? left, Kiln.SkillBuildCheck? right) -> bool
 static Kiln.SkillBuildNode.operator !=(Kiln.SkillBuildNode left, Kiln.SkillBuildNode right) -> bool
@@ -2077,8 +2162,12 @@ virtual Kiln.JumpSelectingHandler.Invoke(ref Kiln.JumpSelection jump) -> void
 ~[KILNX001]override Kiln.Progression.Diagnostics.SimResult.ToString() -> string
 ~override Kiln.AttributeRow.Equals(object obj) -> bool
 ~override Kiln.AttributeValue.Equals(object obj) -> bool
+~override Kiln.NearbyEnemy.Equals(object obj) -> bool
+~override Kiln.NearbyEnemy.ToString() -> string
 ~override Kiln.PlayerActionHoldAvailability.Equals(object obj) -> bool
 ~override Kiln.PlayerActionHoldAvailability.ToString() -> string
+~override Kiln.PlayerAutoCollect.Equals(object obj) -> bool
+~override Kiln.PlayerAutoCollect.ToString() -> string
 ~override Kiln.PlayerGearVisibility.Equals(object obj) -> bool
 ~override Kiln.PlayerGearVisibility.ToString() -> string
 ~override Kiln.PlayerInputSample.Equals(object obj) -> bool
@@ -2089,6 +2178,8 @@ virtual Kiln.JumpSelectingHandler.Invoke(ref Kiln.JumpSelection jump) -> void
 ~override Kiln.PlayerSlotRaw.ToString() -> string
 ~override Kiln.Progression.Diagnostics.AttrProbe.Equals(object obj) -> bool
 ~override Kiln.Progression.Diagnostics.AttrProbe.ToString() -> string
+~override Kiln.SendRange.Equals(object obj) -> bool
+~override Kiln.SendRange.ToString() -> string
 ~override Kiln.SkillBuildNode.Equals(object obj) -> bool
 ~override Kiln.SkillBuildNode.ToString() -> string
 ~override Kiln.SkillNode.Equals(object obj) -> bool

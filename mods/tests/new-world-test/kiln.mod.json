@@ -1,0 +1,9 @@
+{
+  "id": "new-world-test",
+  "name": "Kiln brand-new world lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "NewWorldTest.dll",
+  "side": "server",
+  "clients": "kiln"
+}

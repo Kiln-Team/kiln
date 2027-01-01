@@ -224,7 +224,7 @@ internal static unsafe class CreaturesNative
         InvalidArgument => "invalid argument or value",
         NotFound => "no such entity (or name)",
         Unavailable => "unavailable (the entity lacks that component, or this build/world does not support it)",
-        WrongThread => "not on the tick thread",
+        WrongThread => ServerWorldLinks.WrongThread,
         BufferTooSmall => "too many pending requests",
         6 => "revoked",
         _ => $"error {rc}",

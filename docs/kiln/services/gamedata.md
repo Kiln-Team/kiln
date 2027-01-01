@@ -504,6 +504,9 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   original bytes before other mods' runtime overrides). Added when absent, or replaces the clone's existing component of
   that type; `CurrentTransform`, actor essentials, missing components and self-copy are refused. Clone structural edits
   run in order: `removeComponents`, `addComponents`, `copyComponents`, `growArrays`, then `fields`.
+- **Changing them later**: a template is built once in a process. New `fields` apply at once; a change to one of these
+  four, or to `stripCombatColliders`, is in the game from the next start. The definition's warnings say so, and so does
+  the reply of `reload <id>` (since 1.0.5). Fields of a component that waits are no errors meanwhile. Another `base` is refused until then.
 - **Extending or seeding lists (`growArrays`)**: `"growArrays": {"ColliderResourceComponent.colliders[0].dataArray": 3}`
   makes each listed `BlobArray` (named as a field path, processed in JSON key order) at least that long (1..64) before
   `fields` apply:

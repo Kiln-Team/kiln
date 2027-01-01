@@ -1348,6 +1348,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
         storage_reset();
         fishing_world_stop();
         gather_world_stop();
+        page_list_world_stop();
         drop_world("the game is closing it");
         g_closed = true;
     } else if (ev->event == KILN_WORLD_STARTED) {
@@ -2901,6 +2902,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->on_unload = [](void*) { kiln::retire::shut_down(); };
     resolve();
     sort_workspace_init();  // kiln#258: the game's sort of a backpack past 128 slots
+    page_list_init();       // kiln#533: backpack page lists past 16 pages (128 slots)
     storage_init();
     selftest_init();
     sets_lab_init();  // v6: the equipment sets' lab switches (kiln/data/kiln.items/sets-*), read once

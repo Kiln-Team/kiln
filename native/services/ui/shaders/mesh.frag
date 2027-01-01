@@ -11,6 +11,7 @@ layout(set = 0, binding = 1) uniform texture2D scene;
 #endif
 layout(location = 0) in vec2 st;
 layout(location = 1) in vec4 colour;
+layout(location = 4) flat in float pixel; // a screen pixel's size in render pixels; under an upscaler, its output pixel
 #ifdef MATERIAL
 layout(location = 2) flat in vec4 args;
 layout(location = 3) flat in vec4 view; // exposure, projection[10], projection[14], the picture's used size (0: all of it)
@@ -39,12 +40,25 @@ layout(location = 0) out vec4 result;
 #endif
 
 vec4 samplePixel(ivec2 pos, ivec2 edge) {
-    vec4 pixel = texelFetch(picture, clamp(pos, ivec2(0), edge), 0);
-    vec3 linear = mix(pow((pixel.rgb + 0.055) / 1.055, vec3(2.4)),
-                      pixel.rgb / 12.92, lessThanEqual(pixel.rgb, vec3(0.04045)));
-    return vec4(linear * pixel.a, pixel.a);
+    vec4 value = texelFetch(picture, clamp(pos, ivec2(0), edge), 0);
+    vec3 linear = mix(pow((value.rgb + 0.055) / 1.055, vec3(2.4)),
+                      value.rgb / 12.92, lessThanEqual(value.rgb, vec3(0.04045)));
+    return vec4(linear * value.a, value.a);
+}
+// The four texels around a place in the picture's used part.
+vec4 bilinear(vec2 at, ivec2 size) {
+    vec2 p = clamp(at, 0.0, 1.0) * vec2(size) - 0.5;
+    ivec2 i = ivec2(floor(p));
+    ivec2 edge = size - 1;
+    vec2 t = fract(p);
+    vec4 a = mix(samplePixel(i, edge), samplePixel(i + ivec2(1, 0), edge), t.x);
+    vec4 b = mix(samplePixel(i + ivec2(0, 1), edge), samplePixel(i + 1, edge), t.x);
+    return mix(a, b, t.y);
 }
 void main() {
+    // How far one render pixel goes over the picture. Taken before any discard and outside every branch: a derivative needs
+    // all four pixels of a quad.
+    vec2 right = dFdx(st), down = dFdy(st);
 #if defined(TEST_DEPTH) || defined(MOTION)
     // Both attachments have the same extent and projection, including temporal jitter.
     ivec2 viewport = textureSize(scene, 0);
@@ -63,16 +77,33 @@ void main() {
 #endif
     // Ordered comparisons reject NaN and infinity even on drivers that drop isnan/isinf.
     if (!all(lessThanEqual(abs(st), vec2(3.402823466e38)))) discard;
-    vec2 p = clamp(st, 0.0, 1.0) * vec2(size) - 0.5;
-    ivec2 i = ivec2(floor(p));
-    ivec2 edge = size - 1;
-    vec2 t = fract(p);
-    vec4 a = mix(samplePixel(i, edge), samplePixel(i + ivec2(1, 0), edge), t.x);
-    vec4 b = mix(samplePixel(i + ivec2(0, 1), edge), samplePixel(i + 1, edge), t.x);
-    vec4 texel = mix(a, b, t.y);
+    // A picture shown smaller than it is: the screen's pixel covers more than one texel each way, and four texels at its
+    // middle would pick some of them and drop the rest. Average over the pixel's area, up to four places each way, about
+    // one a texel. At its own size or larger it is the four texels alone.
+    vec2 across = right * pixel, along = down * pixel;
+    ivec2 places = clamp(ivec2(ceil(vec2(length(across * vec2(size)), length(along * vec2(size))) - 1.0 / 32.0)),
+                         ivec2(1), ivec2(4));
+    vec4 texel;
+    int opaque; // of these places
+    if (places == ivec2(1)) {
+        texel = bilinear(st, size);
+        opaque = int(texel.a * colour.a >= 0.999);
+    } else {
+        vec4 sum = vec4(0);
+        opaque = 0;
+        for (int y = 0; y < places.y; ++y)
+            for (int x = 0; x < places.x; ++x) {
+                vec4 place = bilinear(st + across * ((float(x) + 0.5) / float(places.x) - 0.5) +
+                                           along * ((float(y) + 0.5) / float(places.y) - 0.5), size);
+                sum += place;
+                opaque += int(place.a * colour.a >= 0.999);
+            }
+        texel = sum / float(places.x * places.y);
+    }
 #if defined(WRITE_DEPTH) || defined(MOTION)
-    // Only opaque coverage may hide later scene geometry or change motion history.
-    if (texel.a * colour.a < 0.999) discard;
+    // Only opaque coverage may hide later scene geometry or change motion history: at least half of the pixel. The average
+    // can't say that. It would leave out every pixel on the edge of a cut-out, and a see-through picture must stay out.
+    if (opaque * 2 < places.x * places.y) discard;
 #endif
 #ifdef MOTION
     // The first three components carry the previous clip x, y and w, with the

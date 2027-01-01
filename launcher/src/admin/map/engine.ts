@@ -18,7 +18,7 @@ import { teamColor } from "../api/protect-admin";
 import type { ZoneLook } from "../zones";
 import { draggedRadius, type AltarShape, type MapBox } from "./altars";
 import { dragGrip, gripAt, planBox, type Grip, type Plan } from "./zonebox";
-import { GameMapLayer, Height, WORLD } from "./gamemap";
+import { GameMapLayer, hasWebGl2, Height, WORLD } from "./gamemap";
 import { DEFAULT_READABILITY, SIZE_SCALE, markerRadius, type MapReadability, type MapSize } from "./readability";
 import { DEFAULT_CHEST_LV, levelOutside, normalizeChestLv } from "./filters";
 import { ART_FILE_TIMEOUT_MS, ART_JSON_TIMEOUT_MS, hostedInit } from "./artSource";
@@ -371,6 +371,9 @@ export class MapEngine {
   private tiles: L.TileLayer;
   cb: EngineCallbacks;
   game: GameMapLayer | null = null;
+  /** whether there is art for the relief, and how it is drawn (makeRelief) */
+  private relief: boolean;
+  private look: Look;
   D: MarkerData | null = null;
   F: FindData | null = null;
   /** where the finder's data came from and where its icons are looked for (loadFind) */
@@ -430,7 +433,9 @@ export class MapEngine {
   private readability: MapReadability = { ...DEFAULT_READABILITY };
 
   constructor(el: HTMLElement, root: string, cb: EngineCallbacks, opts: {
-    look: Look; view: { x: number; z: number; zoom: number } | null; relief: boolean; readability?: MapReadability;
+    look: Look; view: { x: number; z: number; zoom: number } | null; relief: boolean;
+    /** the tiles alone for now (setFlat) */
+    flat?: boolean; readability?: MapReadability;
     /** the art at `root` is hosted (MapArtSource.remote); `localRoot`: the host's own map root (default `root`) */
     remote?: boolean; localRoot?: string;
   }) {
@@ -452,21 +457,9 @@ export class MapEngine {
     this.tiles = L.tileLayer(`${root}tiles/{z}/{x}_{y}.webp`, tileOpts).addTo(map);
     // the world's outline, so the plane reads as a map even without tiles
     L.rectangle(bounds, { color: "#4d413a", weight: 1, fill: false, interactive: false }).addTo(map);
-    const probe = opts.relief && document.createElement("canvas").getContext("webgl2");
-    if (probe) {
-      cb.loading(tr("admin.map.loadingRelief"));
-      this.game = new GameMapLayer({
-        root, isolineSpacing: opts.look.spacing, playerFogLevel: opts.look.flame, showFog: opts.look.fog, animate: opts.look.animate,
-        init: this.remote ? REMOTE_INIT : undefined,
-        timeoutMs: this.remote ? ART_FILE_TIMEOUT_MS : undefined,
-        onProgress: (a, b) => cb.loading(tr("admin.map.loadingReliefPct", { pct: Math.round((a / b) * 100) })),
-        // hosted art: the relief covers the tiles, so they stop loading once it is drawn (each pan and zoom would ask
-        // more); they come back if the relief is lost
-        onReady: () => { cb.loading(""); el.dataset.relief = "ready"; if (this.remote) this.tiles.remove(); },
-        onError: (m) => { cb.loading(""); el.dataset.relief = "error"; if (!map.hasLayer(this.tiles)) this.tiles.addTo(map); cb.error(tr("admin.map.reliefUnavailable", { reason: m })); },
-      });
-      this.game.addTo(map);
-    }
+    this.look = opts.look;
+    this.relief = opts.relief;
+    if (!opts.flat) this.makeRelief();
     map.createPane("decor");
     map.getPane("decor")!.style.zIndex = "450";
     map.getPane("decor")!.style.pointerEvents = "none";
@@ -499,6 +492,35 @@ export class MapEngine {
     onZoom();
     map.on("layeradd", (e: L.LayerEvent) => { if (e.layer instanceof L.Marker) this.sizeMarker(e.layer); });
     this.setReadability(opts.readability ?? DEFAULT_READABILITY);
+  }
+
+  private makeRelief() {
+    const map = this.map, el = map.getContainer(), cb = this.cb, look = this.look;
+    if (!this.relief || this.game || !hasWebGl2()) return;
+    cb.loading(tr("admin.map.loadingRelief"));
+    this.game = new GameMapLayer({
+      root: this.root, isolineSpacing: look.spacing, playerFogLevel: look.flame, showFog: look.fog, animate: look.animate,
+      init: this.remote ? REMOTE_INIT : undefined,
+      timeoutMs: this.remote ? ART_FILE_TIMEOUT_MS : undefined,
+      onProgress: (a, b) => cb.loading(tr("admin.map.loadingReliefPct", { pct: Math.round((a / b) * 100) })),
+      // hosted art: the relief covers the tiles, so they stop loading once it is drawn (each pan and zoom would ask
+      // more); they come back if the relief is lost
+      onReady: () => { cb.loading(""); el.dataset.relief = "ready"; if (this.remote) this.tiles.remove(); },
+      onError: (m) => { cb.loading(""); el.dataset.relief = "error"; if (!map.hasLayer(this.tiles)) this.tiles.addTo(map); cb.error(tr("admin.map.reliefUnavailable", { reason: m })); },
+    });
+    this.game.addTo(map);
+    if (!this.active) this.game.pause();
+  }
+
+  /** The flat tiles alone (the relief gives its graphics memory back), or the relief again. */
+  setFlat(flat: boolean) {
+    if (!flat) return this.makeRelief();
+    if (!this.game) return;
+    this.game.remove();
+    this.game = null;
+    this.cb.loading("");
+    this.map.getContainer().dataset.relief = "off";
+    if (!this.map.hasLayer(this.tiles)) this.tiles.addTo(this.map);
   }
 
   destroy() {
@@ -543,6 +565,7 @@ export class MapEngine {
   }
 
   setLook(look: Look) {
+    this.look = look;
     this.game?.setLook({ isolineSpacing: look.spacing, playerFogLevel: look.flame, showFog: look.fog, animate: look.animate });
   }
   /** Canvas bounds and DOM marker boxes change together; Leaflet still owns all pointer hit-testing. */

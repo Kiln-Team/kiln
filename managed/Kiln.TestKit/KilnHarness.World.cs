@@ -100,7 +100,7 @@ public sealed partial class KilnHarness
 /// (<see cref="WorldLoadedEvent"/>) at the first step after the server started.</para>
 /// <para>Not modelled, and unavailable: <see cref="Saves.Backup"/> (there is no world file to copy; the request is
 /// refused), the world file's path (<see cref="Saves.WorldFile"/> is null), the snapshot stage and a client's hosted world.
-/// A new world has its id from the start (in the game it gets one at its first save).</para>
+/// A new world has its id from the start (in the game it gets it while it loads).</para>
 /// <para>To read what one harness saved in the next, keep the first one's folder (<see cref="KilnHarnessOptions.KeepFolder"/>)
 /// and start the second with <see cref="KilnHarnessOptions.ServerDirectory"/> set to it.</para>
 /// </remarks>

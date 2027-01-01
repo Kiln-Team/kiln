@@ -176,6 +176,8 @@ pub(crate) fn run(l: &mut Linter) {
         perk_values(&mut out, m);
         skipped_refs += vfx(&mut out, m, cat);
         hook_modules(&mut out, m);
+        vfx_kiln(&mut out, m);
+        spring_kiln(&mut out, m);
         surfaces(&mut out, m);
         quests_native(&mut out, m);
         mod_values(&mut out, &m.files.iter().filter(|f| f.kind == "mod-values").collect::<Vec<_>>(), Some(&m.root));
@@ -4587,31 +4589,76 @@ fn newer_hook_module(dir: &Path, depth: u32) -> Option<PathBuf> {
     None
 }
 
-/// KL326: a module of hook ABI 2 (its hook reads what 0.2.0-dev.33.28 added to KilnContext) is not linked by an older Kiln, which
-/// draws the particle without it, so a manifest that still lets one load the mod is told what to write.
-fn hook_modules(out: &mut Out, m: &LMod) {
+/// A mod that uses what Kiln `first` brought while its manifest still lets an older Kiln load it is told what to write. `why` finds
+/// the use and says what an older Kiln does with it; it is asked only when the manifest lets one in.
+fn wants_kiln(out: &mut Out, m: &LMod, code: &'static str, first: &str, why: impl FnOnce() -> Option<String>) {
     let Some(mf) = m.manifest().filter(|f| f.kind == "manifest") else { return };
     let (Some(root), Ok(text)) = (&mf.root, std::str::from_utf8(&mf.bytes)) else { return };
     let Ok(manifest) = crate::manifest::parse_kiln(text) else { return };
-    let Some(before) = crate::semver::SemVersion::try_parse("0.2.0-dev.33.27") else { return };
+    let Some(version) = crate::semver::SemVersion::try_parse(first) else { return };
+    // a release's own test builds have it too
+    let from = if version.is_prerelease() { version } else { version.lowest() };
     let floor = manifest.dependencies.iter().any(|d| {
-        d.id == "kiln" && !d.optional && crate::semver::VersionRange::try_parse(&d.range).is_ok_and(|r| !r.satisfies_kiln(&before))
+        d.id == "kiln" && !d.optional && crate::semver::VersionRange::try_parse(&d.range).is_ok_and(|r| !r.admits_kiln_before(&from))
     });
     if floor {
         return;
     }
-    let Some(module) = newer_hook_module(&m.root.join("shaders"), 0) else { return };
-    let shown = module.strip_prefix(&m.root).unwrap_or(&module).to_string_lossy().replace('\\', "/");
+    let Some(why) = why() else { return };
     let stated = root.get("dependencies").and_then(|d| d.get("kiln"));
     let span = stated.map_or(root.span, |n| n.span);
-    let mut d = Diagnostic::new(&mf.display, codes::VFX_HOOK_KILN, span, &format!(
-        "{shown} has a hook that reads the particle's index, the camera or the effect's numbers, new in Kiln 0.2.0-dev.33.28: an older Kiln loads this mod and draws those particles without the hook. Write \"kiln\": \">=0.2.0-dev.33.28\" under \"dependencies\""
-    ));
+    let mut d = Diagnostic::new(&mf.display, code, span, &format!("{why} Write \"kiln\": \">={first}\" under \"dependencies\""));
     // a range of several parts (an upper bound) is the author's to rewrite: the fix would drop the rest of it
     if let Some(n) = stated.filter(|n| n.as_str().is_some_and(|r| !r.trim().contains(|c: char| c.is_whitespace() || "<|,".contains(c)))) {
-        d = d.with_fix(Fix::new("Require Kiln 0.2.0-dev.33.28", vec![TextEdit::new(&mf.display, n.span, "\">=0.2.0-dev.33.28\"")]));
+        d = d.with_fix(Fix::new(&format!("Require Kiln {first}"), vec![TextEdit::new(&mf.display, n.span, &format!("\">={first}\""))]));
     }
     out.push(d);
+}
+
+/// A file of the mod as its author knows it: from the mod's folder on.
+fn in_mod(m: &LMod, file: &Path) -> String {
+    file.strip_prefix(&m.root).unwrap_or(file).to_string_lossy().replace('\\', "/")
+}
+
+/// KL326: a module of hook ABI 2 (its hook reads what 0.2.0-dev.33.28 added to KilnContext) is not linked by an older Kiln, which
+/// draws the particle without it.
+fn hook_modules(out: &mut Out, m: &LMod) {
+    wants_kiln(out, m, codes::VFX_HOOK_KILN, "0.2.0-dev.33.28", || {
+        let module = newer_hook_module(&m.root.join("shaders"), 0)?;
+        let shown = in_mod(m, &module);
+        Some(format!("{shown} has a hook that reads the particle's index, the camera or the effect's numbers, new in Kiln 0.2.0-dev.33.28: an older Kiln loads this mod and draws those particles without the hook."))
+    });
+}
+
+/// KL329: an effect with a field Kiln 1.0.5 brought. An older Kiln refuses the block.
+fn vfx_kiln(out: &mut Out, m: &LMod) {
+    wants_kiln(out, m, codes::VFX_KILN, "1.0.5", || {
+        let (file, name, field) = m.files.iter().filter(|f| f.kind == "blocks").find_map(|f| {
+            f.root.as_ref()?.get("vfx")?.as_object()?.iter().find_map(|b| {
+                let field = ["load"].into_iter().find(|k| b.value.get(k).is_some())?;
+                Some((in_mod(m, &f.path), &b.key, field))
+            })
+        })?;
+        Some(format!("effect \"{name}\" in {file} has \"{field}\", new in Kiln 1.0.5: an older Kiln loads this mod and refuses that effect."))
+    });
+}
+
+/// KL338: a bone set that follows another mod's springs, a block or a step of assets/cook.json. A Kiln before 1.0.5 refuses the block, and
+/// can't read the cooked file.
+fn spring_kiln(out: &mut Out, m: &LMod) {
+    wants_kiln(out, m, codes::SPRING_KILN, "1.0.5", || {
+        let (file, name) = m.files.iter().find_map(|f| {
+            let root = f.root.as_ref()?;
+            let follows = |n: &Node| n.get("followSprings").is_some_and(|v| v.as_str().is_some());
+            let name = match f.kind.as_str() {
+                "blocks" => root.get("boneSets")?.as_object()?.iter().find(|b| follows(&b.value))?.key.as_str(),
+                "cook" => root.get("steps")?.as_array()?.iter().find(|s| s.str_of("op") == Some("boneSet") && follows(s))?.str_of("name")?,
+                _ => return None,
+            };
+            Some((in_mod(m, &f.path), name))
+        })?;
+        Some(format!("bone set \"{name}\" in {file} has \"followSprings\", new in Kiln 1.0.5: an older Kiln loads this mod and refuses that set."))
+    });
 }
 
 /// KL320 to KL325 over one mod. Returns how many references a missing catalog left unchecked.

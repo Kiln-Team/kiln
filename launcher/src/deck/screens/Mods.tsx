@@ -1,6 +1,6 @@
 // Deck Mods: every mod of every kind (the desktop's main list, shell/mods.ts), one row each: A switches it on or off
 // (one the profile lacks goes in, on), X removes it (out of the list, its files out of the Library), Y cooks a Kiln mod
-// that has something to cook again ("Cook again", shell/cook.ts), and a mod found in the game folder says its state, A
+// that has something to cook again ("Prepare again", shell/cook.ts), and a mod found in the game folder says its state, A
 // doing its one fix. Chips above the list (All, Server, Both, Client, Unknown: where each mod runs, from its manifest's
 // `side`, as the desktop list's side filter) keep one side; the pad reaches them with Up from the first row. The count covers every kind. Saves right away; the game's profile.json follows (applies at the
 // next start while the game runs). Profiles are in the desktop UI's Settings.
@@ -29,7 +29,7 @@ import { modUpdatesQueryOptions, noticeable, openUpdatePage, statusOf } from "..
 import { useNewLook } from "../../shell/newLook";
 import { hiddenClashCount } from "../../shell/foreignClash";
 import {
-  bulkPlan, companionIssueNote, crossEngineNames, displayRows, duplicateDetails, duplicateRemovalNote, filterRows, rowLabel, sideCounts,
+  alsoOnLine, bulkPlan, companionIssueNote, crossEngineNames, displayRows, duplicateDetails, duplicateRemovalNote, filterRows, rowLabel, sideCounts,
   sideNow as sideAsShown, sidesOf, switchOffCompanionMessage, type ModRow, type RowSide,
 } from "../../shell/mods";
 import { extractModDetails, safeExternalUrl } from "../../pages/mods/details";
@@ -38,7 +38,7 @@ import { SIDE_TIP, SIDE_WORD, choiceCount, sideChoices } from "../../components/
 import { notifyAdd } from "../../shell/notices";
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
-  notRemovableText, removable, removalCompanionNotes, removalCompanionsForTarget, removalSameNameNote,
+  notRemovableText, removable, removalCompanionNotes, removalCompanionsForTarget, removalNeededNote, removalSameNameNote,
   keepsSettings, removeMany, removeMod, settingsNotes, useRemoveCheck, useRemoveMany, wholeMod, withoutRows, type RemoveTarget,
 } from "../../shell/removeMod";
 import { NONE, ownerOf, pick as pickSelected, pruneSelection, setSelection, toggle as toggleSelected, useOwnedSelection } from "../../shell/selection";
@@ -194,7 +194,7 @@ export default function Mods() {
     // It opens the notice dialog instead, straight from the R2 menu the player just used: OK first, primary and focused
     // (A or B closes it, as the menu would), the skipped mods' reason readable, and Undo last, quiet. Undo puts each mod
     // back as it was, which switching the selection the other way cannot.
-    toast.ok(on ? t("deck.mods.switchedOn", { count: n }) : t("deck.mods.switchedOff", { count: n }), skipped,
+    toast.ok(on ? t("deck.mods.switchedOn", { count: n }) : t("deck.mods.switchedOff", { count: n }), [alsoOnLine(plan), skipped].filter(Boolean).join(" · ") || undefined,
       { ms: 0, actions: [undoButton(undoAction)] });
   };
   const selOn = bulkPlan(picked, true, mods.profile);
@@ -473,6 +473,7 @@ export default function Mods() {
         const manyCompanions = leftBehindSettings(removingMany, mods.rows);
         const manyCompanionNotes = removalCompanionNotes(manyCompanions, allSharedNames);
         const manySameName = removalSameNameNote(removingMany, mods.rows, manyCompanions, allSharedNames);
+        const manyNeeded = removalNeededNote(removingMany, mods.rows, manyCompanions, allSharedNames);
         return (
         <Dialog name="remove-many" title={t("deck.mods.removeManyTitle", { count: removingMany.length })} onClose={() => setRemovingMany(null)} wide
           buttons={<>
@@ -503,6 +504,7 @@ export default function Mods() {
               {manyCompanionNotes.map((line, i) => <p key={i} className="deck-note">{line}</p>)}
             </div>
           )}
+          {manyNeeded && <div className="deck-remove-warn" role="note" data-testid="remove-needed"><p className="deck-note">{manyNeeded}</p></div>}
           {manySameName && <p className="deck-note deck-remove-note" data-testid="remove-same-name-note">{manySameName}</p>}
           {settingsRow(true)}
         </Dialog>
@@ -514,6 +516,7 @@ export default function Mods() {
         const rmCompanions = removalCompanionsForTarget(removing, mods.rows, removeComp);
         const rmCompanionNotes = removalCompanionNotes(rmCompanions, allSharedNames);
         const rmSameName = removalSameNameNote(effectiveRemoveRows(removing, removeComp), mods.rows, rmCompanions, allSharedNames, isUnusedVersionRemoval(removing));
+        const rmNeeded = removalNeededNote(effectiveRemoveRows(removing, removeComp), mods.rows, rmCompanions, allSharedNames, !!removing.copyOnly || isUnusedVersionRemoval(removing));
         const rmLabel = removing.row.pairedInto ? fullLabelOf(removing.row) : labelOf(removing.row);
         return (
         <Dialog name="remove" title={t("deck.mods.removeTitle", { name: rmLabel })} onClose={() => setRemoving(null)}
@@ -545,6 +548,7 @@ export default function Mods() {
               {rmCompanionNotes.map((line, i) => <p key={i} className="deck-note">{line}</p>)}
             </div>
           )}
+          {rmNeeded && <div className="deck-remove-warn" role="note" data-testid="remove-needed"><p className="deck-note">{rmNeeded}</p></div>}
           {rmSameName && <p className="deck-note deck-remove-note" data-testid="remove-same-name-note">{rmSameName}</p>}
           {removing.copyOnly && duplicateRemovalNote(removing.row, mods.profile).map((line, i) => (
             <p key={`copy-${i}`} className="deck-note deck-remove-note" data-testid="remove-copy-note">{line}</p>

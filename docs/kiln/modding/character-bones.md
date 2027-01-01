@@ -106,6 +106,7 @@ checks in the file and writes from it: [models.md](models.md#own-bones).
 | `swing` | Lines of your bones the game swings by itself, 2 to 8 bones each: the fields of a [chain](models.md#assetsphysicsjson) (`rootJoint`, `tipJoint`, ..., `gravityScale`, `angleLimit`, `reach`, `inertia`, since 0.2.0-dev.33.42 [`wind`](models.md#wind-on-a-chain), and since 0.2.0-dev.33.43 `bendStiffnessTipScale`, `angleLimits`, `inertiaVertical`, `angularInertia`, `centrifugalInertia`, `friction`, `restCurvatureScale`, `stretchLimit`, `compressionLimit`) |
 | `strands`, `rest`, `female` | For lines of bones that Kiln's own hair solver moves: [Hair, beards, tails and ribbons that move](strands.md) |
 | `followProportions`, `adjustable`, `bones`, `springs` | Since 0.2.0-dev.33.46: bones that follow the body, take a slider's numbers or swing on a spring, also with `rest` and `female`: [Bones that follow the body, sliders and springs](springs.md). Not together with `swing` |
+| `followSprings` | Since 1.0.5, for a set with `springs` in an add-on: the bone set of another mod, `"<mod id>:<set>"`, whose tuning these springs take over: [An add-on whose springs follow another mod's](springs.md#an-add-on-whose-springs-follow-another-mods-since-105) |
 | `was` | The block's former name, after a rename |
 
 **Wearing it.** A worn look names the set it is weighted to with `bones`, by block name:
@@ -263,6 +264,19 @@ that isn't your mod's, and in `OnLoad` also for one from your `blocks/*.json` or
 number is kept and counts once the set is there. On a dedicated server it throws, so ask `Client.IsClient` first. Leave
 `PlayerSpringStrength` to the player: set it only from a control they moved. It has nothing to do with `swing` and `strands`.
 
+Since 1.0.5 (not yet seen in a real game) `SetSpringTuning` changes more than the strength, for a set or for one bone of it: how stiff the
+springs are, how long they bounce, how far they lean. `GetSpringTuning` gives it back and `ClearSpringTuning` takes it off again:
+
+```csharp
+CharacterBones.SetSpringTuning("elf", new SpringTuning { Stiffness = 1.5f, Damping = 0.5f });  // quicker, and bounces for longer
+CharacterBones.SetSpringTuning("elf", new SpringTuning { Tilt = 2 }, "ear_L");                 // and one bone leans twice as far
+var tuned = CharacterBones.GetSpringTuning("elf") with { Damping = 1 };                        // what is set, with one number changed
+CharacterBones.ClearSpringTuning("elf");                                                       // all as made
+```
+
+A mod with two sliders for it, ready to copy, and what each number does:
+[Tune springs while the game runs](springs.md#tune-springs-while-the-game-runs-since-105).
+
 **Events** (server and clients, tick thread): `BoneClipStartedEvent` and `BoneClipEndedEvent`, with `Character`, `Clip` and
 `DisplayName`. A joined client also gets a start for clips that already played when it learned of them. **Ended is raised when a
 clip begins to fade out**, so it is still drawn for its `fade`; it also comes when the character is gone or the clip's mod
@@ -279,7 +293,8 @@ private void Opened(BoneClipStartedEvent e)
 **Lists.** `CharacterBones.Sets` and `CharacterBones.Clips` are every loaded mod's, with their display names, so another mod can
 offer or play them. A set's `Lines` (since 0.2.0-dev.33.42, mod API 0.2.82) are its swinging lines, each with its first and last bone and its `Wind`;
 since 0.2.0-dev.33.43 its `Strands` should list its strands (`RootBone`, `TipBone`, `Preset`), and since 0.2.0-dev.33.46 its `FollowingBones`, `AdjustableBones`,
-`Springs` and `FemaleSprings` what [springs.md](springs.md) is about, not yet seen in a real game.
+`Springs` and `FemaleSprings` what [springs.md](springs.md) is about, not yet seen in a real game. `FollowSprings` (since 1.0.5) names the
+set whose tuning its springs take over.
 Ask whether this game draws them with `Capabilities.Is(CharacterBones.OwnBonesCapability)` (own bones) and
 `Capabilities.Is(CharacterBones.LayerCapability)` (the player's).
 

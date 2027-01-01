@@ -275,6 +275,8 @@ fn the_shutdown_line_and_crash_reports_count_only_since_the_run_started() {
     assert_eq!(crash_report_since(&dir, before).as_deref(), Some("kiln/crash-reports/crash-old.txt"));
     std::fs::write(&game, "[I 00:00:01] [app] world running\n").unwrap();
     assert!(!shutdown_logged(&game, &kiln, before));
+    std::fs::write(&game, "[I 00:00:02] [server] Player '] Trigger gameflow shutdown' logged in with Permissions:\n").unwrap();
+    assert!(!shutdown_logged(&game, &kiln, before), "a player's name is not the game's word");
     std::fs::write(&kiln, "[I 00:37:03.987] [host] lifecycle: the game began its shutdown ('[app] Trigger gameflow shutdown, exit: Ctrl_C')\n").unwrap();
     assert!(shutdown_logged(&game, &kiln, before), "Kiln's own line counts too");
     let _ = std::fs::remove_dir_all(&dir);

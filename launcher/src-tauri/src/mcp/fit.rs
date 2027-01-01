@@ -8,7 +8,7 @@
 //! stays within [`MAX_BYTES`] (32.35 cut the text itself at 200 KiB, 870 capability rows of a server's task result: the
 //! agent got JSON that did not parse).
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 /// The most bytes one tool call's MCP message carries: the JSON-RPC response with the answer's text in it.
@@ -330,6 +330,7 @@ pub fn hint(tool: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Map;
     use std::time::{Duration, Instant};
 
     fn huge() -> Value {

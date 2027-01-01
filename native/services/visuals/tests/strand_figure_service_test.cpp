@@ -1320,7 +1320,12 @@ int main(int argc, char** argv) {
         CHECK(most(0, 60) < 1e-5f);
         const float swing = most(0.1f, 10);
         CHECK(swing > 0.005f && swing < 0.05f);
-        CHECK(g_own_api->set_spring_strength(kModOwner, 0, 0) == KILN_OK && most(0.1f, 10) < 1e-6f);
+        KilnOwnBonesTuning stiff{0, 0, 1, 4, 1, 1, 1, 1, 1};
+        CHECK(g_own_api->set_spring_tuning(kModOwner, parsed.set.number, &stiff, 1, sizeof stiff) == KILN_OK && most(0, 60) < 0.05f);
+        CHECK(most(0.1f, 10) < 0.6f * swing);
+        CHECK(g_own_api->set_spring_tuning(kModOwner, parsed.set.number, nullptr, 0, sizeof stiff) == KILN_OK && most(0, 120) < 0.05f);
+        CHECK(std::fabs(most(0.1f, 10) - swing) < 1e-3f);
+        CHECK(g_own_api->set_spring_strength(kModOwner, 0, 0) == KILN_OK && most(0, 12) < 0.05f && most(0.1f, 10) < 1e-6f);
         CHECK(g_own_api->set_spring_strength(kModOwner, 0, 1) == KILN_OK && most(0, 10) < 1e-6f);
         CHECK(std::fabs(most(0.1f, 10) - swing) < 1e-3f);
         CHECK(g_own_api->set_sets(kModOwner, nullptr, 0, sizeof bf) == KILN_OK);

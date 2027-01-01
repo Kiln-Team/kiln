@@ -159,7 +159,8 @@ const clamp01 = (x) => Math.min(1, Math.max(0, Number(x) || 0));
  *   items    {itemId: {guid, name, slot, visualModel, visualModels: [{mask: [flag], model}], hideMask: [name],
  *             blendShapeMask: [flag], tints: [[r, g, b] x 3] | null}}  (or a list with `id`, or each item's fields under
  *             `equipment`)
- *   models   {modelId: {guid, name, file, blendShapes: [flag name], ...}}: the renderer reads the rest itself
+ *   models   {modelId: {guid, name, file, blendShapes: [flag name], submeshes: [{material}], ...}}: the renderer reads the rest itself
+ *   materials {materialId: {guid, ...}}: only which of the game's materials a model draws with (a mod may replace one)
  *   colors   {colorId: {kinds: [list], tint: [r,g,b] bytes, color: [r,g,b] floats | {red, green, blue, intensity}, ui:
  *             [r,g,b] (0..1, sRGB) | swatch: '#rrggbb', gradient: {file} | file | colorGradient (a GUID, the study's) | null}}
  *   lists    {skin, hair, eyes, eyebrows, hairstyles, beards: [id]}: the creator's lists in its order
@@ -173,10 +174,15 @@ export function readIndex(raw) {
     const k = m == null ? '' : String(typeof m === 'object' ? m.key ?? m.guid ?? m.id ?? '' : m).trim().toLowerCase();
     return k && !/^0{8}-?0{4}-?0{4}-?0{4}-?0{12}$/.test(k) ? k : null;
   };
+  const normGuid = (g) => {
+    const s = typeof g === 'string' ? g.trim().replace(/^\{|\}$/g, '').toLowerCase() : '';
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s) && !/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(s) ? s : null;
+  };
   for (const m of list(raw.models)) {
     const key = modelKey(m);
     if (!key) continue;
-    models.set(key, { key, name: m.name ?? m.debugName ?? null, blendShapes: names(m.blendShapes) });
+    models.set(key, { key, guid: normGuid(m.guid), name: m.name ?? m.debugName ?? null, blendShapes: names(m.blendShapes),
+      materials: [...new Set(list(m.submeshes).map((sm) => normGuid(raw.materials?.[sm?.material]?.guid)).filter(Boolean))] });
   }
   for (const r of list(raw.items)) {
     const id = idOf(r.id ?? r.key ?? r.guid);
@@ -264,8 +270,12 @@ export function readIndex(raw) {
  */
 export function readModLooks(raw) {
   const out = { items: new Map(), colors: new Map(), presets: new Map(), keys: new Map(), mods: [], placed: new Map(),
-    places: new Map(), regions: new Map() };
+    places: new Map(), regions: new Map(), materials: new Map(), materialsByGuid: new Map(), overrides: new Map(), problems: [] };
   if (!raw || typeof raw !== 'object') return out;
+  const normGuid = (g) => {
+    const s = typeof g === 'string' ? g.trim().replace(/^\{|\}$/g, '').toLowerCase() : '';
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s) ? s : null;
+  };
   const materialsMap = (v) => {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
     const m = {};
@@ -337,8 +347,41 @@ export function readModLooks(raw) {
       look: typeof p.look === 'string' ? p.look : null, unlock: typeof p.unlock === 'string' ? p.unlock : null,
       preview: typeof p.preview === 'string' ? p.preview : null, enabled: p.enabled !== false });
   }
+  if (raw.materials && typeof raw.materials === 'object' && !Array.isArray(raw.materials)) {
+    for (const [k, m] of Object.entries(raw.materials)) {
+      if (!m || typeof m !== 'object') continue;
+      const maps = {};
+      if (m.maps && typeof m.maps === 'object') {
+        for (const [role, u] of Object.entries(m.maps)) if (typeof u === 'string' && u) maps[role] = u;
+      }
+      const rec = {
+        key: k, guid: normGuid(m.guid), name: typeof m.name === 'string' ? m.name : k, mod: typeof m.mod === 'string' ? m.mod : null,
+        pbrFlags: names(m.pbrFlags), renderFlags: names(m.renderFlags),
+        tintBits: Number.isInteger(m.tintBits) ? m.tintBits : 0,
+        texCoordScaling: Array.isArray(m.texCoordScaling) && m.texCoordScaling.length >= 2 ? m.texCoordScaling.slice(0, 2).map(Number) : [1, 1],
+        constantReflectance: typeof m.constantReflectance === 'number' && Number.isFinite(m.constantReflectance) ? m.constantReflectance : 0.5,
+        albedoVertexColorSwizzle: Number.isInteger(m.albedoVertexColorSwizzle) ? m.albedoVertexColorSwizzle : 255,
+        anisotropyStrength: typeof m.anisotropyStrength === 'number' && Number.isFinite(m.anisotropyStrength) ? m.anisotropyStrength : 0,
+        ...(typeof m.emissiveStrength === 'number' && Number.isFinite(m.emissiveStrength) ? { emissiveStrength: m.emissiveStrength } : {}),
+        maps,
+      };
+      out.materials.set(k.toLowerCase(), rec);
+      if (rec.guid) out.materialsByGuid.set(rec.guid, rec);
+    }
+  }
+  if (raw.overrides && typeof raw.overrides === 'object' && !Array.isArray(raw.overrides)) {
+    for (const [g, o] of Object.entries(raw.overrides)) {
+      const guid = normGuid(g);
+      if (!guid || !o || typeof o !== 'object') continue;
+      const e = entry(o);
+      const base = normGuid(o.base);  // the game model whose materials it takes where it maps none
+      out.overrides.set(guid, e ? { ...e, ...(base ? { base } : {}), mod: typeof o.mod === 'string' ? o.mod : null } : { gltf: null, mod: typeof o.mod === 'string' ? o.mod : null });
+    }
+  }
   out.mods = list(raw.mods).filter((m) => typeof m?.id === 'string')
-    .map((m) => ({ id: m.id, name: typeof m.name === 'string' ? m.name : m.id, enabled: m.enabled !== false, report: !!m.report, pending: !!m.pending }));
+    .map((m) => ({ id: m.id, name: typeof m.name === 'string' ? m.name : m.id, enabled: m.enabled !== false, report: !!m.report,
+      pending: !!m.pending, ...(m.tooLarge ? { tooLarge: true } : {}) }));
+  out.problems = names(raw.problems);
   return out;
 }
 
@@ -433,8 +476,10 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
     const like = m.like ? gameItemNamed(m.like) : null;
     const plain = m.model?.gltf ? m.model : m.model?.item ? { item: m.model.item } : null;
     if (plain?.gltf) {
-      return { slot, it: { id: m.id, name: m.name, visualModel: null, visualModels: [], hideMask: m.hides ?? [],
-        blendShapeMask: m.fits ?? [] }, source: 'mod', mod: m.mod, gltf: plain, variants: m.visualModels, like };
+      // a look `Like` a game item inherits that item's hides and fits when left out (CosmeticCompiler.ApplyWorn)
+      return { slot, it: { id: m.id, name: m.name, visualModel: null, visualModels: [],
+        hideMask: m.hides ?? like?.hideMask ?? [], blendShapeMask: m.fits ?? like?.blendShapeMask ?? [] },
+        source: 'mod', mod: m.mod, gltf: plain, variants: m.visualModels, like };
     }
     const viaItem = plain?.item ? gameItemNamed(plain.item) : like;
     if (!viaItem) return null;
@@ -490,6 +535,23 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
     const has = new Set(shapes ?? []);
     return bodySlotMask(slot, hides).filter((f) => blend.has(f) && has.has(f)).sort(byFlag).slice(0, MAX_MORPHS);
   };
+  const overrideGame = (key, gameMorphs, slot, blend, hides) => {
+    const m = index.models.get(key);
+    const ov = m?.guid ? mods.overrides?.get(m.guid) : null;
+    if (!ov) return { model: { kind: 'game', key }, morphs: gameMorphs };
+    if (!ov.gltf) {
+      note(slot, 'mod-undrawable', ov.mod ?? key);
+      return { model: { kind: 'game', key }, morphs: gameMorphs };
+    }
+    return {
+      model: { kind: 'gltf', url: ov.gltf, attach: ov.attach ?? null, ...(ov.materials ? { materials: ov.materials } : {}),
+        ...(ov.base ? { base: ov.base } : {}),
+        ...(ov.bones ? { bones: true } : {}), ...(ov.rig ? { rig: ov.rig } : {}) },
+      morphs: modMorphsOf(ov.morphs, slot, blend, hides),
+      overrideMod: ov.mod ?? null,
+      fallback: { key, morphs: gameMorphs },
+    };
+  };
   const drawOf = (w, slot, blend) => {
     if (w.gltf) {
       // a mod's own model: its variant for the raised fits (including JawNN on body slots when a variant names one),
@@ -511,7 +573,7 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
       const viaItem = file?.item ? gameItemNamed(file.item) : null;
       const key = viaItem ? chooseModel(viaItem, slot, blend, table) : null;
       const m = key ? index.models.get(key) : null;
-      if (m) return { source: 'like', model: { kind: 'game', key }, morphs: modMorphsOf(m.blendShapes, slot, blend, w.it.hideMask) };
+      if (m) return { source: 'like', ...overrideGame(key, modMorphsOf(m.blendShapes, slot, blend, w.it.hideMask), slot, blend, w.it.hideMask) };
       if (viaItem && !key) return { model: null };
       return { why: 'mod-undrawable', detail: w.it.name ?? hex8(w.it.id) };
     }
@@ -520,7 +582,7 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
     const m = index.models.get(key);
     if (!m) return { why: 'model-missing', detail: key };
     const morphs = w.mod ? modMorphsOf(m.blendShapes, slot, blend, w.it.hideMask) : morphsOf(m.blendShapes, slot, blend, w.it.hideMask, table);
-    return { model: { kind: 'game', key }, morphs };
+    return overrideGame(key, morphs, slot, blend, w.it.hideMask);
   };
 
   // ---- the parts in mods' places (Kiln's Places): the part each names, when this launcher knows it for that place ----
@@ -570,9 +632,9 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
       // a worn item (the starter clothes) takes its own colours (FORMAT.md items[].tints); a mod's look like a game item
       // takes that item's (CosmeticCompiler.ApplyWorn keeps the item's colour setup); none: untinted
       const tints = body ? null : itemTints(w.it.tints) ?? (w.like ? itemTints(w.like.tints) : null);
-      parts.push({ slot, item: w.it.id, name: w.it.name ?? null, source: r.source ?? w.source, mod: w.mod ?? null,
+      parts.push({ slot, item: w.it.id, name: w.it.name ?? null, source: r.source ?? w.source, mod: r.overrideMod ?? w.mod ?? null,
         gradient: slot === 'hair' ? 'hair' : slot === 'beard' ? 'beard' : null, tint: body ? 'body' : 'item',
-        ...(tints ? { tints } : {}), model: r.model, morphs: r.morphs });
+        ...(tints ? { tints } : {}), ...(r.fallback ? { fallback: r.fallback } : {}), model: r.model, morphs: r.morphs });
     }
   }
 
@@ -659,7 +721,7 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
     // copy draws nothing (never the plain file, which the game would not draw there)
     let file = m.model;
     if (file?.gltf) { const v = variantFor(m.visualModels); if (v) file = v.model; }
-    let model = null, shapes = [], source = 'mod';
+    let model = null, shapes = [], source = 'mod', partMod = m.mod, fallback = null;
     if (file?.gltf) {
       model = { kind: 'gltf', url: file.gltf, attach: file.attach ?? m.model.attach ?? null,
         ...(file.materials ? { materials: file.materials } : {}), ...(file.bones ? { bones: true } : {}),
@@ -672,15 +734,55 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
       const key = v ? v.model : item.visualModel;
       const found = key ? index.models.get(key) : null;
       if (!found) { if (key) note(slot, 'model-missing', key); continue; }
-      model = { kind: 'game', key };
-      shapes = found.blendShapes;
+      const ov = found.guid ? mods.overrides?.get(found.guid) : null;
+      if (ov?.gltf) {
+        model = { kind: 'gltf', url: ov.gltf, attach: ov.attach ?? null, ...(ov.materials ? { materials: ov.materials } : {}),
+          ...(ov.base ? { base: ov.base } : {}), ...(ov.bones ? { bones: true } : {}), ...(ov.rig ? { rig: ov.rig } : {}) };
+        shapes = ov.morphs;
+        partMod = ov.mod ?? partMod;
+        const gHas = new Set(found.blendShapes ?? []);
+        fallback = { key, morphs: BLEND_FLAGS.filter((f) => blend.has(f) && gHas.has(f)).slice(0, MAX_MORPHS) };
+      } else {
+        if (ov && !ov.gltf) note(slot, 'mod-undrawable', ov.mod ?? key);
+        model = { kind: 'game', key };
+        shapes = found.blendShapes;
+      }
       source = 'like';
     }
     const has = new Set(shapes ?? []);
     const tints = own?.some((c) => c != null)
       ? TINTS.map((f, i) => (own[i] != null ? channels(own[i]) : colors[f].bytes.slice(0, 3))) : null;
-    parts.push({ slot, item: m.id, name: m.name, source, mod: m.mod, gradient: m.gradient, tint: tints ? 'item' : 'body',
-      ...(tints ? { tints } : {}), model, morphs: BLEND_FLAGS.filter((f) => blend.has(f) && has.has(f)).slice(0, MAX_MORPHS) });
+    parts.push({ slot, item: m.id, name: m.name, source, mod: partMod, gradient: m.gradient, tint: tints ? 'item' : 'body',
+      ...(tints ? { tints } : {}), ...(fallback ? { fallback } : {}), model, morphs: BLEND_FLAGS.filter((f) => blend.has(f) && has.has(f)).slice(0, MAX_MORPHS) });
+  }
+
+  // ---- mod MaterialBlocks the drawn parts use: a glTF part's by name, and those in place of a game material ----
+  const modMaterials = {};
+  if (mods.materials?.size || mods.materialsByGuid?.size) {
+    const findModMat = (owner, ref) => {
+      const t = String(ref ?? '').trim();
+      if (!t) return null;
+      if (t.includes(':')) return mods.materials.get(t.toLowerCase()) ?? null;
+      if (owner) {
+        const own = mods.materials.get(`${owner}:${t}`.toLowerCase());
+        if (own) return own;
+      }
+      return mods.materialsByGuid.get(t.replace(/^\{|\}$/g, '').toLowerCase()) ?? null;
+    };
+    for (const p of parts) {
+      // the game model it draws, or takes its materials from
+      const game = p.model?.kind === 'game' ? index.models.get(p.model.key)
+        : p.model?.base ? [...index.models.values()].find((m) => m.guid === p.model.base) : null;
+      for (const guid of game?.materials ?? []) {
+        const mat = mods.materialsByGuid.get(guid);
+        if (mat) modMaterials[mat.key] = mat;
+      }
+      if (p.model?.kind !== 'gltf' || !p.model.materials) continue;
+      for (const ref of Object.values(p.model.materials)) {
+        const mat = findModMat(p.mod, ref);
+        if (mat) modMaterials[mat.key] = mat;
+      }
+    }
   }
 
   // ---- body size ----
@@ -700,6 +802,7 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
     mask: [...blend].sort(byFlag),
     hidden: hidden.filter((s, i) => hidden.indexOf(s) === i),
     parts,
+    ...(Object.keys(modMaterials).length ? { modMaterials } : {}),
     colors,
     shape: { height: h, width: w },
     scale: [scale, scale, scale],

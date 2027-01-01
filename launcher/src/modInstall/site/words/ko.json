@@ -70,12 +70,15 @@
     "beta": "베타입니다. 이 프로젝트에는 아직 정식 버전이 없습니다.",
     "brings": "{name} {version}도 추가합니다.",
     "needs": "{by}에 필요한 {name} {version}도 추가합니다.",
+    "newer": "{by}에 이 버전이 필요합니다.",
     "leaves": "{name}은(는) 빠집니다. 새 버전에는 없습니다."
   },
   "undo": {
-    "returns": "업데이트가 뺐던 것이라 다시 넣습니다: {names}",
+    "returns": "다시 넣습니다: {names}",
     "takenDown": "{name} {version}은(는) 내려져서 Kiln이 다시 넣지 않습니다. 업데이트하거나 제거하세요.",
-    "takenDownPack": "{name} {version}은(는) 내려져서 Kiln이 되돌리지 않습니다. 팩을 업데이트하거나 모드를 제거하세요."
+    "takenDownPack": "{name} {version}은(는) 내려져서 Kiln이 되돌리지 않습니다. 팩을 업데이트하거나 모드를 제거하세요.",
+    "removed": "{name} 제거됨",
+    "removedLater": "게임을 닫으면 제거됩니다."
   },
   "server": {
     "recalled": "서버가 다시 시작하기 전에 이 업데이트가 내려져서 Kiln이 취소했습니다. 서버는 지금 그대로입니다.",
@@ -147,8 +150,10 @@
       "client": "게임 전용",
       "server": "서버 전용"
     },
+    "updates": "함께 업데이트:",
     "also": "함께 설치:",
     "neededBy": "{by}에 필요",
+    "partOf": "{by}에 포함",
     "leaves": "더 이상 포함되지 않아 프로필에서 빠집니다: {names}",
     "leavesServer": "더 이상 포함되지 않아 서버에서 빠집니다: {names}",
     "players": "참가하는 플레이어에게도 필요할 수 있습니다: {names}",
@@ -168,7 +173,72 @@
     "serverStaged": "서버는 계속 켜져 있습니다. 다음에 다시 시작하면 적용됩니다.",
     "working": "설치 중…",
     "done": "{name} 설치됨",
-    "failed": "아무것도 설치되지 않았습니다"
+    "linked": "{name}: 이제 업데이트는 kiln.nexus에서 옵니다",
+    "failed": "아무것도 설치되지 않았습니다",
+    "optional": {
+      "title": "선택 파일",
+      "needs": "{names} 필요",
+      "github": "GitHub에서 받은 {name} {version}을(를) 교체합니다.",
+      "nexus": "Nexus Mods에서 받은 {name} {version}을(를) 교체합니다.",
+      "file": "파일로 설치한 {name} {version}을(를) 교체합니다.",
+      "newerKiln": "더 새로운 Kiln이 필요합니다.",
+      "olderKiln": "이전 버전의 Kiln용입니다.",
+      "byHand": "모드 페이지에 직접 내려받는 파일이 더 있습니다.",
+      "unknown": "지금은 선택 파일을 확인할 수 없습니다.",
+      "menu": "선택 파일…",
+      "done": "{name}의 선택 파일 변경됨",
+      "differ": "일부 위치에만 있음: {names}. 체크를 바꾸기 전까지는 위치마다 지금 있는 파일이 그대로 유지됩니다. 체크를 바꾸면 선택한 모든 위치에 똑같이 적용됩니다.",
+      "goes": "제거: {names}",
+      "stay": "여기의 선택 파일은 그대로 유지됩니다."
+    },
+    "pickOne": "설치할 곳을 하나 이상 선택하세요.",
+    "multi": {
+      "installIn": {
+        "other": "{count}곳에 설치"
+      },
+      "anywayIn": {
+        "other": "그래도 {count}곳에 설치"
+      },
+      "new": "새로 설치",
+      "inLibrary": "이미 라이브러리에 있음",
+      "already": "이미 있음",
+      "done": {
+        "other": "{count}곳에 설치됨"
+      },
+      "failedHead": {
+        "other": "{count}곳에서 실패함"
+      },
+      "alreadyHead": "이미 있음",
+      "asksHead": "먼저 확인할 내용이 있음",
+      "skippedHead": "설치되지 않음",
+      "changed": "여기에 변경 사항이 있어 아무것도 설치하지 않았습니다.",
+      "lookAgain": "다시 보기",
+      "serverAsks": "다운로드했습니다. 먼저 확인할 내용이 있습니다.",
+      "installed": "설치됨",
+      "undone": "되돌림",
+      "working": "{place}에 설치하는 중…",
+      "doneToast": {
+        "other": "{name}을(를) {count}곳에 설치했습니다"
+      },
+      "partialToast": "{name}: {done}곳 설치됨, {failed}곳 실패함"
+    },
+    "progress": {
+      "waiting": "다른 설치가 끝나길 기다리는 중",
+      "downloading": "다운로드 중",
+      "checking": "다운로드 확인 중",
+      "unpacking": "압축 푸는 중",
+      "placing": "{place}에 넣는 중",
+      "placingAny": "넣는 중",
+      "linking": "kiln.nexus에 연결하는 중",
+      "of": "{done} / {total}",
+      "resumed": "{at}부터 이어받기",
+      "itemOf": "{item} / {items}",
+      "etaSec": "약 {n}초 남음",
+      "etaMin": "약 {n}분 남음",
+      "etaHour": "약 {h}시간 {m}분 남음",
+      "stalled": "kiln.nexus에서 {seconds}초 동안 데이터가 오지 않았습니다. 계속 시도 중입니다",
+      "stalledAny": "{seconds}초 동안 데이터가 오지 않았습니다. 계속 시도 중입니다"
+    }
   },
   "pack": {
     "linked.one": "모드 {count}개는 kiln.nexus의 해당 페이지에서 가져옵니다.",
@@ -496,6 +566,7 @@
       "tabs": "이 페이지의 항목",
       "tab": {
         "about": "설명",
+        "addons": "애드온",
         "pictures": "사진",
         "versions": "버전",
         "changes": "변경 내역"
@@ -518,6 +589,10 @@
       "open": "kiln.nexus에서 열기",
       "report": "신고",
       "reportHint": "브라우저에서 이 페이지를 열어 신고할 수 있습니다"
+    },
+    "addons": {
+      "lead": "{title}에 더하는 모드입니다. 각각 별개의 모드이며 {title}와(과) 함께 있어야만 작동합니다.",
+      "for": "{title}용 애드온"
     },
     "version": {
       "here": "보유 중",

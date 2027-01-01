@@ -1064,7 +1064,7 @@ fn scan_kiln_package_zip(pkg_path: &Path, client: bool, skip: u32) -> ModFileSca
     scan
 }
 
-fn mod_display_name(dirs: &DataDirs, lref: &LibraryRef, folder: Option<&Path>) -> String {
+pub(crate) fn mod_display_name(dirs: &DataDirs, lref: &LibraryRef, folder: Option<&Path>) -> String {
     if let Ok(rec) = crate::library::record(dirs, lref) {
         if let Some(name) = rec.name.filter(|s| !s.trim().is_empty()) {
             return name;

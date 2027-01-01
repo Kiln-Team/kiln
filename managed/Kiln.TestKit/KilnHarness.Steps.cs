@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Runtime.CompilerServices;
+using Kiln.Host;
 
 namespace Kiln.TestKit;
 
@@ -24,7 +25,6 @@ public sealed partial class KilnHarness
 {
     // Kiln.Host/Entry.cs: the lines its lifecycle watches for, the fallback, and the client's menu steps.
     internal const string WorldRunningLine = "Switching state from LoadEcsScene to Run";
-    internal const string ShutdownLine = "Trigger gameflow shutdown";
     private const int StartedFallbackSteps = 2450;
     private const ulong MenuStepBase = 1UL << 40;
     private static ulong _bootTicks;
@@ -221,7 +221,7 @@ public sealed partial class KilnHarness
             _runSeen = true;
             _host.Log(LogLevel.Info, $"lifecycle: the game reports the world running (step {_step})");
         }
-        else if (text.Contains(ShutdownLine, StringComparison.Ordinal))
+        else if (HostRuntime.IsShutdownLine(text))
         {
             _host.Log(LogLevel.Info, $"lifecycle: the game began its shutdown ('{text.Trim()}')");
             _stopRequest ??= "game-log";

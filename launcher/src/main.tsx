@@ -19,6 +19,7 @@ import { ModLinkHost } from "./shell/ModLinkHost";
 import { ModUpdateHost } from "./modInstall";
 import { Started } from "./shell/started";
 import { installCloseGuard } from "./shell/closeGuard";
+import { followGpuRest } from "./shell/gpuRest";
 import { setLanguage, ensureLanguage } from "./i18n/index";
 import "./i18n/locales";
 import { LanguageSync, storedLanguage } from "./i18n/LanguageSync";
@@ -53,6 +54,9 @@ setLanguage(initialLang);
 
 // closing the window while work would be lost asks first (the desktop app only: shell/closeGuard.ts)
 installCloseGuard();
+
+// a game runs and nobody uses the window: big pictures and clips leave the graphics card (shell/gpuRest.ts)
+followGpuRest();
 
 // a data router (one splat route; App's own <Routes> under it) for its navigation blocker: a page with unsaved work asks
 // before any way out (shell/leaveGuard.tsx)

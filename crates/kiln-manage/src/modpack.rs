@@ -1061,7 +1061,7 @@ pub(crate) fn verify_with(zip_file: &Path, sha256: Option<&str>, progress: &mut 
         if m.kind == ModKind::Kiln && rs.iter().any(|r| crate::hash::key_of(&r.path).as_deref() == Some(crate::hash::MOD_MANIFEST))
             && let Some(entry) = cooked.get(&m.id) {
             return Err(err(ErrorCode::Refused, format!(
-                "this modpack carries cooked files of {} ({entry}): they are made on each machine from its own game and are not part of a modpack.                  It was built by an older Kiln: the server's operator has to build it again with Kiln 0.2.0-dev.27 or newer.", m.id)));
+                "this modpack carries prepared files of {} ({entry}): they are made on each machine from its own game and are not part of a modpack.                  It was built by an older Kiln: the server's operator has to build it again with Kiln 0.2.0-dev.27 or newer.", m.id)));
         }
         let have = if m.kind == ModKind::Plugin {
             rs.first().map(|r| r.sha256.clone()).unwrap_or_default()
@@ -1541,7 +1541,7 @@ mod tests {
         zip_with(&built.file, &old, "kiln/isle-icons/assets/cooked/clip_wave.bin", b"clip");
         let e = verify(&old, None).unwrap_err();
         assert_eq!(e.code, ErrorCode::Refused, "{e}");
-        assert!(e.message.contains("cooked files of isle-icons") && e.message.contains("build it again"), "{}", e.message);
+        assert!(e.message.contains("prepared files of isle-icons") && e.message.contains("build it again"), "{}", e.message);
         // the same entry in a native mod is one of its files: a changed folder, so the hash says no
         let native = out.join("native.zip");
         zip_with(&built.file, &native, "native/fps/assets/cooked/table.bin", b"x");

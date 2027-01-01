@@ -328,6 +328,43 @@ mirror of its mod folders and its settings from the copy `rented::ops::players_s
 (read only; of `enshrouded_server.json` only `gameSettings` is kept on this PC); `crucible_share_server` reads them
 again first ([servers.md](servers.md), modpack).
 
+## Delete a shared pack (since 1.0.5)
+`crucible::delete` (`crates/kiln-manage/src/crucible/delete.rs`), Tauri `crucible_unshare`, the window
+`launcher/src/crucible/DeleteShare.tsx`. The site knows two kinds of owner, fixed when the pack was shared:
+
+| Shared | Call | Who may |
+|---|---|---|
+| signed in, and every Pack Studio pack | `DELETE /packs/<id>?visibility=link\|public` with the session | the account (`pack.owner.id`) |
+| without an account | `DELETE /anonymous/packs/<id>` with the owner key | this PC, while it holds the key of exactly this pack (`SharedState.keyHere`) |
+
+`pack` and `visibility` are what the player was asked with. When another pack stands in the record by now (a new link, or
+an update of a pack that was gone), nothing is asked of the site. When the pack is public or link only by now, the site
+answers 409 and deletes nothing; the record then takes the new one. Both times the window asks again, with what is shared
+now. A public pack's files stay 30 days for people who have it (`filesUntil` in the site's answer, not used here).
+
+**The share is forgotten after 200 `{deleted: true}` or 410 (gone already: a first answer that got lost), never before:**
+the entry in `shared.json` (`<profile>` or `server:<id>`), then the owner key. In this order a stop in between leaves at
+most a key, which the next share puts aside. A Pack Studio source keeps its finished versions and loses the pack
+(`PackSource::forget_published`: `published.pack` is empty), so the next publish makes a new one. On every other answer
+everything stays. The error's `detail.delete` says why, for the window's sentence:
+
+| Answer | `delete` |
+|---|---|
+| 401, or an account's pack while signed out | `signedOut` |
+| 403 `banned` | `banned`, with `reason`: a moderator's own words, or null |
+| 403 `refused` with the key, or no key for this pack here (nothing is sent) | `notThisPc` |
+| any other 403 | `refused` (the message is the site's own) |
+| 404 | `notFound` |
+| 409, or another pack in the record (nothing is sent) | `changed`, with `visibility`, and for another pack `pack`, `code` and `account` (whether an account owns it; not for a Pack Studio pack) |
+| 429 | `busy` |
+| 503 and anything else | `later` |
+| no connection | `offline` |
+| a share of this PC still uploads after 20 s, or the Pack Studio pack is being published | `uploading` |
+
+The owner key is in no error, log line or answer. A share and a delete never run at the same time (one lock); the window
+cancels the pack's own upload first. Not done: links whose key was put aside (`*.retired/`), and a list of all packs of
+the account.
+
 ## A Crucible code put on a server (0.2.0-dev.32.37)
 Asked for by Pawz: put a pack on a server from its code, not only from a `.kilnpack` file. The server Mods page's "Use
 a Crucible code" ([servers.md](servers.md)) takes a code, a share link or a kiln:// link:
@@ -433,6 +470,7 @@ Tauri commands (launcher/src-tauri/src/commands/pack.rs; the network side is "Th
 | `crucible_server_put` (task) | `serverId, versionId, consent, answers?` | `ServerInstallResult` (0.2.0-dev.32.37) | `crucible::put_on_server` |
 | `server_players_pack`, `server_players_pack_set` | `serverId[, clientMods]` | `players_pack::Plan`, `Setup` (0.2.0-dev.32.37) | `server::players_pack` |
 | `crucible_share_server` (task), `crucible_server_shared` | `serverId[, title]` | `ShareResult`, `SharedState \| null` (0.2.0-dev.32.37) | `crucible::share_server`, `shared_server` |
+| `crucible_unshare` | `place` ({profile}, {server} or {studio}: an id), `pack` (its id), `visibility` | `Deleted {deleted}` (since 1.0.5) | `crucible::delete::delete_shared`, `delete_published` |
 
 Routing a dropped zip: `pack::peek_format(path)` is 1 (the server modpack consent) or 2 (the pack preview).
 

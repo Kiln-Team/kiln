@@ -198,7 +198,7 @@ pub fn clean(s: &str, max: usize) -> String {
 /// Linux: a notification's line for the notification service's markup (`body-markup`: GNOME, KDE, dunst, mako): a name
 /// with `<a href>` or `<img>` stays text.
 #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
-pub(crate) fn markup_text(s: &str) -> String {
+fn markup_text(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
@@ -305,6 +305,11 @@ impl Waiting {
     /// Every process still waiting ends now, and none starts after.
     fn end_all(&self) {
         self.leaving.store(true, Ordering::SeqCst);
+        self.end_waiting();
+    }
+
+    /// Every process still waiting ends now.
+    fn end_waiting(&self) {
         let all = std::mem::take(&mut *self.list.lock().unwrap_or_else(|e| e.into_inner()));
         for w in all {
             w.end();
@@ -328,6 +333,13 @@ fn wait_limit() -> Duration {
 /// PowerShell or notify-send outlives the launcher), and no new one is shown.
 pub fn leaving() {
     WAITING.end_all();
+}
+
+/// Before a restart in place (exec: crate::render), which has no exit event: as [`leaving`], else each would keep the
+/// old AppImage mounted until somebody clicks it. A launcher that stays after all still shows new ones.
+#[cfg(target_os = "linux")]
+pub fn restarting() {
+    WAITING.end_waiting();
 }
 
 /// Notifications can be shown here: Windows (PowerShell's toasts); Linux outside Game Mode with notify-send or gdbus.
@@ -366,20 +378,28 @@ pub fn notify(app: &AppHandle, note: Note) -> Verdict {
 
 #[cfg(target_os = "linux")]
 fn show(app: &AppHandle, title: &str, body: &str, action: &str, then: impl FnOnce(&AppHandle)) {
+    // "default" is a click on the notification itself, "open" its button (servers that draw buttons)
+    show_linux(title, body, &[("default", action), ("open", action)], || then(app));
+}
+
+/// A notification whose `actions` (key, label) run `then`; the support replies' too (community/posts.rs). It comes back
+/// when it was answered, or when [`WAITING`] ended the wait.
+#[cfg(target_os = "linux")]
+pub(crate) fn show_linux(title: &str, body: &str, actions: &[(&str, &str)], then: impl FnOnce()) {
     // the line as text in the server's markup (servers without markup show it as it is)
     let body = &markup_text(body);
     if let Some(exe) = kiln_manage::util::which("notify-send") {
-        // notify-send waits (--wait) and prints the action's key: "default" is a click on the notification itself, "open"
-        // its button (servers that draw buttons). A server that keeps notifications until dismissed (GNOME's list, mako)
-        // keeps it waiting: WAITING ends it after its limit.
+        // notify-send waits (--wait) and prints the action's key. A server that keeps notifications until dismissed
+        // (GNOME's list, mako) keeps it waiting: WAITING ends it after its limit.
         let mut cmd = kiln_manage::hostenv::command(&exe);
-        cmd.args(["--app-name=Kiln Launcher", "--icon=kiln-launcher", "--hint=string:desktop-entry:kiln-launcher",
-                &format!("--action=default={action}"), &format!("--action=open={action}"), "--wait", "--", title, body])
+        cmd.args(["--app-name=Kiln Launcher", "--icon=kiln-launcher", "--hint=string:desktop-entry:kiln-launcher"])
+            .args(actions.iter().map(|(key, label)| format!("--action={key}={label}")))
+            .args(["--wait", "--", title, body])
             .stdin(Stdio::null()).stderr(Stdio::null());
         match WAITING.run(cmd, wait_limit()) {
             Ran::Done { ok: true, out, .. } => {
-                if matches!(out.trim(), "default" | "open") {
-                    then(app);
+                if actions.iter().any(|(key, _)| *key == out.trim()) {
+                    then();
                 }
                 return;
             }
@@ -406,16 +426,20 @@ fn show(app: &AppHandle, title: &str, body: &str, action: &str, then: impl FnOnc
     }
 }
 
+/// Windows' own PowerShell by its full path (not a powershell.exe found first next to the launcher or on PATH).
+#[cfg(windows)]
+pub(crate) fn powershell() -> std::path::PathBuf {
+    std::env::var_os("SystemRoot").map(std::path::PathBuf::from)
+        .map(|r| r.join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe"))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| "powershell.exe".into())
+}
+
 #[cfg(windows)]
 fn show(app: &AppHandle, title: &str, body: &str, action: &str, then: impl FnOnce(&AppHandle)) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    // Windows' own PowerShell by its full path (not a powershell.exe found first next to the launcher or on PATH)
-    let ps = std::env::var_os("SystemRoot").map(std::path::PathBuf::from)
-        .map(|r| r.join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe"))
-        .filter(|p| p.is_file())
-        .unwrap_or_else(|| "powershell.exe".into());
-    let mut cmd = Command::new(ps);
+    let mut cmd = Command::new(powershell());
     // the script is a constant; the words reach it only as data (module docs)
     cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &encoded_command(&toast_script())])
         .env(TOAST_XML_VAR, toast_xml(title, body, action))
@@ -670,6 +694,11 @@ mod tests {
         while w.waiting() < 1 { std::thread::sleep(Duration::from_millis(20)); }
         let second = { let w = w.clone(); std::thread::spawn(move || w.run(sleeper("30"), Duration::from_secs(60))) };
         assert_eq!(first.join().unwrap(), Ran::Ended);
+        while w.waiting() < 1 { std::thread::sleep(Duration::from_millis(20)); }
+        // a restart in place ends the rest; should it fail, the launcher can still show new ones
+        w.end_waiting();
+        assert_eq!(second.join().unwrap(), Ran::Ended);
+        let second = { let w = w.clone(); std::thread::spawn(move || w.run(sleeper("30"), Duration::from_secs(60))) };
         while w.waiting() < 1 { std::thread::sleep(Duration::from_millis(20)); }
         // the exit ends the rest, and nothing starts after it
         let t = Instant::now();

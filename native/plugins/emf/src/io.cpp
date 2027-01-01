@@ -49,11 +49,14 @@ void pump_if_unthreaded() {
     if (!g_threaded) worker().pump();
 }
 
+bool io_flush_impl(uint64_t timeout_ms) { return worker().flush(timeout_ms); }
+
 }  // namespace
 
 bool io_threaded() { return g_threaded.load(); }
 
 void io_start() {
+    g_io_flush = &io_flush_impl;
     if (g_threaded) return;
     g_threaded = worker().start();
     if (!g_threaded) logf(KILN_LOG_WARN, "disk: kiln-emf's disk thread did not start; its files are written on the calling thread");
@@ -77,6 +80,7 @@ void io_post_latest(const char* what, std::string key, std::function<void()> job
 void io_stop(uint64_t timeout_ms) {
     worker().stop(timeout_ms);
     g_threaded = false;
+    g_io_flush = nullptr;
 }
 
 }  // namespace kemf
