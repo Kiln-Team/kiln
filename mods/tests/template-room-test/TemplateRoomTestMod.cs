@@ -6,27 +6,27 @@ namespace TemplateRoomTest;
 /// <summary>kiln/config/template-room-test.json.</summary>
 public sealed class TemplateRoomTestConfig
 {
-    [Comment("Template clones to define at load. 600 fit the larger table; 5000 do not, and the rest are held back."), Range(0, 6000)]
+    [Comment("Template clones to define at load. 600 do not fit the game's own table, 53100 do not fit the longest one."), Range(0, 60000)]
     public int Clones { get; set; } = 600;
 
-    [Comment("The places a world's table should have: 16384 with Kiln's larger table, 13000 with expandedRoom off in content.json and at a server's first start with these mods (its world is made before the mods load).")]
-    public int Places { get; set; } = 16384;
+    [Comment("The places a world's table can have: 65534 where Kiln makes it longer, 13000 with expandedRoom off in content.json.")]
+    public int Places { get; set; } = 65534;
 
     [Comment("Also place entities in a base and look for them after each restart (Witnesses.cs).")]
     public bool Witnesses { get; set; } = true;
 }
 
 /// <summary>
-/// The template room in a real server: <c>Clones</c> clones of a barrel defined in OnLoad. A server makes its world before the
-/// mods load, so its first start with them has the game's 13,000 places (<c>Places</c> 13000), and the next one the larger
-/// table. Every clone is registered or, past the table's places, refused by name. Then Witnesses.cs: what a restart keeps
-/// of entities whose templates sit below and past place 13,000, against the game's own.
+/// The template room in a real server: <c>Clones</c> clones of a barrel defined in OnLoad. Every clone is registered or, past
+/// the places the table can have (<c>Places</c>), refused by name. Then Witnesses.cs: what a restart keeps of entities whose
+/// templates sit below and past place 13,000, against the game's own. run.py starts the server and judges.
 /// </summary>
 public sealed partial class TemplateRoomTestMod : Mod
 {
     private const string Barrel = "Prop_Deco_Steppeprops_Barrel_01";
 
     private ModConfig<TemplateRoomTestConfig>? _config;
+    private readonly System.Diagnostics.Stopwatch _since = new();
     private int _pass, _fail;
 
     private static Guid GuidOf(int i) => Guid.Parse($"7e57ab1e-7e40-4d1a-8c00-{i:x12}");
@@ -35,6 +35,7 @@ public sealed partial class TemplateRoomTestMod : Mod
     {
         _config = Config.Register<TemplateRoomTestConfig>();
         var count = _config.Value.Clones;
+        _since.Start();
         ReadWitnesses();
         Log.Info($"template-room-test: OnLoad, start {_file.Starts + 1}, {count} clones, {_config.Value.Places} places expected " +
                  $"(gamedata {(Content.GameDataAvailable ? "available" : "MISSING")})");
@@ -54,7 +55,7 @@ public sealed partial class TemplateRoomTestMod : Mod
         }
         if (_config.Value.Witnesses) DefineGroup(Behind);
         if (_config.Value.Witnesses && _file.RunningMade) DefineGroup(Running);
-        Log.Info($"template-room-test: defined {count} template clones ({refused} refused at Define)");
+        Log.Info($"template-room-test: defined {count} template clones ({refused} refused at Define) in {_since.ElapsedMilliseconds} ms");
         Content.OnReady(e => { _ = Check(); });
     }
 
@@ -64,11 +65,11 @@ public sealed partial class TemplateRoomTestMod : Mod
         Log.Info($"template-room-test: {(ok ? "PASS" : "FAIL")} {what}");
     }
 
-    private async Task<bool> Until(Func<bool> ok, int ticks)
+    private async Task<bool> Until(Func<bool> ok, int ticks, int every = 1)
     {
         for (var t = 0; t < ticks; t++)
         {
-            if (ok()) return true;
+            if (t % every == 0 && ok()) return true;
             await Context.Scheduler.NextTick();
         }
         return ok();
@@ -94,7 +95,8 @@ public sealed partial class TemplateRoomTestMod : Mod
         {
             defs = Content.GameDataDefinitions().Where(d => mine.Contains(d.Guid)).ToList();
             return defs.Count == count && defs.All(Settled);
-        }, 3000);
+        }, 3000, every: 20);
+        Log.Info($"template-room-test: settled {_since.ElapsedMilliseconds} ms after OnLoad");
         var states = string.Join(", ", defs.GroupBy(d => d.State).Select(g => $"{g.Key} {g.Count()}"));
         Expect(defs.Count == count && defs.All(Settled), $"all {count} definitions are listed and settled ({defs.Count}: {states})");
 
@@ -107,8 +109,8 @@ public sealed partial class TemplateRoomTestMod : Mod
         }
         var b = room.Budget;
         Log.Info($"template-room-test: the world's table: {b.Capacity} places, {b.GameUsed} the game's, {b.KilnUsed} Kiln mods', expanded {b.Expanded}");
-        Expect(b.Capacity == places, $"the table has {places} places ({b.Capacity})");
-        Expect(b.Expanded == (places > 13000), $"the budget says whether the table is the larger one ({b.Expanded})");
+        Expect(b.Capacity == places, $"the table can have {places} places ({b.Capacity})");
+        Expect(b.Expanded == (b.GameUsed + b.KilnUsed > 13000), $"the budget says whether the table is longer than the game's ({b.Expanded})");
 
         var registered = defs.Count(d => d.State == "registered");
         var free = (int)b.Capacity - (int)b.GameUsed;

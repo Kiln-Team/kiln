@@ -12,8 +12,8 @@ namespace TemplateRoomTest;
 /// <c>Clones</c>, past 13,000) and <c>running</c> (made while the world runs, past 13,000; in OnLoad from the next start
 /// on). A clone must fare as the control of its kind does. Two more, for what the game does by itself: the game's own barrel outside
 /// every base, and a clone that is always defined after the world was loaded (<c>late</c>); neither comes back.
-/// Start 1 places the control, early and outside; the first start with the larger table places the others; every start looks for
-/// all that earlier starts placed.
+/// Start 1 places the control, early and outside, and the others where the table got longer; every start looks for all that
+/// earlier starts placed.
 /// </summary>
 public sealed partial class TemplateRoomTestMod
 {
@@ -99,7 +99,7 @@ public sealed partial class TemplateRoomTestMod
             await Place("early", Group(Early), -4, start, home);
             await Put("outside", 0, Spawn.Lookup(Barrel)!.Id, Outside, start, home);
         }
-        else if (places > 13000 && !_file.RunningMade)
+        if (places > 13000 && !_file.RunningMade)
         {
             // clones register in the order they are defined: the game's own, early, Clones, behind
             if (!await Registered(Group(Behind), "the behind clones")) return;
