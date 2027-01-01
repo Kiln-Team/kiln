@@ -26,11 +26,15 @@ void say(int32_t level, const std::string& line) { g_api->log(g_self, level, {li
 
 void* on_create(void* allocator, void* settings) {
     const char* why = nullptr;
-    void* system = make(
-        allocator, settings, g_want, [](void* a, void* s) { return g_create.call<void*>(a, s); }, &render_heap_has_room, &why);
+    std::string heap;
+    try {
+        heap = renderer_heap(allocator);
+    } catch (...) {
+    }
+    void* system = make(allocator, settings, g_want, [](void* a, void* s) { return g_create.call<void*>(a, s); }, &why);
     if (why) most({});
     try {
-        say(why ? KILN_LOG_WARN : KILN_LOG_INFO, made_line(g_want, why));
+        say(why ? KILN_LOG_WARN : KILN_LOG_INFO, made_line(g_want, why) + heap);
     } catch (...) {
     }
     return system;

@@ -163,18 +163,16 @@ uint32_t longest_stretch(uintptr_t device, const FreeList& at, Read read) {
     return longest;
 }
 
-// The larger cache takes about 5.1 MiB more out of the renderer's own heap. A full one would not end the game (what it can't give
-// comes from the general heap), but then the 5 MiB would be missing elsewhere. An unreadable heap is no reason to stay small.
-constexpr uint64_t kHeapNeed = 32ull << 20;  // the larger cache as a whole is about 16 MiB, and as much again for what follows it
+// How full the renderer's own heap is, only for the line in the log. The larger cache takes about 5.1 MiB more, and what this heap
+// can't give comes out of the general one (docs/re/texture-shapes.md). Staying small would end the start that needs more.
 constexpr std::string_view kHeapName = "Game_Render";  // kiln-game-value: kept: read in client 27410447, ui/scene_memory.h
 struct Heap {
     bool known = false;
     uint64_t used = 0, capacity = 0;
 };
-constexpr bool heap_has_room(const Heap& h) { return !h.known || (h.used <= h.capacity && h.capacity - h.used >= kHeapNeed); }
 
 // ---- the three calls ----
-// Host: the game's functions behind Kiln's hooks, and what the guard looks at.
+// Host: the game's functions behind Kiln's hooks, and what is looked at before.
 //   void* make(void* allocator, void* settings)            the cache's constructor
 //   void* pool(void* allocator, uint32_t n)                its pool's constructor
 //   uint64_t take(void* device, uint8_t kind, uint32_t n)  {first image, count}; 0: no stretch is long enough
@@ -207,7 +205,7 @@ public:
         }
         if (asked != kStock) made->why = "the game asks for another number than expected";
         else if (host_.free_images(device) < kLarge + kOthers) made->why = "too few image places are free in one stretch";
-        else if (made->heap = host_.heap(allocator); !heap_has_room(made->heap)) made->why = "the renderer's memory is nearly full";
+        made->heap = host_.heap(allocator);
         if (made->why) return host_.make(allocator, settings);
 
         // The settings are a local of the one caller, read only in this call.
@@ -264,12 +262,15 @@ const char* raise(Steps& s) {
 using shapes::number;
 using shapes::usable_textures;
 inline std::string counted(const Count& c) {
-    return "streamed textures: " + number(c.textures()) + (c.doubt() ? " or more (not all could be counted)" : "") + " for the game's " + number(usable_textures());
+    return "streamed textures: " + number(c.textures()) + (c.doubt() ? " or more (not all could be counted)" : "") + " in this start, the game has room for " +
+           number(usable_textures());
+}
+inline std::string heap_text(const Heap& h) {
+    return h.known ? " (renderer memory before it: " + number(h.used >> 20) + " of " + number(h.capacity >> 20) + " MiB)" : "";
 }
 inline std::string made_line(const Made& m) {
     std::string s = m.places == kLarge ? "streamed textures: room for " + number(usable_textures(kLarge)) + " instead of the game's " + number(usable_textures())
                                        : "streamed textures: the game's " + number(usable_textures()) + " stay, " + (m.why ? m.why : "unknown");
-    if (m.heap.known) s += " (renderer memory before it: " + number(m.heap.used >> 20) + " of " + number(m.heap.capacity >> 20) + " MiB)";
-    return s;
+    return s + heap_text(m.heap);
 }
 }  // namespace ka::texture_room

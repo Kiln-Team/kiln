@@ -136,9 +136,8 @@ struct Start {
     std::vector<uint8_t> settings = std::vector<uint8_t>(0x38, 0xee), kinds = std::vector<uint8_t>(6 * 0x18, 0xee);
     std::unique_ptr<System> system;
     const char* why = nullptr;
-    bool room = true;
     uint32_t calls = 0;
-    void* seen = nullptr;
+    std::vector<uint8_t> seen;  // the six entries as the game's constructor found them
 
     Start() {
         size_t i = 0;
@@ -158,10 +157,11 @@ struct Start {
             [&](void* a, void* s) -> void* {
                 assert(a == &allocator);
                 ++calls;
+                seen = kinds;
                 system = std::make_unique<System>(static_cast<const uint8_t*>(s));
                 return system.get();
             },
-            [&](void* a) { return seen = a, room; }, &why);
+            &why);
         // Whatever happened, the caller finds its own numbers again.
         assert(made == system.get() && calls == 1 && kinds == before && settings == settings_before);
     }
@@ -170,9 +170,8 @@ struct Start {
 void tables() {
     {  // The game's own, for the model: 4,096 draw, the next one doesn't, and the map ends it at 8,192.
         Start s;
-        s.room = false;
-        s.run({8192, 1024});
-        assert(std::string_view(s.why) == "the renderer's memory is nearly full" && s.system->records == 8192);
+        s.run({});
+        assert(!s.why && s.system->records == 8192);
         for (uint32_t i = 0; i < 4096; ++i) assert(s.system->add(i, kPbr));
         for (uint32_t i = 4096; i < 8192; ++i) assert(!s.system->add(i, kPbr));
         bool ended = false;
@@ -186,7 +185,7 @@ void tables() {
     for (const Want w : {Want{8192, 1024}, Want{8192, 128}, Want{4096, 1024}}) {
         Start s;
         s.run(w);
-        assert(!s.why && s.seen);
+        assert(!s.why);
         uint32_t id = 0;
         std::set<uint32_t> places;
         for (uint32_t i = 0; i < w.pbr; ++i) {
@@ -207,7 +206,7 @@ void tables() {
         Start s;
         change(s);
         s.run({8192, 1024});
-        assert(std::string_view(s.why) == "the game asks for other numbers than expected" && !s.seen);
+        assert(std::string_view(s.why) == "the game asks for other numbers than expected" && s.seen == s.kinds);
     };
     for (size_t i = 0; i < 6; ++i) {
         stays([i](Start& s) { s.kinds[i * 0x18] = 3; });
@@ -215,7 +214,7 @@ void tables() {
     }
     stays([](Start& s) { put<uint64_t>(s.settings.data() + 0x30, 5); });
     const char* why = nullptr;
-    assert(!make(nullptr, nullptr, {8192, 1024}, [](void*, void* s) { return s; }, [](void*) { return true; }, &why) && why);
+    assert(!make(nullptr, nullptr, {8192, 1024}, [](void*, void* s) { return s; }, &why) && why);
 }
 
 int main() {

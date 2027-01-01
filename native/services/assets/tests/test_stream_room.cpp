@@ -285,15 +285,15 @@ void cache() {
         fits.run();
         assert(fits.made.places == kLarge && fits.renderer.first == 20 + 1024);
     }
-    {
+    // What the renderer's heap can't give comes out of the general one (8c305e). Staying small would end the start that needs more.
+    for (uint64_t used : {uint64_t{0}, uint64_t{419} << 20, uint64_t{450} << 20}) {
         Start s;
-        s.game.fill = {true, (450ull << 20) - kHeapNeed + 1, 450ull << 20};
-        stays(s, "the renderer's memory is nearly full");
-        assert(made_line(s.made).find("the game's 16,383 stay, the renderer's memory is nearly full (renderer memory before it: 418 of 450 MiB)") != std::string::npos);
-        Start fits;
-        fits.game.fill = {true, (450ull << 20) - kHeapNeed, 450ull << 20};
-        fits.run();
-        assert(fits.made.places == kLarge);
+        s.game.fill = {true, used, 450ull << 20};
+        s.run();
+        assert(s.made.places == kLarge && !s.made.why);
+        s.fill(20479);
+        assert(made_line(s.made) == "streamed textures: room for 20,479 instead of the game's 16,383 (renderer memory before it: " +
+                                        std::to_string(used >> 20) + " of 450 MiB)");
     }
     {
         Start s;
@@ -398,6 +398,6 @@ int main() {
     all_or_nothing();
     Count c;
     c.unsure();
-    assert(counted(c) == "streamed textures: 0 or more (not all could be counted) for the game's 16,383");
-    std::puts("PASS assets.stream_room: the count, both sizes, a refused range, a full heap, and every part missing once");
+    assert(counted(c) == "streamed textures: 0 or more (not all could be counted) in this start, the game has room for 16,383");
+    std::puts("PASS assets.stream_room: the count, both sizes, a refused range, a full heap that costs nothing, and every part missing once");
 }

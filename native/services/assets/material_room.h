@@ -68,10 +68,10 @@ constexpr Want want(const Needs& n) {
 // kiln-game-value: sigdb assets/material_room.kinds_at, .count_at and .places_at. An entry is 0x18 bytes, its kind the first.
 constexpr size_t kKindsAt = 0x28, kCountAt = 0x30, kPlacesAt = 0x10, kEntry = 0x18;
 
-// The constructor with the larger numbers. make(allocator, settings): the game's own. room(allocator): the renderer's memory isn't nearly full.
-// why: it stayed as it was.
-template <class Make, class Room>
-void* make(void* allocator, void* settings, const Want& w, Make game, Room room, const char** why) {
+// The constructor with the larger numbers. game(allocator, settings): the game's own. why: it stayed as it was. A full renderer heap is no
+// reason to stay: none of its allocations (cfc06 to cff39 in client 27410447) asks to be refused, so the general heap gives the rest.
+template <class Make>
+void* make(void* allocator, void* settings, const Want& w, Make game, const char** why) {
     uint8_t* kinds = nullptr;
     uint64_t count = 0;
     if (settings) {
@@ -85,8 +85,8 @@ void* make(void* allocator, void* settings, const Want& w, Make game, Room room,
         std::memcpy(&n, places(i), sizeof n);
         known = kinds[i * kEntry] == kStock[i].first && n == kStock[i].second;
     }
-    *why = !known ? "the game asks for other numbers than expected" : !room(allocator) ? "the renderer's memory is nearly full" : nullptr;
-    if (*why) return game(allocator, settings);
+    *why = known ? nullptr : "the game asks for other numbers than expected";
+    if (!known) return game(allocator, settings);
 
     // The entries are a local of the one caller, read only in this call.
     const auto put = [&](const Want& numbers) {

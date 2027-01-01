@@ -170,7 +170,7 @@ const char* start_missing() {
         }
         if (w.at && !measured(std::string("assets/stream_list.") + w.name + "_at", w.at)) return "the texture list reads otherwise";
     }
-    // Without these the heap's fill is not known, and it isn't asked (stream_room.h).
+    // Without these the lines in the log don't say how full the heap is.
     g_heap.known = constant("build/tlsf.heap", &g_heap.heap) && constant("build/tlsf.stats_used", &g_heap.used) &&
                    constant("build/heap.capacity", &g_heap.capacity) && constant("build/heap.name_ptr", &g_heap.name) &&
                    constant("build/heap.name_len", &g_heap.length);
@@ -202,7 +202,7 @@ const char* watch_renderer_start() {
     static const char* const why = start_missing();
     return why;
 }
-bool render_heap_has_room(void* allocator) { return heap_has_room(g_game.heap(allocator)); }
+std::string renderer_heap(void* allocator) { return heap_text(g_game.heap(allocator)); }
 
 void install_stream_room() {
     const char* why = missing();

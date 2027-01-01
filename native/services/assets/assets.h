@@ -151,7 +151,7 @@ uint32_t stream_places();       // of the renderer there is; before it is made, 
 uint32_t stream_places_most();  // what a start can get at most, known from the install on: what a cook may fill
 // The one count before the renderer is made, for every room that can grow (stream_room.cpp). Null: it will come. Else why not.
 const char* watch_renderer_start();
-bool render_heap_has_room(void* allocator);  // the memory the renderer makes its tables in; yes when it can't be read
+std::string renderer_heap(void* allocator);  // how full the memory is in which the renderer makes its tables, for a line in the log; or nothing
 // Room for more materials alive at once (material_room.cpp). materials_most: what a start can get at most of a kind, known from the install
 // on; once the renderer starts, what it is made with.
 namespace material_room {
