@@ -170,7 +170,7 @@ void test_catalogue_validation() {
                                           "world.callbacks", "vfx.curves", "vfx.curve.bytes", "vfx.sounds",
                                           "recipes.workshop.*", "recipes.unlocked.*", "recipes.workshops",
                                           "recipes.ui.state", "recipes.ui.seen", "knowledge.items",
-                                          "ui.difficulty.steps", "ui.altar.rows"},
+                                          "ui.difficulty.steps", "ui.altar.rows", "content.items", "content.recipes"},
           "only the finished writers have DescActiveWriter");
     {
         const auto& diff = kLimitDescriptors[lookup_descriptor("ui.difficulty.steps")];

@@ -10,6 +10,7 @@
 #include "lateref_test.cpp"
 #undef main
 
+#include <ctime>
 #include <map>
 #include <utility>
 
@@ -17,7 +18,7 @@ namespace lists {
 constexpr uint32_t kGameItems = 4213, kGameRecipes = 2546;  // the game's own, Patch #2
 constexpr uintptr_t kItemMap = 0x38, kRecipeMap = 0x48, kWorkshops = 0x100, kResource = 0x200, kLoading = 0x140, kStarted = 0x141;
 constexpr uint32_t kWorkshop = 0x0C0F7E11, kHand = 0;
-constexpr int64_t kListMax = 9000;  // recipes one workshop's list holds here (the game's 384 is recipe_room.h's to enlarge)
+constexpr int64_t kListMax = 12000;  // recipes one workshop's list holds here (the game's 384 is recipe_room.h's to enlarge)
 
 template <class T>
 T get(uintptr_t at) {
@@ -38,7 +39,7 @@ uintptr_t block(size_t n) {
 
 // ---- the engine's HashMap ----
 uint32_t creates = 0, destroys = 0;
-bool create_fails = false;
+bool create_fails = false, create_drops = false;  // the next creates fail; ... make a table that loses what is put in it
 std::vector<std::pair<uintptr_t, uint64_t>> freed;  // the keys of each freed table and its slots
 bool game_create(uintptr_t header, uintptr_t allocator, uint64_t count) {
     ++creates;
@@ -47,6 +48,7 @@ bool game_create(uintptr_t header, uintptr_t allocator, uint64_t count) {
     while (n < count) n <<= 1;
     const uint64_t cap = 2 * n;
     const uintptr_t bits = block(cap / 8), keys = block(cap * 4), values = block(cap * 8);
+    if (create_drops) std::memset(reinterpret_cast<void*>(bits), 0xff, cap / 8);
     std::memset(reinterpret_cast<void*>(keys), 0xcd, cap * 4);
     std::memset(reinterpret_cast<void*>(values), 0xcd, cap * 8);
     std::memset(reinterpret_cast<void*>(header), 0, 0x58);
@@ -175,10 +177,19 @@ void the_game() {
     kc::E.items = kc::E.recipes = true;
     kc::E.items_map = kItemMap, kc::E.items_loading = kLoading, kc::E.items_started = kStarted;
     kc::E.recipes_map = kRecipeMap, kc::E.recipes_resource = kResource;
+    static kc::RecipeRoomOps ops{};  // the client's crafting menu has room for what a station lists (recipe_room.h's own work)
+    ops.admitted_ui_max = [] { return static_cast<uint32_t>(kListMax); };
+    kc::g_recipe_room_ops = &ops;
     kc::N.ws_map = kWorkshops, kc::N.ws_max = kListMax, kc::N.ws_count = kListMax * 8, kc::N.ws_stride = kListMax * 8 + 8;
     fake::model_list = static_cast<uint8_t*>(fake::alloc(64));
     fake::api.singleton = &singleton;
     archive();
+}
+
+// This game build's lists are what Kiln knows: they can grow.
+void lists_grow() {
+    kc::idmap::g_game = {&game_create, &game_destroy};
+    for (kc::IdListKind* k : {&kc::g_item_kind, &kc::g_recipe_kind}) k->off.clear(), k->frees = true;
 }
 
 // ---- mods ----
@@ -232,24 +243,45 @@ void step(World& w) {
     else client_pre();
 }
 
+// Each case in a process of its own, up to eight at once; what they print comes in their order.
 using Case = std::pair<const char*, void (*)()>;
 template <size_t N>
 int run_cases(const Case (&cases)[N], const char* title) {
-    std::string failed;
-    for (const auto& [name, fn] : cases) {
-        std::printf("== %s\n", name);
-        std::fflush(stdout);
-        const pid_t pid = fork();
-        if (pid == 0) {
-            fn();
+    pid_t pids[N]{};
+    FILE* out[N]{};
+    int status[N]{};
+    bool over[N]{};
+    time_t began[N]{}, ended[N]{};
+    const auto collect = [&] {
+        int st = 0;
+        const pid_t pid = waitpid(-1, &st, 0);
+        for (size_t i = 0; i < N; ++i)
+            if (pids[i] == pid && !over[i]) status[i] = st, over[i] = true, ended[i] = std::time(nullptr);
+    };
+    std::fflush(stdout);
+    for (size_t i = 0; i < N; ++i) {
+        if (i >= 8) collect();
+        out[i] = std::tmpfile();
+        if (!out[i]) std::perror("tmpfile"), std::exit(3);
+        began[i] = std::time(nullptr);
+        pids[i] = fork();
+        if (pids[i] == 0) {
+            dup2(fileno(out[i]), 1), dup2(fileno(out[i]), 2);
+            cases[i].second();
             if (failures)  // what kiln.log ends with
-                for (size_t i = fake::lines.size() > 12 ? fake::lines.size() - 12 : 0; i < fake::lines.size(); ++i) std::printf("  log: %s\n", fake::lines[i].c_str());
+                for (size_t n = fake::lines.size() > 12 ? fake::lines.size() - 12 : 0; n < fake::lines.size(); ++n) std::printf("  log: %s\n", fake::lines[n].c_str());
             std::fflush(stdout);
             _exit(failures ? 1 : 0);
         }
-        int status = 0;
-        waitpid(pid, &status, 0);
-        if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) failed += std::string(failed.empty() ? "" : ", ") + name;
+    }
+    while (std::find(std::begin(over), std::end(over), false) != std::end(over)) collect();
+    std::string failed;
+    for (size_t i = 0; i < N; ++i) {
+        std::printf("== %s (%ld s)\n", cases[i].first, static_cast<long>(ended[i] - began[i]));
+        std::rewind(out[i]);
+        char b[4096];
+        while (const size_t n = std::fread(b, 1, sizeof b, out[i])) std::fwrite(b, 1, n, stdout);
+        if (!WIFEXITED(status[i]) || WEXITSTATUS(status[i]) != 0) failed += std::string(failed.empty() ? "" : ", ") + cases[i].first;
     }
     std::printf("%s: %s\n", title, failed.empty() ? "all cases passed" : ("FAILED: " + failed).c_str());
     return failed.empty() ? 0 : 1;

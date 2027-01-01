@@ -602,6 +602,98 @@
       ],
       "confidence": "checked"
     },
+    "content.item_map": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "features": [
+          "content.new",
+          "gamedata.perk_map_layout",
+          "gamedata.perk_map_free"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a registry's item ID map (a world's, and the main menu's) replaced by a bigger one that the game's own create made with the registry's allocator, every entry copied by the game's probe and checked first; its old arrays freed by the game's own destroy, called on a copy of the old header two Pres later. Only when an entry of a mod's does not fit the game's own room, and only in Kiln's Pre of that world or right after the game's own update of the registry",
+          "via": [
+            "gamedata/PerkMapCreate",
+            "gamedata/PerkMapDestroy"
+          ],
+          "constants": [
+            "content/itemmap.reg_offset",
+            "content/itemmap.bits",
+            "content/itemmap.cap",
+            "content/itemmap.keys",
+            "content/itemmap.values",
+            "content/itemmap.limit",
+            "content/itemmap.count"
+          ],
+          "at": "native/services/content/id_map_room.h#grow"
+        }
+      ],
+      "api": [
+        "Content.Define"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp#id_lists_boot",
+        "native/services/content/newcontent.cpp#id_list_room",
+        "native/services/content/id_map_room.h#release",
+        "native/services/content/tests/limits_4_ids_sigdb_test.py"
+      ],
+      "note": "LIMITS.md row 192 (content.items). The registry's own copy of the map's create, insert and destroy is the perk map's, byte for byte on the 13 recorded builds, so the perk map's game functions serve it. Where the feature is off the game's own room stays and kiln.log says why once. Seen on a real server, not yet in a game"
+    },
+    "content.recipe_map": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "features": [
+          "content.new",
+          "gamedata.perk_map_layout",
+          "gamedata.perk_map_free"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a world's recipe ID map replaced by a bigger one that the game's own create made with the registry's allocator, every entry copied by the game's probe and checked first; its old arrays freed by the game's own destroy, called on a copy of the old header two Pres later. Only when a mod's recipe does not fit the game's own room, and only in Kiln's Pre of that world or right after the game's own update of its item registry",
+          "via": [
+            "gamedata/PerkMapCreate",
+            "gamedata/PerkMapDestroy"
+          ],
+          "constants": [
+            "content/recipemap.reg_offset",
+            "content/recipemap.bits",
+            "content/recipemap.cap",
+            "content/recipemap.keys",
+            "content/recipemap.values",
+            "content/recipemap.limit",
+            "content/recipemap.count"
+          ],
+          "at": "native/services/content/id_map_room.h#grow"
+        }
+      ],
+      "api": [
+        "Content.Define"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp#id_lists_boot",
+        "native/services/content/newcontent.cpp#id_list_room",
+        "native/services/content/id_map_room.h#release",
+        "native/services/content/tests/limits_4_ids_sigdb_test.py"
+      ],
+      "note": "LIMITS.md row 193 (content.recipes). The registry's own copy of the map's create, insert and destroy is the perk map's, byte for byte on the 13 recorded builds, so the perk map's game functions serve it. Where the feature is off the game's own room stays and kiln.log says why once. Seen on a real server, not yet in a game"
+    },
     "content.ready": {
       "kind": "managed-row",
       "sides": [
@@ -1591,7 +1683,7 @@
             "gamedata/perkmap.values",
             "gamedata/perkmap.limit"
           ],
-          "at": "native/services/content/gamedata_clones.cpp#map_old_release"
+          "at": "native/services/content/id_map_room.h#release"
         }
       ],
       "api": [
@@ -1648,7 +1740,7 @@
             "gamedata/perkmap.values",
             "gamedata/perkmap.limit"
           ],
-          "at": "native/services/content/gamedata_clones.cpp#map_room"
+          "at": "native/services/content/id_map_room.h#grow"
         }
       ],
       "api": [
@@ -1707,7 +1799,7 @@
             "gamedata/perkmap.values",
             "gamedata/perkmap.limit"
           ],
-          "at": "native/services/content/gamedata_clones.cpp#map_room"
+          "at": "native/services/content/id_map_room.h#grow"
         }
       ],
       "api": [

@@ -158,6 +158,7 @@ KilnAssetsApi assets = [] {
 // What tells a placeholder's retry that something new could serve it: kiln.assets' resource generation (falling back
 // to registry generation on older tables), and, in the build with kiln.gamedata, its template generation and definitions.
 uint64_t asset_gen = 1, reg_only_gen = 1, template_gen = 0, gamedata_changes = 0;
+uintptr_t quiet_world = 0;  // kiln.content's own Pre of this world is on the stack
 uint64_t KILN_CALL registry_generation() { return reg_only_gen; }
 uint64_t KILN_CALL resource_generation() { return asset_gen; }
 KilnAssetsInternalApi assets_internal = [] {
@@ -380,6 +381,7 @@ const Field kModelField = [] {
 #if KC_GAMEDATA
 uint64_t gd_template_generation() { return fake::template_gen; }
 uint64_t gd_definition_changes() { return fake::gamedata_changes; }
+bool gd_quiet_point(uintptr_t world) { return world && fake::quiet_world == world; }
 #ifndef LATEREF_REAL_REGISTRY
 bool gd_own_lists(uintptr_t, bool, std::string*) { return true; }
 void gd_item_registered(uint32_t, const std::string&, const uint8_t*, uintptr_t) {}

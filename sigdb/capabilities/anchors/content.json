@@ -244,6 +244,12 @@
     "native/services/content/ground_start.h#Controller::apply": [
       "const uintptr_t ptr_slot"
     ],
+    "native/services/content/id_map_room.h#grow": [
+      "inline std::string grow"
+    ],
+    "native/services/content/id_map_room.h#release": [
+      "inline std::string release"
+    ],
     "native/services/content/include/kiln_registry_host.h": [
       "#define KILN_REGISTRY_HOST_SERVICE"
     ],
@@ -283,6 +289,12 @@
     ],
     "native/services/content/newcontent.cpp#g_loca_pool": [
       "// text() / text_info"
+    ],
+    "native/services/content/newcontent.cpp#id_list_room": [
+      "template <class Need"
+    ],
+    "native/services/content/newcontent.cpp#id_lists_boot": [
+      "void id_lists_boot()"
     ],
     "native/services/content/newcontent.cpp#install_loca_hooks": [
       "static void install_loca_hooks",

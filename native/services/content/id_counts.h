@@ -59,6 +59,22 @@ public:
         return api->observe(&o, nullptr) == KILN_OK;
     }
 
+    // `n` entries had no room and the list could not grow: after note(), which says what the list holds.
+    void refused(const KilnLimitsInternalApi* api, KilnOwner owner, uint64_t n, const std::string& why) const {
+        if (!session_ || !api || !api->observe) return;
+        KilnLimitObserve o{};
+        o.size = sizeof o;
+        o.owner = owner;
+        o.key = key();
+        o.scope = scope();
+        o.flags = KILN_LIMIT_OBSERVE_REFUSAL | KILN_LIMIT_OBSERVE_KEEP_COUNTS;
+        o.readiness = KILN_CAPACITY_VALID;
+        o.refusal_code = KILN_LIMIT_REFUSAL_NOT_EXTENDABLE;
+        o.requested_add = n;
+        o.reason = str(why);
+        (void)api->observe(&o, nullptr);
+    }
+
     // The world is over: its last count stays readable, marked as ended.
     void end(const KilnLimitsInternalApi* api, KilnOwner owner, uint32_t next_session = 0) {
         if (!session_ || session_ == next_session) return;

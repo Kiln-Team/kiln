@@ -56,6 +56,7 @@
 #include "code_frontend.h"  // gate-writes-loops: the menu hook's reads land no Gate write (codefront::Look)
 #include "content.h"
 #include "definition_rows.h"  // item_definition_version() / item_definitions(): what Kiln's item names ask, without store_mutex()
+#include "id_map_room.h"  // a world's item list and recipe list grow when the mods need more room
 #include "id_counts.h"  // how many items and recipes a world's lists hold, for `kiln limits` and Kiln.Limits.GetRoom
 #include "held_warning.h"  // a kitbash "perks" reference's warning held back while a mod's PerkBlock may still come
 #include "item_find_priority.h"
@@ -1317,6 +1318,17 @@ struct GameTextApplied {
     bool retiring = false;
     bool mirrored = false;
 };
+// One of a registry's id maps as Kiln has it, a world's or the menu's ("item room" below). Its world's thread alone.
+struct IdList {
+    uint64_t stock = 0;             // how many entries fit in the list the game made (0: not seen yet)
+    std::string failed;             // why it could not grow when it had to: not tried again in this world
+    uint64_t short_by = 0;          // ... and how many entries had no room then
+    bool failed_told = false;       // ... and the limits service has it
+    uintptr_t reg = 0;              // the registry it grew in
+    const uint64_t* bits = nullptr; // the table Kiln made for it
+    uint32_t pres = 0;              // Pres since the last growth
+    std::vector<idmap::Old> old;    // the tables it had before: their arrays are the game's to free
+};
 struct WorldState {
     uintptr_t world = 0;
     uint32_t session = 0;
@@ -1365,7 +1377,7 @@ struct WorldState {
     rl::Sizes list;              // the workshop lists' numbers in this world (list_sizes; {} until first asked)
     bool counts_due = true;      // the item or recipe list may hold another number than last reported (note_id_counts)
     uint64_t counts_next = 0;    // when (GetTickCount64) it may be reported again
-    uint64_t item_stock = 0, recipe_stock = 0;  // how many entries fit in the lists the game made (0: not seen yet)
+    IdList item_list, recipe_list;
 };
 
 // store_mutex held. A hosted game's two registries can disagree. Neither one's success clears the other's refusal.
@@ -2788,6 +2800,138 @@ void wr_add(WorldState& ws, uint32_t kind, uintptr_t world, uint32_t wid, const 
          named.c_str());
 }
 
+// ---- item room: a world's item list and recipe list grow (docs/re/gamedata.md "Item room"; id_map_room.h) ----
+// The game makes both lists for its own entries: room for 8,192 items (4,213 of its own on Patch #2) and 4,096 recipes
+// (2,546). When an entry of a mod's does not fit, the list gets a table with room for every entry still to come, by the
+// game's own map functions. No number of Kiln's: the next power of two that holds them all.
+// Only where nothing reads the list: in Kiln's Pre of its world, or right after the game's own update of the registry, on the
+// thread that ran it (the client world's registry before its first step, the main menu's). Elsewhere what fits goes in and the
+// rest waits for the world's next Pre. Where it cannot grow, the game's own room stays and the reason is said once.
+struct IdListKind {
+    const char* one;
+    const char* many;
+    const char* feature;     // sigdb: this registry's own copy of the map's create, insert and destroy is the perk map's
+    const char* constants;   // its constants: <constants>.reg_offset, .bits, .cap, .keys, .values, .limit, .count
+    const int64_t& offset;   // the map's place in the registry
+    std::string off = "Kiln has not looked at this game build yet";  // why it cannot grow here; empty: it can (id_lists_boot)
+    bool frees = false;      // the game's destroy may free the tables a growth replaced
+};
+IdListKind g_item_kind{"item", "items", "content.item_map", "content/itemmap", E.items_map};
+IdListKind g_recipe_kind{"recipe", "recipes", "content.recipe_map", "content/recipemap", E.recipes_map};
+
+// Once, at boot: whether this game build's two lists are what Kiln knows. Nothing is logged; a growth that is needed says it.
+void id_lists_boot() {
+    const auto feature = [](const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); };
+    for (IdListKind* k : {&g_item_kind, &g_recipe_kind}) {
+        const auto at = [&](const char* field) {
+            const std::string n = std::string(k->constants) + "." + field;
+            int64_t v = -1;
+            return g_api->constant(KilnStr{n.data(), n.size()}, &v) == KILN_OK ? v : int64_t{-1};
+        };
+        const std::string unknown = std::string("Kiln has not checked how this game build keeps its ") + k->one + " list";
+        if (!feature("gamedata.perk_map_layout") || !gf::gamedata::perkMapCreate::is_resolved())
+            k->off = unknown + " (sigdb feature gamedata.perk_map_layout)";
+        else if (!feature(k->feature))
+            k->off = unknown + " (sigdb feature " + k->feature + ")";
+        else if (k->offset <= 0 || at("reg_offset") != k->offset || at("bits") != E.hm_bits || at("cap") != E.hm_cap || at("keys") != E.hm_keys ||
+                 at("values") != E.hm_values || at("count") != E.hm_count || at("limit") != E.hm_count - 4 || at("limit") % 8 != 0)
+            k->off = std::string("this game build keeps its ") + k->one + " list differently from what Kiln knows";
+        else
+            k->off.clear();
+        k->frees = k->off.empty() && feature("gamedata.perk_map_free") && gf::gamedata::perkMapDestroy::is_resolved();
+    }
+}
+
+bool g_in_update_hook = false;  // early_sync is on the stack (the registry's thread)
+
+// Whether nothing else can read `world`'s registries now.
+bool registries_quiet(uintptr_t world, bool pre) {
+#if KC_GAMEDATA
+    if (gd_quiet_point(world)) return true;  // in kiln.content's own Pre of it: its ready check, a mod's OnReady
+#endif
+    return pre || g_in_update_hook;
+}
+
+// Whose list it is, for the log.
+const char* list_place(uint32_t kind) { return kind == KILN_WORLD_CLIENT ? "client world" : "server world"; }
+constexpr char kMenuPlace[] = "main menu";
+
+enum class IdRoom { Yes, Later, No };
+// Room in the list of `reg` for one more entry, and then for all `need()` of them that are still to come. Later: only the
+// moment is wrong. No: *why, short, for each entry that is refused; the reason is logged once.
+template <class Need>
+IdRoom id_list_room(IdListKind& k, IdList& list, uintptr_t reg, const char* where, bool quiet, const Need& need, std::string* why) {
+    const uintptr_t map = reg + static_cast<uintptr_t>(k.offset);
+    idmap::Table m;
+    if (!idmap::table_at(map, &m)) return *why = "the map is not readable", IdRoom::No;
+    if (uint64_t{m.count} + 1 <= m.cap / 2) return IdRoom::Yes;
+    const auto full = [&] {
+        *why = std::string("the game's ") + k.one + " list is full (" + std::to_string(m.count) + " of " + std::to_string(m.cap / 2) +
+               ") and did not grow (kiln.log says why)";
+        return IdRoom::No;
+    };
+    if (!list.failed.empty()) return full();
+    if (k.off.empty() && !quiet) return IdRoom::Later;
+    const uint64_t more = std::max<uint64_t>(need(), 1), want = uint64_t{m.count} + more;
+    if (!list.stock) list.stock = m.cap / 2;
+    const auto refuse = [&](const std::string& reason) {
+        list.failed = reason;
+        list.short_by = want - m.cap / 2;
+        LOGW("new content: the %s's %s list is full (%u of %llu) and Kiln could not make it longer: %s. %llu more %s of mods do not fit", where, k.one,
+             m.count, static_cast<unsigned long long>(m.cap / 2), reason.c_str(), static_cast<unsigned long long>(list.short_by), k.many);
+        return full();
+    };
+    if (!k.off.empty()) return refuse(k.off);
+    const uint64_t limit = idmap::next_limit(want, m.cap);
+    if (!limit) return refuse("no list of the game's can hold " + std::to_string(want));
+    uintptr_t allocator = 0;
+    if (!rdv(reg, allocator) || !idmap::as_the_game_made(map, allocator)) return refuse("it is not as the game makes it (another mod loader?)");
+    idmap::Table n;
+    idmap::Old old;
+    if (const std::string reason = idmap::grow(map, allocator, limit, &n, &old); !reason.empty()) return refuse(reason);
+    const bool frees = k.frees && !old.header.empty();
+    list.reg = reg, list.bits = n.bits, list.pres = 0;
+    if (frees) list.old.push_back(std::move(old));
+    LOGI("new content: the %s's %s list grew from room for %llu to room for %llu: %u in it, %llu more to come (made and freed by the "
+         "game's own map functions; the old table, %llu bytes, %s)",
+         where, k.one, static_cast<unsigned long long>(m.cap / 2), static_cast<unsigned long long>(n.cap / 2), n.count,
+         static_cast<unsigned long long>(more), static_cast<unsigned long long>(idmap::table_bytes(m.cap)),
+         frees ? "is freed after the next step" : "stays allocated");
+    return IdRoom::Yes;
+}
+
+// How many of `ids` the map does not have yet.
+template <class Ids>
+uint64_t not_in_map(uintptr_t map, const Ids& ids) {
+    MapView m;
+    if (!map_view(map, &m)) return 0;
+    std::unordered_set<uint32_t> missing;
+    for (const uint32_t id : ids) {
+        bool found = false;
+        if (map_slot(m, id, &found) >= 0 && !found) missing.insert(id);
+    }
+    return missing.size();
+}
+
+// The tables a list had before, freed a whole step after the growth at the earliest: on the second Pre of the world since (the
+// first may be the growth's own). Dropped unfreed when the registry's table is no longer the one Kiln made.
+void id_list_free_old(IdListKind& k, IdList& list, const char* where) {
+    if (list.old.empty() || ++list.pres < 2) return;
+    idmap::Table live;
+    uintptr_t allocator = 0;
+    const bool ours = rdv(list.reg, allocator) && idmap::table_at(list.reg + static_cast<uintptr_t>(k.offset), &live) && live.bits == list.bits;
+    for (idmap::Old& old : list.old) {
+        const std::string why = ours ? idmap::release(old, allocator) : "the registry has another table now";
+        if (!why.empty())
+            LOGW("new content: the %s's old %s table (%llu bytes) stays allocated: %s", where, k.one, static_cast<unsigned long long>(old.bytes), why.c_str());
+    }
+    list.old.clear();
+}
+void id_lists_free_old(WorldState& ws, const char* where) {
+    id_list_free_old(g_item_kind, ws.item_list, where);
+    id_list_free_old(g_recipe_kind, ws.recipe_list, where);
+}
+
 // ---- the live counts of a world's item list and recipe list (id_counts.h; LIMITS.md rows 192 and 193) ----
 idcounts::Counter g_item_counts[2] = {{"content.items", KILN_WORLD_SERVER}, {"content.items", KILN_WORLD_CLIENT}};
 idcounts::Counter g_recipe_counts[2] = {{"content.recipes", KILN_WORLD_SERVER}, {"content.recipes", KILN_WORLD_CLIENT}};
@@ -2801,12 +2945,13 @@ void note_id_counts(uint32_t kind, WorldState& ws) {
     const size_t side = kind == KILN_WORLD_CLIENT;
     const auto* limits = kiln::limits::watch_api(g_api);
     bool all = true;
-    auto note = [&](idcounts::Counter& counter, uint32_t section, uintptr_t map, const auto& ours, uint64_t& stock) {
+    auto note = [&](idcounts::Counter& counter, uint32_t section, uintptr_t map, const auto& ours, IdList& list) {
         MapView m;
         if (!map || !map_view(map, &m) || !m.count) return void(all = false);  // not loaded yet
-        if (!stock) stock = m.cap / 2;
-        const idcounts::Count c{m.count, static_cast<uint32_t>(ours.size()), stock, m.cap / 2};
-        if (!counter.changed(ws.session, c)) return;
+        if (!list.stock) list.stock = m.cap / 2;
+        const idcounts::Count c{m.count, static_cast<uint32_t>(ours.size()), list.stock, m.cap / 2};
+        const bool refused = !list.failed.empty() && !list.failed_told;
+        if (!counter.changed(ws.session, c) && !refused) return;
         std::map<std::string, uint64_t> mods;
         {
             std::unique_lock lock(store_mutex(), std::try_to_lock);  // a client's Pre never waits for it
@@ -2815,11 +2960,12 @@ void note_id_counts(uint32_t kind, WorldState& ws) {
                 if (d->kind == section && ours.count(d->id)) ++mods[d->internal ? "kiln" : !d->mod.empty() ? d->mod : d->owner_label];
         }
         counter.note(limits, g_owner, ws.session, c, {mods.begin(), mods.end()});
+        if (refused) list.failed_told = true, counter.refused(limits, g_owner, list.short_by, list.failed);
     };
-    note(g_item_counts[side], KILN_CONTENT_ITEMS, ws.ireg + E.items_map, ws.items, ws.item_stock);
+    note(g_item_counts[side], KILN_CONTENT_ITEMS, ws.ireg + E.items_map, ws.items, ws.item_list);
     if (E.recipes) {
         const uintptr_t reg = ws.rreg ? ws.rreg : g_api->singleton(ws.world, KilnStr{"g38_items::RecipeRegistry", 25});
-        note(g_recipe_counts[side], KILN_CONTENT_RECIPES, reg && recipes_loaded(reg) ? reg + E.recipes_map : 0, ws.recipes, ws.recipe_stock);
+        note(g_recipe_counts[side], KILN_CONTENT_RECIPES, reg && recipes_loaded(reg) ? reg + E.recipes_map : 0, ws.recipes, ws.recipe_list);
     }
     if (all) ws.counts_due = false;
 }
@@ -2940,7 +3086,8 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         else return false;
     }
     const bool active = active_world() == world;
-    bool settled = true;
+    const bool quiet = registries_quiet(world, pre);
+    bool settled = true, items_wait = false;
     uint32_t added_items = 0, added_recipes = 0, listed = 0, unlisted = 0;
     // ---- items ----
     std::optional<PhaseTimer> items_timer(std::in_place, PH_SYNC_ITEMS);
@@ -3025,10 +3172,24 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         // a redefinition swaps the map's value (the old clone stays valid); a foreign item under the id is a collision
         const bool ours = had != ws.items.end();
         int rc = 0;
-        bool no_room = false;
+        bool no_room = false, later = false;
         {
             PhaseTimer mt(PH_MAP_PUT);
             rc = map_put(ws.ireg + E.items_map, d.id, clone, ours, &other, &why, &no_room);
+            if (no_room) {
+                const IdRoom room = id_list_room(g_item_kind, ws.item_list, ws.ireg, list_place(kind), quiet, [&] {
+                    std::vector<uint32_t> ids;
+                    for (size_t i = at; i < items.size(); ++i) ids.push_back(items[i]->id);
+                    return not_in_map(ws.ireg + E.items_map, ids);
+                }, &why);
+                later = room == IdRoom::Later;
+                no_room = room == IdRoom::No;
+                if (room == IdRoom::Yes) rc = map_put(ws.ireg + E.items_map, d.id, clone, ours, &other, &why, &no_room);
+            }
+        }
+        if (later) {  // this one and all that come after it, which may name it, at the world's next Pre
+            settled = false, items_wait = true;
+            break;
         }
         if (rc == 3) {
             char b[96];
@@ -3094,7 +3255,9 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
     }
     // ---- recipes ----
     std::optional<PhaseTimer> recipes_timer(std::in_place, PH_SYNC_RECIPES);
-    if (!ws.rreg || !recipes_loaded(ws.rreg)) {
+    if (items_wait) {
+        // a recipe may make or need one of them
+    } else if (!ws.rreg || !recipes_loaded(ws.rreg)) {
         for (const DefPtr& dp : defs)
             if (dp->kind == KILN_CONTENT_RECIPES) settled = false;
     } else {
@@ -3149,6 +3312,25 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                 uint64_t other = 0;
                 if (!need_id_put) admit.recipe_id_exists_ours = true;
                 else inspect_recipe_id(ws.rreg + E.recipes_map, d.id, info, had != ws.recipes.end(), admit, other);
+                if (need_id_put && !admit.recipe_id_exists_ours && !admit.recipe_id_exists_foreign &&
+                    uint64_t{admit.recipes_map_count} + 1 > admit.recipes_map_cap / 2) {
+                    std::string why;
+                    const IdRoom room = id_list_room(g_recipe_kind, ws.recipe_list, ws.rreg, list_place(kind), quiet, [&] {
+                        std::vector<uint32_t> ids{d.id};
+                        for (const DefPtr& next : defs)
+                            if (next->kind == KILN_CONTENT_RECIPES && !next->orphan) ids.push_back(next->id);
+                        return not_in_map(ws.rreg + E.recipes_map, ids);
+                    }, &why);
+                    if (room == IdRoom::Later) {
+                        settled = false;  // the world's next Pre
+                        break;
+                    }
+                    if (room == IdRoom::No) {
+                        fail_once(ws, kind, d, why);
+                        continue;
+                    }
+                    inspect_recipe_id(ws.rreg + E.recipes_map, d.id, info, false, admit, other);
+                }
                 if (admit.recipe_id_exists_foreign) {
                     char b[96];
                     std::snprintf(b, sizeof b, "id 0x%08x is taken by recipe %s", d.id,
@@ -4128,6 +4310,7 @@ pre_parts::Part g_part_sync{"kiln.content: new content world sync"}, g_part_owne
 void world_tick(uint32_t kind, uintptr_t world, uint64_t step) {
     if (!world) return;
     pre_parts::Laps laps;
+    if (g_ws[kind].world == world) id_lists_free_old(g_ws[kind], list_place(kind));
     sync_world(kind, world, false, true);
     laps.lap(g_part_sync);
     if (step % 25 == 24) probe_owners(kind);
@@ -5559,6 +5742,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* t, void*) {
     const uintptr_t w = g_api->world(KILN_WORLD_CLIENT);
     if (!w) return;
     client_diag(w);
+    if (g_ws[KILN_WORLD_CLIENT].world == w) id_lists_free_old(g_ws[KILN_WORLD_CLIENT], list_place(KILN_WORLD_CLIENT));
     // Defer client-side store_mutex() work by 1 frame via try_lock if the server or a job thread holds store_mutex().
     sync_world(KILN_WORLD_CLIENT, w, true, true);
     game_texts_sync(KILN_WORLD_CLIENT, g_ws[KILN_WORLD_CLIENT], true);
@@ -5586,6 +5770,7 @@ int64_t g_kind_off = -1;                  // world + world.storage + storage.kin
 std::atomic<uintptr_t> g_early_world{0};  // the world being set up or running, of kind g_early_kind
 std::atomic<uintptr_t> g_early_ireg{0};   // its item registry
 kc::pregame::Gate g_pregame;              // PreGame's standalone ItemRegistry (main menu, items only)
+std::atomic<bool> g_pregame_old{false};  // the menu's item list grew, and the table it had before is not freed yet
 std::atomic<uint64_t> g_pregame_wait_assets{0};  // retry unresolved models only when the asset registry changes
 uint64_t g_pregame_epoch = 0;            // store_mutex(), like the names and clones below
 WorldState g_pregame_ws;                  // item map & names built strictly for PreGame's ItemRegistry
@@ -6110,8 +6295,6 @@ void unknown_enable(WorldState& ws) {
     }
 }
 
-bool g_in_update_hook = false;  // early_sync is on the stack (the registry's thread)
-
 // One line per world: when the definitions went in, relative to that world's first step.
 void note_registered(uint32_t kind, uintptr_t world, WorldState& ws) {
     if (ws.registered_ms) return;
@@ -6301,7 +6484,15 @@ void sync_pregame_items(uintptr_t ireg, uint64_t start_epoch) {
             return;
         uint64_t other = 0;
         bool no_room = false;
-        const int rc = map_put(ireg + E.items_map, d.id, clone, ours, &other, &why, &no_room);
+        int rc = map_put(ireg + E.items_map, d.id, clone, ours, &other, &why, &no_room);
+        // right after the game's own update of this registry, on its thread: nothing else reads it now
+        if (no_room && id_list_room(g_item_kind, g_pregame_ws.item_list, ireg, kMenuPlace, true, [&] {
+                std::vector<uint32_t> ids;
+                for (const DefPtr& i : items)
+                    if (!i->internal && !i->placeholder && !i->orphan && i->owner_label != "server sync") ids.push_back(i->id);
+                return not_in_map(ireg + E.items_map, ids);
+            }, &why) == IdRoom::Yes)
+            rc = map_put(ireg + E.items_map, d.id, clone, ours, &other, &why);
         if (rc == 0 || rc == 3) continue;
         cached = PregameClone{dp, d.version, start_epoch, base.info, clone};
         g_pregame_ws.items[d.id] = clone;
@@ -6314,6 +6505,7 @@ void sync_pregame_items(uintptr_t ireg, uint64_t start_epoch) {
         }
         ++added;
     }
+    g_pregame_old.store(!g_pregame_ws.item_list.old.empty());
     g_pregame_wait_assets.store(waiting ? assets : 0);
     const uint32_t final_count = map_count(ireg + E.items_map);
     if (g_pregame.try_mark_synced(ireg, version, final_count, start_epoch, has_any_world(),
@@ -6322,6 +6514,14 @@ void sync_pregame_items(uintptr_t ireg, uint64_t start_epoch) {
         LOGI("new content: pregame item registry %p: synced %u mod item(s) (total %zu)", reinterpret_cast<void*>(ireg),
              added, g_pregame_ws.items.size());
     }
+}
+
+// Every frame of the menu while a table its list had before is still there: freed on the second one.
+void free_pregame_old(uintptr_t ireg) {
+    std::unique_lock store(store_mutex(), std::try_to_lock);
+    if (!store || g_pregame_ws.ireg != ireg) return;
+    id_list_free_old(g_item_kind, g_pregame_ws.item_list, kMenuPlace);
+    g_pregame_old.store(!g_pregame_ws.item_list.old.empty());
 }
 
 void sync_pregame_items_cpp(uintptr_t ireg, uint64_t epoch) {
@@ -6380,6 +6580,7 @@ void on_itemupdate_after(gf::content::itemRegistryUpdate::AfterEvent& ev) {
     }
     if (g_api && g_api->side() == KILN_SIDE_CLIENT && ireg && N.on && !g_pregame.faulted.load(std::memory_order_acquire) &&
         !has_any_world()) {
+        if (g_pregame_old.load(std::memory_order_relaxed)) free_pregame_old(ireg);
         const uint64_t epoch = g_pregame.begin_sync();
         const uint64_t version = g_version.load(std::memory_order_acquire);
         const bool same_reg = g_pregame.ireg.load(std::memory_order_acquire) == ireg;
@@ -10385,6 +10586,7 @@ void nc_boot() {
              N.shown ? "on" : "off", N.shown_tooltip ? "on" : "off", N.shown_presentation ? "on" : "off");
     if (N.menu) LOGI("new content: crafting menu lists on (app %p +0x%llx, workshops +0x%llx)", reinterpret_cast<void*>(N.ui_app),
                      (unsigned long long)N.app_config, (unsigned long long)N.menu_ws);
+    id_lists_boot();
     early_boot();
 }
 
