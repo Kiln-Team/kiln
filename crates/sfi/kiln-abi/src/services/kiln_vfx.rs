@@ -25,6 +25,10 @@ pub const KILN_VFX_HAS_STRICT_ATTACH: i32 = 64;
 pub const KILN_VFX_INFO_ATTACHED: i32 = 1;
 pub const KILN_VFX_INFO_UNMATCHED: i32 = 2;
 pub const KILN_VFX_INFO_V1_SIZE: u32 = 88;
+pub const KILN_VFX_LOADED: i32 = 2;
+pub const KILN_VFX_LOADING: i32 = 1;
+pub const KILN_VFX_LOAD_HELD: i32 = 1;
+pub const KILN_VFX_LOAD_PICTURES: i32 = 2;
 pub const KILN_VFX_NONE: i32 = 0;
 pub const KILN_VFX_ON: i32 = 2;
 pub const KILN_VFX_PENDING: i32 = 1;
@@ -36,6 +40,7 @@ pub const KILN_VFX_STOPPED: i32 = 3;
 pub const KILN_VFX_SYSTEM: i32 = 8;
 pub const KILN_VFX_TEST_CREATE: i32 = 16;
 pub const KILN_VFX_TEST_FX: i32 = 8;
+pub const KILN_VFX_UNLOADED: i32 = 0;
 pub const KILN_VFX_VERIFY: i32 = 4;
 pub const KILN_VFX_VERSION: u32 = 1;
 pub const KILN_VFX_WAIT_GUID: i32 = 32;
@@ -136,6 +141,31 @@ pub struct KilnVfxCullingInfo {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnVfxLoadInfo {
+    pub size: u32,
+    pub state: u32,
+    pub flags: u32,
+    pub prepared_ms: u32,
+    pub picture_bytes: u64,
+    pub pictures: u32,
+    pub pad: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnVfxPictureUse {
+    pub size: u32,
+    pub takes_turns: u32,
+    pub pool_bytes: u64,
+    pub free_bytes: u64,
+    pub mod_bytes: u64,
+    pub held_bytes: u64,
+    pub slots: u32,
+    pub slots_used: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnVfxApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnVfxStatus) -> KilnResult>,
@@ -161,4 +191,7 @@ pub struct KilnVfxApi {
     pub get_culling: Option<unsafe extern "C" fn(KilnOwner, *const u8, *mut KilnVfxCullingInfo) -> KilnResult>,
     pub set_culling: Option<unsafe extern "C" fn(KilnOwner, *const u8, f32, f32) -> KilnResult>,
     pub clear_culling: Option<unsafe extern "C" fn(KilnOwner, *const u8) -> KilnResult>,
+    pub prepare: Option<unsafe extern "C" fn(KilnOwner, *const u8, f32) -> KilnResult>,
+    pub load_info: Option<unsafe extern "C" fn(KilnOwner, *const u8, *mut KilnVfxLoadInfo) -> KilnResult>,
+    pub picture_use: Option<unsafe extern "C" fn(*mut KilnVfxPictureUse) -> KilnResult>,
 }
