@@ -7831,3 +7831,20 @@ fn report_includes_limits_txt_identical_to_offline_formatter_and_redacts_json() 
     assert!(file(&partial, "limits.txt").unwrap().contains("malformed"));
     assert!(file(&partial, "game/kiln/state/limits.json").is_none());
 }
+
+/// ShroudForge's own loader without its settings beside Kiln: its ShroudForge mods with a runtime part run nowhere, and
+/// the report says which.
+#[test]
+fn shroudforge_mods_without_a_runtime_are_a_finding() {
+    let f = Fx::healthy("sf-no-runtime");
+    f.w("shroudforge-loader.dll", crate::pe::build_test_dll(&["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"], b"1.9.0"));
+    f.w("dinput8-chain.ini", "[Kiln]\r\nshroudforge-loader.dll\r\n");
+    f.w("mods/flight/mod.json", r#"{"id":"flight","name":"Flight","version":"1.0.0","capabilities":["runtime"]}"#);
+    f.w("mods/flight/src/mod.lua", "return {}");
+    f.w("mods/flight/extended.mod.json", r#"{"schemaVersion":1,"enabled":true}"#);
+    let r = build(&f.input());
+    let found = finding(&r, "sf-mods-without-runtime");
+    assert!(found.level == Level::Warning && found.text.contains("these ShroudForge mods then do not run: flight."), "{}", found.text);
+    f.w("shroudforge/config/modloader-config.json", r#"{"modloader":"shroudforge"}"#);
+    assert!(!ids(&build(&f.input())).contains(&"sf-mods-without-runtime"));
+}

@@ -1819,7 +1819,15 @@ internal static class ModCatalog
         SfPackage p;
         try { p = ShroudForgePackages.Read(folder); }
         catch (Exception) { return m with { State = m.State == ModRunState.Disabled ? m.State : ModRunState.Waiting, Word = "unconfirmed", Reason = KilnText.T("catalog.sf.settings_unreadable") }; }
-        // its files say nothing about this start: ShroudForge reads no switch, and Kiln does not call the mod off
+        // its files say nothing about this start: ShroudForge reads no switch, and Kiln does not call the mod off. Its own
+        // format with a runtime part does not run there: a plain EML loader has no runtime pass (kiln-manage
+        // no_runtime_words). This page opens after ShroudForge has started, so a later one would have its settings by now.
+        if (unread is not null && IsSfOwned(folder) && p.Capabilities.Any(c => c.StartsWith("runtime", StringComparison.Ordinal)))
+            return m with
+            {
+                State = ModRunState.NotLoaded, Word = "inactive",
+                Reason = KilnText.T("catalog.sf.unread_runtime"), Help = KilnText.T("catalog.sf.unread_runtime_help"),
+            };
         if (unread is not null)
             return m with
             {

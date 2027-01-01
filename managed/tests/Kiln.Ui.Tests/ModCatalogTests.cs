@@ -1736,9 +1736,17 @@ public sealed class ModCatalogTests : IDisposable
         }
         // (a switch someone set: a ShroudForge without settings does not read it)
         File.WriteAllText(Path.Combine(mods, "d", "extended.mod.json"), """{"schemaVersion":1,"launcher":"EML","enabled":false}""");
+        // ShroudForge's own format with a runtime part: a plain EML loader has no runtime pass, so it does not run
+        File.WriteAllText(Path.Combine(Dir("mods", "flight"), "mod.json"), """{"id":"flight","name":"Flight","version":"1.0.0","capabilities":["runtime"]}""");
+        File.WriteAllText(Path.Combine(Dir("mods", "flight", "src"), "mod.lua"), "return {}");
+        File.WriteAllText(Path.Combine(mods, "flight", "extended.mod.json"), """{"schemaVersion":1,"enabled":true}""");
         Profile(new());
         Write("shroudforge.json", new { pid = Pid, mode = "self-hosted", runtime = "running", modsDir = mods, startupPrepared = false });
         var s = Read();
+        var flight = Mod(s, "shroudforge", "flight");
+        Assert.Equal((ModRunState.NotLoaded, "inactive"), (flight.State, flight.Word));
+        Assert.Equal("This ShroudForge mod does not run: ShroudForge is running as a plain EML loader, which has no ShroudForge runtime.", flight.Reason);
+        Assert.Equal("To run it, put ';' in front of shroudforge-loader.dll in dinput8-chain.ini, then restart: Kiln then runs it.", flight.Help);
         foreach (var id in ids)
         {
             var m = Mod(s, "shroudforge", id);
@@ -1746,7 +1754,7 @@ public sealed class ModCatalogTests : IDisposable
             Assert.Equal("ShroudForge runs this itself. Kiln can't see whether it is switched off there: ShroudForge has written no shroudforge/config/modloader-config.json.", m.Reason);
             Assert.Equal("To turn the mod off, move its folder out of ShroudForge's mods folder.", m.Help);
         }
-        Assert.Equal("ShroudForge: its own loader runs the mods; Kiln stepped aside. Kiln can't see which mods are switched off there.",
+        Assert.Equal("ShroudForge: its own loader is in the game; Kiln stepped aside. Kiln can't see which mods are switched off there.",
             s.Engines.Single(e => e.Kind == "shroudforge").Note);
 
         File.WriteAllText(Path.Combine(Dir("shroudforge", "config"), "modloader-config.json"), "{}");

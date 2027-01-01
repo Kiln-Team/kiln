@@ -727,7 +727,9 @@ pub fn switched_off(folder: &Path, server: bool) -> Option<SfOff> {
 
 /// Why no ShroudForge switch counts while ShroudForge's own loader (1.8.6 and 1.9.0) runs the EML mods. Its router reads
 /// [`CONFIG_FILE`] first (bonsaibauer/kfc-parser, mod-loader-bridge `selected_backend`): without that file the loader is
-/// a plain EML loader that reads no switch. Then Kiln says no mod is switched off there (matenm, kiln#518).
+/// a plain EML loader that reads no switch, up to and including 1.9.0-dev.52829794736; a later one picks ShroudForge then
+/// and writes the file as it starts (bonsaibauer/shroudforge 558771b2c7). Then Kiln says no mod is switched off there
+/// (matenm, kiln#518).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoSwitches {
     /// ShroudForge has written no settings file (unpacked from its ZIP): Kiln cannot see which mods are off there.
@@ -737,6 +739,16 @@ pub enum NoSwitches {
 }
 
 impl NoSwitches {
+    /// Why such a loader runs no ShroudForge runtime (the start of [`no_runtime_words`]).
+    pub fn no_runtime(self) -> &'static str {
+        match self {
+            NoSwitches::Unseen => "ShroudForge has written no shroudforge/config/modloader-config.json. Unless it writes that file \
+                as it starts (versions after 1.9.0-dev.52829794736 should), it is a plain EML loader, which runs no ShroudForge runtime",
+            NoSwitches::Plain => "ShroudForge's settings make it a plain EML loader (\"modloader\": \"eml\"), which runs no ShroudForge \
+                runtime",
+        }
+    }
+
     /// What Kiln says in place of a claim about a switch (a sentence without its period).
     pub fn words(self) -> &'static str {
         match self {
@@ -754,6 +766,48 @@ pub fn no_switches(game_dir: &Path) -> Option<NoSwitches> {
     serde_json::from_slice::<serde_json::Value>(bytes).ok()
         .is_some_and(|v| v.get("modloader").and_then(|m| m.as_str()).is_some_and(|m| m.eq_ignore_ascii_case("eml")))
         .then_some(NoSwitches::Plain)
+}
+
+/// Does the package folder `folder` need the runtime pass only ShroudForge itself (or Kiln) has: ShroudForge's own format
+/// with a `runtime...` capability. A plain EML loader runs only `patch` and `export` scripts (bonsaibauer/kfc-parser,
+/// mod-loader-lua), and has none of the `shroudforge` functions.
+pub fn needs_runtime_pass(folder: &Path) -> bool {
+    is_sf_own_mod(folder) && read_mod(folder).is_ok_and(|m| m.capabilities.iter().any(|c| c.starts_with("runtime")))
+}
+
+/// What Kiln says when ShroudForge mods are switched on in ShroudForge's folder and nothing runs their runtime part:
+/// ShroudForge's own loader has no switches ([`no_switches`]), so it is a plain EML loader, and Kiln's adapter stands aside
+/// for it. None: no such loader, its switches count, or no such mod. The adapter's kiln.log line (native/plugins/shroudforge,
+/// `mods_without_runtime`) says the same. Without its settings file the words hold for a later ShroudForge too, which
+/// writes the file as it starts.
+pub fn no_runtime_words(game_dir: &Path, server: bool) -> Option<String> {
+    if !own_loader_starts(game_dir) {
+        return None;
+    }
+    let why = no_switches(game_dir)?;
+    let names: Vec<String> = list_mods(game_dir).0.into_iter()
+        .filter(|m| {
+            let (client, srv) = (m.targets.iter().any(|t| t == "client"), m.targets.iter().any(|t| t == "server"));
+            m.enabled && (if server { srv } else { client || !srv }) && needs_runtime_pass(&m.folder)
+        })
+        .map(|m| m.id)
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    let shown = format!("{}{}", names.iter().take(15).cloned().collect::<Vec<_>>().join(", "), if names.len() > 15 { ", ..." } else { "" });
+    // with ShroudForge's file first, the chain line is not what loads it: Repair puts Kiln's file first
+    let repair = if crate::pe::is_chainable_shroudforge(&game_dir.join(crate::install::PROXY)) {
+        "press Repair on the launcher's Runtime page and then "
+    } else {
+        ""
+    };
+    let (then, fix) = match why {
+        NoSwitches::Unseen => ("then do not run", "update ShroudForge"),
+        NoSwitches::Plain => ("do not run", "set \"modloader\" to \"shroudforge\" in ShroudForge's settings"),
+    };
+    Some(format!("{}, and Kiln's ShroudForge support stands aside for it: these ShroudForge mods {then}: {shown}. To run them, \
+        {fix}, or {repair}put ';' in front of {CHAINED_LOADER} in dinput8-chain.ini so that Kiln runs them.", why.no_runtime()))
 }
 
 /// What Kiln says about an EML mod the player put into ShroudForge's mods folder by hand while ShroudForge runs the

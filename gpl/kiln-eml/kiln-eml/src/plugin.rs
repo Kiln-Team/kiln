@@ -568,16 +568,17 @@ fn shroudforge_root(game: &Utf8Path) -> Utf8PathBuf {
 }
 
 /// What ShroudForge's own loader (1.8.6 and 1.9.0) goes by, as far as Kiln can know it. Its router reads ShroudForge's
-/// settings file first (bonsaibauer/kfc-parser, mod-loader-bridge `selected_backend`): no file, and the loader is a plain
-/// EML loader that reads no switch. A ShroudForge unpacked from its ZIP has none, so nothing ShroudForge wrote says what
-/// is switched off (matenm, kiln#518: every pack ran, and Kiln said all were off).
+/// settings file first (bonsaibauer/kfc-parser, mod-loader-bridge `selected_backend`). No file, up to and including
+/// 1.9.0-dev.52829794736: a plain EML loader that reads no switch (matenm, kiln#518: every pack ran, and Kiln said all
+/// were off). A later one (bonsaibauer/shroudforge 558771b2c7) picks ShroudForge then and writes the file as it starts,
+/// which is after kiln-eml has looked. A ShroudForge unpacked from its ZIP has no file before its first start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SfSwitches {
     /// ShroudForge's settings are there: a package runs while its switch is on (discover::shroudforge_switch).
     Read,
     /// They say `"modloader": "eml"`: a plain EML loader, no switches.
     Plain,
-    /// ShroudForge has written no settings file: Kiln cannot see which packages are switched off there.
+    /// ShroudForge has written no settings file (yet): Kiln cannot see which packages are switched off there.
     Unseen,
 }
 
@@ -618,7 +619,8 @@ fn aside_outcome(why: &str, who: &str, sf: Option<SfSwitches>, skip: Option<&mut
         if unseen {
             discover::unseen_rows(&mut out.mods, &roots[0]);
         }
-        for (level, line) in discover::aside_log(&out.mods, who) {
+        let lines = if unseen { discover::unseen_aside_log(&out.mods) } else { discover::aside_log(&out.mods, who) };
+        for (level, line) in lines {
             klog(level, &line);
         }
         for (level, line) in discover::apply_partial(json, &mut out.mods) {
@@ -1947,8 +1949,8 @@ mod tests {
     /// matenm on kiln#518 (2027-01-01): ShroudForge unpacked from its ZIP, its loader chained beside Kiln
     /// (`shroudforge-loader.dll`), four EML packs in mods/ without extended.mod.json. ShroudForge ran all four, and
     /// kiln-eml said "0 of 4 ... run under ShroudForge" and "4 ... switched off in ShroudForge or refused by it". Such a
-    /// ShroudForge has written no settings file and reads no switch: kiln-eml says that it runs the packages itself and
-    /// that Kiln cannot see which are off. With ShroudForge's settings there, its switches count as before; with
+    /// ShroudForge has written no settings file: kiln-eml says that ShroudForge decides which packs run and that Kiln
+    /// cannot see which are off. With ShroudForge's settings there, its switches count as before; with
     /// `"modloader": "eml"` there is no switch either. In child processes: the API pointer and RAN are process-wide.
     #[test]
     fn a_shroudforge_without_settings_is_not_said_to_keep_packages_off() {
@@ -2001,8 +2003,10 @@ mod tests {
             let has = |what: &str| logged.iter().any(|(_, t)| t.contains(what));
             let mods = game.join("mods");
             let packs = discover::folder_candidates(&mods, "game-mods")[0].path.parent().unwrap().to_string();
-            let unseen = format!("kiln-eml: ShroudForge runs the 4 EML packages in {packs} itself (a, b, c, d). Kiln can't \
-                see which ones are switched off there: ShroudForge has written no shroudforge/config/modloader-config.json");
+            // true of a loader that is plain EML without its settings file and of a later one that then writes it and reads
+            // the switches: nothing says that a pack runs, or that one is off
+            let unseen = format!("kiln-eml: ShroudForge itself decides which of the 4 EML packages in {packs} run (a, b, c, d). \
+                Kiln can't see which ones are switched off there: ShroudForge has written no shroudforge/config/modloader-config.json");
             match case.as_str() {
                 "zip" => {
                     assert!(logged.contains(&(3, unseen)), "{logged:?}");
@@ -2016,10 +2020,13 @@ mod tests {
                     assert!(logged.contains(&(3, unseen)), "{logged:?}");
                     assert_eq!(ids, [("a", "own-loader"), ("b", "own-loader"), ("lib", "not-loaded"), ("drop", "not-loaded")], "{text}");
                     for row in &rows[..2] {
-                        assert!(row.2.contains("Kiln can't see which ones are switched off there"), "{text}");
+                        assert!(row.2.contains("Kiln can't see whether it is switched off there"), "{text}");
                     }
-                    assert!(rows[1].2.contains(" although it is off in the profile: "), "{text}");
-                    assert!(!has("switched off in ShroudForge") && !has("switch them on"), "{logged:?}");
+                    assert!(rows[0].2.starts_with("ShroudForge itself decides whether it runs: "), "{text}");
+                    assert!(rows[1].2.starts_with("off in the profile, but ShroudForge itself decides whether it runs: "), "{text}");
+                    assert!(logged.iter().any(|(level, t)| *level == 2 && t.starts_with("kiln-eml: profile EML mod b is off in the profile, but ")), "{logged:?}");
+                    assert!(!has("switched off in ShroudForge") && !has("switch them on") && !has("run under") && !has("runs under"),
+                        "{logged:?}");
                 }
                 "settings" => {
                     assert!(has("kiln-eml: 0 of 4 EML packages in ") && has("4 EML package(s) in "), "{logged:?}");

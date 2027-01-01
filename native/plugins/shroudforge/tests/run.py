@@ -66,6 +66,11 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
             (game / 'shroudforge/config/modloader-config.json').write_text(json.dumps({'modules': {'modloaderUi': menu_config}}))
         if self_hosted:
             shutil.copyfile(build / 'bootstrap.dll', game / 'bootstrap.dll')
+            # a ShroudForge mod that needs the runtime pass: a loader without its switches has none
+            (game / 'mods/flight').mkdir(parents=True, exist_ok=True)
+            (game / 'mods/flight/mod.json').write_text(json.dumps({'id': 'flight', 'version': '1.0.0', 'capabilities': ['runtime']}))
+            # (both sides named: without targets a ShroudForge mod is the client's only, and some hosts here are servers)
+            (game / 'mods/flight/extended.mod.json').write_text(json.dumps({'schemaVersion': 1, 'enabled': True, 'targets': ['client', 'server']}))
         host = build / 'sfhost.exe'
         if game_proxies:
             # The game exe's folder holds proxy DLLs named like system ones (Somamint 12-06: OptiScaler as version.dll;
@@ -111,6 +116,9 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
             line = ("shroudforge: its own loader (" + loader + ") runs it. Kiln's adapter steps aside. " + said).encode()
             assert result.stdout.count(line) == 1, result.stdout
             assert loader and loader in status['reason'] and status['reason'].endswith(said), status
+            lost = (b"these ShroudForge mods then do not run: flight. To run them, update ShroudForge, or put ';' in front of "
+                    b"shroudforge-loader.dll in dinput8-chain.ini so that Kiln runs them.")
+            assert result.stdout.count(lost) == (0 if (game / 'shroudforge/config/modloader-config.json').exists() else 1), result.stdout
             print('PASS', name)
             return
         if reservation:

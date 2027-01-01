@@ -4406,7 +4406,7 @@ pub fn build(input: &ReportInput) -> Report {
                 let packs = if n == 0 { "the EML packs".to_string() } else { format!("your {}", plural(n, "EML pack", "EML packs")) };
                 // ShroudForge's own loader without its switches (kiln-eml's "sfSwitches"): no "switched on" to speak of
                 let runs = match jstr(st.get("sfSwitches")).as_deref() {
-                    Some("unseen") => format!("it runs the EML packs of its mods folder itself. {}", crate::shroudforge::NoSwitches::Unseen.words()),
+                    Some("unseen") => format!("it decides itself which EML packs of its mods folder run. {}", crate::shroudforge::NoSwitches::Unseen.words()),
                     Some("plain") => format!("it runs the EML packs of its mods folder itself. {}", crate::shroudforge::NoSwitches::Plain.words()),
                     _ => "it runs the EML packs that are switched on in its mods folder. This is how the two work together".to_string(),
                 };
@@ -4469,8 +4469,15 @@ pub fn build(input: &ReportInput) -> Report {
                 "{} stood aside at the last start: {} hosts the Greeneye mods.", e.plugin, h.name));
         } else if stood_aside(st) {
             let n = kind_name(e.kind);
+            // (a ShroudForge without its switches runs no ShroudForge runtime: sf-mods-without-runtime names what did not run)
+            let server = install.as_ref().is_some_and(|i| i.kind == GameKind::Server);
+            let ran = if e.kind == ModKind::ShroudForge && crate::shroudforge::no_runtime_words(game, server).is_some() {
+                String::new()
+            } else {
+                format!("; only the mods in {n}'s own folder ran")
+            };
             cx.find("own-loader", Level::Problem, format!(
-                "{} stood aside at the last start: {n}'s own loader runs in the game{}. The {n} mods in the profile did not load through Kiln; only the mods in {n}'s own folder ran.",
+                "{} stood aside at the last start: {n}'s own loader runs in the game{}. The {n} mods in the profile did not load through Kiln{ran}.",
                 e.plugin, reason.as_deref().map(|r| format!(" ({r})")).unwrap_or_default()));
         }
     }
@@ -4891,6 +4898,10 @@ pub fn build(input: &ReportInput) -> Report {
     }
 
     check_sf_mod_bundled_newer(&mut cx, game);
+    // ShroudForge mods nothing runs: its own loader without its switches is a plain EML loader (shroudforge.rs)
+    if let Some(words) = crate::shroudforge::no_runtime_words(game, install.as_ref().is_some_and(|i| i.kind == GameKind::Server)) {
+        cx.find("sf-mods-without-runtime", Level::Warning, words);
+    }
 
     // ---- raw files
     let mut state_files: Vec<String> = std::fs::read_dir(game.join(crate::paths::game::STATE))

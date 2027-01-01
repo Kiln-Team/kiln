@@ -770,6 +770,8 @@ pub fn notes(game_dir: &Path, loaders: &[OwnLoader], profile: Option<&ProfileVie
         // shroudlink's core in the game folder, which its client addon loads (find): the file to remove is that one, not
         // the addon, which keeps the MODS tab
         let sl_core = l.kind == ModKind::Shroudlink && l.file.eq_ignore_ascii_case(crate::engines::SHROUDLINK_CORE);
+        let no_runtime = (kind == ModKind::ShroudForge && l.engine == Engine::ShroudForge && hosted.is_none())
+            .then(|| crate::shroudforge::no_runtime_words(game_dir, server)).flatten();
         let mut text = match (l.via, l.engine) {
             _ if sl_core => format!("shroudlink's client addon loads shroudlink's own core from the game folder ({}, its singleplayer \
                 mode), and that core runs only the {label} mods in {folder}", l.file),
@@ -783,6 +785,8 @@ pub fn notes(game_dir: &Path, loaders: &[OwnLoader], profile: Option<&ProfileVie
             (Via::Interpreter, _) => format!("Kiln's interpreter (kiln.json selects it) runs this profile's ShroudForge mods: it \
                 then runs the {label} mods in {folder}"),
             (_, Engine::ShroudForge) if kind == ModKind::Eml => format!("{who} ({}) is installed: it carries EML and runs the {label} mods in {folder}", l.file),
+            // its own loader without its switches, and mods there that need the runtime it then has not: no "it runs them"
+            _ if no_runtime.is_some() => format!("{who} ({}) is installed: it, not Kiln, has the {label} mods in {folder}", l.file),
             _ => format!("{who} ({}) is installed: it runs the {label} mods in {folder}", l.file),
         };
         let n = ids.len();
@@ -835,8 +839,16 @@ pub fn notes(game_dir: &Path, loaders: &[OwnLoader], profile: Option<&ProfileVie
                 None => "without one Kiln runs these mods itself".to_string(),
             });
         }
+        if let Some(words) = &no_runtime {
+            text.push_str(&format!(". {}", words.trim_end_matches('.')));
+        }
         if let Some(why) = no_switches {
-            text.push_str(&format!(". ShroudForge runs the packages of {folder} itself. {}", why.words()));
+            let runs = match why {
+                // true of a later ShroudForge too, which writes its settings as it starts and then reads the switches
+                crate::shroudforge::NoSwitches::Unseen => format!("ShroudForge itself decides which packages of {folder} run"),
+                crate::shroudforge::NoSwitches::Plain => format!("ShroudForge runs the packages of {folder} itself"),
+            };
+            text.push_str(&format!(". {runs}. {}", why.words()));
         }
         if !off.is_empty() {
             text.push_str(&format!(

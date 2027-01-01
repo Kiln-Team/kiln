@@ -3431,12 +3431,17 @@ fn own_off_in_shroudforge(rep: &mut PlaceReport, tag: String, path: &Path, adopt
     rep.own.push(tag);
 }
 
-/// [`own_off_in_shroudforge`] for an EML mod's folder while ShroudForge's own loader reads no switch (`why`): it runs,
-/// and only moving the folder stops it.
+/// [`own_off_in_shroudforge`] for an EML mod's folder while ShroudForge's own loader has no switches Kiln can see (`why`):
+/// only moving the folder is sure to stop it.
 fn own_off_without_switches(rep: &mut PlaceReport, tag: String, path: &Path, why: crate::shroudforge::NoSwitches) {
-    let note = format!("{tag}: it is off in the profile, but your own folder {} is in ShroudForge's mods folder, and ShroudForge runs the \
-        packages there itself. {}. To stop the mod, move that folder out of the mods folder (Kiln never changes a folder it did not \
-        place).", path.display(), why.words());
+    let runs = match why {
+        // true of a later ShroudForge too, which writes its settings as it starts and then reads the switches
+        crate::shroudforge::NoSwitches::Unseen => "ShroudForge itself decides which packages there run",
+        crate::shroudforge::NoSwitches::Plain => "ShroudForge runs the packages there itself",
+    };
+    let note = format!("{tag}: it is off in the profile, but your own folder {} is in ShroudForge's mods folder, and {runs}. {}. \
+        To be sure the mod does not run, move that folder out of the mods folder (Kiln never changes a folder it did not place).",
+        path.display(), why.words());
     rep.safety_notes.push(note.clone());
     rep.own_notes.push(note);
     rep.own.push(tag);

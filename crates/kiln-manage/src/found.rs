@@ -607,6 +607,16 @@ fn found_loads(cx: &Ctx, kind: ModKind, mut m: FoundMod) -> FoundMod {
         m.state = FoundState::Loads;
         m.via = Some(FoundVia::OwnLoader);
         m.reason = format!("{}'s own loader ({}) is in the game folder and loads it itself.", short_engine(l), l.file);
+        // ShroudForge's own loader without its switches has no runtime pass (shroudforge::no_runtime_words)
+        if kind == ModKind::ShroudForge && l.engine == Engine::ShroudForge && let Some(why) = cx.sf_no_switches
+            && crate::shroudforge::needs_runtime_pass(&cx.game.join(&m.path))
+        {
+            if why == crate::shroudforge::NoSwitches::Plain {
+                m.state = FoundState::CannotRun;
+                m.via = None;
+            }
+            m.reason = format!("ShroudForge's own loader ({}) is in the game folder. {}.", l.file, why.no_runtime());
+        }
         return m;
     }
     if !cx.kiln {
@@ -666,7 +676,11 @@ fn sf_eml_entry(cx: &Ctx, mut m: FoundMod, abs: &Path) -> FoundMod {
     if let Some(why) = cx.sf_no_switches {
         m.state = FoundState::Loads;
         m.via = Some(FoundVia::OwnLoader);
-        m.reason = format!("ShroudForge runs it. {}.", why.words());
+        m.reason = match why {
+            // true of a later ShroudForge too, which writes its settings as it starts and then reads the switches
+            crate::shroudforge::NoSwitches::Unseen => format!("ShroudForge itself decides whether it runs. {}.", why.words()),
+            crate::shroudforge::NoSwitches::Plain => format!("ShroudForge runs it. {}.", why.words()),
+        };
         return m;
     }
     match crate::shroudforge::switched_off(abs, cx.server) {

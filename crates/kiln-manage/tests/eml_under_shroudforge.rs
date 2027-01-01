@@ -1931,7 +1931,7 @@ fn a_shroudforge_without_settings_is_not_said_to_keep_eml_mods_off() {
     const WORDS: &str = "ShroudForge has written no shroudforge/config/modloader-config.json, so Kiln can't see which mods are switched off there";
     for m in packs() {
         assert_eq!(m.state, kiln_manage::found::FoundState::Loads, "{m:?}");
-        assert_eq!(m.reason, format!("ShroudForge runs it. {WORDS}."));
+        assert_eq!(m.reason, format!("ShroudForge itself decides whether it runs. {WORDS}."));
         assert!(!m.is_shroudforge_switched_off(), "{m:?}");
     }
     // a profile that lists two of the packs: one on, one off
@@ -1963,4 +1963,61 @@ fn a_shroudforge_without_settings_is_not_said_to_keep_eml_mods_off() {
     }
     let note = own_loaders::notes(&g, &loaders, Some(&listed)).into_iter().find(|n| n.loader.kind == ModKind::Eml).unwrap();
     assert!(!note.text.contains("can't see") && note.own_off == ["a"], "{}", note.text);
+}
+
+/// ShroudForge's own format beside its own loader without settings: a plain EML loader has no runtime pass and Kiln's
+/// adapter stands aside, so a mod with a `runtime` capability runs nowhere. Kiln names it: Doctor's words, the loader's
+/// note and the found list. With ShroudForge's settings there, nothing is said.
+#[test]
+fn shroudforge_mods_that_need_a_runtime_are_named_beside_a_loader_without_settings() {
+    let t = tmp("noruntime");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = t.0.join("game");
+    put(&g, "enshrouded.exe", b"MZ");
+    put(&g, "dinput8.dll", &build_test_dll(&["DirectInput8Create"], b"KilnProxy/2 0.2.0"));
+    put(&g, "shroudforge-loader.dll", &build_test_dll(&["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"], b"1.9.0"));
+    put(&g, "dinput8-chain.ini", b"[Kiln]\r\nshroudforge-loader.dll\r\n");
+    let sf = |id: &str, capabilities: &str, extended: &str| {
+        put(&g, &format!("mods/{id}/mod.json"), format!(r#"{{"id":"{id}","name":"{id}","version":"1.0.0","capabilities":[{capabilities}]}}"#).as_bytes());
+        put(&g, &format!("mods/{id}/src/mod.lua"), b"return {}");
+        put(&g, &format!("mods/{id}/extended.mod.json"), extended.as_bytes());
+    };
+    const ON: &str = r#"{"schemaVersion":1,"enabled":true}"#;
+    sf("flight", r#""runtime""#, ON);
+    // not named: a startup patch only, switched off, for the server only, and an EML package
+    sf("patcher", r#""patch""#, ON);
+    sf("off", r#""runtime""#, r#"{"schemaVersion":1,"enabled":false}"#);
+    sf("srv", r#""runtime""#, r#"{"schemaVersion":1,"enabled":true,"targets":["server"]}"#);
+    sf("pack", r#""runtime""#, r#"{"schemaVersion":1,"launcher":"EML","enabled":true}"#);
+
+    let words = shroudforge::no_runtime_words(&g, false).expect("a ShroudForge mod that does not run");
+    assert!(words.starts_with("ShroudForge has written no shroudforge/config/modloader-config.json. Unless it writes that file as it starts")
+        && words.contains(" these ShroudForge mods then do not run: flight. To run them, update ShroudForge, or put ';' in front of \
+            shroudforge-loader.dll in dinput8-chain.ini so that Kiln runs them."), "{words}");
+    let loaders = own_loaders::find(&g, None);
+    let note = own_loaders::notes(&g, &loaders, None).into_iter().find(|n| n.loader.kind == ModKind::ShroudForge).expect("its note");
+    assert!(note.text.contains("do not run: flight.") && !note.text.contains("it runs the ShroudForge mods"), "{}", note.text);
+    let inst = kiln_manage::game::GameInstall { id: "g-test".into(), kind: kiln_manage::game::GameKind::Client, path: g.clone(),
+        exe: "enshrouded.exe".into(), app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: kiln_manage::game::Platform::Windows,
+        prefix: None, build_id: None, exe_sha256: None, steam_flavor: None, path_mode: kiln_manage::game::PathMode::Copy,
+        source: "manual".into() };
+    let p = profile::create(&dirs, "plain", None).unwrap();
+    let found = kiln_manage::found::scan(&dirs, &inst, &p);
+    let flight = found.mods.iter().find(|m| m.path == "mods/flight").unwrap_or_else(|| panic!("{:?}", found.mods));
+    assert!(flight.reason.contains("runs no ShroudForge runtime") && !flight.reason.contains("loads it itself"), "{flight:?}");
+
+    // "modloader": "eml": plain EML by its own settings, whatever the version
+    put(&g, "shroudforge/config/modloader-config.json", br#"{"modloader":"eml"}"#);
+    let words = shroudforge::no_runtime_words(&g, false).unwrap();
+    assert!(words.contains("these ShroudForge mods do not run: flight. To run them, set \"modloader\" to \"shroudforge\""), "{words}");
+    let found = kiln_manage::found::scan(&dirs, &inst, &p);
+    assert_eq!(found.mods.iter().find(|m| m.path == "mods/flight").unwrap().state, kiln_manage::found::FoundState::CannotRun);
+
+    // its settings there: ShroudForge runs them
+    put(&g, "shroudforge/config/modloader-config.json", br#"{"modloader":"shroudforge"}"#);
+    assert_eq!(shroudforge::no_runtime_words(&g, false), None);
+    // without its settings but no ShroudForge in the chain: Kiln runs them
+    std::fs::remove_file(g.join("shroudforge/config/modloader-config.json")).unwrap();
+    put(&g, "dinput8-chain.ini", b"[Kiln]\r\n; shroudforge-loader.dll\r\n");
+    assert_eq!(shroudforge::no_runtime_words(&g, false), None);
 }
