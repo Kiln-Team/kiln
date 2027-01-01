@@ -5,11 +5,11 @@
 
     run.py game [8191] [8192] [8193]  what the game does by itself, with a Kiln that leaves its save alone (take the start of
                                       save_templates.cpp out of saves.cpp for it): it only reports
-    run.py kiln [8192] [8193] [cube]  what Kiln makes of it: exits non-zero on a FAIL
-                                      Without a name: all of these worlds.
-    run.py older                      a world with 8,193 on a published Kiln from before this (OLDER): on copies of it, as it is,
-                                      with fewer things standing, without the mod; then on this Kiln again. It reports what the
-                                      older one does and exits non-zero when this one can't go on with the world
+    run.py kiln [8192] [8193] [cube] [older]
+                                      what Kiln makes of it: exits non-zero on a FAIL. Without a name: the first three worlds.
+                                      older: the world with 8,193 on a published Kiln from before this (OLDER), on copies of it, as
+                                      it is, with fewer things standing, without the mod; then on this Kiln again. It reports what
+                                      the older one does and fails only when this one can't go on with the world
 
 A dozen cabinets that Kiln gave slots stand in every world, filled; after each restart they are compared slot by slot.
 
@@ -223,11 +223,14 @@ def kiln(*names):
         kept("8,192", placed, ROOM)
         kept("8,192, started again", again, ROOM)
         all_there("8,192", again)
-    if "8193" in names:
+    if "8193" in names or "older" in names:
         placed, again = world("8193", ROOM + 1, More=1)
         kept("8,193", placed, ROOM + 1)
         kept("8,193, started again", again, ROOM + 1)
         all_there("8,193", again)
+        if "older" in names:
+            older()
+    if "8193" in names:
         left = without_kiln("8,193")
         missing = own(again["guids"]) - left
         check(len(own(again["guids"])) > 1000 and not missing, f"8,193: the game alone kept each of the {len(own(again['guids']))} different things it knows ({len(missing)} missing)")
@@ -290,11 +293,6 @@ def without_the_mod(name):
 
 
 def older():
-    small()
-    placed, again = world("8193", ROOM + 1, More=1)
-    kept("8,193", placed, ROOM + 1)
-    kept("8,193, started again", again, ROOM + 1)
-    all_there("8,193", again)
     places = (SAVES, DATA, KILN / "data/worlds", KILN / "data/spawn")
 
     def keep(copy):
@@ -338,6 +336,6 @@ def older():
     all_there("8,193, on this Kiln again", run)
 
 
-{"game": game, "kiln": kiln, "older": older}[sys.argv[1]](*sys.argv[2:])
+{"game": game, "kiln": kiln}[sys.argv[1]](*sys.argv[2:])
 print(f"{'FAILED ' + str(fails) if fails else 'ok'}", flush=True)
 sys.exit(1 if fails else 0)
