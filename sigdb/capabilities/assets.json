@@ -417,6 +417,76 @@
       "confidence": "checked",
       "note": "Reads what the game's own code just left in a new material, in its type's table and in the room for texture feedback lists, and changes nothing. Off, no notice says that the game had no room for a model's materials. Static on seven clients, not seen in a game. See docs/re/vfx.md 5.1."
     },
+    "assets.stream_room": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.assets",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "assets.stream_shapes"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "preview/RendererInit",
+          "mode": "observe",
+          "at": "native/services/assets/stream_room.cpp#on_renderer_init"
+        },
+        {
+          "symbol": "assets/StreamCacheCreate",
+          "mode": "steer",
+          "at": "native/services/assets/stream_room.cpp#on_cache"
+        },
+        {
+          "symbol": "assets/StreamPoolCreate",
+          "mode": "steer",
+          "at": "native/services/assets/stream_room.cpp#on_pool"
+        },
+        {
+          "symbol": "assets/StreamRangeTake",
+          "mode": "steer",
+          "at": "native/services/assets/stream_room.cpp#on_range"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Only in a start that needs more than the game's 16,383 streamed textures: the number of places in the settings the streamed texture cache is made from says 20,480 for the length of that one constructor call. When the device gives no range of images that long, the new cache's own count limit goes back to 16,384.",
+          "via": [
+            "assets/StreamCacheCreate"
+          ],
+          "constants": [
+            "assets/stream_room.places",
+            "assets/stream_room.places_at",
+            "assets/stream_room.map",
+            "assets/stream_room.map_limit"
+          ],
+          "at": "native/services/assets/stream_room.h#Cache"
+        },
+        {
+          "what": "The renderer's rows of shapes grow with it: the allocation's number, before the renderer makes them.",
+          "via": [
+            "assets/ShapeRowAllocation"
+          ],
+          "constants": [
+            "assets/shape.stride"
+          ],
+          "at": "native/services/assets/stream_shapes.cpp#stream_rows"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "native/services/assets/stream_room.h#count",
+        "native/services/assets/stream_room.h#places_for",
+        "native/services/assets/stream_room.h#raise",
+        "native/services/assets/stream_room.cpp#missing",
+        "sigdb/symbols/client.d/stream-room.json#assets.stream_room"
+      ],
+      "confidence": "checked",
+      "note": "kiln#536. Static on seven qualified clients, not yet seen in a game. Mods that fit the game's own room: nothing is hooked, written or logged after the count. No server change. See docs/re/texture-shapes.md."
+    },
     "assets.stream_shape_count": {
       "kind": "sigdb-feature",
       "sides": [

@@ -1,0 +1,940 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln#536. Room for 20,479 streamed textures instead of 16,383: the cache is made for a larger number, which its caller's settings name for the length of that one call. The eight loops of the boot list are read so that Kiln can count the same textures the game is about to count. Every site is needed: without one of them the game keeps its own number. See docs/re/texture-shapes.md.",
+  "symbols": {
+    "assets/StreamCacheCreate": {
+      "comment": "The streamed texture cache: (allocator, settings) -> cache. Every table of it comes from the number at settings+0x50, read eight times. Called once, by preview/RendererInit.",
+      "find": [
+        {
+          "pattern": "40 55 53 56 57 41 54 41 56 41 57 48 8D 6C 24 D9 48 81 EC B0 00 00 00 4C 8B F1 4C 8B FA 48 8B 0A E8 ?? ?? ?? ?? 4D 8B 06 41 B1 08 BA 18 14 00 00"
+        }
+      ]
+    },
+    "@assets/StreamCacheCreate.call": {
+      "comment": "The one call, with the number the game asks for.",
+      "find": [
+        {
+          "pattern": "C7 45 E0 {assets/stream_room.places:d32} C7 45 E8 80 00 00 00 C7 45 F0 00 10 00 00 E8 {assets/StreamCacheCreate:rel32} 49 89 86 28 64 01 00"
+        }
+      ]
+    },
+    "@assets/StreamCacheCreate.device": {
+      "comment": "settings+0 is the device, cache+0x10 keeps it.",
+      "find": [
+        {
+          "pattern": "49 8B 4F 18 41 BC 01 00 00 00 48 89 4F 08 49 8B 0F 48 89 4F 10 49 8B 4F 08 48 89 4F 18"
+        }
+      ]
+    },
+    "assets/StreamPoolCreate": {
+      "comment": "The bookkeeping of the streamed levels' graphics memory: (allocator, N). It makes 2 N elements of 0x50 bytes and needs a power of two. Kiln hooks it to ask for 32,768 while the cache asks for 20,480.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 30 48 8B 01 8B EA 41 B1 08 C6 44 24 20 00 BA 78 00 00 00"
+        }
+      ]
+    },
+    "@assets/StreamPoolCreate.call": {
+      "comment": "Its one caller, the cache's constructor.",
+      "find": [
+        {
+          "pattern": "48 8D 9F 98 13 00 00 41 8B 57 {assets/stream_room.places_at:d8} E8 {assets/StreamPoolCreate:rel32} 48 89 03"
+        }
+      ]
+    },
+    "assets/StreamRangeTake": {
+      "comment": "(device, kind, count) -> {first image, count}. It takes a range of image places and answers {0, 0} when no stretch is long enough. The cache's constructor stores the answer unchecked.",
+      "find": [
+        {
+          "pattern": "88 54 24 10 55 48 8D 6C 24 A9 48 81 EC A0 00 00 00 48 81 C1 {assets/stream_room.images:d32} 48 8D 55 E7 41 B9 01 00 00 00 E8 {assets/StreamFreeWalk:rel32} 0F B6 45 E7"
+        }
+      ]
+    },
+    "@assets/StreamRangeTake.call": {
+      "comment": "The constructor's request: the whole number, in one range.",
+      "find": [
+        {
+          "pattern": "33 D2 45 8B 47 {assets/stream_room.places_at:d8} 48 8B 4F 10 E8 {assets/StreamRangeTake:rel32} 48 89 87 18 10 00 00 48 8D 8F"
+        }
+      ]
+    },
+    "assets/StreamFreeWalk": {
+      "comment": "The search in the list of free stretches: head, then {.., next, first, count}.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 56 57 41 56 48 83 EC 30 4C 8B 59 {assets/stream_room.free_head:d8} 33 DB 41 8B F1 41 8B E8 48 8B FA 4C 8B F1 4D 85 DB"
+        }
+      ]
+    },
+    "@assets/StreamFreeWalk.node": {
+      "comment": "The stretch of a node and the next node.",
+      "find": [
+        {
+          "pattern": "4D 8B 53 {assets/stream_room.free_range:d8} 33 D2 41 8B C2 4D 8B C2 F7 F6 49 C1 E8 20 41 8B C2 85 D2 74 0B 33 D2 F7 F6 41 8B C2 2B C2 03 C6 43 8D 14 10 8D 0C 28 3B CA 77 0E 48 85 DB 74 06 44 3B 43 14 73 03 49 8B DB 4D 8B 5B {assets/stream_room.free_next:d8} 4D 85 DB 75 BA",
+          "scope": {
+            "symbol": "assets/StreamFreeWalk",
+            "size": 256
+          }
+        }
+      ]
+    },
+    "@assets/StreamImages": {
+      "comment": "The images there are: the first place and how many.",
+      "find": [
+        {
+          "pattern": "C7 85 ?? 05 00 00 {assets/stream_room.first_image:d32} 48 8D 8E ?? 08 00 00 C7 85 ?? 05 00 00 {assets/stream_room.image_count:d32} 4C 8B C6 4C 8B 8D ?? 05 00 00 49 8B D4 44 88 74 24 28 C7 44 24 20 80 00 00 00 E8"
+        }
+      ]
+    },
+    "@assets/StreamImages.ui": {
+      "comment": "What the game's UI takes after the streamed textures.",
+      "find": [
+        {
+          "pattern": "B8 {assets/stream_room.ui_images:d32} 89 85 A0 00 00 00 48 8D 05 ?? ?? ?? ?? 48 89 85 C0 00 00 00"
+        }
+      ]
+    },
+    "@assets/StreamPool.elements": {
+      "comment": "The pool doubles N. Its elements are named by 16 bits: 65,536 fit, no more.",
+      "find": [
+        {
+          "pattern": "8D 2C 36 E8 ?? ?? ?? ?? 49 8D 4E 08 E8 ?? ?? ?? ?? 49 89 1E 48 85 ED 75 04 8B F3 EB 1C 48 0F BD CD 89 5C 24 68 BE 3F 00 00 00"
+        }
+      ]
+    },
+    "@assets/StreamPool.handle": {
+      "comment": "generation << 16 | element. The generation is made odd, so no handle is 0.",
+      "find": [
+        {
+          "pattern": "41 81 22 FF FF FF 7F 48 B8 67 66 66 66 66 66 66 66 48 FF 43 58 48 8B 4B 58 48 39 4B 60 48 0F 47 4B 60 48 89 4B 60 48 8B 4B 38 45 8B 02 41 D3 E3 41 81 E0 FE FF 00 00 41 83 C8 01 49 8B CA 48 2B CA 45 89 02 49 FF 41 18 48 F7 E9 48 C1 FA 05 48 8B C2 48 C1 E8 3F 48 03 D0 41 8B C0 C1 E0 10 44 0B DA 44 0B D8"
+        }
+      ]
+    },
+    "@assets/StreamMap": {
+      "comment": "The cache's map from content to place, made for the whole number.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamCacheCreate",
+            "size": 4096
+          },
+          "pattern": "45 8B 47 {assets/stream_room.places_at:d8} 48 8D 8F {assets/stream_room.map:d32} 45 33 C9 49 8B D6 E8 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 48 8D 8F {assets/stream_room.map:d32} E8"
+        }
+      ]
+    },
+    "assets/StreamRegister": {
+      "comment": "(cache, descriptor): one texture of the boot list. It looks the content up, and a new one gets the next place: a 16-bit number with bit 16 set for 'streamed'.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 56 41 56 41 57 48 8D A8 E8 FE FF FF 48 81 EC F8 01 00 00 83 7A 08 00 4C 8B FA 48 8B F1 0F 84 AE 03 00 00 48 89 58 08 48 83 C2 08 4C 89 68 D8 48 8D 99 {assets/stream_room.map:d32} 44 8B A9 {assets/stream_room.next_place:d32} 48 8B CB E8 {assets/StreamMapFind:rel32} 48 8B D0 48 3B 43 10 0F 83 5E 03 00 00 48 8B 4B 40 4C 8B C0 4C 8B 5B 08 49 C1 E8 06 4C 8D 14 41"
+        }
+      ]
+    },
+    "@assets/StreamRegister.place": {
+      "comment": "Bit 16 of the handle.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamRegister",
+            "size": 512
+          },
+          "pattern": "41 0F B6 47 04 41 0F BA ED 10 41 0F 10 47 08 49 63 4F"
+        }
+      ]
+    },
+    "@assets/StreamMapFind.limit": {
+      "comment": "The limit at map+0x50 against the number of entries at map+0x54.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamMapFind",
+            "size": 320
+          },
+          "pattern": "8B 4E {assets/stream_room.map_limit:d8} 39 4E {assets/stream_room.map_count:d8} 73 1C"
+        }
+      ]
+    },
+    "@assets/StreamPool.chunk": {
+      "comment": "One chunk, and its mask is 2 N - 1.",
+      "find": [
+        {
+          "pattern": "49 8B CE 49 8B 56 10 49 C7 46 18 01 00 00 00 48 89 1A 48 89 5A 08 48 89 5A 10 8B D6 49 89 56 38 48 8D 55 FF 49 89 56 48 33 D2 4D 89 3E 49 89 6E 40 49 89 5E 58 49 89 5E 50"
+        }
+      ]
+    },
+    "assets/StreamListBuild": {
+      "comment": "The start of the boot list: the resource system (cache+8) is asked for eight types, in this order. Each answer has its own place on the stack, where the eight loops below pick it up.",
+      "find": [
+        {
+          "pattern": "48 8B 51 08 45 33 C9 44 8B 05 {assets/StreamList.type_blending:rel32} 48 8D 4D 08 E8 ?? ?? ?? ?? 44 8B 05 {assets/StreamList.type_cards:rel32} 48 8D 4D 20 49 8B 55 08 45 33 C9 E8 ?? ?? ?? ?? 44 8B 05 {assets/StreamList.type_decal:rel32} 48 8D 4D 38 49 8B 55 08 45 33 C9 E8 ?? ?? ?? ?? 44 8B 05 {assets/StreamList.type_scatter:rel32} 48 8D 4D 50 49 8B 55 08 45 33 C9 E8 ?? ?? ?? ?? 44 8B 05 {assets/StreamList.type_gi:rel32} 48 8D 4D 68 49 8B 55 08 45 33 C9 E8 ?? ?? ?? ?? 44 8B 05 {assets/StreamList.type_material:rel32} 48 8D 8D 80 00 00 00 49 8B 55 08 45 33 C9 E8 ?? ?? ?? ?? 44 8B 05 {assets/StreamList.type_terrain:rel32} 48 8D 8D 98 00 00 00 49 8B 55 08 45 33 C9 E8 ?? ?? ?? ?? 44 8B 05 {assets/StreamList.type_mixed:rel32} 48 8D 8D B0 00 00 00 49 8B 55 08 45 33 C9 E8 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "assets/StreamList.blending": {
+      "comment": "BuildingMaterialBlendingResource (0xbea8708a): takes its answer and walks its keys, 32 bytes each.",
+      "find": [
+        {
+          "pattern": "4C 8B 75 10 B1 01 4C 8B 65 18 49 C1 E4 05 4D 03 E6 48 89 7C 24 48 88 8D 38 01 00 00 48 8D 3D ?? ?? ?? ??"
+        }
+      ]
+    },
+    "@assets/StreamList.blending_textures": {
+      "comment": "An array of entries with a streamed texture each: {i32 offset from this field, u32 count}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.blending",
+            "size": 512
+          },
+          "pattern": "48 63 4B {assets/stream_list.blending:d8} 48 8D 53 {assets/stream_list.blending:d8} 48 8B C1 85 C9 75 04 33 DB EB 07 48 83 C3 20 48 03 D8 48 03 C2 33 FF 85 C9 48 0F 45 F8 8B 42 04 48 8D 0C 40 48 C1 E1 05 48 03 F9 48 3B DF 74 23 66 90 48 8D 95 48 01 00 00 48 89 9D 48 01 00 00 48 8D 4C 24 30 E8 ?? ?? ?? ?? 48 83 C3 {assets/stream_list.entry:d8} 48 3B DF 75 DF"
+        }
+      ]
+    },
+    "assets/StreamList.cards": {
+      "comment": "CardClusterResource (0x0f2c8a96).",
+      "find": [
+        {
+          "pattern": "48 8B 7D 28 4C 8B 7D 30 49 C1 E7 05 4C 03 FF 49 3B FF 0F 84 DD 01 00 00"
+        }
+      ]
+    },
+    "@assets/StreamList.cards_textures": {
+      "comment": "Four descriptors at fixed places, no array.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.cards",
+            "size": 512
+          },
+          "pattern": "48 8D 43 {assets/stream_list.cards_a:d8} 48 8D 95 48 01 00 00 48 89 85 48 01 00 00 48 8D 4C 24 30 E8 ?? ?? ?? ?? 48 8D 43 {assets/stream_list.cards_b:d8} 48 8D 95 48 01 00 00 48 89 85 48 01 00 00 48 8D 4C 24 30 E8 ?? ?? ?? ?? 48 8D 83 {assets/stream_list.cards_c:d32} 48 8D 95 48 01 00 00 48 89 85 48 01 00 00 48 8D 4C 24 30 E8 ?? ?? ?? ?? 48 8D 83 {assets/stream_list.cards_d:d32} 48 8D 95 48 01 00 00 48 89 85 48 01 00 00 48 8D 4C 24 30 E8 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "assets/StreamList.decal": {
+      "comment": "RenderDecal (0x519eff77).",
+      "find": [
+        {
+          "pattern": "4C 8B 75 40 4C 8B 65 48 49 C1 E4 05 4D 03 E6 4D 3B F4 0F 84 CC 01 00 00"
+        }
+      ]
+    },
+    "@assets/StreamList.decal_textures": {
+      "comment": "An array of entries with a streamed texture each: {i32 offset from this field, u32 count}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.decal",
+            "size": 608
+          },
+          "pattern": "48 63 4B {assets/stream_list.decal:d8} 48 8D 53 {assets/stream_list.decal:d8} 48 8B C1 85 C9 75 04 33 DB EB 07 48 83 C3 1C 48 03 D8 48 03 C2 33 FF 85 C9 48 0F 45 F8 8B 42 04 48 8D 0C 40 48 C1 E1 05 48 03 F9 48 3B DF 74 2C 66 66 66 0F 1F 84 00 00 00 00 00 48 8D 95 48 01 00 00 48 89 9D 48 01 00 00 48 8D 4C 24 30 E8 ?? ?? ?? ?? 48 83 C3 {assets/stream_list.entry:d8} 48 3B DF 75 DF"
+        }
+      ]
+    },
+    "assets/StreamList.scatter": {
+      "comment": "DetailScatterResource (0xad4d5bf7).",
+      "find": [
+        {
+          "pattern": "4C 8B 7D 58 4C 8B 6D 60 49 C1 E5 05 4D 03 EF 4D 3B FD 0F 84 F8 02 00 00"
+        }
+      ]
+    },
+    "@assets/StreamList.scatter_a": {
+      "comment": "An array of entries with a streamed texture each: {i32 offset from this field, u32 count}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.scatter",
+            "size": 816
+          },
+          "pattern": "48 63 4E {assets/stream_list.scatter_a:d8} 48 8B C1 85 C9 75 04 33 DB EB 07 48 8D 59 {assets/stream_list.scatter_a:d8} 48 03 DE 48 83 C0 1C 33 FF 48 03 C6 85 C9 48 0F 45 F8 8B 46 20 48 8D 0C 40 48 C1 E1 05 48 03 F9 48 3B DF 74 52 90 48 8B 54 24 38 48 FF C2 48 89 95 48 01 00 00 48 3B 54 24 40 76 1F 48 8B 44 24 48 48 85 C0 0F 84 3A 10 00 00 48 F7 DA 48 8D 4C 24 30 45 33 C0 FF D0 84 C0 74 13 48 8B 44 24 38 48 8B 4C 24 30 48 89 1C C1 48 FF 44 24 38 48 83 C3 {assets/stream_list.entry:d8} 48 3B DF 75 AF"
+        }
+      ]
+    },
+    "@assets/StreamList.scatter_b": {
+      "comment": "An array of entries with a streamed texture each: {i32 offset from this field, u32 count}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.scatter",
+            "size": 816
+          },
+          "pattern": "48 63 4E {assets/stream_list.scatter_b:d8} 48 8D 56 {assets/stream_list.scatter_b:d8} 33 DB 85 C9 48 8D 04 0A 48 0F 45 D8 8B 42 04 48 8D 3C 40 48 C1 E7 05 48 03 FB 48 3B DF 74 59 0F 1F 84 00 00 00 00 00 48 8B 54 24 38 48 FF C2 48 89 95 48 01 00 00 48 3B 54 24 40 76 1F 48 8B 44 24 48 48 85 C0 0F 84 E7 0F 00 00 48 F7 DA 48 8D 4C 24 30 45 33 C0 FF D0 84 C0 74 13 48 8B 44 24 38 48 8B 4C 24 30 48 89 1C C1 48 FF 44 24 38 48 83 C3 {assets/stream_list.entry:d8} 48 3B DF 75 AF"
+        }
+      ]
+    },
+    "@assets/StreamList.scatter_c": {
+      "comment": "An array of entries with a streamed texture each: {i32 offset from this field, u32 count}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.scatter",
+            "size": 816
+          },
+          "pattern": "48 63 4E {assets/stream_list.scatter_c:d8} 48 8D 56 {assets/stream_list.scatter_c:d8} 33 DB 85 C9 48 8D 04 0A 48 0F 45 D8 8B 42 04 48 8D 3C 40 48 C1 E7 05 48 03 FB 48 3B DF 74 59 0F 1F 84 00 00 00 00 00 48 8B 54 24 38 48 FF C2 48 89 95 48 01 00 00 48 3B 54 24 40 76 1F 48 8B 44 24 48 48 85 C0 0F 84 94 0F 00 00 48 F7 DA 48 8D 4C 24 30 45 33 C0 FF D0 84 C0 74 13 48 8B 44 24 38 48 8B 54 24 30 48 89 1C C2 48 FF 44 24 38 48 83 C3 {assets/stream_list.entry:d8} 48 3B DF 75 AF"
+        }
+      ]
+    },
+    "assets/StreamList.gi": {
+      "comment": "GiVoxelBuildingMaterialResource (0x33ce35ab).",
+      "find": [
+        {
+          "pattern": "4C 8B 75 70 4C 8B 65 78 4C 8B AD 30 01 00 00 49 C1 E4 05 4D 03 E6 4D 3B"
+        }
+      ]
+    },
+    "@assets/StreamList.gi_textures": {
+      "comment": "An array of entries with a streamed texture each: {i32 offset from this field, u32 count}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.gi",
+            "size": 576
+          },
+          "pattern": "48 63 43 {assets/stream_list.gi:d8} 48 8D 4B {assets/stream_list.gi:d8} 48 8B D0 85 C0 75 06 33 DB 33 D2 EB 0A 48 83 C3 1C 48 03 DA 48 03 D1 8B 41 04 48 8D 3C 40 48 C1 E7 05 48 03 FA 48 3B DF 74 5F 0F 1F 40 00 66 66 0F 1F 84 00 00 00 00 00 48 8B 54 24 38 48 FF C2 48 89 95 48 01 00 00 48 3B 54 24 40 76 1F 48 8B 44 24 48 48 85 C0 0F 84 A1 0D 00 00 48 F7 DA 48 8D 4C 24 30 45 33 C0 FF D0 84 C0 74 13 48 8B 44 24 38 48 8B 54 24 30 48 89 1C C2 48 FF 44 24 38 48 83 C3 {assets/stream_list.entry:d8} 48 3B DF 75 AF"
+        }
+      ]
+    },
+    "assets/StreamList.material": {
+      "comment": "RenderMaterialResource (0xaee1894b).",
+      "find": [
+        {
+          "pattern": "4C 8B B5 88 00 00 00 4C 8B A5 90 00 00 00 49 C1 E4 05 4D 03 E6 4D 3B F4 0F 84 06 02 00 00"
+        }
+      ]
+    },
+    "@assets/StreamList.material_textures": {
+      "comment": "The descriptor is the second member of an entry here.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.material",
+            "size": 576
+          },
+          "pattern": "48 63 43 {assets/stream_list.material:d8} 48 8D 4B {assets/stream_list.material:d8} 48 8B D0 85 C0 75 06 33 DB 33 D2 EB 0A 48 83 C3 10 48 03 DA 48 03 D1 8B 41 04 48 8D 3C 40 48 C1 E7 05 48 03 FA 48 3B DF 74 63 0F 1F 40 00 66 66 0F 1F 84 00 00 00 00 00 48 8B 54 24 38 48 FF C2 48 89 95 48 01 00 00 48 3B 54 24 40 76 1F 48 8B 44 24 48 48 85 C0 0F 84 AE 0B 00 00 48 F7 DA 48 8D 4C 24 30 45 33 C0 FF D0 84 C0 74 17 48 8B 44 24 38 4C 8D 43 {assets/stream_list.material_at:d8} 48 8B 54 24 30 4C 89 04 C2 48 FF 44 24 38 48 83 C3 {assets/stream_list.entry:d8} 48 3B DF 75 AB"
+        }
+      ]
+    },
+    "assets/StreamList.terrain": {
+      "comment": "SimpleWorldMaterialResource (0xebdb76f1).",
+      "find": [
+        {
+          "pattern": "4C 8B BD A0 00 00 00 4C 8B AD A8 00 00 00 49 C1 E5 05 4D 03 EF 4D 3B FD 0F 84 FE 02 00 00"
+        }
+      ]
+    },
+    "@assets/StreamList.terrain_a": {
+      "comment": "An array of entries with a streamed texture each: {i32 offset from this field, u32 count}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.terrain",
+            "size": 816
+          },
+          "pattern": "48 63 46 {assets/stream_list.terrain_a:d8} 48 8B C8 85 C0 75 06 33 DB 33 C9 EB 0E 48 8D 58 {assets/stream_list.terrain_a:d8} 48 83 C1 1C 48 03 DE 48 03 CE 8B 46 20 48 8D 3C 40 48 C1 E7 05 48 03 F9 48 3B DF 74 58 0F 1F 80 00 00 00 00 48 8B 54 24 38 48 FF C2 48 89 95 48 01 00 00 48 3B 54 24 40 76 1F 48 8B 44 24 48 48 85 C0 0F 84 BB 09 00 00 48 F7 DA 48 8D 4C 24 30 45 33 C0 FF D0 84 C0 74 13 48 8B 44 24 38 48 8B 4C 24 30 48 89 1C C1 48 FF 44 24 38 48 83 C3 {assets/stream_list.entry:d8} 48 3B DF 75 AF"
+        }
+      ]
+    },
+    "@assets/StreamList.terrain_b": {
+      "comment": "An array of entries with a streamed texture each: {i32 offset from this field, u32 count}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.terrain",
+            "size": 816
+          },
+          "pattern": "48 63 4E {assets/stream_list.terrain_b:d8} 48 8D 56 {assets/stream_list.terrain_b:d8} 33 DB 85 C9 48 8D 04 0A 48 0F 45 D8 8B 42 04 48 8D 3C 40 48 C1 E7 05 48 03 FB 48 3B DF 74 59 0F 1F 84 00 00 00 00 00 48 8B 54 24 38 48 FF C2 48 89 95 48 01 00 00 48 3B 54 24 40 76 1F 48 8B 44 24 48 48 85 C0 0F 84 68 09 00 00 48 F7 DA 48 8D 4C 24 30 45 33 C0 FF D0 84 C0 74 13 48 8B 44 24 38 48 8B 4C 24 30 48 89 1C C1 48 FF 44 24 38 48 83 C3 {assets/stream_list.entry:d8} 48 3B DF 75 AF"
+        }
+      ]
+    },
+    "@assets/StreamList.terrain_c": {
+      "comment": "An array of entries with a streamed texture each: {i32 offset from this field, u32 count}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.terrain",
+            "size": 816
+          },
+          "pattern": "48 63 4E {assets/stream_list.terrain_c:d8} 48 8D 56 {assets/stream_list.terrain_c:d8} 33 DB 85 C9 48 8D 04 0A 48 0F 45 D8 8B 42 04 48 8D 3C 40 48 C1 E7 05 48 03 FB 48 3B DF 74 59 0F 1F 84 00 00 00 00 00 48 8B 54 24 38 48 FF C2 48 89 95 48 01 00 00 48 3B 54 24 40 76 1F 48 8B 44 24 48 48 85 C0 0F 84 15 09 00 00 48 F7 DA 48 8D 4C 24 30 45 33 C0 FF D0 84 C0 74 13 48 8B 44 24 38 48 8B 54 24 30 48 89 1C C2 48 FF 44 24 38 48 83 C3 {assets/stream_list.entry:d8} 48 3B DF 75 AF"
+        }
+      ]
+    },
+    "assets/StreamList.mixed": {
+      "comment": "WorldMaterialBlending2Resource (0xdbfc162c).",
+      "find": [
+        {
+          "pattern": "4C 8B BD B8 00 00 00 4C 8B AD C0 00 00 00 49 C1 E5 05 4D 03 EF 4D 3B FD 0F 84 82 03 00 00"
+        }
+      ]
+    },
+    "@assets/StreamList.mixed_a": {
+      "comment": "An array of entries with a streamed texture each: {i32 offset from this field, u32 count}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.mixed",
+            "size": 928
+          },
+          "pattern": "48 63 46 {assets/stream_list.mixed_a:d8} 48 8B C8 85 C0 75 06 33 DB 33 C9 EB 0E 48 8D 58 {assets/stream_list.mixed_a:d8} 48 83 C1 20 48 03 DE 48 03 CE 8B 46 24 48 8D 3C 40 48 C1 E7 05 48 03 F9 48 3B DF 74 58 0F 1F 80 00 00 00 00 48 8B 54 24 38 48 FF C2 48 89 95 48 01 00 00 48 3B 54 24 40 76 1F 48 8B 44 24 48 48 85 C0 0F 84 22 07 00 00 48 F7 DA 48 8D 4C 24 30 45 33 C0 FF D0 84 C0 74 13 48 8B 44 24 38 48 8B 4C 24 30 48 89 1C C1 48 FF 44 24 38 48 83 C3 {assets/stream_list.entry:d8} 48 3B DF 75 AF"
+        }
+      ]
+    },
+    "@assets/StreamList.mixed_b": {
+      "comment": "An array of entries with a streamed texture each: {i32 offset from this field, u32 count}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.mixed",
+            "size": 928
+          },
+          "pattern": "48 63 4E {assets/stream_list.mixed_b:d8} 48 8D 56 {assets/stream_list.mixed_b:d8} 33 DB 85 C9 48 8D 04 0A 48 0F 45 D8 8B 42 04 48 8D 3C 40 48 C1 E7 05 48 03 FB 48 3B DF 74 59 0F 1F 84 00 00 00 00 00 48 8B 54 24 38 48 FF C2 48 89 95 48 01 00 00 48 3B 54 24 40 76 1F 48 8B 44 24 48 48 85 C0 0F 84 CF 06 00 00 48 F7 DA 48 8D 4C 24 30 45 33 C0 FF D0 84 C0 74 13 48 8B 44 24 38 48 8B 4C 24 30 48 89 1C C1 48 FF 44 24 38 48 83 C3 {assets/stream_list.entry:d8} 48 3B DF 75 AF"
+        }
+      ]
+    },
+    "@assets/StreamList.mixed_c": {
+      "comment": "An array of entries with a streamed texture each: {i32 offset from this field, u32 count}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.mixed",
+            "size": 928
+          },
+          "pattern": "48 63 4E {assets/stream_list.mixed_c:d8} 48 8D 56 {assets/stream_list.mixed_c:d8} 33 DB 85 C9 48 8D 04 0A 48 0F 45 D8 8B 42 04 48 8D 3C 40 48 C1 E7 05 48 03 FB 48 3B DF 74 59 0F 1F 84 00 00 00 00 00 48 8B 54 24 38 48 FF C2 48 89 95 48 01 00 00 48 3B 54 24 40 76 1F 48 8B 44 24 48 48 85 C0 0F 84 7C 06 00 00 48 F7 DA 48 8D 4C 24 30 45 33 C0 FF D0 84 C0 74 13 48 8B 44 24 38 48 8B 4C 24 30 48 89 1C C1 48 FF 44 24 38 48 83 C3 {assets/stream_list.entry:d8} 48 3B DF 75 AF"
+        }
+      ]
+    },
+    "@assets/StreamList.mixed_d": {
+      "comment": "An array of entries with a streamed texture each: {i32 offset from this field, u32 count}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamList.mixed",
+            "size": 928
+          },
+          "pattern": "48 8D 96 {assets/stream_list.mixed_d:d32} 33 DB 48 63 0A 85 C9 48 8D 04 0A 48 0F 45 D8 8B 42 04 48 8D 3C 40 48 C1 E7 05 48 03 FB 48 3B DF 74 57 66 0F 1F 44 00 00 48 8B 54 24 38 48 FF C2 48 89 95 48 01 00 00 48 3B 54 24 40 76 1F 48 8B 44 24 48 48 85 C0 0F 84 29 06 00 00 48 F7 DA 48 8D 4C 24 30 45 33 C0 FF D0 84 C0 74 13 48 8B 44 24 38 48 8B 54 24 30 48 89 1C C2 48 FF 44 24 38 48 83 C3 {assets/stream_list.entry:d8} 48 3B DF 75 AF"
+        }
+      ]
+    },
+    "@assets/StreamCacheCreate.start": {
+      "comment": "The same bytes again: a call alone would name the address whatever stands there.",
+      "find": [
+        {
+          "pattern": "40 55 53 56 57 41 54 41 56 41 57 48 8D 6C 24 D9 48 81 EC B0 00 00 00 4C 8B F1 4C 8B FA 48 8B 0A E8 ?? ?? ?? ?? 4D 8B 06 41 B1 08 BA 18 14 00 00"
+        }
+      ]
+    },
+    "@assets/StreamPoolCreate.start": {
+      "comment": "The same bytes again: a call alone would name the address whatever stands there.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 30 48 8B 01 8B EA 41 B1 08 C6 44 24 20 00 BA 78 00 00 00"
+        }
+      ]
+    },
+    "@assets/StreamRangeTake.start": {
+      "comment": "The same bytes again: a call alone would name the address whatever stands there.",
+      "find": [
+        {
+          "pattern": "88 54 24 10 55 48 8D 6C 24 A9 48 81 EC A0 00 00 00 48 81 C1 {assets/stream_room.images:d32} 48 8D 55 E7 41 B9 01 00 00 00 E8 {assets/StreamFreeWalk:rel32} 0F B6 45 E7"
+        }
+      ]
+    },
+    "@assets/StreamFreeWalk.start": {
+      "comment": "The same bytes again: a call alone would name the address whatever stands there.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 56 57 41 56 48 83 EC 30 4C 8B 59 {assets/stream_room.free_head:d8} 33 DB 41 8B F1 41 8B E8 48 8B FA 4C 8B F1 4D 85 DB"
+        }
+      ]
+    },
+    "@assets/StreamMapFind.start": {
+      "comment": "(map, content) -> bucket. It ends the game when a new content finds the map at its limit, because this map can't grow.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/StreamMapFind",
+            "size": 64
+          },
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 4C 8B 51 10 33 DB 44 8B 5A 04 48 8B FA 41 8B EB 48 8B F1 44 8B C3"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "assets/stream_room.places": {
+      "min_votes": 1
+    },
+    "assets/stream_room.places_at": {
+      "min_votes": 3
+    },
+    "assets/stream_room.images": {
+      "min_votes": 2
+    },
+    "assets/stream_room.free_head": {
+      "min_votes": 2
+    },
+    "assets/stream_room.free_range": {
+      "min_votes": 1
+    },
+    "assets/stream_room.free_next": {
+      "min_votes": 1
+    },
+    "assets/stream_room.first_image": {
+      "min_votes": 1
+    },
+    "assets/stream_room.image_count": {
+      "min_votes": 1
+    },
+    "assets/stream_room.ui_images": {
+      "min_votes": 1
+    },
+    "assets/stream_room.map": {
+      "min_votes": 3
+    },
+    "assets/stream_room.next_place": {
+      "min_votes": 1
+    },
+    "assets/stream_room.map_limit": {
+      "min_votes": 1
+    },
+    "assets/stream_room.map_count": {
+      "min_votes": 1
+    },
+    "assets/stream_list.blending": {
+      "min_votes": 2
+    },
+    "assets/stream_list.entry": {
+      "min_votes": 14
+    },
+    "assets/stream_list.cards_a": {
+      "min_votes": 1
+    },
+    "assets/stream_list.cards_b": {
+      "min_votes": 1
+    },
+    "assets/stream_list.cards_c": {
+      "min_votes": 1
+    },
+    "assets/stream_list.cards_d": {
+      "min_votes": 1
+    },
+    "assets/stream_list.decal": {
+      "min_votes": 2
+    },
+    "assets/stream_list.scatter_a": {
+      "min_votes": 2
+    },
+    "assets/stream_list.scatter_b": {
+      "min_votes": 2
+    },
+    "assets/stream_list.scatter_c": {
+      "min_votes": 2
+    },
+    "assets/stream_list.gi": {
+      "min_votes": 2
+    },
+    "assets/stream_list.material": {
+      "min_votes": 2
+    },
+    "assets/stream_list.material_at": {
+      "min_votes": 1
+    },
+    "assets/stream_list.terrain_a": {
+      "min_votes": 2
+    },
+    "assets/stream_list.terrain_b": {
+      "min_votes": 2
+    },
+    "assets/stream_list.terrain_c": {
+      "min_votes": 2
+    },
+    "assets/stream_list.mixed_a": {
+      "min_votes": 2
+    },
+    "assets/stream_list.mixed_b": {
+      "min_votes": 2
+    },
+    "assets/stream_list.mixed_c": {
+      "min_votes": 2
+    },
+    "assets/stream_list.mixed_d": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "assets.stream_room": {
+      "symbols": [
+        "assets/StreamCacheCreate",
+        "@assets/StreamCacheCreate.call",
+        "@assets/StreamCacheCreate.device",
+        "assets/StreamPoolCreate",
+        "@assets/StreamPoolCreate.call",
+        "assets/StreamRangeTake",
+        "@assets/StreamRangeTake.call",
+        "assets/StreamFreeWalk",
+        "@assets/StreamFreeWalk.node",
+        "@assets/StreamImages",
+        "@assets/StreamImages.ui",
+        "@assets/StreamPool.elements",
+        "@assets/StreamPool.handle",
+        "@assets/StreamMap",
+        "assets/StreamRegister",
+        "@assets/StreamRegister.place",
+        "@assets/StreamMapFind.limit",
+        "@assets/StreamPool.chunk",
+        "assets/StreamListBuild",
+        "assets/StreamList.blending",
+        "@assets/StreamList.blending_textures",
+        "assets/StreamList.cards",
+        "@assets/StreamList.cards_textures",
+        "assets/StreamList.decal",
+        "@assets/StreamList.decal_textures",
+        "assets/StreamList.scatter",
+        "@assets/StreamList.scatter_a",
+        "@assets/StreamList.scatter_b",
+        "@assets/StreamList.scatter_c",
+        "assets/StreamList.gi",
+        "@assets/StreamList.gi_textures",
+        "assets/StreamList.material",
+        "@assets/StreamList.material_textures",
+        "assets/StreamList.terrain",
+        "@assets/StreamList.terrain_a",
+        "@assets/StreamList.terrain_b",
+        "@assets/StreamList.terrain_c",
+        "assets/StreamList.mixed",
+        "@assets/StreamList.mixed_a",
+        "@assets/StreamList.mixed_b",
+        "@assets/StreamList.mixed_c",
+        "@assets/StreamList.mixed_d",
+        "@assets/StreamCacheCreate.start",
+        "@assets/StreamPoolCreate.start",
+        "@assets/StreamRangeTake.start",
+        "@assets/StreamFreeWalk.start",
+        "@assets/StreamMapFind.start",
+        "assets/StreamMapFind",
+        "assets/StreamList.type_blending",
+        "assets/StreamList.type_cards",
+        "assets/StreamList.type_decal",
+        "assets/StreamList.type_scatter",
+        "assets/StreamList.type_gi",
+        "assets/StreamList.type_material",
+        "assets/StreamList.type_terrain",
+        "assets/StreamList.type_mixed"
+      ],
+      "constants": [
+        "assets/stream_room.places",
+        "assets/stream_room.places_at",
+        "assets/stream_room.images",
+        "assets/stream_room.free_head",
+        "assets/stream_room.free_range",
+        "assets/stream_room.free_next",
+        "assets/stream_room.first_image",
+        "assets/stream_room.image_count",
+        "assets/stream_room.ui_images",
+        "assets/stream_room.map",
+        "assets/stream_room.next_place",
+        "assets/stream_room.map_limit",
+        "assets/stream_room.map_count",
+        "assets/stream_list.blending",
+        "assets/stream_list.entry",
+        "assets/stream_list.cards_a",
+        "assets/stream_list.cards_b",
+        "assets/stream_list.cards_c",
+        "assets/stream_list.cards_d",
+        "assets/stream_list.decal",
+        "assets/stream_list.scatter_a",
+        "assets/stream_list.scatter_b",
+        "assets/stream_list.scatter_c",
+        "assets/stream_list.gi",
+        "assets/stream_list.material",
+        "assets/stream_list.material_at",
+        "assets/stream_list.terrain_a",
+        "assets/stream_list.terrain_b",
+        "assets/stream_list.terrain_c",
+        "assets/stream_list.mixed_a",
+        "assets/stream_list.mixed_b",
+        "assets/stream_list.mixed_c",
+        "assets/stream_list.mixed_d"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "assets/stream_room.places": 16384,
+              "assets/stream_room.places_at": 80,
+              "assets/stream_room.images": 2248,
+              "assets/stream_room.free_head": 80,
+              "assets/stream_room.free_range": 16,
+              "assets/stream_room.free_next": 8,
+              "assets/stream_room.first_image": 8,
+              "assets/stream_room.image_count": 32760,
+              "assets/stream_room.ui_images": 8192,
+              "assets/stream_room.map": 3976,
+              "assets/stream_room.next_place": 4060,
+              "assets/stream_room.map_limit": 80,
+              "assets/stream_room.map_count": 84,
+              "assets/stream_list.blending": 32,
+              "assets/stream_list.entry": 96,
+              "assets/stream_list.cards_a": 16,
+              "assets/stream_list.cards_b": 104,
+              "assets/stream_list.cards_c": 192,
+              "assets/stream_list.cards_d": 280,
+              "assets/stream_list.decal": 28,
+              "assets/stream_list.scatter_a": 28,
+              "assets/stream_list.scatter_b": 72,
+              "assets/stream_list.scatter_c": 116,
+              "assets/stream_list.gi": 28,
+              "assets/stream_list.material": 16,
+              "assets/stream_list.material_at": 8,
+              "assets/stream_list.terrain_a": 28,
+              "assets/stream_list.terrain_b": 72,
+              "assets/stream_list.terrain_c": 116,
+              "assets/stream_list.mixed_a": 32,
+              "assets/stream_list.mixed_b": 76,
+              "assets/stream_list.mixed_c": 120,
+              "assets/stream_list.mixed_d": 164
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "assets/stream_room.places": 16384,
+              "assets/stream_room.places_at": 80,
+              "assets/stream_room.images": 2248,
+              "assets/stream_room.free_head": 80,
+              "assets/stream_room.free_range": 16,
+              "assets/stream_room.free_next": 8,
+              "assets/stream_room.first_image": 8,
+              "assets/stream_room.image_count": 32760,
+              "assets/stream_room.ui_images": 8192,
+              "assets/stream_room.map": 3976,
+              "assets/stream_room.next_place": 4060,
+              "assets/stream_room.map_limit": 80,
+              "assets/stream_room.map_count": 84,
+              "assets/stream_list.blending": 32,
+              "assets/stream_list.entry": 96,
+              "assets/stream_list.cards_a": 16,
+              "assets/stream_list.cards_b": 104,
+              "assets/stream_list.cards_c": 192,
+              "assets/stream_list.cards_d": 280,
+              "assets/stream_list.decal": 28,
+              "assets/stream_list.scatter_a": 28,
+              "assets/stream_list.scatter_b": 72,
+              "assets/stream_list.scatter_c": 116,
+              "assets/stream_list.gi": 28,
+              "assets/stream_list.material": 16,
+              "assets/stream_list.material_at": 8,
+              "assets/stream_list.terrain_a": 28,
+              "assets/stream_list.terrain_b": 72,
+              "assets/stream_list.terrain_c": 116,
+              "assets/stream_list.mixed_a": 32,
+              "assets/stream_list.mixed_b": 76,
+              "assets/stream_list.mixed_c": 120,
+              "assets/stream_list.mixed_d": 164
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "assets/stream_room.places": 16384,
+              "assets/stream_room.places_at": 80,
+              "assets/stream_room.images": 2256,
+              "assets/stream_room.free_head": 80,
+              "assets/stream_room.free_range": 16,
+              "assets/stream_room.free_next": 8,
+              "assets/stream_room.first_image": 8,
+              "assets/stream_room.image_count": 32760,
+              "assets/stream_room.ui_images": 8192,
+              "assets/stream_room.map": 3976,
+              "assets/stream_room.next_place": 4060,
+              "assets/stream_room.map_limit": 80,
+              "assets/stream_room.map_count": 84,
+              "assets/stream_list.blending": 32,
+              "assets/stream_list.entry": 96,
+              "assets/stream_list.cards_a": 16,
+              "assets/stream_list.cards_b": 104,
+              "assets/stream_list.cards_c": 192,
+              "assets/stream_list.cards_d": 280,
+              "assets/stream_list.decal": 28,
+              "assets/stream_list.scatter_a": 28,
+              "assets/stream_list.scatter_b": 72,
+              "assets/stream_list.scatter_c": 116,
+              "assets/stream_list.gi": 28,
+              "assets/stream_list.material": 16,
+              "assets/stream_list.material_at": 8,
+              "assets/stream_list.terrain_a": 28,
+              "assets/stream_list.terrain_b": 72,
+              "assets/stream_list.terrain_c": 116,
+              "assets/stream_list.mixed_a": 32,
+              "assets/stream_list.mixed_b": 76,
+              "assets/stream_list.mixed_c": 120,
+              "assets/stream_list.mixed_d": 164
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "assets/stream_room.places": 16384,
+              "assets/stream_room.places_at": 80,
+              "assets/stream_room.images": 2256,
+              "assets/stream_room.free_head": 80,
+              "assets/stream_room.free_range": 16,
+              "assets/stream_room.free_next": 8,
+              "assets/stream_room.first_image": 8,
+              "assets/stream_room.image_count": 32760,
+              "assets/stream_room.ui_images": 8192,
+              "assets/stream_room.map": 3976,
+              "assets/stream_room.next_place": 4060,
+              "assets/stream_room.map_limit": 80,
+              "assets/stream_room.map_count": 84,
+              "assets/stream_list.blending": 32,
+              "assets/stream_list.entry": 96,
+              "assets/stream_list.cards_a": 16,
+              "assets/stream_list.cards_b": 104,
+              "assets/stream_list.cards_c": 192,
+              "assets/stream_list.cards_d": 280,
+              "assets/stream_list.decal": 28,
+              "assets/stream_list.scatter_a": 28,
+              "assets/stream_list.scatter_b": 72,
+              "assets/stream_list.scatter_c": 116,
+              "assets/stream_list.gi": 28,
+              "assets/stream_list.material": 16,
+              "assets/stream_list.material_at": 8,
+              "assets/stream_list.terrain_a": 28,
+              "assets/stream_list.terrain_b": 72,
+              "assets/stream_list.terrain_c": 116,
+              "assets/stream_list.mixed_a": 32,
+              "assets/stream_list.mixed_b": 76,
+              "assets/stream_list.mixed_c": 120,
+              "assets/stream_list.mixed_d": 164
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "assets/stream_room.places": 16384,
+              "assets/stream_room.places_at": 80,
+              "assets/stream_room.images": 2256,
+              "assets/stream_room.free_head": 80,
+              "assets/stream_room.free_range": 16,
+              "assets/stream_room.free_next": 8,
+              "assets/stream_room.first_image": 8,
+              "assets/stream_room.image_count": 32760,
+              "assets/stream_room.ui_images": 8192,
+              "assets/stream_room.map": 3976,
+              "assets/stream_room.next_place": 4060,
+              "assets/stream_room.map_limit": 80,
+              "assets/stream_room.map_count": 84,
+              "assets/stream_list.blending": 32,
+              "assets/stream_list.entry": 96,
+              "assets/stream_list.cards_a": 16,
+              "assets/stream_list.cards_b": 104,
+              "assets/stream_list.cards_c": 192,
+              "assets/stream_list.cards_d": 280,
+              "assets/stream_list.decal": 28,
+              "assets/stream_list.scatter_a": 28,
+              "assets/stream_list.scatter_b": 72,
+              "assets/stream_list.scatter_c": 116,
+              "assets/stream_list.gi": 28,
+              "assets/stream_list.material": 16,
+              "assets/stream_list.material_at": 8,
+              "assets/stream_list.terrain_a": 28,
+              "assets/stream_list.terrain_b": 72,
+              "assets/stream_list.terrain_c": 116,
+              "assets/stream_list.mixed_a": 32,
+              "assets/stream_list.mixed_b": 76,
+              "assets/stream_list.mixed_c": 120,
+              "assets/stream_list.mixed_d": 164
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "assets/stream_room.places": 16384,
+              "assets/stream_room.places_at": 80,
+              "assets/stream_room.images": 2256,
+              "assets/stream_room.free_head": 80,
+              "assets/stream_room.free_range": 16,
+              "assets/stream_room.free_next": 8,
+              "assets/stream_room.first_image": 8,
+              "assets/stream_room.image_count": 32760,
+              "assets/stream_room.ui_images": 8192,
+              "assets/stream_room.map": 3976,
+              "assets/stream_room.next_place": 4060,
+              "assets/stream_room.map_limit": 80,
+              "assets/stream_room.map_count": 84,
+              "assets/stream_list.blending": 32,
+              "assets/stream_list.entry": 96,
+              "assets/stream_list.cards_a": 16,
+              "assets/stream_list.cards_b": 104,
+              "assets/stream_list.cards_c": 192,
+              "assets/stream_list.cards_d": 280,
+              "assets/stream_list.decal": 28,
+              "assets/stream_list.scatter_a": 28,
+              "assets/stream_list.scatter_b": 72,
+              "assets/stream_list.scatter_c": 116,
+              "assets/stream_list.gi": 28,
+              "assets/stream_list.material": 16,
+              "assets/stream_list.material_at": 8,
+              "assets/stream_list.terrain_a": 28,
+              "assets/stream_list.terrain_b": 72,
+              "assets/stream_list.terrain_c": 116,
+              "assets/stream_list.mixed_a": 32,
+              "assets/stream_list.mixed_b": 76,
+              "assets/stream_list.mixed_c": 120,
+              "assets/stream_list.mixed_d": 164
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "assets/stream_room.places": 16384,
+              "assets/stream_room.places_at": 80,
+              "assets/stream_room.images": 2256,
+              "assets/stream_room.free_head": 80,
+              "assets/stream_room.free_range": 16,
+              "assets/stream_room.free_next": 8,
+              "assets/stream_room.first_image": 8,
+              "assets/stream_room.image_count": 32760,
+              "assets/stream_room.ui_images": 8192,
+              "assets/stream_room.map": 3976,
+              "assets/stream_room.next_place": 4060,
+              "assets/stream_room.map_limit": 80,
+              "assets/stream_room.map_count": 84,
+              "assets/stream_list.blending": 32,
+              "assets/stream_list.entry": 96,
+              "assets/stream_list.cards_a": 16,
+              "assets/stream_list.cards_b": 104,
+              "assets/stream_list.cards_c": 192,
+              "assets/stream_list.cards_d": 280,
+              "assets/stream_list.decal": 28,
+              "assets/stream_list.scatter_a": 28,
+              "assets/stream_list.scatter_b": 72,
+              "assets/stream_list.scatter_c": 116,
+              "assets/stream_list.gi": 28,
+              "assets/stream_list.material": 16,
+              "assets/stream_list.material_at": 8,
+              "assets/stream_list.terrain_a": 28,
+              "assets/stream_list.terrain_b": 72,
+              "assets/stream_list.terrain_c": 116,
+              "assets/stream_list.mixed_a": 32,
+              "assets/stream_list.mixed_b": 76,
+              "assets/stream_list.mixed_c": 120,
+              "assets/stream_list.mixed_d": 164
+            }
+          }
+        ]
+      }
+    }
+  }
+}

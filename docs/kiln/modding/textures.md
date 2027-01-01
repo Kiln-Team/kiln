@@ -31,6 +31,9 @@ Count the base image and stop at the first 1×1 level. A full 64×64 chain
 has seven levels and 1024×1024 has eleven. A second 1×1 level changes the
 shape. Changing only the header also leaves the byte counts wrong.
 
+Different textures have a room of their own: about 6,310 for all mods since
+1.0.6 ([limits](materials.md#limits)).
+
 On supported clients Kiln gives the renderer enough rows for every streamed
 texture slot. Look for `streamed texture shapes` in `kiln.log` before the
 menu. It lists each identified pack's additional shapes. Shared shapes
