@@ -239,8 +239,11 @@ holds up the server's step; a Pre of kiln.spawn over 100 ms is logged with the p
   back after a restart (Transient, or a NeverSaved template; logged as "is not in the world: ..."), or after it was not
   found in 3 sessions. `CleanupTracked` destroys live records and drops missing ones; it re-checks the world first.
 - `origin` is the calling mod's id; `tag` is yours. Kiln.Admin should tag its spawns ("admin") and clean up by tag.
-- If a server's world has no save yet at boot, records go to `unknown-world.json` and move to the GUID file once the first
-  save exists. A game client's hosted world writes no such file: see "In a game client".
+- A server's brand-new world has no name before the game has loaded it (`Spawn.WorldKey` is `unknown-world`). Until then its
+  records are kept in memory; then it gets its own sidecar. If kiln.saves cannot tell the name, the save folder is asked
+  every 750 steps and at the stop. Up to 1.0.5-beta.2 such a world was tracked in `unknown-world.json` and took its name only
+  at a step that divides by 750: a new server stopped before that left its records there, and the next new world took them
+  over. That file is no longer read or written. One that is left can be deleted: nothing in it says whose it was.
 
 ## Who made an entity (since 0.2.0-dev.32.12)
 
