@@ -108,6 +108,15 @@ function findingWords(t: TFunction, f: DoctorFinding): { title: string; text: st
     const parts = (["texture", "effect", "mods"] as const).map((k) => (f.args[k] && hasKey(`${base}.${k}`) ? t(`${base}.${k}`, args) : ""));
     return { title, text: [text, ...parts].filter(Boolean).join(" ") };
   }
+  if (f.check === "streamed-textures") {
+    const stops = f.args.reason === "stops";
+    const list = stops ? "biggest" : "replaced";
+    const mods = f.args.mods && hasKey(`${base}.${list}`) ? t(`${base}.${list}`, args) : "";
+    return {
+      title: stops && hasKey(`${base}.stopsTitle`) ? t(`${base}.stopsTitle`, args) : title,
+      text: [stops && hasKey(`${base}.stops`) ? t(`${base}.stops`, args) : text, mods].filter(Boolean).join(" "),
+    };
+  }
   if (f.check === "program-room") {
     // Native most_first appends two English labels among the mod IDs. IDs themselves cannot contain spaces.
     const names = (list: string) => list.split(", ").map((part) => {

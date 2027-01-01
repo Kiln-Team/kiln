@@ -7,6 +7,7 @@
 #include <bit>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <set>
@@ -199,6 +200,15 @@ struct State {
     bool untouched(const Game& g) const { return renderer == g.renderer && keys == g.keys && values == g.values && bits == g.bits; }
 };
 
+// The lines Doctor reads (crates/kiln-manage/src/doctor/streamed_textures.rs tests read the same file).
+std::string written(size_t n) {
+    std::string path = __FILE__;
+    std::ifstream in(path.substr(0, path.find_last_of('/') + 1) + "stream_limit_warnings.txt");
+    std::string line;
+    for (size_t i = 0; i <= n; ++i) CHECK(std::getline(in, line));
+    return line;
+}
+
 // ---- the cases ----------------------------------------------------------------------------------------------------
 void below_the_limit_nothing_changes() {
     for (const uint32_t game_textures : {5000u, kUsable - 300}) {  // far below, and exactly at the limit
@@ -259,6 +269,7 @@ void over_by_200_from_the_biggest_mod() {
     CHECK(r.warning.find("b.middle") == std::string::npos && r.warning.find("c.small") == std::string::npos);
     CHECK(r.fill.find("16,583 of 16,383") != std::string::npos);
     CHECK(r.fill.find("game or unknown 15,233") != std::string::npos && r.fill.find("a.big 1,000, b.middle 300, c.small 50") != std::string::npos);
+    CHECK(r.warning == written(0) && r.fill == written(2));
 }
 
 void several_mods_in_a_fixed_order_and_kind_order() {
@@ -305,6 +316,7 @@ void only_the_games_textures_over_the_limit() {
     CHECK(before.untouched(game));
     CHECK(r.warning.find("20 more than the game's 16,383") != std::string::npos);
     CHECK(r.warning.find("too many streamed textures") != std::string::npos);
+    CHECK(r.warning == written(1));
 
     List few;  // mods bring some, but not enough: nothing is changed then either
     few.game(kUsable + 20);

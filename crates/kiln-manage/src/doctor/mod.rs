@@ -48,6 +48,7 @@ pub mod quick;
 pub mod server;
 mod mixed;
 mod stale_backup;
+pub mod streamed_textures;
 pub(crate) mod toolkit;
 mod transaction;
 pub mod voxel_store;
@@ -124,6 +125,8 @@ pub enum Check {
     ModelRoom,
     /// Spells and buffs of mods that do nothing: the game's list of effect programs was full (0.2.0-dev.33.40).
     ProgramRoom,
+    /// Mods' textures over the game's limit of streamed textures (kiln#536).
+    StreamedTextures,
     /// Files Windows' app control did not let the game load (1.0.5).
     WindowsBlocked,
     /// Windows compatibility layers (RUNASADMIN, RUNASHIGHEST, ELEVATECREATEPROCESS, older OS modes) in HKCU/HKLM (0.2.0-dev.33.17).
@@ -226,7 +229,7 @@ pub struct Fix {
 pub struct DoctorFinding {
     /// Stable IDs include `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `greeneye-support`, `unlisted-mods`,
     /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`, `startup-loader-ual`, `mixed-components`,
-    /// `mod-cook`, `runtime-in-library`, `voxel-store-capped`, `voxel-store-over-vanilla`, `missing-content`, `creature-room-low`, `effect-textures-full`, `effect-data-full`, `model-room-full`, `program-room-full`, `windows-blocked`, `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
+    /// `mod-cook`, `runtime-in-library`, `voxel-store-capped`, `voxel-store-over-vanilla`, `missing-content`, `creature-room-low`, `effect-textures-full`, `effect-data-full`, `model-room-full`, `program-room-full`, `streamed-textures-over`, `windows-blocked`, `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
     pub id: String,
     pub check: Check,
     pub level: Level,
@@ -471,6 +474,7 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
     findings.extend(effect_data::check(game));
     findings.extend(model_room::check(game));
     findings.extend(program_room::check(game));
+    findings.extend(streamed_textures::check(game));
     findings.extend(windows_blocked::check(game));
     findings.extend(toolkit::check(game));
     findings.extend(lua_host::check(input, profile_file.as_ref()));
@@ -2947,6 +2951,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::EffectTextures | Check::EffectData => "bring invisible effects back",
                 Check::ModelRoom => "explain missing models",
                 Check::ProgramRoom => "explain spells that do nothing",
+                Check::StreamedTextures => "explain plain mod textures",
                 Check::WindowsBlocked => "explain files Windows blocked",
                 Check::CompatLayers => "clear Windows compatibility settings",
                 Check::EmbervaleToolkit => "name the Embervale Toolkit",
