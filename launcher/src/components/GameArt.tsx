@@ -19,6 +19,7 @@ import type { AssetsStatus, KilnError, Task, TaskId } from "../api/commands";
 import { usePoll } from "../api/hooks";
 import { useDirectActivations } from "../api/oneActivation";
 import { t } from "../i18n";
+import { isSiteInstall } from "../modInstall";
 import { isGameActive, useGameActive } from "../shell/gameActive";
 import { runTask, toast, useTasks } from "../ui";
 
@@ -40,7 +41,8 @@ const RETRY_MS = 10 * 60 * 1000;
 export const ART_DEFER_MS = 30_000;
 
 /** Task kinds that write mod, cook, profile, or runtime files read by the mods' overlay: it waits until none of these run
- *  and the workspace stays quiet for `ART_SETTLE_MS`. */
+ *  and the workspace stays quiet for `ART_SETTLE_MS`. An install of a site mod counts too (`isSiteInstall`: that name is
+ *  in a direct build alone). */
 export const ART_WAIT_TASKS: readonly string[] = [
   "cook_ahead",
   "cook_run",
@@ -50,7 +52,6 @@ export const ART_WAIT_TASKS: readonly string[] = [
   "datapack_add",
   "mod_install",
   "mod_install_fetch",
-  "mod_browse_install",
   "mod_link_fetch",
   "mod_updates_auto",
   "nexus_install",
@@ -111,7 +112,7 @@ const running = (task?: Task) => !!task && (task.state === "running" || task.sta
 export function hasArtWriter(tasks: Record<TaskId, Task>, directGames: Record<string, true> = {}): boolean {
   if (Object.keys(directGames).length > 0) return true;
   for (const task of Object.values(tasks)) {
-    if (running(task) && ART_WAIT_SET.has(task.kind)) return true;
+    if (running(task) && (ART_WAIT_SET.has(task.kind) || isSiteInstall(task.kind))) return true;
   }
   return false;
 }

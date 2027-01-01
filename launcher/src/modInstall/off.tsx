@@ -51,6 +51,7 @@ export const useFindMods: typeof On.useFindMods = () => null;
 export const usePageHere: typeof On.usePageHere = () => () => true;
 export const useAskedSite: typeof On.useAskedSite = () => {};
 export const siteName: typeof On.siteName = () => null;
+export const isSiteInstall: typeof On.isSiteInstall = () => false;
 export const RowUpdate: typeof On.RowUpdate = () => <></>;
 export const rowSays: typeof On.rowSays = () => false;
 export const rowButton: typeof On.rowButton = () => false;
