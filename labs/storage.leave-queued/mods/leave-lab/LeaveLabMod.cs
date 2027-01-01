@@ -41,7 +41,8 @@ public sealed class LeaveLabMod : Mod
         public readonly Dictionary<(Place, string), SlotId> Slots = [];
         public bool Stop, Over;
         public ulong Left;      // the step whose start saw the player leaving, 0: still here
-        public int Standing;    // steps after it in which the character could still be read
+        public ulong Back;      // the step in which the same slot had a player in game again: a move of the backpack is theirs from then on
+        public int Standing;    // steps between the two in which the character could still be read
         public bool Saving;     // what the world save did at that step
         public string Reason = "", Why = "";
         public int Round, Waited, Unreadable;
@@ -58,6 +59,7 @@ public sealed class LeaveLabMod : Mod
         _storage = Items.RegisterPlayerStorage("pouch", 32, StorageFilter.Any);
         Context.Tick.Pre += Step;
         Events.On<PlayerLeftEvent>(Gone);
+        Events.On<PlayerJoinedEvent>(Back);
         Commands.Register("leavelab", Run, CommandPermission.Everyone, "setup|go|swing|stop|report|tally", "lab: moves items while a player leaves");
     }
 
@@ -186,7 +188,7 @@ public sealed class LeaveLabMod : Mod
                     t.Over = Answered(t) || ++t.Waited > 300;
                     continue;
                 }
-                if (t.Left != 0 && Read(t, t.Player) is { Initialized: true }) t.Standing++;
+                if (t.Left != 0 && t.Back == 0 && Read(t, t.Player) is { Initialized: true }) t.Standing++;
                 for (var k = 0; k < (t.Swing ? 2 : Ways.Length); k++)
                 {
                     var (item, from, to) = Ways[k];
@@ -248,6 +250,11 @@ public sealed class LeaveLabMod : Mod
         }
     }
 
+    private void Back(PlayerJoinedEvent e)
+    {
+        foreach (var t in _traffic.Values.Where(t => t.Player == e.Player.Entity && t.Left != 0 && t.Back == 0)) t.Back = e.Step;
+    }
+
     private async Task Halt(EntityId player)
     {
         var t = _traffic[NameOf(player)];
@@ -267,6 +274,8 @@ public sealed class LeaveLabMod : Mod
         {
             var mine = all.Where(m => m.Way == way).ToList();
             bool Before(Moved m) => t.Left == 0 || m.Ran < t.Left;
+            // the old storage is gone for good; the character's number is the next player's
+            bool Theirs(Moved m) => t.Back != 0 && m.Ran >= t.Back && !way.Contains(nameof(Place.Storage), StringComparison.Ordinal);
             JsonObject Count(IEnumerable<Moved> of)
             {
                 var o = new JsonObject();
@@ -278,11 +287,12 @@ public sealed class LeaveLabMod : Mod
                 ["queued"] = queued, ["answered"] = mine.Count, ["before"] = Count(mine.Where(Before)),
                 ["last_ten"] = mine.Where(m => Before(m) && m.Ran + 10 >= t.Left).Sum(m => m.Done),
                 ["at"] = mine.Where(m => t.Left != 0 && m.Ran == t.Left).Sum(m => m.Done),
-                ["after"] = mine.Where(m => t.Left != 0 && m.Ran > t.Left).Sum(m => m.Done),
-                ["answers_after"] = Count(mine.Where(m => !Before(m) && m.Ran > t.Left)),
+                ["after"] = mine.Where(m => t.Left != 0 && m.Ran > t.Left && !Theirs(m)).Sum(m => m.Done),
+                ["answers_after"] = Count(mine.Where(m => !Before(m) && m.Ran > t.Left && !Theirs(m))),
+                ["back_again"] = Count(mine.Where(Theirs)),
             };
         }
-        Say("REPORT", new() { ["player"] = name, ["left"] = t.Left, ["standing"] = t.Standing, ["saving"] = t.Saving, ["reason"] = t.Reason, ["unreadable"] = t.Unreadable, ["why"] = t.Why, ["ways"] = ways });
+        Say("REPORT", new() { ["player"] = name, ["left"] = t.Left, ["back"] = t.Back, ["standing"] = t.Standing, ["saving"] = t.Saving, ["reason"] = t.Reason, ["unreadable"] = t.Unreadable, ["why"] = t.Why, ["ways"] = ways });
     }
 
     // ---- a base, as gate-keeper founds one ----

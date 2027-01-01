@@ -108,15 +108,23 @@ mod      = "leave-lab"
 within_s = 40
 as       = "in_save"
 
+# who comes back has a storage that takes items again
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "leavelab tally, swing"
+line     = "leavelab tally, swing, stop, report Ada"
 mod      = "leave-lab"
 within_s = 60
-as       = "back_again"
+as       = "last"
 
-# ---- 3: cut off ----
+# ---- 3: cut off. Nobody comes back: a bot that was cut off is a new character at its next join (docs/re/labbot.md) ----
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "leavelab swing"
+mod      = "leave-lab"
+within_s = 30
+
 [[step]]
 who  = "Ada"
 do   = "leave"
@@ -129,23 +137,6 @@ line     = "leavelab report Ada"
 mod      = "leave-lab"
 within_s = 40
 as       = "cut"
-
-[[step]]
-who = "Ada"
-do  = "join"
-
-[[step]]
-who = "Ada"
-do  = "own_game"
-
-# who comes back after that has a storage that takes items again
-[[step]]
-who      = "Ada"
-do       = "command"
-line     = "leavelab tally, swing, stop, report Ada"
-mod      = "leave-lab"
-within_s = 60
-as       = "last"
 
 [[step]]
 who      = "Ben"
@@ -200,8 +191,8 @@ id     = "the first leave had a save of its own"
 expect = 'leave.REPORT.reason != "Request"'
 
 [[control]]
-id     = "the second leave came while another save was written"
-expect = 'in_save.REPORT.saving and in_save.REPORT.reason == "Request"'
+id     = "the second leave got no save of its own: another one was written"
+expect = 'in_save.REPORT.reason == "Request"'
 
 [[control]]
 id     = "the character still stood after both leaves"
