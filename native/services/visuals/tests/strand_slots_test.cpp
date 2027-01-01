@@ -690,6 +690,9 @@ struct FakeGame {
         if (between_stages) std::exchange(between_stages, nullptr)();
         return kop_table ? kop_table->spring_strength(set) : 1.f;
     }
+    uint32_t spring_tunings(uint32_t set, uint32_t known, std::vector<kop::TuningRow>& out) {
+        return kop_table ? kop_table->spring_tunings(set, known, out) : known;
+    }
     bool player_parents(uint16_t out[kop::kGameJoints]) {
         if (parents.size() != kop::kGameJoints) return false;
         std::memcpy(out, parents.data(), kop::kGameJoints * sizeof(uint16_t));
@@ -2402,6 +2405,7 @@ struct Walker {
 
     // a step of a ksp::Motion of the test's own, on the same pose, for comparison
     std::unique_ptr<ksp::Motion> beside;
+    std::vector<kop::SpringTuning> tunings;  // its springs', none: as cooked
     ksm::Scratch scratch;
 
     explicit Walker(std::shared_ptr<kst::File> f, int64_t budget_us = ksm::kBudgetLimitUs)
@@ -2459,6 +2463,7 @@ struct Walker {
         f.world.turn[0] = t.turn.x, f.world.turn[1] = t.turn.y, f.world.turn[2] = t.turn.z, f.world.turn[3] = t.turn.w;
         f.world.size[0] = t.scale.x, f.world.size[1] = t.scale.y, f.world.size[2] = t.scale.z;
         f.strength = strength, f.shape_sizes = shape_sizes, f.thickness = thickness;
+        f.tunings = tunings.empty() ? nullptr : tunings.data();
         CHECK(beside->step(f, full.data() + 102, scratch));
         return {full.begin() + 102, full.end()};
     }
@@ -2523,8 +2528,9 @@ void test_springs() {
         };
         CHECK(steady(4, 30) < 1e-5f && w.shown() && w.rt.stats().spring_steps == steps + 30);
 
-        // Strength 0: bones at rest and no step. More than 0 again in the middle of a run: from rest. Twice as far at 2.
+        // Strength 0: bones at rest soon, and then no step. More than 0 again in the middle of a run: from rest. Twice as far at 2.
         CHECK(w.table.set_spring_strength(7, 95, 0));
+        (void)steady(4, 12);
         steps = w.rt.stats().spring_steps;
         CHECK(steady(4, 10) == 0 && steady(0, 10) == 0 && steady(4, 10) == 0 && w.rt.stats().spring_steps == steps);
         CHECK(w.table.set_spring_strength(7, 95, 1) && steady(4, 30) < 1e-5f && w.rt.stats().spring_steps == steps + 30);
@@ -2535,10 +2541,37 @@ void test_springs() {
             return m;
         };
         CHECK(w.table.set_spring_strength(7, 0, 0.5f));  // everybody's sets
+        (void)swing(0);
         const float half = swing(1);
         CHECK(w.table.set_spring_strength(7, 0, 1));
+        (void)swing(1);
         const float whole = swing(0);
         CHECK(half > 0.01f && std::fabs(whole - 2 * half) < 1e-4f);
+
+        // How mods tune them, for the set and for one bone: as the motion beside it with the same factors, while the character runs.
+        const auto tuned = [&](std::vector<kop::TuningRow> rows, float first, float second) {
+            CHECK(w.table.tune_springs(8, 95, std::move(rows)));
+            for (int i = 0; i < 300; ++i) (void)w.walk(0);  // until the last swing has ended, bit for bit
+            w.beside.reset();
+            w.tunings = {{.stiffness = first}, {.stiffness = second}};
+            for (int i = 0; i < 3; ++i) (void)w.walk(0), (void)w.reckon(rest);
+            for (int i = 0; i < 30; ++i) {
+                (void)w.walk(i < 15 ? 2 : 0);
+                const auto want = w.reckon(rest);
+                CHECK(same(w.pose[102], want[0]) && same(w.pose[104], want[2]));
+            }
+            w.tunings.clear();
+        };
+        tuned({{0, 0, {.stiffness = 2.f}}}, 2, 2);
+        tuned({{0, 0, {.stiffness = 2.f}}, {104, 0, {.stiffness = 0.25f}}}, 2, 0.5f);
+        tuned({}, 1, 1);
+        CHECK(w.table.tune_springs(8, 96, {{0, 0, {.stiffness = 2.f}}}));  // another set's
+        tuned({}, 1, 1);
+        CHECK(w.table.tune_springs(8, 95, {{0, 0, {.stiffness = 2.f}}}));
+        w.table.retire(8);  // with its owner
+        for (int i = 0; i < 300; ++i) (void)w.walk(0);
+        w.beside.reset();
+        for (int i = 0; i < 3; ++i) (void)w.walk(0), (void)w.reckon(rest);
 
         // Put elsewhere, 2 m off, with the game's word for it; the same without it is a run at 120 m/s.
         w.ch.teleport = true;

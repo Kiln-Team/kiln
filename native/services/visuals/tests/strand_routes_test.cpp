@@ -173,6 +173,7 @@ bool copy_player_parents(uint16_t out[102]) {
 }
 std::vector<ShapeRow> shapes_of(uint32_t, uint32_t) { return {}; }
 float spring_strength(uint32_t) { return 1; }
+uint32_t spring_tunings(uint32_t, uint32_t known, std::vector<TuningRow>&) { return known; }
 }  // namespace kop
 
 namespace kpl {

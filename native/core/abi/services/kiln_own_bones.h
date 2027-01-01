@@ -76,6 +76,17 @@ typedef struct KilnOwnBonesShape {
     float scale[3];    /* factors, each above 0 and at most 1000 */
 } KilnOwnBonesShape;
 
+/* What the cooked numbers of a set's springs are multiplied by (since 1.1.2): 1 leaves one as it is. Each from 0 to 100. A spring's
+ * numbers stay within the ranges a cooked one may have (docs/re/bone-layer.md), and its limits are never changed. */
+typedef struct KilnOwnBonesTuning {
+    uint16_t joint;    /* 102 and up: one of the set's own bones; 0: every spring of the set. A bone gets both, multiplied. */
+    uint16_t reserved; /* 0 */
+    float strength;    /* on top of set_spring_strength's, together at most 4 */
+    float stiffness, damping, gravity;
+    float inertia;     /* all three kinds */
+    float tilt, squash;
+} KilnOwnBonesTuning;
+
 /* A bone as it was submitted last. */
 typedef struct KilnOwnBonesDrawn {
     uint32_t size;          /* in: sizeof(the caller's struct) */
@@ -143,8 +154,14 @@ typedef struct KilnOwnBonesApi {
     KilnResult (KILN_CALL* set_preview_shapes)(KilnOwner owner, int32_t save_slot, const KilnOwnBonesShape* rows, uint32_t count,
                                                uint32_t row_size);
     /* How strongly a set's springs move its bones: 0 (not at all) to 4; 1 is what the mod made, and what a set nobody set has.
-     * set 0: every set, on top of a set's own strength (the player's setting). */
+     * set 0: every set, on top of a set's own strength (the player's setting). A change is gone over to in 0.15 s. */
     KilnResult (KILN_CALL* set_spring_strength)(KilnOwner owner, uint32_t set, float strength);
+    /* Since 1.1.2; callers check header.size as for set_player_rest.
+     * How this owner tunes the springs of one set, for every character and preview, from the next step on (count 0: as cooked); gone
+     * over to like the strength. The set needn't be there yet. KILN_ERR_INVALID_ARGUMENT: set 0, more than 154 rows, a row_size
+     * smaller than sizeof(KilnOwnBonesTuning), or a row that is not as KilnOwnBonesTuning says. */
+    KilnResult (KILN_CALL* set_spring_tuning)(KilnOwner owner, uint32_t set, const KilnOwnBonesTuning* rows, uint32_t count,
+                                              uint32_t row_size);
 } KilnOwnBonesApi;
 
 #ifdef __cplusplus
@@ -167,19 +184,22 @@ static_assert(sizeof(KilnOwnBonesRestJoint) == 40 && offsetof(KilnOwnBonesRestJo
 static_assert(sizeof(KilnOwnBonesShape) == 48 && offsetof(KilnOwnBonesShape, joint) == 4 && offsetof(KilnOwnBonesShape, turn) == 8 &&
                   offsetof(KilnOwnBonesShape, offset) == 24 && offsetof(KilnOwnBonesShape, scale) == 36,
               "KilnOwnBonesShape layout (x64)");
+static_assert(sizeof(KilnOwnBonesTuning) == 32 && offsetof(KilnOwnBonesTuning, strength) == 4 && offsetof(KilnOwnBonesTuning, squash) == 28,
+              "KilnOwnBonesTuning layout (x64)");
 static_assert(offsetof(KilnOwnBonesApi, set_sets) == 8 && offsetof(KilnOwnBonesApi, status) == 64 &&
                   offsetof(KilnOwnBonesApi, set_player_rest) == 72 && offsetof(KilnOwnBonesApi, set_shapes) == 80 &&
                   offsetof(KilnOwnBonesApi, set_preview_shapes) == 88 && offsetof(KilnOwnBonesApi, set_spring_strength) == 96 &&
-                  sizeof(KilnOwnBonesApi) == 104,
-              "KilnOwnBonesApi v1 layout with set_player_rest and the shapes' tail (x64)");
+                  offsetof(KilnOwnBonesApi, set_spring_tuning) == 104 && sizeof(KilnOwnBonesApi) == 112,
+              "KilnOwnBonesApi v1 layout with set_player_rest, the shapes' tail and the springs' tuning (x64)");
 #else
 _Static_assert(sizeof(KilnOwnBonesClip) == 48 && sizeof(KilnOwnBonesTurn) == 56 && sizeof(KilnOwnBonesDrawn) == 88 &&
                    sizeof(KilnOwnBonesRestJoint) == 40 && sizeof(KilnOwnBonesShape) == 48 &&
-                   offsetof(KilnOwnBonesShape, offset) == 24,
+                   offsetof(KilnOwnBonesShape, offset) == 24 && sizeof(KilnOwnBonesTuning) == 32,
                "KilnOwnBones row layouts (x64)");
 _Static_assert(offsetof(KilnOwnBonesApi, set_sets) == 8 && offsetof(KilnOwnBonesApi, status) == 64 &&
                    offsetof(KilnOwnBonesApi, set_player_rest) == 72 && offsetof(KilnOwnBonesApi, set_shapes) == 80 &&
-                   offsetof(KilnOwnBonesApi, set_spring_strength) == 96 && sizeof(KilnOwnBonesApi) == 104,
-               "KilnOwnBonesApi v1 layout with set_player_rest and the shapes' tail (x64)");
+                   offsetof(KilnOwnBonesApi, set_spring_strength) == 96 && offsetof(KilnOwnBonesApi, set_spring_tuning) == 104 &&
+                   sizeof(KilnOwnBonesApi) == 112,
+               "KilnOwnBonesApi v1 layout with set_player_rest, the shapes' tail and the springs' tuning (x64)");
 #endif
 #endif /* KILN_OWN_BONES_H */

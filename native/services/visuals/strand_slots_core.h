@@ -1607,6 +1607,9 @@ private:
         kbl::Sizes sizes{};
         uint32_t settling = 0;  // steps in which the pose may still follow a change of the two
         uint64_t look = 0;
+        // How mods tune them, one per spring (empty: as cooked), as of the table's number `tuned`.
+        std::vector<kop::SpringTuning> tunings{};
+        uint32_t tuned = 0;
     };
 
     struct PoseEntry {
@@ -1733,17 +1736,19 @@ private:
     }
 
     // One step of a character's springs, once a visit whoever it is and however far: `full` is the pose they move their bones in.
-    // At strength 0 nothing else is asked or made, and they start from rest once it is more.
+    // At strength 0 nothing else is asked or made once the bones are back in their places, and they start from rest once it is more.
     template <class Game>
     void step_springs(Game& game, PoseEntry& pe, const ksm::Place& world, double seconds, const float wind[3],
                       const float* thickness, std::vector<kop::Joint>& full) {
         SpringState& s = pe.springs;
         ksp::Frame frame{};
         frame.strength = game.spring_strength(pe.set_number);
-        if (!(frame.strength > 0)) {
-            s.motion.start_from_rest();
-            return;
+        if (!(frame.strength > 0) && s.motion.at_rest()) return;
+        if (const uint32_t tuned = game.spring_tunings(pe.set_number, s.tuned, tuning_rows_); tuned != s.tuned) {
+            s.tuned = tuned;
+            s.motion.style()->tunings(tuning_rows_, s.tunings);
         }
+        frame.tunings = s.tunings.empty() ? nullptr : s.tunings.data();
         std::vector<kop::ShapeRow> shape = game.shapes(pe.entity, pe.set_number);
         kbl::Sizes sizes;
         if (!game.entity_sizes(pe.entity, &sizes)) sizes = {};
@@ -2101,6 +2106,7 @@ private:
     std::vector<kop::Joint> full_out_;
     std::vector<kop::Joint> verify_buf_;
     std::vector<float> shape_sizes_;
+    std::vector<kop::TuningRow> tuning_rows_;
     Stats stats_{};
 
     mutable std::mutex published_mu_;

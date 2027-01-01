@@ -403,6 +403,16 @@ inline bool decode_spring(const float* src, SpringSettings& out, const char** wh
     return true;
 }
 
+// Every setting back within the range decode_spring takes. The offsets and the frame are not touched by what changes the others.
+inline void clamp_spring(SpringSettings& s) noexcept {
+#define KST_CLAMP_SCALAR(name, lo, hi) s.name = std::clamp(s.name, lo, hi);
+#define KST_CLAMP_VEC3(name, lo, hi) \
+    for (float* v : {&s.name.x, &s.name.y, &s.name.z}) *v = std::clamp(*v, lo, hi);
+    KST_SPRING_FIELDS(KST_CLAMP_SCALAR, KST_CLAMP_VEC3)
+#undef KST_CLAMP_SCALAR
+#undef KST_CLAMP_VEC3
+}
+
 inline bool is_rig_tag(const uint8_t* data, size_t size, size_t at) noexcept {
     return size >= at && size - at >= 4 && std::memcmp(data + at, "KRG1", 4) == 0;
 }

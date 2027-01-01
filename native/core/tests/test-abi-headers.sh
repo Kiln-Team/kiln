@@ -134,7 +134,8 @@ if [[ $("$cc" --version) == *clang* ]]; then
       -include services/kiln_build_materials.h -x c++ /dev/null; n=$((n + 1))
 fi
 # kiln.internal.own_bones v1: base 72-byte table plus appended set_player_rest at 72 and set_shapes, set_preview_shapes and
-# set_spring_strength at 80 (104 bytes), 40-byte KilnOwnBonesRestJoint and 48-byte KilnOwnBonesShape
+# set_spring_strength at 80 and set_spring_tuning at 104 (112 bytes), 40-byte KilnOwnBonesRestJoint, 48-byte KilnOwnBonesShape and
+# 32-byte KilnOwnBonesTuning
 "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_own_bones.h -x c /dev/null; n=$((n + 1))
 "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_own_bones.h -x c++ /dev/null; n=$((n + 1))
 if [[ $("$cc" --version) == *clang* ]]; then

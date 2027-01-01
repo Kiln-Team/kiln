@@ -17,6 +17,10 @@
 // The spring frame: limits, "up" and "level" at rest are in the character's upright axes at the bind pose, in the game's
 // space, carried along by the anchor (the bone's parent). A spring's `frame` turns a vector in the anchor's own axes into that
 // frame. It is the anchor's turn in the model at the bind pose. The records are KRG1's as strand_file_core.h reads them.
+//
+// Tuning (since 1.1.2): mods multiply a spring's numbers while it swings (kop::SpringTuning). The products stay within the ranges a
+// cooked spring has, and the limits, max_tilt and max_squash are never touched. The mass keeps its place and its speed; the factors
+// go over to new ones within kEases, as those of what is drawn (strength, tilt, squash) would make the bone jump otherwise.
 #pragma once
 
 #if defined(__FAST_MATH__) || defined(_M_FP_FAST)
@@ -52,6 +56,8 @@ constexpr double kMaxPause = 0.25, kMaxJump = 3.0, kMaxSpeed = 60.0;
 // kiln-game-value: not a game value: metres: an offset under kStill leaves the bone's joint as it came, bit for bit, and a
 // mass nothing pulls is put to rest under kAsleep (its way there never ends, and gets slow in numbers near zero)
 constexpr double kStill = 1e-7, kAsleep = 1e-9;
+// kiln-game-value: not a game value: seconds in which a changed strength or tuning takes over
+constexpr double kEases = 0.15;
 
 struct Frame {
     double seconds = 0.0;              // real seconds since this Motion's last step, never capped by the caller
@@ -60,6 +66,7 @@ struct Frame {
     ksm::Place world{};
     float wind[3]{0.f, 0.f, 0.f};      // the breeze in the world, m/s, as ksm::world_wind gives it: the gusts are added here
     float strength = 1.f;              // the player's setting times the mod's, 0 to 4
+    const kop::SpringTuning* tunings = nullptr;  // one per spring of the style (Style::tunings), or null: as cooked
     const float* shape_sizes = nullptr;  // three per own joint: the scale of the character's shape, or null: no shape
     const float* thickness = nullptr;    // 102 factors, or null: the same as ksm::Frame's
     bool female = false;
@@ -348,14 +355,10 @@ public:
                 Bone b;
                 b.joint = spring.joint;
                 b.anchor = index[parent_of(joint)];
-                b.omega = s.omega;
-                b.loss = double{s.damping} * s.omega + 0.5 * s.drag;
-                b.linear = s.inertia.x, b.vertical = s.inertia.y, b.angular = s.inertia.z;
-                b.gravity = kGravity * s.gravity;
+                b.settings = s;
+                b.cooked = numbers(s);
                 b.drag = s.drag, b.wind = s.wind;
-                constexpr double kRadians = 3.14159265358979323846 / 180, kCentimetres = 100;
-                b.tilt = s.tilt * kRadians * kCentimetres, b.max_tilt = s.max_tilt * kRadians;
-                b.squash = s.squash * kCentimetres, b.max_squash = s.max_squash;
+                b.max_tilt = s.max_tilt * kRadians, b.max_squash = s.max_squash;
                 b.lo = vec(s.min_offset), b.hi = vec(s.max_offset);
                 b.from_frame = back(turn(upright));
 
@@ -396,12 +399,38 @@ public:
     uint32_t own_joints() const noexcept { return own_; }
     uint32_t spring_count() const noexcept { return static_cast<uint32_t>(bones_.size()); }
     bool female() const noexcept { return female_; }
+    // The factors of each spring out of a set's rows, for Frame::tunings: the set's times the bone's. Empty without rows.
+    void tunings(const std::vector<kop::TuningRow>& rows, std::vector<kop::SpringTuning>& out) const {
+        out.assign(rows.empty() ? 0 : bones_.size(), {});
+        for (size_t i = 0; i < out.size(); ++i)
+            for (const kop::TuningRow& r : rows)
+                if (!r.joint || r.joint == bones_[i].joint)
+                    out[i].each(r.by, [](float& all, float one) { all = std::min(all * one, 1e6f); });
+    }
     // What the Scratch given to step() needs to hold. The strands' can be the same one.
     size_t workspace_bytes() const noexcept { return workspace_bytes_; }
 
 private:
     friend class Motion;
     Style() = default;
+
+    static constexpr double kRadians = 3.14159265358979323846 / 180, kCentimetres = 100;
+    // Those of a spring's numbers that a tuning changes, in the units of the motion.
+    struct Numbers {
+        double omega = 1, loss = 0, linear = 1, vertical = 1, angular = 1, gravity = 0;
+        double tilt = 0, squash = 0;  // radians and shares per metre
+    };
+    static Numbers numbers(const kst::SpringSettings& s) noexcept {
+        return {s.omega, double{s.damping} * s.omega + 0.5 * s.drag, s.inertia.x, s.inertia.y, s.inertia.z, kGravity * s.gravity,
+                s.tilt * kRadians * kCentimetres, s.squash * kCentimetres};
+    }
+    static Numbers tuned(kst::SpringSettings s, const kop::SpringTuning& by) noexcept {
+        s.omega *= by.stiffness, s.damping *= by.damping, s.gravity *= by.gravity;
+        for (float* v : {&s.inertia.x, &s.inertia.y, &s.inertia.z}) *v *= by.inertia;
+        s.tilt *= by.tilt, s.squash *= by.squash;
+        kst::detail::clamp_spring(s);
+        return numbers(s);
+    }
 
     struct Link {
         uint16_t joint;
@@ -413,8 +442,9 @@ private:
         int16_t thick = -1;  // the player bone whose thickness it takes, -1: none
         int up = 0;
         bool scales = false;
-        double omega = 1, loss = 0, linear = 1, vertical = 1, angular = 1, gravity = 0, drag = 0, wind = 0;
-        double tilt = 0, max_tilt = 0, squash = 0, max_squash = 0;  // radians and shares per metre
+        kst::SpringSettings settings;
+        Numbers cooked;
+        double drag = 0, wind = 0, max_tilt = 0, max_squash = 0;  // radians and a share
         detail::Vec lo, hi, along;
         detail::Turn from_frame;          // the spring frame's vectors into the anchor's axes
         std::vector<uint16_t> sized_by;   // itself and the own bones above it: the engine hands a size down
@@ -447,7 +477,8 @@ public:
 
     // One frame, without allocating or throwing. `own` gets every own joint: the pose's, with the springs' bones moved. It may
     // be the pose's own memory (frame.pose + 102); then only the springs' bones are written. False: the frame can't be used,
-    // `own` has the pose's joints and the next step starts from rest. Strength 0 does nothing at all and starts from rest later.
+    // `own` has the pose's joints and the next step starts from rest. At strength 0 the bones go back to their places within kEases;
+    // after that a step does nothing at all, and more than 0 starts from rest.
     bool step(const Frame& frame, kop::Joint* own, ksm::Scratch& scratch) noexcept {
         using namespace detail;
         if (!valid()) return false;
@@ -459,10 +490,7 @@ public:
         }
         if (own != frame.pose + kGameJoints) std::memmove(own, frame.pose + kGameJoints, count * sizeof(kop::Joint));
         const double strength = frame.strength > 0 ? std::min(frame.strength, kMaxStrength) : 0.f;  // not a number: 0
-        if (strength == 0) {
-            start_from_rest();
-            return true;
-        }
+        if (strength == 0 && at_rest()) return true;
         if (frame.female != style_->female_ || !(frame.seconds >= 0) || !std::isfinite(frame.seconds) || !usable(frame) ||
             !scratch.data() || scratch.capacity() < style_->workspace_bytes_) {
             start_from_rest();
@@ -473,14 +501,19 @@ public:
             return true;
         }
         if (frame.seconds > kMaxPause) start_from_rest();
+        if (!settle(frame, strength)) {
+            start_from_rest();
+            return true;
+        }
 
         auto* came = static_cast<kop::Joint*>(scratch.data());  // the springs' joints as they came, for a second pass
         auto* placed = reinterpret_cast<Placed*>(came + states_.size());
-        Result r = pass(frame, strength, own, came, placed);
+        Result r = pass(frame, own, came, placed);
         if (r == Result::kJumped) {
             put_back(own, came);
             start_from_rest();
-            r = pass(frame, strength, own, came, placed);
+            (void)settle(frame, strength);
+            r = pass(frame, own, came, placed);
         }
         if (r != Result::kDone) {
             put_back(own, came);
@@ -506,6 +539,8 @@ public:
         known_ = 0;
         for (State& s : states_) s = State{};
     }
+    // Nothing moves, and the next step starts from rest.
+    bool at_rest() const noexcept { return !known_; }
 
 private:
     enum class Result { kDone, kJumped, kRefused };
@@ -516,15 +551,17 @@ private:
         detail::Axes axes;              // the anchor's
         detail::Turn upright;           // the spring frame in the world
         double height = 0;
+        kop::SpringTuning by, asked;    // the factors in force, with the strength in them, and those they go over to
+        double easing = 0;              // seconds until they are there
         // what the bone's joint gets
         bool moves = false;
-        float by[3]{}, size[3]{1, 1, 1};
+        float shift[3]{}, size[3]{1, 1, 1};
         kbc::Quat turn{};
     };
 
     static void lay(const State& s, kop::Joint& j) noexcept {
         if (!s.moves) return;
-        for (int i = 0; i < 3; ++i) j.place[i] += s.by[i];
+        for (int i = 0; i < 3; ++i) j.place[i] += s.shift[i];
         if (s.turn.x != 0 || s.turn.y != 0 || s.turn.z != 0) {
             const kbc::Quat q = kbc::normalized(kbc::mul(s.turn, {j.turn[0], j.turn[1], j.turn[2], j.turn[3]}));
             j.turn[0] = q.x, j.turn[1] = q.y, j.turn[2] = q.z, j.turn[3] = q.w;
@@ -535,18 +572,40 @@ private:
         for (size_t i = 0; i < states_.size(); ++i) own[style_->bones_[i].joint - kGameJoints] = came[i];
     }
 
-    Result pass(const Frame& frame, double strength, kop::Joint* own, kop::Joint* came, detail::Placed* placed) noexcept {
+    // The factors each spring goes by in this frame: from rest what is asked, else on the way there. False: no spring has a strength.
+    bool settle(const Frame& frame, double strength) noexcept {
+        bool any = false;
+        for (size_t i = 0; i < states_.size(); ++i) {
+            State& s = states_[i];
+            kop::SpringTuning want = frame.tunings ? frame.tunings[i] : kop::SpringTuning{};
+            want.strength = std::min(want.strength * static_cast<float>(strength), kMaxStrength);
+            if (!(want == s.asked)) s.asked = want, s.easing = kEases;
+            if (known_ && s.easing > frame.seconds) {
+                const float share = static_cast<float>(frame.seconds / s.easing);
+                s.by.each(want, [&](float& now, float to) { now += (to - now) * share; });
+                s.easing -= frame.seconds;
+            } else {
+                s.by = want, s.easing = 0;
+            }
+            any = any || s.by.strength > 0;
+        }
+        return any;
+    }
+
+    Result pass(const Frame& frame, kop::Joint* own, kop::Joint* came, detail::Placed* placed) noexcept {
         using namespace detail;
         for (size_t i = 0; i < states_.size(); ++i) came[i] = own[style_->bones_[i].joint - kGameJoints];
         const double dt = frame.seconds;
         const Vec walked{frame.world.at[0] - at_[0], frame.world.at[1] - at_[1], frame.world.at[2] - at_[2]};
         const Turn faces = turn(frame.world.turn);
         const Placed base{{}, faces, axes(faces, vec(frame.world.size)), frame.world.size[1]};
-        const double wider = 1.0 / std::max(strength, 1.0);  // over 1 the mass gets less room, so that the bone keeps its limits
         size_t composed = 0;
         for (size_t i = 0; i < states_.size(); ++i) {
             const Style::Bone& b = style_->bones_[i];
             State& s = states_[i];
+            const double strength = s.by.strength;
+            const double wider = 1.0 / std::max(strength, 1.0);  // over 1 the mass gets less room, so that the bone keeps its limits
+            const Style::Numbers n = s.by.only_strength() ? b.cooked : Style::tuned(b.settings, s.by);
             // the joints above it; a spring's bone among them has its motion already
             for (; composed < style_->chain_.size() && style_->chain_[composed].joint < b.joint; ++composed) {
                 const Style::Link& link = style_->chain_[composed];
@@ -582,15 +641,15 @@ private:
                 return Result::kJumped;  // no speed is known yet: from rest again
             }
 
-            const Decay k(b.loss, b.omega);
+            const Decay k(n.loss, n.omega);
             const double grows = b.scales ? factor(b, frame) : 1.0;
             if (known_) {
                 Vec push;
                 if (known_ > 1) {
                     const Vec a = turning - s.turning * smaller, g = going - s.going * smaller;
-                    push = Vec{g.x * b.linear, g.y * b.vertical, g.z * b.linear} * -1.0 - a * b.angular;
+                    push = Vec{g.x * n.linear, g.y * n.vertical, g.z * n.linear} * -1.0 - a * n.angular;
                 }
-                Vec pull = (Vec{0, -1, 0} - rotate(meanwhile, {0, -1, 0})) * b.gravity;
+                Vec pull = (Vec{0, -1, 0} - rotate(meanwhile, {0, -1, 0})) * n.gravity;
                 if (b.drag > 0) {
                     const Vec air = b.wind > 0 ? gust(vec(frame.wind), time_ + 0.5 * dt, anchor.at) * (b.wind / height) : Vec{};
                     pull = pull - (turning + going - air) * b.drag;
@@ -615,7 +674,7 @@ private:
                 now = {at[0], at[1], at[2]}, then = {fast[0], fast[1], fast[2]};
                 if (dot(pull, pull) == 0 && dot(now, now) + dot(then, then) / k.pull < kAsleep * kAsleep)
                     now = {}, then = {};
-                if (!show(b, anchor, joint, now, strength, grows, s)) return Result::kRefused;
+                if (!show(b, n, anchor, joint, now, strength, grows, s)) return Result::kRefused;
                 s.offset = rotate(upright, now), s.speed = rotate(upright, then);
                 if (!finite(s.offset) || !finite(s.speed)) return Result::kRefused;
             }
@@ -639,36 +698,36 @@ private:
     }
 
     // What the bone's joint gets from the mass at `x` in the spring frame. False: no number a joint can have.
-    static bool show(const Style::Bone& b, const detail::Placed& anchor, const kop::Joint& joint, const detail::Vec& x,
-                     double strength, double grows, State& s) noexcept {
+    static bool show(const Style::Bone& b, const Style::Numbers& n, const detail::Placed& anchor, const kop::Joint& joint,
+                     const detail::Vec& x, double strength, double grows, State& s) noexcept {
         using namespace detail;
         s.moves = false;
         s.turn = {};
-        std::fill_n(s.by, 3, 0.f);
+        std::fill_n(s.shift, 3, 0.f);
         std::fill_n(s.size, 3, 1.f);
         if (length(x) * strength < kStill) return true;
         const Vec leans = rotate(b.from_frame, x);  // in the anchor's axes
         Vec by;
         if (!solve(anchor.axes, rotate(anchor.turn, leans) * (strength * grows * anchor.height), by)) return false;
-        s.by[0] = static_cast<float>(by.x), s.by[1] = static_cast<float>(by.y), s.by[2] = static_cast<float>(by.z);
-        if (b.tilt > 0) {
+        s.shift[0] = static_cast<float>(by.x), s.shift[1] = static_cast<float>(by.y), s.shift[2] = static_cast<float>(by.z);
+        if (n.tilt > 0) {
             // Only what lies square to the bone tilts it: along the bone there is no side to lean to.
             const Vec along = rotate(turn(joint.turn), b.along);
             const Vec aside = leans - along * dot(leans, along);
             const double off = length(aside);
             if (off > 0) {
-                const double half = 0.5 * capped(off * b.tilt, b.max_tilt, strength);
+                const double half = 0.5 * capped(off * n.tilt, b.max_tilt, strength);
                 const Vec axis = cross(along, aside) * (std::sin(half) / off);
                 s.turn = {static_cast<float>(axis.x), static_cast<float>(axis.y), static_cast<float>(axis.z),
                           static_cast<float>(std::cos(half))};
             }
         }
-        if (b.squash > 0) {
-            const double k = std::copysign(capped(std::fabs(x.y) * b.squash, b.max_squash, strength), x.y);
+        if (n.squash > 0) {
+            const double k = std::copysign(capped(std::fabs(x.y) * n.squash, b.max_squash, strength), x.y);
             const float across = static_cast<float>(1 / std::sqrt(1 + k));
             for (int a = 0; a < 3; ++a) s.size[a] = a == b.up ? static_cast<float>(1 + k) : across;
         }
-        s.moves = std::isfinite(s.by[0]) && std::isfinite(s.by[1]) && std::isfinite(s.by[2]);
+        s.moves = std::isfinite(s.shift[0]) && std::isfinite(s.shift[1]) && std::isfinite(s.shift[2]);
         return s.moves;
     }
 
