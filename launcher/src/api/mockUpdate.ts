@@ -9,13 +9,13 @@
 //   set({...})                            any part of the status, then kiln://update
 //   calls()                               the update_* commands called so far (the Nexus build's UI calls none)
 //   beta(3, "0.2.0-dev.43")               (dev.29) this build is test build 3 of that version (with a "before beta" copy)
-//   channelOffer("stable", "0.2.0-dev.42") (dev.29) what a switch to that channel installs (null: it has nothing else)
+//   channelOffer("dev", "0.2.0-dev.42")   (dev.29) what a switch to that channel installs (null: it has nothing else)
 //   switches()                            (dev.29) the update_switch calls so far ({channel, restore})
 // `shippedRuntime` is the mock's bundle 0.2.0-dev+20261104.0f1ffa6 (the runtime this launcher ships, 30.5). update_restart
 // refuses while `gameBusy` says a game starts (selfupdate.rs restart_refusal; a running game does not hold it).
 // `?dist=nexus` (the Nexus Mods build): like the backend without the self-update feature (commands/update.rs): the
 // status is "disabled", update_check changes nothing, update_install and update_restart reject with `unsupported`.
-import { RELEASE_CHANNEL, parseBuild } from "./channel";
+import { parseBuild } from "./channel";
 import type { Distribution, KilnError, Task, UpdateChannel, UpdateFailure, UpdateStatus } from "./commands";
 import { NEXUS_PAGE } from "./distribution";
 
@@ -33,23 +33,23 @@ export function updateMockHandlers(emit: Emit, distribution: Distribution = "dir
   const nexus = distribution === "nexus";
   const noSelfUpdate = "This build comes from Nexus Mods and does not update itself: new versions are on the Kiln page there.";
   let status: UpdateStatus = nexus ? {
-    current: "0.2.0-dev.42", distribution: "nexus", channel: RELEASE_CHANNEL, auto: false, install: { kind: "appimage", inPlace: false, reason: noSelfUpdate },
+    current: "0.2.0-dev.42", distribution: "nexus", channel: "dev", auto: false, install: { kind: "appimage", inPlace: false, reason: noSelfUpdate },
     page: NEXUS_PAGE, phase: "disabled", checked: null, available: null, failures: [], progress: null,
-    ready: null, skipped: null, justUpdated: null, shippedRuntime: null, taskId: null, error: null, buildChannel: RELEASE_CHANNEL, beta: null, switching: null, beforeBeta: null,
+    ready: null, skipped: null, justUpdated: null, shippedRuntime: null, taskId: null, error: null, buildChannel: "dev", beta: null, switching: null, beforeBeta: null,
   } : {
-    current: "0.2.0-dev.42", distribution: "direct", channel: RELEASE_CHANNEL, auto: true, install: { kind: "appimage", inPlace: true, reason: null },
+    current: "0.2.0-dev.42", distribution: "direct", channel: "dev", auto: true, install: { kind: "appimage", inPlace: true, reason: null },
     page: "https://frostdev.io/kiln", phase: "upToDate", checked: now(), available: null, failures: [], progress: null,
-    ready: null, skipped: null, justUpdated: null, shippedRuntime: MOCK_SHIPPED_RUNTIME, taskId: null, error: null, buildChannel: RELEASE_CHANNEL, beta: null, switching: null, beforeBeta: null,
+    ready: null, skipped: null, justUpdated: null, shippedRuntime: MOCK_SHIPPED_RUNTIME, taskId: null, error: null, buildChannel: "dev", beta: null, switching: null, beforeBeta: null,
   };
   // what a switch to each channel installs (update_switch); the release line has the build before this one
   const fromQuery = typeof location !== "undefined" && !nexus ? new URLSearchParams(location.search).get("justUpdated") : null;
   if (fromQuery) status.justUpdated = { from: fromQuery, to: status.current, at: now(), source: "frostdev.io", notes: null };
-  const channelOffers: Partial<Record<UpdateChannel, string | null>> = { [RELEASE_CHANNEL]: "0.2.0-dev.41", beta: "0.2.0-dev.43+beta.1" };
+  const channelOffers: Partial<Record<UpdateChannel, string | null>> = { dev: "0.2.0-dev.41", beta: "0.2.0-dev.43+beta.1" };
   const switchCalls: { channel: UpdateChannel; restore: boolean }[] = [];
   let restoreOnRestart = false;
   // the channel the backend reports: the setting, else the build's own (feed.rs Channel::effective)
   const known = (c: unknown): c is UpdateChannel => c === "stable" || c === "dev" || c === "beta";
-  const withChannel = () => { if (!nexus) { const c = channelSetting(); status.channel = known(c) ? c : status.buildChannel ?? RELEASE_CHANNEL; } return status; };
+  const withChannel = () => { if (!nexus) { const c = channelSetting(); status.channel = known(c) ? c : status.buildChannel ?? "dev"; } return status; };
   const calls: string[] = [];
   const refuse = (): never => { throw { code: "unsupported", message: noSelfUpdate, detail: NEXUS_PAGE } satisfies KilnError; };
   let offer: UpdateStatus["available"] = null;
@@ -166,7 +166,7 @@ export function updateMockHandlers(emit: Emit, distribution: Distribution = "dir
       // a restart into another channel's build: that build's own channel and beta number (the mock's settings keep the
       // channel the player chose; a restore put the "before beta" settings back, which the mock does not model)
       const build: Partial<UpdateStatus> = status.switching || b.beta !== null || status.beta
-        ? { buildChannel: b.beta !== null ? "beta" : RELEASE_CHANNEL, beta: b.beta, beforeBeta: b.beta !== null ? status.beforeBeta : (restoreOnRestart ? null : status.beforeBeta) }
+        ? { buildChannel: b.beta !== null ? "beta" : "dev", beta: b.beta, beforeBeta: b.beta !== null ? status.beforeBeta : (restoreOnRestart ? null : status.beforeBeta) }
         : {};
       put({ justUpdated: { from, to, at: now(), source: status.ready.source, notes: status.available?.notes ?? null }, current: b.version, phase: "upToDate", available: null, ready: null, taskId: null, switching: null, ...build });
       restoreOnRestart = false;

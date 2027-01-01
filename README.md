@@ -25,7 +25,7 @@
   <a href="https://discord.gg/7pjr8SMTfU">Discord</a>
 </p>
 
-<p align="center"><sub><b>Kiln 1.0 is here.</b> The mod API is frozen and only grows from now on. What changed: <a href="https://github.com/Kiln-Team/kiln/releases">release notes</a>.</sub></p>
+<p align="center"><sub><b>Early access.</b> Kiln ships updates often. What changed: <a href="https://github.com/Kiln-Team/kiln/releases">release notes</a>.</sub></p>
 
 <p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
 
