@@ -537,7 +537,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         WorldWithItems(WorldA, 4, items);
         if (lastRefused) _noStandIn = items[3].Guid;
         StartServer(WorldA, 5);
-        string[] made = [.. Defined.Select(d => $"{(string?)d.Json["name"]} {(d.Json["placeholder"]!["more"] is null ? "now" : "waits")}")];
+        string[] made = [.. Defined.Select(d => $"{(string?)d.Json["name"]} {(d.Json["more"] is null ? "now" : "waits")}")];
         Assert.Equal(lastRefused ? ["thing_0 waits", "thing_1 waits", "thing_2 waits", "thing_2 now"]
                                  : ["thing_0 waits", "thing_1 waits", "thing_2 waits", "thing_3 now"], made);
     }
@@ -552,7 +552,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         WorldWithItems(WorldA, 4, items);
         StartServer(WorldA, 5);
         Assert.Equal(items.Where((_, i) => i != broken).Select(i => i.Name), Defined.Select(d => (string)d.Json["name"]!).Distinct());
-        Assert.Null(Defined[^1].Json["placeholder"]!["more"]);  // they are in the world's registry, not waiting for another
+        Assert.Null(Defined[^1].Json["more"]);  // they are in the world's registry, not waiting for another
         Assert.Contains(AllLines(), l => l.Contains($"thing_{broken} (6666666{broken}-", StringComparison.Ordinal) && l.Contains("no placeholder", StringComparison.Ordinal));
     }
 
@@ -568,7 +568,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         record.Items[items[3].Guid.ToString("D")] = new() { Name = items[3].Name, Mod = items[3].Mod, Definition = items[3].Definition };
         Assert.ThrowsAny<Exception>(() => MissingContent.BeforeLoad(record));
         Assert.Equal(["thing_0", "thing_1", "thing_1"], Defined.Select(d => (string)d.Json["name"]!));
-        Assert.Null(Defined[^1].Json["placeholder"]!["more"]);
+        Assert.Null(Defined[^1].Json["more"]);
     }
 
     // ---- an item whose mod is here and which the world refuses (a wrong value in its pack) ----
@@ -2143,6 +2143,29 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Empty(result.Errors);
         Assert.Equal((1, 0), (result.Defined, result.Local));
         Assert.Equal(2, Defined.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_joined_server_s_items_and_recipes_go_in_together(bool lastRefused)
+    {
+        Backend.Features.Add("content.new");
+        StartClient();
+        string[] guids = [.. Enumerable.Range(0, 4).Select(i => $"7777777{i}-1111-4111-8111-111111111111")];
+        if (lastRefused) _noStandIn = Guid.Parse(guids[0]);
+        var result = ContentSync.DefineFromServer(new JsonObject
+        {
+            ["@definitions"] = new JsonArray([.. guids.Select((g, i) => new JsonObject
+            {
+                ["kind"] = i == 0 ? "recipe" : "item",  // the recipe goes last, after the items it may name
+                ["definition"] = new JsonObject { ["guid"] = g, ["name"] = $"thing_{i}", ["base"] = "Base_Item" },
+            })]),
+        });
+        Assert.Equal((lastRefused ? 3 : 4, 0, lastRefused ? 1 : 0), (result.Defined, result.Local, result.Errors.Count));
+        string[] made = [.. Defined.Select(d => $"{(string?)d.Json["name"]} {(d.Json["more"] is null ? "now" : "waits")}")];
+        Assert.Equal(lastRefused ? ["thing_1 waits", "thing_2 waits", "thing_3 waits", "thing_3 now"]
+                                 : ["thing_1 waits", "thing_2 waits", "thing_3 waits", "thing_0 now"], made);
     }
 
     [Fact]

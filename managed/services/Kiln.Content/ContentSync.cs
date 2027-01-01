@@ -1436,23 +1436,36 @@ public static unsafe class ContentSync
         // a local stand-in (another world of this client) is not this game's own definition: the server's takes its place
         var local = NewContent.Definitions().Where(d => d.Owner != "server sync" && d.State != "orphaned" && !d.IsPlaceholder).Select(d => d.Guid).ToHashSet();
         int defined = 0, skipped = 0;
+        var wanted = new List<(ContentKind Kind, JsonObject Body)>();
         foreach (var n in definitions.OrderBy(o => (string?)o["kind"] == "item" ? 0 : 1))
         {
             if (n["definition"] is not JsonObject body || !Guid.TryParse((string?)body["guid"], out var g)) continue;
-            if (local.Contains(g))
-            {
-                skipped++;
-                continue;
-            }
+            if (local.Contains(g)) skipped++;
+            else wanted.Add(((string?)n["kind"] == "recipe" ? ContentKind.Recipes : ContentKind.Items, (JsonObject)body.DeepClone()));
+        }
+        // All but the last say that another one follows, and go into the world's registry with it: each time some go in, kiln.content
+        // looks at every definition there is (8,000 one by one: 10 s in one step, and the game drops what it receives after 1.5 s).
+        (ContentKind Kind, JsonObject Body)? waits = null;
+        for (var i = 0; i < wanted.Count; i++)
+        {
+            var (kind, body) = wanted[i];
+            var more = i + 1 < wanted.Count;
+            if (more) body["more"] = true;
             try
             {
-                NewContent.Define((string?)n["kind"] == "recipe" ? ContentKind.Recipes : ContentKind.Items, (JsonObject)body.DeepClone(), _owner);
+                NewContent.Define(kind, body, _owner);
                 defined++;
+                waits = more ? wanted[i] : null;
             }
             catch (Exception e) when (e is ArgumentException or NotSupportedException)
             {
                 errors.Add($"definition {(string?)body["name"]}: {e.Message}");
             }
+        }
+        if (waits is { } rest)  // the last one was refused
+        {
+            rest.Body.Remove("more");
+            NewContent.Define(rest.Kind, rest.Body, _owner);
         }
         return (defined, skipped, errors);
     }

@@ -458,7 +458,7 @@ void case_stand_ins() {
     constexpr uint32_t kGone = 12000;
     const auto stand_in = [](uint32_t i, bool more) {
         return put(KILN_CONTENT_ITEMS, R"({"guid":")" + guid(kItems, i) + R"(","name":"Gone_)" + std::to_string(i) + R"(","base":")" + fake::kBase +
-                                           R"(","placeholder":{"mod":"gone-mod")" + (more ? R"(,"more":true}})" : "}}"));
+                                           R"(","placeholder":{"mod":"gone-mod"})" + (more ? R"(,"more":true})" : "}"));
     };
     fake::quiet_world = kc::ready_world = server.at, fake::its_thread = true;  // kiln.content's own Pre: the registries are ready
     const uint32_t was = count_of(server.item_map());

@@ -9638,13 +9638,10 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
     if (kind != KILN_CONTENT_ITEMS && kind != KILN_CONTENT_RECIPES) return fail("only items and recipes can be added");
     json j = json::parse(text, nullptr, false, true);
     if (j.is_discarded() || !j.is_object()) return fail("the definition is not a JSON object");
-    // A stand-in's "more": the next one follows at once (MissingContent.cs). A pass looks at every definition there is, so the
-    // thousands of a world whose mods are gone go in together, with the last one. No part of the definition.
-    bool more = false;
-    if (const auto p = j.find("placeholder"); p != j.end() && p->is_object()) {
-        more = p->contains("more") && (*p)["more"] == json(true);
-        p->erase("more");
-    }
+    // Kiln's own "more": the next one follows at once (MissingContent.cs, ContentSync.cs). A pass looks at every definition there
+    // is, so thousands of them go in together, with the last one. No part of the definition.
+    const bool more = !pack && j.contains("more") && j["more"] == json(true);
+    if (more) j.erase("more");
     auto d = std::make_shared<Def>();
     d->kind = kind;
     if (const auto rc = definition_fields(kind, j, d.get(), pack, fail); rc != KILN_OK) return rc;

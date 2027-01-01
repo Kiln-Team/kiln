@@ -709,7 +709,7 @@ internal static unsafe class MissingContent
     {
         if (_waits is not { } ph) return;
         _waits = null;
-        ph["placeholder"]!.AsObject().Remove("more");
+        ph.Remove("more");
         try { NewContent.Define(ContentKind.Items, ph, _owner); }
         catch (Exception e) { Log(LogLevel.Warn, $"{(string?)ph["name"]}: {e.Message}"); }
     }
@@ -735,7 +735,7 @@ internal static unsafe class MissingContent
         try
         {
             var ph = Placeholder(guid, seen, body);
-            if (more) ph["placeholder"]!["more"] = true;
+            if (more) ph["more"] = true;
             var d = NewContent.Define(ContentKind.Items, ph, _owner);
             if (d.State != "unchanged")  // else its mod has it by now
             {
