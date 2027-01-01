@@ -14,6 +14,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "blob_file.h"
@@ -149,10 +150,16 @@ struct ShapeSources {
     std::unordered_map<HashK, std::string, HashKHash> blobs;
     struct Span { size_t bytes; std::string mod; };
     std::map<uintptr_t, Span> resources;
+    // For the game's limit on streamed textures (stream_limit.h): content a cook or a loader's journal recorded as a mod's
+    // own, and every blob Kiln serves for a mod, replacements too.
+    std::unordered_set<HashK, HashKHash> created;
+    std::unordered_map<HashK, std::string, HashKHash> served;
 };
 void KILN_CALL store_texture_source(KilnStr mod, const KilnContentHash* hash);
 ShapeSources store_shape_sources();
 bool verify_content_map(std::string* why);  // the game's map reads the way hooks.cpp assumes
+// Whether this content is one of the game's own: 1 yes, 0 no, -1 the game's content index cannot be read.
+int game_blob_known(const HashK& h);
 bool ioring_gate_on();  // the game's I/O ring lookups are refused, so it reads through the queue Kiln serves (ioring_gate.h)
 // The start's I/O ring decision (assets.cpp, ioring_gate.h), made once at the first call (the game making its async IO):
 // true = Kiln serves files this start, so the game's I/O ring is hidden and Kiln's container joins its queue.

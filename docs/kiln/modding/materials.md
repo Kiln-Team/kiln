@@ -454,9 +454,35 @@ slots below still count different content hashes.
 | What | Room | Over it |
 |---|---|---|
 | Pbr materials | 4,096 alive at once, and the game has 3,471: 625 for all mods | A warning, and the mod loads. Once the table is full, models that need another material do not draw, whichever mod or game model it is |
-| Streamed textures | 16,384 slots (16,383 usable), and the game uses 14,169: 2,214 for all mods. A texture shared by materials counts once | The whole mod is refused, by name |
+| Streamed textures | 16,384 slots (16,383 usable), and the game uses 14,169: 2,214 for all mods. A texture shared by materials counts once | The cook refuses a mod whose own materials would take them over, whole and by name. What the cook does not count can still take a start over the limit: [then the game starts and some mods' textures show a plain one](#a-start-with-more-streamed-textures-than-the-game-holds) |
 
-For example, `vfx: built 5 Kiln material(s): Pbr 3471+4 of 4096, Grid 1 (shared pool of 128), streamed textures 14169+12 of 16383` counts four new Pbr materials and one transparent material. The log names a refused mod with `vfx: <mod>: over the game's limits, ...`. Without the refusal the textures would stop the game at boot. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.
+For example, `vfx: built 5 Kiln material(s): Pbr 3471+4 of 4096, Grid 1 (shared pool of 128), streamed textures 14169+12 of 16383` counts four new Pbr materials and one transparent material. The log names a refused mod with `vfx: <mod>: over the game's limits, ...`. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.
+
+### A start with more streamed textures than the game holds
+
+The game stops at start with "too many streamed textures" when the models, materials, decals and building surfaces it loads name more than 16,383 different textures. The cook counts the game's own and what it cooks itself. It does not count textures that come ready-made, in a content pack or a model.
+
+Kiln counts the game's own list just before the game takes it, and when the list is over the limit it gives the surplus textures no place of their own: they are shown by a plain texture of the game's, so the game starts (kiln#536).
+
+- **Only textures that mods added are left out.** The game's own never are, and neither is a texture the game and a mod share, nor one of a loader that keeps no record of what it added (a player's own ShroudForge, for one).
+- **As few mods as possible.** The mod with the most such textures gives first; equal ones go by name. The same mods give the same result at every start.
+- **What is missed least goes first:** normal maps (a flat one stands in), then the packed surface maps, then masks, then colour maps. A surface, mask or colour map is replaced by the plain one of the game's that is closest to its average colour. HDR (BC6H) textures are never left out.
+
+kiln.log says what happened, in one warning:
+
+```
+streamed textures: 200 more than the game's 16,383 (16,583 in all). So that the game can start, 200 textures of mods show a plain one of the game's instead: a.big 200 of 1,000. To get them all back, switch off some mods with many textures (a world can lose the items of a mod that is off).
+```
+
+Whenever fewer than 500 places are free, it also names what fills the table, the biggest ten mods:
+
+```
+streamed textures: 16,583 of 16,383, 200 over; game or unknown 15,233, a.big 1,000, b.middle 300, c.small 50
+```
+
+Doctor shows the warning too. If Kiln cannot help (more textures over the limit than mods added, or a game build Kiln has not checked), the warning says so and the game stops as it would without Kiln.
+
+**If you make a mod**, a texture of yours costs one place whether it is on screen or not. Share textures between materials, leave a channel empty when it is flat, and use the game's own where they fit.
 
 **Walls, floors and terrain aren't materials like these.** They are slots in tables of their own, drawn by other shaders (`docs/re/building.md`). A `MaterialBlock` draws on models: items, props, creatures.
 

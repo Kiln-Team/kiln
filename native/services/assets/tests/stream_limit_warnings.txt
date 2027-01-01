@@ -1,0 +1,3 @@
+streamed textures: 200 more than the game's 16,383 (16,583 in all). So that the game can start, 200 textures of mods show a plain one of the game's instead: a.big 200 of 1,000. To get them all back, switch off some mods with many textures (a world can lose the items of a mod that is off).
+streamed textures: 20 more than the game's 16,383 (16,403 in all) and Kiln can make no room for them (it leaves out only textures that mods added, and knows of none), so the game stops at start with "too many streamed textures". Switch off some mods with many textures.
+streamed textures: 16,583 of 16,383, 200 over; game or unknown 15,233, a.big 1,000, b.middle 300, c.small 50
