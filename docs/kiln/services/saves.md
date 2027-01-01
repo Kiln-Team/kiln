@@ -1511,8 +1511,10 @@ existing world's data is never overwritten or added to by what was stored before
 world of a game client to the next. Data every world needs is best stored from `WorldLoadedEvent` on. (An existing world is different on a dedicated server: it is open when
 `OnLoad` runs, and what is stored there goes straight into it.)
 
-Server characters switch on after mods load. So on a dedicated server that has them, `CharacterData` in `OnLoad` still
-uses the ordinary character data, which the server's characters do not read. Use it from `WorldLoadedEvent` on.
+On a dedicated server with [server characters](server-characters.md), `CharacterData` in `OnLoad` already uses the server's
+own set, although `ServerCharacters.Enabled` is still false there: the set follows `server-characters.json` from the start.
+Up to 1.0.5-beta.1 it used the players' ordinary set, which server characters do not read. What a mod stored there stays
+there and counts when server characters are off.
 
 ## Limits
 - One world per server (the dedicated server's `saveDirectory/world0.ksd`). A brand-new world gets its id while it

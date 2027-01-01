@@ -281,6 +281,7 @@ internal sealed unsafe partial class WorldStore
         _deferred = null;
         _matching = false;
         ForgetEarly();
+        if (ReferenceEquals(this, SavesRuntime.Store)) ServerCharacters.ForgetStartSettings();
         NewSession();
         _opened = false;
         _closed = true;

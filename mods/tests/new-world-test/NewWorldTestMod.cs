@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Kiln's sign for a brand-new world on a lab server, player free. Prints "new-world-test: ..." lines to kiln.log:
 //   load     what WorldLoadedEvent said at this load
-//   what OnLoad wrote is there / gone (WorldData, PlayerData; "held" is an object got in OnLoad: whether it is still the
-//            stored one, and its count: +10 in each OnLoad, +1 after each load). OnLoad also stores CharacterData: run.py
-//            looks for that on disk, as it goes to the ordinary set and this server reads the server characters' set
+//   what OnLoad wrote is there / gone (WorldData, PlayerData, CharacterData; "held" is an object got in OnLoad: whether it is
+//            still the stored one, and its count: +10 in each OnLoad, +1 after each load). Server characters switch on
+//            between OnLoad and the load, so the character value also shows that both use the same set
 //   second world   with the file data/new-world-test/second-world: the world closes on Kiln's lab hooks, something is
 //            stored, and another new world loads: what was stored while closed must not be in it
 //   saved    every world save with its reason
@@ -57,6 +57,7 @@ public sealed class NewWorldTestMod : Mod
             static string Is(bool there) => there ? "there" : "gone";
             var held = WorldData.Get<Boots>("held");
             Log.Info($"{Tag}: what OnLoad wrote is {Is(WorldData.Contains("early"))} player {Is(PlayerData.Contains(Player, "early"))} " +
+                     $"character {Is(CharacterData.Contains(Character, "early"))} " +
                      $"held {ReferenceEquals(held, _held)} {held.Count}");
             held.Count++;
             for (var i = 0; i < 24 * 300 && !(Spawn.Available && Spawn.WorldRunning && Build.Available && Build.Grid is not null); i++)

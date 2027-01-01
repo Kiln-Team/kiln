@@ -25,7 +25,7 @@ internal sealed partial class InstanceStore
     private readonly Dictionary<string, byte[]> _inactiveCharacters = new(StringComparer.Ordinal);
 
     private static string CharacterScope(CharacterKey actual, string mod) =>
-        ServerCharacters.Enabled ? $"{ServerPrefix}{ServerCharacters.DataKey(actual).Text}/{mod}" : $"{CharacterPrefix}{actual.Text}/{mod}";
+        ServerCharacters.OwnSet ? $"{ServerPrefix}{ServerCharacters.DataKey(actual).Text}/{mod}" : $"{CharacterPrefix}{actual.Text}/{mod}";
 
     // Keep inactive bundles opaque. A server can turn the feature back off, or change from
     // per-character to per-account and back. None of those switches should delete another set.
@@ -38,7 +38,7 @@ internal sealed partial class InstanceStore
         var slash = rest.IndexOf('/');
         if (slash <= 0 || !CharacterKey.TryParse(rest[..slash], out key)) return false;
         mod = rest[(slash + 1)..];
-        if (server != ServerCharacters.Enabled || (server && key.IsAccountOnly != ServerCharacters.ByAccount))
+        if (server != ServerCharacters.OwnSet || (server && key.IsAccountOnly != ServerCharacters.ByAccount))
         {
             _inactiveCharacters[scope] = Encoding.UTF8.GetBytes(doc.ToJsonString());
             return false;

@@ -48,7 +48,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
 {
     internal const string Prefix = "player-storage/", Mod = "kiln-items", Key = "storage";
     internal static string Scope(CharacterKey key) =>
-        ServerCharacters.Enabled ? "server-player-storage/" + ServerCharacters.DataKey(key).Text : Prefix + key.Text;
+        ServerCharacters.OwnSet ? "server-player-storage/" + ServerCharacters.DataKey(key).Text : Prefix + key.Text;
     // Account mode has one storage document regardless of the local character that the account selected.
     // The containing bundle binds the account and only server-owned data can use its account-only document.
     private static Guid DocumentId(CharacterKey key) => ServerCharacters.DataKey(key).Id;
@@ -282,7 +282,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
     }
 
     private static PlayerStorageDocument ReadServer(string json, CharacterKey character) =>
-        PlayerStorageDocument.Read(json, DocumentId(character), PlayerStorageDocument.ServerMaxBytes, personal: !ServerCharacters.Enabled);
+        PlayerStorageDocument.Read(json, DocumentId(character), PlayerStorageDocument.ServerMaxBytes, personal: !ServerCharacters.OwnSet);
 
     internal PlayerStorageDocument? Read(CharacterKey character)
     {

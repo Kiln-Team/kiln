@@ -560,7 +560,8 @@ internal sealed class CarriedStore(WorldStore owner)
     internal void ChangedHere(CharacterKey character, string why)
     {
         // The paid journal also recovers server-held records. They have no personal lineage to advance.
-        if (ServerCharacters.Enabled || character.IsNone || character.IsAccountOnly) return;
+        // A load asks too, before the server characters are switched on.
+        if (ServerCharacters.OwnSet || character.IsNone || character.IsAccountOnly) return;
         var r = RecordOf(character);
         if (r.Unreadable is not null) return;
         (r.ChangedHere, r.ChangedIn) = (why, 0);

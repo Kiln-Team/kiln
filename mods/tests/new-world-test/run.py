@@ -86,7 +86,7 @@ def read(text):
         "terrain": dict(re.findall(rf"{TAG}: terrain (\w+) (\w+)", text)),
         "requested": len(re.findall(rf"{TAG}: saved reason Request ", text)),
         "early": " ".join(" ".join(m) for m in re.findall(
-            rf"{TAG}: what OnLoad wrote is (\w+) player (\w+) held (\w+) (\d+)", text)),
+            rf"{TAG}: what OnLoad wrote is (\w+) player (\w+) character (\w+) held (\w+) (\d+)", text)),
         "dropped": [line for line in text.splitlines() if "while no world's data was open is dropped" in line],
         "second": "".join(re.findall(rf"{TAG}: second world: what was stored while closed is (\w+)", text)),
         "no_record": "has no record of its saves" in text,
@@ -134,10 +134,11 @@ def repaired():
     check(r["requested"] == 1, "new world: no save was asked for but the mod's own")
     check(r["terrain"] == {"first": "Completed"}, f"new world: the plan installs without being asked ({r['terrain']})")
     check(not r["no_record"], "new world: no 'no record of its saves' line")
-    check(r["early"] == "there there True 10",
+    check(r["early"] == "there there there True 10",
           f"new world: what OnLoad stored is the world's, and the object got there is still the stored one ({r['early']})")
-    # server characters switch on after mods load, so what OnLoad stores for a character is in the ordinary set
-    check(stored(guid, "character/", "early"), "new world: the character value OnLoad stored is saved with the world")
+    # server characters switch on after mods load, but what OnLoad stores for a character is theirs already
+    check(stored(guid, "server-character/", "early") and not stored(guid, "character/", "early"),
+          "new world: the character value OnLoad stored is saved in the server characters' set, and only there")
     check(not r["dropped"], "new world: nothing is dropped")
 
     r = read(start("same-world-again"))
@@ -145,7 +146,7 @@ def repaired():
     check(r["ready"] and len(r["load"]) == 1, "restart: loaded once and the plans ran")
     check(r["core_new"] == 0 and load[2] == "False", "restart: not new")
     check(load[0] == guid and int(load[1] or 0) >= 1 and load[4] == "2", "restart: the same world and its data")
-    check(r["early"] == "there there True 21",
+    check(r["early"] == "there there there True 21",
           f"restart: the same, and the change made after the first load was saved ({r['early']})")
     check(not r["dropped"], "restart: nothing is dropped")
     check(r["terrain"] == {"first": "AlreadyApplied", "later": "Completed"},

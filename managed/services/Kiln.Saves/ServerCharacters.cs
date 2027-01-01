@@ -95,11 +95,40 @@ public static class ServerCharacters
     private static ServerCharacterOptions _options = new();
     private static volatile ServerCharactersStatus _status = new(false, false, "Server characters are disabled.");
     private static ServerCharacterManager? _manager;
+    private static Lazy<string> _startText = new(ReadOptionsJson);
+    private static Lazy<(bool On, bool ByAccount)> _startSet = new(StartSet);
 
     /// <summary>True when this dedicated server has enabled all required hooks.</summary>
     public static bool Enabled => _status.Enabled;
     /// <summary>The current configuration and transport verdict.</summary>
     public static ServerCharactersStatus Status => _status;
+
+    /// <summary>Character data is this server's own set (server-character/, character-instances/server/ and the others), not the
+    /// personal one. <see cref="Enabled"/> cannot say it in time: it comes at the first service tick, after the mods' OnLoad,
+    /// where a mod's first data call opens an existing world and stores for a new one. So the set follows the settings file from
+    /// the first question on. The file is read once for the process, and <see cref="Start"/> works on the same text. When Start
+    /// refuses, nobody can join, and the data still waits in the set the settings name.</summary>
+    internal static bool OwnSet => Enabled || (Mods.Side == ModSide.Server && _startSet.Value.On);
+
+    private static (bool On, bool ByAccount) StartSet()
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<ServerCharacterOptions>(_startText.Value, CharacterProfiles.Json) is
+                { Enabled: true, Key: "character" or "account" } o ? (true, o.Key == "account") : default;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        {
+            return default;  // Start reports it and refuses
+        }
+    }
+
+    /// <summary>A world closes. A dedicated server's never does, so this is a test's next server process.</summary>
+    internal static void ForgetStartSettings()
+    {
+        _startText = new(ReadOptionsJson);
+        _startSet = new(StartSet);
+    }
 
     internal static string ReadOptionsJson()
     {
@@ -120,7 +149,7 @@ public static class ServerCharacters
         if (Mods.Side != ModSide.Server) return;
         try
         {
-            var options = ServerCharacterOptions.AtStartup(ReadOptionsJson());
+            var options = ServerCharacterOptions.AtStartup(_startText.Value);
             if (!options.Enabled) return;
             _options = options;
             if (!SavesRuntime.Ensure()) throw new NotSupportedException("kiln.saves is unavailable.");
@@ -160,7 +189,7 @@ public static class ServerCharacters
         }
     }
 
-    internal static bool ByAccount => Enabled && _options.Key == "account";
+    internal static bool ByAccount => Enabled ? _options.Key == "account" : OwnSet && _startSet.Value.ByAccount;
 
     internal static CharacterKey DataKey(CharacterKey key) =>
         ByAccount ? new CharacterKey(key.Account, Guid.Empty) : key;
