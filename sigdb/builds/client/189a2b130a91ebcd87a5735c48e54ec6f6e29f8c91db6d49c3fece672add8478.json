@@ -109,9 +109,9 @@
     }
   },
   "declared": {
-    "symbols": 4118,
-    "constants": 3731,
-    "features": 715
+    "symbols": 4130,
+    "constants": 3748,
+    "features": 716
   },
   "features": {
     "abilities.attributes": true,
@@ -124,6 +124,7 @@
     "abilities.special_full": true,
     "anim.pose_stack": true,
     "assets.content": true,
+    "assets.material_places": true,
     "assets.resource_room": true,
     "assets.resources": true,
     "assets.stream_shape_count": true,
@@ -886,7 +887,10 @@
     "anim/TimeWalk": "0x939b50",
     "assets/AsyncIoCreate": "0xf62870",
     "assets/ContentSubmit": "0x10ab8a0",
+    "assets/FeedbackHandleTake": "0xbb950",
+    "assets/FeedbackListTake": "0xb6d80",
     "assets/KfcContentMap": "0x128d710",
+    "assets/MaterialPlaceTake": "0xd2920",
     "assets/ResourceByKey": "0x10a9170",
     "assets/ResourceData": "0x10a8c60",
     "assets/ResourceGet": "0x10a8d30",
@@ -3525,8 +3529,25 @@
     "anim/ts.pool0_count": "0x28",
     "anim/ts.pool1_count": "0x60",
     "anim/ts.pool2_count": "0x98",
+    "assets/feedback.free": "0x420",
+    "assets/feedback.lists": "0x418",
+    "assets/feedback.peak": "0x60",
+    "assets/feedback.pool": "0x1030",
     "assets/init.area": "0x8",
     "assets/init.kfc": "0x20",
+    "assets/material.array_capacity": "0x10",
+    "assets/material.array_count": "0x8",
+    "assets/material.free": "0x170",
+    "assets/material.guid": "0x8",
+    "assets/material.indexes": "0x20",
+    "assets/material.list_count": "0x80",
+    "assets/material.lists": "0x78",
+    "assets/material.place": "0x30",
+    "assets/material.places": "0x168",
+    "assets/material.state": "0x6",
+    "assets/material.tables": "0x148",
+    "assets/material.textures": "0x130",
+    "assets/material.type": "0x34",
     "assets/shape.bits": "0x28",
     "assets/shape.count": "0x74",
     "assets/shape.header": "0x78",
@@ -12878,6 +12899,47 @@
       },
       "features": {
         "markers.game_identity": "static"
+      }
+    },
+    "material-places": {
+      "level": "static",
+      "date": "2027-01-01",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@assets/FeedbackHandleTake.peak": "static",
+        "@assets/FeedbackListGive": "static",
+        "@assets/FeedbackListTake.handle": "static",
+        "@assets/MaterialPlace.acquire": "static",
+        "@assets/MaterialPlace.tables": "static",
+        "@assets/MaterialPlaceTake.list": "static",
+        "@assets/MaterialPlaceTake.list_count": "static",
+        "@assets/MaterialPlaceTake.place": "static",
+        "@assets/MaterialPlaceTake.refused": "static",
+        "assets/FeedbackHandleTake": "static",
+        "assets/FeedbackListTake": "static",
+        "assets/MaterialPlaceTake": "static"
+      },
+      "constants": {
+        "assets/feedback.free": "static",
+        "assets/feedback.lists": "static",
+        "assets/feedback.peak": "static",
+        "assets/feedback.pool": "static",
+        "assets/material.array_capacity": "static",
+        "assets/material.array_count": "static",
+        "assets/material.free": "static",
+        "assets/material.guid": "static",
+        "assets/material.indexes": "static",
+        "assets/material.list_count": "static",
+        "assets/material.lists": "static",
+        "assets/material.place": "static",
+        "assets/material.places": "static",
+        "assets/material.state": "static",
+        "assets/material.tables": "static",
+        "assets/material.textures": "static",
+        "assets/material.type": "static"
+      },
+      "features": {
+        "assets.material_places": "static"
       }
     },
     "material-pool-room": {
