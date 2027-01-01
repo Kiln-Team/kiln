@@ -13,6 +13,9 @@
     run.py many                       24,000 templates in the list and 9,000 of them standing, the mod's from its end; with a lab
                                       player (needs the mod labbot-test too), with a mod that has fewer, with the game alone, and
                                       on copies of it the published Kiln and this one after it
+    run.py first                      a server that is new with this Kiln and has 700 templates of a mod, 300 of them standing,
+                                      the last of the list; then the published Kiln for the first time there: with the number this
+                                      one left it, and without it, which shows that something is lost then
 
 A dozen cabinets that Kiln gave slots stand in every world, filled; after each restart they are compared slot by slot.
 
@@ -44,6 +47,7 @@ PROXY = LAB / "dinput8.dll"
 LOG, DATA, WORLD = KILN / "logs/kiln.log", KILN / "data" / TAG, SAVES / "world0.ksd"
 ROOM = 8192
 LIST, STANDING = 24000, 9000
+LIST_BEFORE = 13000  # the list a Kiln from before this makes at the first start of a server
 OLDER = ("https://github.com/Kiln-Team/kiln/releases/download/v1.0.5-beta.1/kiln-server-1.0.5.zip", "d2b223be05e772c571461038cb18d73a58b14a53dc41dc4a09f2f509f83c062b")
 fails = 0
 
@@ -438,6 +442,48 @@ def many():
     check(run["cabinets"] == (12, 12, 576), f"{name}, on this Kiln again: the cabinets hold what they held {run['cabinets']}")
 
 
-{"game": game, "kiln": kiln, "many": many}[sys.argv[1]](*sys.argv[2:])
+def first():
+    number = KILN / "data/content/template-room.json"
+    new_world()
+    number.unlink(missing_ok=True)
+    clones = {"Clones": 700, "Last": True}
+    placed = start("first-placed", Want=5000, **clones)
+    made = re.search(rf"{TAG}: placed (\d+) different templates \((\d+) clones\)", placed["text"])
+    past = min(placed["list"][0] - LIST_BEFORE, int(made[2]) if made else 0)
+    check(placed["ready"] and not placed["gone"] and placed["saved"] == {"first": "True"}, f"the world was saved ({placed['saved']})")
+    check(past > 100, f"a list of {placed['list'][0]}, {made and made[2]} of the mod's 700 stand there, {past} of them from past the {LIST_BEFORE:,}th")
+    check(number.is_file(), f"this Kiln left the number for an older one: {number.read_text() if number.is_file() else None}")
+    left = number.read_bytes() if number.is_file() else None
+    keep("world-of-first")
+    again = start("first-again", **clones)
+    itself = {c.split(" ")[0] for c in again["changed"] or ()}
+    check(again["there"] > 4800 and "clones" not in itself, f"this Kiln again: {again['there']} there as before, changed by itself {sorted(itself)}")
+    back = older_kiln()
+
+    def on_the_older(name, number_there):
+        put_back("world-of-first")
+        number.unlink(missing_ok=True)
+        if number_there and left:
+            number.write_bytes(left)
+        run = start(name, **clones)
+        version = (re.search(r"Kiln v?(\d+\.\d+\.\d+[^\s,]*)", run["text"]) or [None, "?"])[1]
+        print(f"INFO Kiln {version}, {'with' if number_there else 'without'} the number: list {run['list']}, {run['there']} there, others {sorted(run['changed'] or ())[:20]}, "
+              f"cabinets {run['cabinets']}, saves {run['saved']}, {run['different']} different in the file, ended by itself {run['gone']}", flush=True)
+        return run
+
+    lost = on_the_older("first-older-without", False)
+    check(lost["gone"] or any(c.startswith("clones") for c in lost["changed"] or ("clones",)), "without the number the older Kiln loses some of them, so this test sees it")
+    run = on_the_older("first-older", True)
+    more = {c.split(" ")[0] for c in run["changed"] or ("nothing was looked at",)} - itself
+    check(run["ready"] and not run["gone"] and run["list"][2:] == (700, 700), f"the older Kiln's first start there: each of the 700 is in its list {run['list']}")
+    check(run["there"] > 4800 and not more, f"the older Kiln's first start there: {run['there']} there as before; changed, but not on this Kiln: {sorted(more)}")
+    check(run["cabinets"] == (12, 12, 576) and run["saved"] == {"again": "True"}, f"the older Kiln's first start there: cabinets {run['cabinets']}, saves {run['saved']}")
+    back()
+    run = start("first-newer-again", **clones)
+    more = {c.split(" ")[0] for c in run["changed"] or ("nothing was looked at",)} - itself
+    check(run["ready"] and run["there"] > 4800 and not more, f"on this Kiln again: {run['there']} there; changed besides: {sorted(more)}")
+
+
+{"game": game, "kiln": kiln, "many": many, "first": first}[sys.argv[1]](*sys.argv[2:])
 print(f"{'FAILED ' + str(fails) if fails else 'ok'}", flush=True)
 sys.exit(1 if fails else 0)
