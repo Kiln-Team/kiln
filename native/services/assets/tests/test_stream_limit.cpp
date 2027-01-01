@@ -2,6 +2,7 @@
 // kiln#536. A copy of the game's registration and lookup (client 27410447: b4670 and b6c40, docs/re/texture-shapes.md) over the
 // same bytes the real adapter writes. Where the game stops with a fatal message, the copy throws it.
 #include "../stream_limit.h"
+#include "../stream_limit_original.h"
 
 #include <algorithm>
 #include <bit>
@@ -10,6 +11,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <random>
 #include <set>
 #include <stdexcept>
 
@@ -476,6 +478,42 @@ void the_lines_below_the_limit() {
     CHECK(run(other, roomy).fill.empty());
 }
 
+// A loader's journal also names a content a mod made whose bytes the game already has (its own flat normal map). What
+// the game ships is read from its archive as it was before the loader; such a content is the game's.
+void what_the_game_ships_is_never_a_mods() {
+    const auto dir = std::filesystem::temp_directory_path() / ("kiln-originals-" + std::to_string(std::random_device{}()));
+    std::filesystem::create_directory(dir);
+    const Hash shipped = hash_of(1), also = hash_of(3), made = hash_of(20000);
+    const auto kfc = [&](const char* name, uint32_t count, const std::vector<Hash>& keys) {
+        std::vector<uint8_t> bytes(0x50 + keys.size() * sizeof(Hash), 0);
+        std::memcpy(bytes.data(), "KFC4", 4);
+        put(bytes.data() + 0x48, uint32_t{8});  // the keys follow the offset and the count
+        put(bytes.data() + 0x4c, count);
+        std::memcpy(bytes.data() + 0x50, keys.data(), keys.size() * sizeof(Hash));
+        std::ofstream(dir / name, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        return dir / name;
+    };
+    Originals game(kfc("game.kfc", 2, {also, shipped}));
+    CHECK(game.has(shipped) && game.has(also) && !game.has(made) && !game.failed());
+
+    const auto not_asked = [] { CHECK(false); return 0; };
+    CHECK(brought(made, false, not_asked, true, game));      // written into the game's files, and new
+    CHECK(!brought(shipped, false, not_asked, true, game));  // written again by a mod: the game's
+    CHECK(!brought(made, false, not_asked, false, game));    // named by no mod
+    CHECK(brought(made, true, [] { return 0; }, false, game));
+    CHECK(!brought(shipped, true, [] { return 1; }, true, game));
+    CHECK(!brought(made, true, [] { return -1; }, true, game));
+
+    // A file that cannot be read answers yes, so nothing it should have vouched for is left out.
+    std::ofstream(dir / "junk.kfc") << "not an archive";
+    for (const auto& file : {dir / "junk.kfc", dir / "missing.kfc", kfc("short.kfc", 100, {shipped})}) {
+        Originals unread(file);
+        CHECK(!unread.failed());  // not looked at before it is asked
+        CHECK(unread.has(made) && unread.failed() && !brought(made, false, not_asked, true, unread));
+    }
+    std::filesystem::remove_all(dir);
+}
+
 int main() {
     below_the_limit_nothing_changes();
     over_by_one();
@@ -490,5 +528,6 @@ int main() {
     a_bigger_table_moves_the_limit();
     the_games_reference_count_is_not_overrun();
     the_lines_below_the_limit();
+    what_the_game_ships_is_never_a_mods();
     std::puts("PASS assets.stream_limit: below the limit unchanged, over by 1, 200 and several mods, shared and game-only textures, stand-ins");
 }

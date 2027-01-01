@@ -7,6 +7,7 @@
 #include "kiln_hook.hpp"
 #include "stream_limit.h"
 #include "stream_limit_colour.h"
+#include "stream_limit_original.h"
 #include "stream_shapes.h"
 
 namespace ka {
@@ -45,17 +46,28 @@ bool texture_colour(const Hash&, uint8_t format, const uint8_t* descriptor, uint
 template <class Source>
 void limit_textures(uint8_t* renderer, const uint8_t* const* list, size_t count, const ShapeSources& mods, Source source) {
     const auto key = [](const Hash& h) { return HashK{h[0], h[1], h[2], h[3]}; };
+    // The game's files as they were before a loader wrote mods into them: its copy, or the file itself when there is none.
+    const std::filesystem::path game = widen(api_path(KILN_PATH_GAME));
+    std::error_code ec;
+    const bool copy = std::filesystem::exists(game / L"enshrouded.kfc.bak", ec);
+    limit::Originals originals(game / (copy ? L"enshrouded.kfc.bak" : L"enshrouded.kfc"));
     const auto owner = [&](const Hash& h, const uint8_t* p) {
+        if (mods.created.count(key(h)) && originals.has(h)) return std::string{};  // the game's own bytes, made again by a mod
         std::string name = source(h, p);
         if (!name.empty()) return name;
         const auto served = mods.served.find(key(h));  // a replacement with content of its own
         return served != mods.served.end() && game_blob_known(key(h)) == 0 ? served->second : name;
     };
-    // New content a mod brought: recorded as a mod's own, or served by Kiln and not among the game's.
+    // New content a mod brought: served by Kiln and not among the game's, or written into the game's files by a loader
+    // and not among what the game ships.
     const auto added = [&](const Hash& h) {
-        return mods.created.count(key(h)) || (mods.served.count(key(h)) && game_blob_known(key(h)) == 0);
+        const auto installed = [&] { return game_blob_known(key(h)); };
+        return limit::brought(h, mods.served.count(key(h)) > 0, installed, mods.created.count(key(h)) > 0, originals);
     };
     const limit::Result result = limit::relieve(renderer, list, count, owner, added, texture_colour);
+    if (originals.failed())
+        LOGW("streamed textures: the game's %s could not be read, so what loaders wrote into the game is not left out",
+             copy ? "enshrouded.kfc.bak" : "enshrouded.kfc");
     if (!result.fill.empty()) g_api->log(g_self, KILN_LOG_INFO, {result.fill.data(), result.fill.size()});
     if (!result.warning.empty()) g_api->log(g_self, KILN_LOG_WARN, {result.warning.data(), result.warning.size()});
 }
