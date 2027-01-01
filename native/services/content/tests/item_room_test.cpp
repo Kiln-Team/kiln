@@ -6,7 +6,7 @@
 // table whole for a step, then freed once; where a list may not grow now, what comes after waits for the world's next Pre without a
 // word; the client world before its first step; the main menu; a joined player whose game cannot; a create that fails, a copy that
 // does not check out, a list another loader rewrote, a build Kiln does not know: today's room, the reason once; the world's end, a
-// second world, one with fewer mods, hot reload.
+// second world, one with fewer mods, hot reload; the server world's random-loot list, which the game makes for one size.
 #include "item_lists_world.h"
 
 #include "../../../core/src/services/limits_engine.h"
@@ -38,11 +38,11 @@ bool only_new_entries(const Bytes& was, uintptr_t map) {
     return true;
 }
 // A map the game could have made and filled itself: its allocator everywhere, half its slots usable, never more taken.
-bool well_made(uintptr_t map, uint64_t room) {
+bool well_made(uintptr_t map, uint64_t room, uintptr_t grows = kAllocator) {
     const uint64_t cap = cap_of(map);
     uint32_t n = 0;
     for (uint64_t i = 0; i < cap; ++i) n += taken(map, i);
-    return cap == room * 2 && get<uint32_t>(map + 0x50) == room && n == count_of(map) && n <= room && get<uintptr_t>(map) == kAllocator &&
+    return cap == room * 2 && get<uint32_t>(map + 0x50) == room && n == count_of(map) && n <= room && get<uintptr_t>(map) == grows &&
            get<uintptr_t>(map + 0x18) == kAllocator && get<uintptr_t>(map + 0x20) == kAllocator && get<uintptr_t>(map + 0x38) == kAllocator &&
            get<uint64_t>(map + 0x30) == cap * 4 && get<uint64_t>(map + 0x48) == cap * 8;
 }
@@ -53,6 +53,8 @@ void kiln_pre(World& w) {  // kiln.content's own Pre of the world is on the stac
     kc::nc_world_ready(w.at, w.kind);
     fake::quiet_world = 0;
 }
+
+constexpr const char* kDrops = R"(,"loot":true)";
 
 // What fits stays in the game's own table: not one byte of it changes but the entries that are new.
 void fits(uint32_t items, uint32_t recipes) {
@@ -303,6 +305,48 @@ void case_join_unknown_build() {
     check(count_of(client.item_map()) == kItemRoom && game_whole(client.item_map(), game_items), "their game keeps its own room, full");
     check(lines("could not make it longer") == 1 && lines("100 more items of mods do not fit") == 1, "and the log says how many are missing and why");
 }
+// Items that are random loot too: the server world's loot list takes 8,192 as the game makes it, then it grows like the others.
+void case_loot() {
+    the_game(), lists_grow(), random_loot();
+    start(server, 0x40000);
+    const Bytes was = snapshot(server.loot_map());
+    add_items(0, kFullItems, kDrops), step(server), step(server);
+    check(count_of(server.loot_map()) == kItemRoom && only_new_entries(was, server.loot_map()) && words_about_room() == 0,
+          "8,192 in the game's own table, and not a word");
+    const uint32_t made = creates;
+    const uintptr_t old = get<uintptr_t>(server.loot_map() + 0x28);
+    kiln_pre(server);
+    add_items(kFullItems, 12000, kDrops);  // from a mod's own code: what follows waits for the world's Pre
+    check(creates == made && count_of(server.loot_map()) == kItemRoom && lines("not registered") == 0, "away from the Pre both wait, which is no error");
+    step(server);
+    check(creates == made + 2 && lines("random-loot list grew from room for 8192 to room for 16384: 8192 in it, 8021 more to come") == 1,
+          "the items' list and the loot list grew once each");
+    check(well_made(server.loot_map(), 16384, 0) && found(server.loot_map(), kItems, 12000) == 12000 && game_whole(server.loot_map(), game_loot),
+          "every item of the mod's and the game's drops, and the map still does not grow by itself");
+    check(kc::g_loot_extra.size() == 12000, "the rolls see them all");
+    step(server), step(server), step(server);
+    check(destroys == 2 && std::count(freed.begin(), freed.end(), std::pair(old, uint64_t{16384})) == 1 && lines("stays allocated") == 0, "both old tables are freed once");
+}
+void case_loot_unknown_build() {
+    the_game(), lists_grow(), random_loot();
+    kc::g_loot_kind.off = "Kiln has not checked how this game build keeps its random-loot list";
+    start(server, 0x40000);
+    add_items(0, kFullItems + 3, kDrops);
+    for (int i = 0; i < 3; ++i) step(server);
+    check(found(server.item_map(), kItems, kFullItems + 3) == kFullItems + 3, "the items are all in");
+    check(count_of(server.loot_map()) == kItemRoom && kc::g_loot_extra.size() == kFullItems && lines("3 more random-loot entries of mods do not fit") == 1,
+          "three of them are no random loot, and the log says why once");
+}
+void case_loot_other_loader() {
+    the_game(), lists_grow(), random_loot();
+    start(server, 0x40000);
+    set(server.loot_map() + 0x50, uint32_t{4000});  // a limit those slots are not for
+    const uint32_t made = creates;
+    add_items(0, kFullItems + 1, kDrops);
+    for (int i = 0; i < 3; ++i) step(server);
+    check(creates == made + 1 && count_of(server.loot_map()) == kItemRoom && lines("it is not as the game makes it (another mod loader?)") == 1,
+          "a loot list someone else made is left alone");
+}
 // Without the checked destroy the old table stays.
 void case_no_destroy() {
     the_game(), lists_grow();
@@ -404,6 +448,7 @@ void case_signatures() {
         if (const auto at = g_moved.find(name); at != g_moved.end()) return *out = at->second, KILN_OK;
         if (name == "content/itemmap.reg_offset") return *out = kItemMap, KILN_OK;
         if (name == "content/recipemap.reg_offset") return *out = kRecipeMap, KILN_OK;
+        if (name == "content/lootmap.reg_offset") return *out = kLootMap, KILN_OK;
         const auto at = header.find(field);
         return at == header.end() ? KILN_ERR_NOT_FOUND : (*out = at->second, KILN_OK);
     };
@@ -411,16 +456,19 @@ void case_signatures() {
     gate.header = {sizeof gate, KILN_GATE_FUNCTIONS_VERSION};
     gate.state = [](uint32_t) -> uint32_t { return g_gate_on ? KILN_GF_STATE_RESOLVED : 0; };
     kiln::gate::functions::bind(&gate);
-    const auto said = [] { return kc::g_item_kind.off + "|" + kc::g_recipe_kind.off; };
+    random_loot();
+    const auto said = [] { return kc::g_item_kind.off + "|" + kc::g_recipe_kind.off + "|" + kc::g_loot_kind.off; };
     const size_t before = fake::lines.size();
     kc::id_lists_boot();
-    check(said() == "|" && kc::g_item_kind.frees && kc::g_recipe_kind.frees, "all there: both grow: " + said());
+    check(said() == "||" && kc::g_item_kind.frees && kc::g_recipe_kind.frees && kc::g_loot_kind.frees, "all there: all three grow: " + said());
     g_lacks = {"content.recipe_map"}, kc::id_lists_boot();
     check(kc::g_item_kind.off.empty() && kc::g_recipe_kind.off.find("content.recipe_map") != std::string::npos, "one list's signature missing: only that one stays");
+    g_lacks = {"content.loot_map"}, kc::id_lists_boot();
+    check(said().rfind("||", 0) == 0 && kc::g_loot_kind.off.find("content.loot_map") != std::string::npos, "the loot list's: only that one");
     g_lacks = {"gamedata.perk_map_layout"}, kc::id_lists_boot();
     check(!kc::g_item_kind.off.empty() && !kc::g_recipe_kind.off.empty(), "the create's missing: neither grows");
     g_lacks = {"gamedata.perk_map_free"}, kc::id_lists_boot();
-    check(said() == "|" && !kc::g_item_kind.frees, "the destroy's missing: both grow, nothing is freed");
+    check(said() == "||" && !kc::g_item_kind.frees, "the destroy's missing: all grow, nothing is freed");
     g_lacks.clear(), g_moved = {{"content/itemmap.limit", 0x4c}}, kc::id_lists_boot();
     check(!kc::g_item_kind.off.empty() && kc::g_recipe_kind.off.empty(), "another header: that list stays");
     g_moved = {{"content/recipemap.reg_offset", 0x50}}, kc::id_lists_boot();
@@ -450,6 +498,9 @@ int main() {
         {"a game build Kiln does not know", &case_unknown_build},
         {"recipes on such a build", &case_recipes_refused},
         {"a player with such a build joins", &case_join_unknown_build},
+        {"random loot", &case_loot},
+        {"random loot on a build Kiln does not know", &case_loot_unknown_build},
+        {"another loader's random loot", &case_loot_other_loader},
         {"no checked destroy", &case_no_destroy},
         {"worlds come and go", &case_worlds},
         {"hot reload", &case_hot_reload},

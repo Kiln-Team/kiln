@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""LIMITS.md rows 192 (content.items / content.item_map) and 193 (content.recipes / content.recipe_map) static
-verification across all 7 archived clients (26404966..27410447) and all 6 archived dedicated servers
+"""LIMITS.md rows 192 (content.items / content.item_map) and 193 (content.recipes / content.recipe_map) and the
+random-loot map that belongs to them (content.loot_map): static verification across all 7 archived clients (26404966..27410447) and all 6 archived dedicated servers
 (26404334..27410843).
 
 Read-only static PE analysis only; no game executable is ever executed. Verifies:
 - Exact SHA-256 of every archived client and server executable.
 - Merged sigdb definitions (server.json + server.d/*, client.json + composed client.d/*) load with zero duplicate
   symbol, constant, or feature warnings.
-- content.item_map and content.recipe_map resolve uniquely on all 13 builds with exact expected constants matching
+- content.item_map, content.recipe_map and content.loot_map resolve uniquely on all 13 builds with exact expected constants matching
   content/hmap.*, content/items.map, content/recipes.map, content/recipes.{bits,cap,keys,values,count}, and the
   qualification build tables.
 - ABI proof on every build: ItemIdMapCreate, RecipeIdMapCreate, PerkMapCreate, and ProgramMapCreate have identical
   normalized machine code (0x20b B, fallible bool try_alloc); ItemIdMapDestroy, RecipeIdMapDestroy, PerkMapDestroy,
   and ProgramMapDestroy have identical normalized machine code (0x90 B) calling the exact same free helper; and
   ItemIdMapInit (0x1a5 B, void aborting with 0x2a trap) is distinct from ItemIdMapCreate.
+- The loot map's init and destroy are the item map's, byte for byte; its registry alone makes it (not growable) and frees it.
 - Direct .text call/jump inventory, including item slot consumers, loader contexts, unused wrappers,
   recipe iterators and both member destructor paths. This does not establish runtime reader exclusion.
 - Reflected TypeDb schemas for keen::ItemRegistryResource, keen::RecipeRegistryResource, keen::ItemInfo, and
@@ -34,6 +35,7 @@ from pathlib import Path
 import re
 import struct
 import sys
+import traceback
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[4]
@@ -88,7 +90,10 @@ RECIPE_CONSTS = {
     "content/recipemap.count": 0x54,
 }
 
+LOOT_CONSTS = {k.replace("itemmap", "lootmap"): v for k, v in ITEM_CONSTS.items()} | {"content/lootmap.reg_offset": 0x40}
+
 SIBLING_FEATS = [
+    "content.loot",
     "content.items",
     "content.recipes",
     "content.workshop_map",
@@ -131,6 +136,23 @@ RECIPE_NEW_PROBES = [
     "@content/RecipeRegistryDestroy.recipe_map",
     "@content/RecipeIdMapDtor.body",
 ]
+
+LOOT_NEW_PROBES = [
+    "@content/LootRegistryCreate.loot_map",
+    "@content/LootIdMapInit.entry",
+    "@content/LootIdMapInit.tail",
+    "@content/LootIdMapDestroy.body",
+    "content/LootRegistryDestroy",
+    "@content/LootRegistryDestroy.loot_map",
+    "@content/LootIdMapDtor.body",
+]
+
+# feature -> (its own probes, its constants)
+OWN = {
+    "content.item_map": (ITEM_NEW_PROBES, ITEM_CONSTS),
+    "content.recipe_map": (RECIPE_NEW_PROBES, RECIPE_CONSTS),
+    "content.loot_map": (LOOT_NEW_PROBES, LOOT_CONSTS),
+}
 
 checks = 0
 
@@ -274,7 +296,7 @@ def lookup_counts(side, steam):
 
 def compare_record(side, sha, doc, syms, consts):
     record = json.loads((ROOT / "sigdb/builds" / side / f"{sha}.json").read_text(encoding="utf-8"))
-    for name in ("content.item_map", "content.recipe_map"):
+    for name in OWN:
         check(record["features"].get(name) is True, f"{sha}: record lacks {name}")
         for section, field, resolved in (("symbols", "rva", syms), ("constants", "value", consts)):
             for key in doc["features"][name][section]:
@@ -345,14 +367,17 @@ def verify_build(side, steam, sha, full_doc, sub_doc, compare_records):
 
     img = Image(str(path))
     syms, consts, feats = Resolver(img, sub_doc).run()
-    for f in ["content.item_map", "content.recipe_map"] + SIBLING_FEATS:
+    for f in [*OWN, *SIBLING_FEATS]:
         check(feats.get(f) is True, f"{side} {steam}: feature {f} resolves")
 
     # 1. Exact constant verification + cross-checks against content.json constants
     for k, want in ITEM_CONSTS.items():
         check(consts.get(k, {}).get("value") == want, f"{side} {steam}: {k} == {want:#x}")
-    for k, want in RECIPE_CONSTS.items():
+    for k, want in (RECIPE_CONSTS | LOOT_CONSTS).items():
         check(consts.get(k, {}).get("value") == want, f"{side} {steam}: {k} == {want:#x}")
+    for field in ("count", "cap", "bits", "keys", "values"):  # what the game's own find reads, content.loot
+        check(consts["content/lootreg." + field]["value"] == LOOT_CONSTS["content/lootmap.reg_offset"] + LOOT_CONSTS["content/lootmap." + field],
+              f"{side} {steam}: lootreg.{field} == lootmap.reg_offset + lootmap.{field}")
 
     check(consts["content/itemmap.reg_offset"]["value"] == consts["content/items.map"]["value"],
           f"{side} {steam}: itemmap.reg_offset == content/items.map")
@@ -377,7 +402,7 @@ def verify_build(side, steam, sha, full_doc, sub_doc, compare_records):
               f"{side} {steam}: recipemap.{abs_k} == reg_offset + {fld} == {existing_k}")
 
     # 2. Qualification table check (every build listed with exact matching constants)
-    for feat_name, expected_consts in [("content.item_map", ITEM_CONSTS), ("content.recipe_map", RECIPE_CONSTS)]:
+    for feat_name, (_, expected_consts) in OWN.items():
         q = full_doc["features"][feat_name].get("qualification", {})
         check(q.get("side") == side and q.get("level") == "static", f"{side} {steam}: {feat_name} qualification header")
         builds = {b["exe_sha256"]: b for b in q.get("builds", [])}
@@ -430,6 +455,35 @@ def verify_build(side, steam, sha, full_doc, sub_doc, compare_records):
           f"{side} {steam}: all four destroyers release through the same allocator helper")
     check(call_target_at(img, iinit + 0xfa) == call_target_at(img, iinit + 0x14d) != rva("content/ItemIdMapTryAlloc"),
           f"{side} {steam}: Init uses the separate non-fallible allocator")
+
+    # The loot map: made by the item map's init and freed by its destroy, in copies of their own.
+    linit, ldst, ldtor = rva("content/LootIdMapInit"), rva("content/LootIdMapDestroy"), rva("content/LootIdMapDtor")
+    lreg = rva("content/LootRegistryDestroy")
+    made = callers_of_many(img, [linit])[linit]
+    check(len(made) == 1, f"{side} {steam}: the loot registry alone makes its map")
+    lmade, lcreate = made[0][0] - 0x2b, made[0][2][0]  # where @content/LootRegistryCreate.loot_map matches
+    syms["@content/LootRegistryCreate.loot_map"]["rva"] = lmade
+    check(lmade == lcreate + 0x102 and full_fn_range(img, lreg)[0] == lreg, f"{side} {steam}: loot registry's create and destroy")
+    for lbl, mine, item, size, calls in [
+        ("init", linit, iinit, 0x1A5, (0x23, 0x87, 0xab, 0xc5, 0xfa, 0x11c, 0x14d, 0x18d, 0x19f)),
+        ("destroy", ldst, idst, 0x90, destroy_calls),
+        ("member destructor", ldtor, rva("content/ItemIdMapDtor"), 0x7D, (0xd, 0x1f, 0x3f)),
+    ]:
+        bodies = [map_body(img, fn, size, calls) for fn in (mine, item)]
+        for body in bodies if lbl == "init" else ():  # its two loads of an address (the error's text, the trap's errno)
+            for off in (0x184, 0x192):
+                check(body[off] == 0x48 and body[off + 2] in (0x05, 0x15), f"{side} {steam}: init's load at +{off:#x}")
+                body[off + 3:off + 7] = bytes(4)
+        check(full_fn_range(img, mine) == (mine, mine + size) and bodies[0] == bodies[1], f"{side} {steam}: the loot map's {lbl} is the item map's")
+        for off in calls:
+            a, b = call_target_at(img, mine + off), call_target_at(img, item + off)
+            check((a, b) == (ldst, idst) if off in (0x23, 0xd) and lbl != "destroy" else a == b,
+                  f"{side} {steam}: the loot map's {lbl} calls what the item map's does at +{off:#x}")
+    lmap = callers_of_many(img, [ldst, ldtor, lcreate])
+    check(len(lmap[lcreate]) == 1, f"{side} {steam}: one place makes the loot registry")
+    check({linit + 0x23, lreg + 0x2a, ldtor + 0xd} < {a for a, _, _ in lmap[ldst]} and len(lmap[ldst]) == 4,
+          f"{side} {steam}: who empties the loot map")
+    check(len(lmap[ldtor]) == 2 and call_target_at(img, lreg + 0x8b) == ldtor, f"{side} {steam}: the loot registry frees its map")
 
     # 4. Direct .text call and jump invariants across all 13 builds
     ifind = rva("content/ItemIdMapFind")
@@ -536,17 +590,14 @@ def run_negative_tests(side, steam, base_img, base_syms, sub_doc):
 
     # A. Probe deletion isolation: deleting any single probe fails ONLY its own feature, leaving the sibling
     # feature and all pre-existing features green.
-    for own_feat, other_feat, probes in [
-        ("content.item_map", "content.recipe_map", ITEM_NEW_PROBES),
-        ("content.recipe_map", "content.item_map", RECIPE_NEW_PROBES),
-    ]:
+    for own_feat, (probes, _) in OWN.items():
+        others = [f for f in OWN if f != own_feat]
         for probe in probes:
             cut = copy.deepcopy(sub_doc)
             del cut["symbols"][probe]
             _, _, feats = Resolver(base_img, cut).run()
             check(feats.get(own_feat) is False, f"{side} {steam} drop {probe}: {own_feat} must fail")
-            check(feats.get(other_feat) is True, f"{side} {steam} drop {probe}: {other_feat} must stay green")
-            for sib in SIBLING_FEATS:
+            for sib in others + SIBLING_FEATS:
                 check(feats.get(sib) is True, f"{side} {steam} drop {probe}: sibling {sib} must stay green")
 
     # B. Change a fixed byte in each pattern. Shared allocator code must disable
@@ -575,10 +626,8 @@ def run_negative_tests(side, steam, base_img, base_syms, sub_doc):
 
     # Test 1-byte flip on every probe/anchor (skip shared prologues of ItemRegistryFind/RecipeFind where flipping byte 0
     # would naturally also affect content.items/content.recipes; pick a non-shared byte inside those two probes).
-    for own_feat, other_feat, probes in [
-        ("content.item_map", "content.recipe_map", ITEM_NEW_PROBES),
-        ("content.recipe_map", "content.item_map", RECIPE_NEW_PROBES),
-    ]:
+    for own_feat, (probes, _) in OWN.items():
+        others = [f for f in OWN if f != own_feat]
         for probe in probes:
             n_strats = len(sub_doc["symbols"][probe]["find"])
             for si in range(n_strats):
@@ -595,9 +644,10 @@ def run_negative_tests(side, steam, base_img, base_syms, sub_doc):
                 _, _, feats = Resolver(m, sub_doc).run()
                 check(feats.get(own_feat) is False,
                       f"{side} {steam} flip1B {probe}[{si}] @{at:#x}: {own_feat} must fail")
-                shared = probe.endswith("Create.allocator")
-                check(feats.get(other_feat) is (not shared),
-                      f"{side} {steam} flip1B {probe}[{si}] @{at:#x}: unexpected {other_feat} status")
+                shared = ("content.item_map", "content.recipe_map") if probe.endswith("Create.allocator") else ()
+                for other in others:
+                    check(feats.get(other) is (other not in shared),
+                          f"{side} {steam} flip1B {probe}[{si}] @{at:#x}: unexpected {other} status")
                 for sib in SIBLING_FEATS:
                     check(feats.get(sib) is True,
                           f"{side} {steam} flip1B {probe}[{si}] @{at:#x}: sibling {sib} must stay green")
@@ -628,6 +678,17 @@ def run_negative_tests(side, steam, base_img, base_syms, sub_doc):
             for sib in SIBLING_FEATS:
                 check(feats.get(sib) is True, f"{side} {steam}: drift in {sym}+{off:#x} changed {sib}")
 
+    # The loot map's own copies: another destroy, a registry that hands over another field or makes a growable map.
+    for sym, off in [("content/LootIdMapDestroy", 0x7f), ("content/LootIdMapDestroy", 0x4c), ("content/LootIdMapInit", 0x24),
+                     ("content/LootIdMapDtor", 0xe), ("content/LootRegistryDestroy", 0x2b), ("content/LootRegistryDestroy", 0x8a),
+                     ("@content/LootRegistryCreate.loot_map", 0x17), ("@content/LootRegistryCreate.loot_map", 0x2a)]:
+        m = clone_img()
+        m.img[base_syms[sym]["rva"] + off] ^= 1
+        _, _, feats = Resolver(m, sub_doc).run()
+        check(feats.get("content.loot_map") is False, f"{side} {steam}: drift in {sym}+{off:#x} must fail content.loot_map")
+        for sib in ["content.item_map", "content.recipe_map", *SIBLING_FEATS]:
+            check(feats.get(sib) is True, f"{side} {steam}: drift in {sym}+{off:#x} changed {sib}")
+
     # The caller inventory is part of the offline check. A probe can keep
     # resolving even after a new caller appears outside the captured function.
     target = base_syms["content/ItemIdMapFind"]["rva"]
@@ -647,6 +708,7 @@ def run_negative_tests(side, steam, base_img, base_syms, sub_doc):
     for own_feat, other_feat, sym_name in [
         ("content.item_map", "content.recipe_map", "content/ItemRegistryDestroy"),
         ("content.recipe_map", "content.item_map", "content/RecipeRegistryDestroy"),
+        ("content.loot_map", "content.item_map", "content/LootRegistryDestroy"),
     ]:
         m = clone_img()
         lo, sz = m.sections[".text"]
@@ -670,50 +732,71 @@ def main():
     srv_full = merged_clean(ROOT / "sigdb/symbols/server.json")
     cli_full = merged_clean(ROOT / "sigdb/symbols/client.json")
 
-    all_feats = ["content.item_map", "content.recipe_map"] + SIBLING_FEATS
+    all_feats = [*OWN, *SIBLING_FEATS]
     srv_sub = needed(srv_full, all_feats)
     cli_sub = needed(cli_full, all_feats)
 
-    # Confirm zero constant/symbol cross-pollution: every new probe/constant in limits-ids.json belongs solely
-    # to content.item_map or content.recipe_map.
+    # Every new probe and constant in limits-ids.json belongs to one of the three features alone.
     for side_lbl, doc in [("server", srv_full), ("client", cli_full)]:
-        for feat_name, probes, consts_d in [
-            ("content.item_map", ITEM_NEW_PROBES, ITEM_CONSTS),
-            ("content.recipe_map", RECIPE_NEW_PROBES, RECIPE_CONSTS),
-        ]:
+        for feat_name, (probes, consts_d) in OWN.items():
             for n in list(probes) + list(consts_d):
                 users = {f for f, d in doc["features"].items() if n in d.get("symbols", []) + d.get("constants", [])}
                 check(users == {feat_name}, f"{side_lbl}: {n} must belong solely to {feat_name}, got {users}")
 
-    seen_srv, seen_cli = 0, 0
-    newest_srv, newest_cli = None, None
+    # A process per build, a few at a time; the newest server's and the newest client's also run the negative checks.
+    jobs = [("server", steam, sha) for steam, sha in SERVERS.items()] + [("client", steam, sha) for steam, sha in CLIENTS.items()]
+    newest = {}
+    for side, steam, sha in jobs:
+        if find_exe(side, steam, sha):
+            newest[side] = steam
+        elif args.require_all:
+            raise SystemExit(f"FAIL {side} {steam}: executable absent")
+        else:
+            print(f"SKIP {side} {steam}: executable absent")
+    jobs = sorted((j for j in jobs if find_exe(*j)), key=lambda j: newest[j[0]] != j[1])  # the long ones first
+    docs = {"server": (srv_full, srv_sub), "client": (cli_full, cli_sub)}
 
-    for steam, sha in SERVERS.items():
-        res = verify_build("server", steam, sha, srv_full, srv_sub, args.compare_records)
-        if res is None:
-            if args.require_all:
-                raise SystemExit(f"FAIL server {steam}: executable absent")
-            print(f"SKIP server {steam}: executable absent")
-            continue
-        seen_srv += 1
-        newest_srv = (steam, res[0], res[1])
+    def one(side, steam, sha):
+        global checks
+        checks = 0
+        img, syms = verify_build(side, steam, sha, *docs[side], args.compare_records)
+        if newest[side] == steam:
+            run_negative_tests(side, steam, img, syms, docs[side][1])
+        return checks
 
-    for steam, sha in CLIENTS.items():
-        res = verify_build("client", steam, sha, cli_full, cli_sub, args.compare_records)
-        if res is None:
-            if args.require_all:
-                raise SystemExit(f"FAIL client {steam}: executable absent")
-            print(f"SKIP client {steam}: executable absent")
-            continue
-        seen_cli += 1
-        newest_cli = (steam, res[0], res[1])
-
-    if newest_srv:
-        run_negative_tests("server", newest_srv[0], newest_srv[1], newest_srv[2], srv_sub)
-    if newest_cli:
-        run_negative_tests("client", newest_cli[0], newest_cli[1], newest_cli[2], cli_sub)
-
-    print(f"limits_4_ids_sigdb_test: PASS ({seen_cli} client(s), {seen_srv} server(s), {checks} checks)")
+    failed, running = [], {}
+    total = checks
+    todo = list(jobs)
+    while todo or running:
+        while todo and len(running) < 4:
+            job = todo.pop(0)
+            r, w = os.pipe()
+            sys.stdout.flush()
+            pid = os.fork()
+            if not pid:
+                rc = 1
+                try:
+                    os.write(w, str(one(*job)).encode())
+                    rc = 0
+                except BaseException:  # its own process: the trace is the failure
+                    traceback.print_exc()
+                finally:
+                    sys.stdout.flush()
+                    os._exit(rc)
+            os.close(w)
+            running[pid] = (job, r)
+        pid, status = os.wait()
+        job, r = running.pop(pid)
+        n = os.read(r, 32)
+        os.close(r)
+        if status or not n:
+            failed.append(f"{job[0]} {job[1]}")
+        else:
+            total += int(n)
+    if failed:
+        raise SystemExit("limits_4_ids_sigdb_test: FAIL " + ", ".join(failed))
+    seen = [sum(j[0] == side for j in jobs) for side in ("client", "server")]
+    print(f"limits_4_ids_sigdb_test: PASS ({seen[0]} client(s), {seen[1]} server(s), {total} checks)")
 
 
 if __name__ == "__main__":

@@ -16,6 +16,8 @@
 
 namespace lists {
 constexpr uint32_t kGameItems = 4213, kGameRecipes = 2546;  // the game's own, Patch #2
+constexpr uint32_t kLootMadeFor = 5120;  // what the game asks for when it makes the random-loot map, never enlarged by itself
+constexpr uintptr_t kLootMap = 0x40, kLootData = 0x38, kLootSystem = 0x18;
 constexpr uintptr_t kItemMap = 0x38, kRecipeMap = 0x48, kWorkshops = 0x100, kResource = 0x200, kLoading = 0x140, kStarted = 0x141;
 constexpr uint32_t kWorkshop = 0x0C0F7E11, kHand = 0;
 constexpr int64_t kListMax = 12000;  // recipes one workshop's list holds here (the game's 384 is recipe_room.h's to enlarge)
@@ -93,7 +95,7 @@ void insert(uintptr_t map, uint32_t key, uint64_t value) {
 
 // ---- the game's items and recipes (the archive: one for every world) ----
 constexpr uintptr_t kAllocator = 0xA110C000;  // the registries' (never read: the create and the destroy above stand for it)
-std::vector<std::pair<uint32_t, uintptr_t>> game_items, game_recipes;
+std::vector<std::pair<uint32_t, uintptr_t>> game_items, game_recipes, game_loot;  // loot: a 36-byte entry per item
 constexpr const char* kBaseRecipe = "Recipe_Base_Sword";
 void archive() {
     char name[40];
@@ -101,6 +103,8 @@ void archive() {
         std::snprintf(name, sizeof name, "Game_Item_%u", i);
         const uint32_t id = i ? 0x9E3779B9u * i : fake::kBaseId;
         game_items.emplace_back(id, fake::make_item(id, static_cast<uint8_t>(i), i ? name : fake::kBase));
+        game_loot.emplace_back(id, block(36));
+        set(game_loot.back().second, id);
     }
     for (uint32_t i = 0; i < kGameRecipes; ++i) {
         const uintptr_t r = block(0xa8 + 48);
@@ -117,8 +121,10 @@ void archive() {
 struct World {
     uint32_t kind = 0, session = 0;
     uintptr_t at = 0, items = 0, recipes = 0;  // the world and its two registries
+    uintptr_t loot = 0;                        // a server world's LootGenerationSystem
     uintptr_t item_map() const { return items + kItemMap; }
     uintptr_t recipe_map() const { return recipes + kRecipeMap; }
+    uintptr_t loot_map() const { return get<uintptr_t>(loot + kLootSystem) + kLootMap; }
 };
 World server{KILN_WORLD_SERVER}, client{KILN_WORLD_CLIENT};
 
@@ -154,22 +160,36 @@ uintptr_t recipe_registry() {
     return reg;
 }
 
+// The random-loot system and its registry, whose map the game makes for one size.
+uintptr_t loot_system() {
+    const uintptr_t reg = block(0xf0), system = block(0x40);
+    set(reg, kAllocator);
+    game_create(reg + kLootMap, kAllocator, kLootMadeFor);
+    set(reg + kLootMap, uintptr_t{0}), set(reg + kLootMap + 0x50, kLootMadeFor);
+    for (const auto& [id, entry] : game_loot) insert(reg + kLootMap, id, entry);
+    set(reg + kLootData, block(16));
+    set(system + kLootSystem, reg);
+    return system;
+}
+
 uintptr_t KILN_CALL singleton(uintptr_t w, KilnStr name) {
     const std::string n(name.ptr, name.len);
     for (const World& x : {server, client})
-        if (w && w == x.at) return n == "g38_items::ItemRegistry" ? x.items : n == "g38_items::RecipeRegistry" ? x.recipes : 0;
+        if (w && w == x.at) return n == "g38_items::ItemRegistry" ? x.items : n == "g38_items::RecipeRegistry" ? x.recipes
+                                    : n == "g38_loot::LootGenerationSystem" ? x.loot : 0;
     return 0;
 }
 void start(World& w, uintptr_t at) {  // a world of this kind begins, its registries loaded
     w.at = at, ++w.session;
     w.items = item_registry(), w.recipes = recipe_registry();
+    if (w.kind == KILN_WORLD_SERVER && kc::N.loot) w.loot = loot_system();
     (w.kind == KILN_WORLD_SERVER ? fake::server_world : fake::client_world) = at;
     (w.kind == KILN_WORLD_SERVER ? fake::server_session : fake::client_session) = w.session;
 }
 void end(World& w) {
     stop(w.kind, w.at, w.session);
     (w.kind == KILN_WORLD_SERVER ? fake::server_world : fake::client_world) = 0;
-    w.at = w.items = w.recipes = 0;
+    w.at = w.items = w.recipes = w.loot = 0;
 }
 
 void the_game() {
@@ -189,7 +209,13 @@ void the_game() {
 // This game build's lists are what Kiln knows: they can grow.
 void lists_grow() {
     kc::idmap::g_game = {&game_create, &game_destroy};
-    for (kc::IdListKind* k : {&kc::g_item_kind, &kc::g_recipe_kind}) k->off.clear(), k->frees = true;
+    for (kc::IdListKind* k : {&kc::g_item_kind, &kc::g_recipe_kind, &kc::g_loot_kind}) k->off.clear(), k->frees = true;
+}
+// Server worlds from here on have random loot, which a mod's item can be.
+void random_loot() {
+    kc::E.loot = kc::N.loot = true;
+    kc::E.lootgen_lootreg = kLootSystem, kc::E.lootreg_map = kLootMap, kc::N.lootreg_data = kLootData;
+    kc::LL.ok = kc::LL.tried = true, kc::LL.size = 36, kc::LL.id = 0;
 }
 
 // ---- mods ----
@@ -207,9 +233,9 @@ bool put(uint32_t kind, const std::string& def, KilnOwner owner = 7) {
     return ok;
 }
 // Items (or recipes) [from, to) of a mod; false: one was refused.
-bool add_items(uint32_t from, uint32_t to) {
+bool add_items(uint32_t from, uint32_t to, const char* more = "") {
     for (uint32_t i = from; i < to; ++i)
-        if (!put(KILN_CONTENT_ITEMS, R"({"guid":")" + guid(kItems, i) + R"(","name":"Mod_Item_)" + std::to_string(i) + R"(","base":")" + fake::kBase + "\"}"))
+        if (!put(KILN_CONTENT_ITEMS, R"({"guid":")" + guid(kItems, i) + R"(","name":"Mod_Item_)" + std::to_string(i) + R"(","base":")" + fake::kBase + "\"" + more + "}"))
             return false;
     return true;
 }

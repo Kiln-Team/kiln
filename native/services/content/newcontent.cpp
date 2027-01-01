@@ -1377,7 +1377,7 @@ struct WorldState {
     rl::Sizes list;              // the workshop lists' numbers in this world (list_sizes; {} until first asked)
     bool counts_due = true;      // the item or recipe list may hold another number than last reported (note_id_counts)
     uint64_t counts_next = 0;    // when (GetTickCount64) it may be reported again
-    IdList item_list, recipe_list;
+    IdList item_list, recipe_list, loot_list;  // loot: a server world's
 };
 
 // store_mutex held. A hosted game's two registries can disagree. Neither one's success clears the other's refusal.
@@ -2529,7 +2529,7 @@ bool makes_stand_in(WorldState& ws, uint32_t kind, const Def& recipe) {
     return false;
 }
 
-uint32_t loot_sync(WorldState& ws, uintptr_t world);  // distribution (below)
+uint32_t loot_sync(WorldState& ws, uintptr_t world, bool quiet, bool* settled);  // distribution (below)
 void drops_sync();
 void note_registered(uint32_t kind, uintptr_t world, WorldState& ws);  // early registration (below)
 void unknown_enable(WorldState& ws);
@@ -2802,8 +2802,9 @@ void wr_add(WorldState& ws, uint32_t kind, uintptr_t world, uint32_t wid, const 
 
 // ---- item room: a world's item list and recipe list grow (docs/re/gamedata.md "Item room"; id_map_room.h) ----
 // The game makes both lists for its own entries: room for 8,192 items (4,213 of its own on Patch #2) and 4,096 recipes
-// (2,546). When an entry of a mod's does not fit, the list gets a table with room for every entry still to come, by the
-// game's own map functions. No number of Kiln's: the next power of two that holds them all.
+// (2,546). The server world's list of what random loot may be (loot_sync) is a third, with room for 8,192. When an entry of a
+// mod's does not fit, the list gets a table with room for every entry still to come, by the game's own map functions. No
+// number of Kiln's: the next power of two that holds them all.
 // Only where nothing reads the list: in Kiln's Pre of its world, or right after the game's own update of the registry, on the
 // thread that ran it (the client world's registry before its first step, the main menu's). Elsewhere what fits goes in and the
 // rest waits for the world's next Pre. Where it cannot grow, the game's own room stays and the reason is said once.
@@ -2813,16 +2814,18 @@ struct IdListKind {
     const char* feature;     // sigdb: this registry's own copy of the map's create, insert and destroy is the perk map's
     const char* constants;   // its constants: <constants>.reg_offset, .bits, .cap, .keys, .values, .limit, .count
     const int64_t& offset;   // the map's place in the registry
+    bool growable = true;    // as the game makes it (idmap::as_the_game_made)
     std::string off = "Kiln has not looked at this game build yet";  // why it cannot grow here; empty: it can (id_lists_boot)
     bool frees = false;      // the game's destroy may free the tables a growth replaced
 };
 IdListKind g_item_kind{"item", "items", "content.item_map", "content/itemmap", E.items_map};
 IdListKind g_recipe_kind{"recipe", "recipes", "content.recipe_map", "content/recipemap", E.recipes_map};
+IdListKind g_loot_kind{"random-loot", "random-loot entries", "content.loot_map", "content/lootmap", E.lootreg_map, false};
 
-// Once, at boot: whether this game build's two lists are what Kiln knows. Nothing is logged; a growth that is needed says it.
+// Once, at boot: whether this game build's three lists are what Kiln knows. Nothing is logged; a growth that is needed says it.
 void id_lists_boot() {
     const auto feature = [](const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); };
-    for (IdListKind* k : {&g_item_kind, &g_recipe_kind}) {
+    for (IdListKind* k : {&g_item_kind, &g_recipe_kind, &g_loot_kind}) {
         const auto at = [&](const char* field) {
             const std::string n = std::string(k->constants) + "." + field;
             int64_t v = -1;
@@ -2885,7 +2888,7 @@ IdRoom id_list_room(IdListKind& k, IdList& list, uintptr_t reg, const char* wher
     const uint64_t limit = idmap::next_limit(want, m.cap);
     if (!limit) return refuse("no list of the game's can hold " + std::to_string(want));
     uintptr_t allocator = 0;
-    if (!rdv(reg, allocator) || !idmap::as_the_game_made(map, allocator)) return refuse("it is not as the game makes it (another mod loader?)");
+    if (!rdv(reg, allocator) || !idmap::as_the_game_made(map, allocator, k.growable)) return refuse("it is not as the game makes it (another mod loader?)");
     idmap::Table n;
     idmap::Old old;
     if (const std::string reason = idmap::grow(map, allocator, limit, &n, &old); !reason.empty()) return refuse(reason);
@@ -2930,6 +2933,7 @@ void id_list_free_old(IdListKind& k, IdList& list, const char* where) {
 void id_lists_free_old(WorldState& ws, const char* where) {
     id_list_free_old(g_item_kind, ws.item_list, where);
     id_list_free_old(g_recipe_kind, ws.recipe_list, where);
+    id_list_free_old(g_loot_kind, ws.loot_list, where);
 }
 
 // ---- the live counts of a world's item list and recipe list (id_counts.h; LIMITS.md rows 192 and 193) ----
@@ -3531,7 +3535,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         }
     }
     if (kind == KILN_WORLD_SERVER && added_items + listed + unlisted + added_recipes >= 0) {
-        loot_sync(ws, world);  // random loot of new items (server world only)
+        loot_sync(ws, world, quiet, &settled);  // random loot of new items (server world only)
         drops_sync();          // drop tables seen so far
     }
     if (kind == KILN_WORLD_CLIENT) {
@@ -3615,8 +3619,9 @@ uintptr_t loot_registry(uintptr_t world) {
     return rdv(lreg + N.lootreg_data, res) && res ? lreg : 0;  // the LootableItemsResource is in
 }
 
-// Builds / inserts the loot entry of every definition with "loot" (server world thread). Returns how many are in.
-uint32_t loot_sync(WorldState& ws, uintptr_t world) {
+// Builds / inserts the loot entry of every definition with "loot" (server world thread). Returns how many are in. `quiet`: the
+// map may grow now ("item room" above); else what does not fit waits for the world's next Pre (*settled false).
+uint32_t loot_sync(WorldState& ws, uintptr_t world, bool quiet, bool* settled) {
     if (!N.loot || !loot_layout()) return 0;
     PhaseTimer pt(PH_LOOT);
     const uintptr_t lreg = loot_registry(world);
@@ -3629,12 +3634,15 @@ uint32_t loot_sync(WorldState& ws, uintptr_t world) {
                 !ws.stand_ins.count(d->id))
                 defs.push_back(d);
     }
-    std::vector<uintptr_t> extra;
-    for (const DefPtr& dp : defs) {
-        Def& d = *dp;
+    const auto wants = [](const Def& d) {  // not one whose mod is gone: no new drops (saved stacks stay valid)
         const json& lj = d.distribution["loot"];
-        if (lj.is_boolean() && !lj.get<bool>()) continue;
-        if (d.orphan) continue;  // its mod is gone: no new drops (saved stacks stay valid)
+        return !d.orphan && !(lj.is_boolean() && !lj.get<bool>());
+    };
+    std::vector<uintptr_t> extra;
+    for (size_t at = 0; at < defs.size(); ++at) {
+        Def& d = *defs[at];
+        if (!wants(d)) continue;
+        const json& lj = d.distribution["loot"];
         if (!d.loot_entry || d.loot_version != d.version) {
             const std::string like = lj.is_object() && lj.contains("like") && lj["like"].is_string() ? lj["like"].get<std::string>() : d.base;
             NameRec li{};
@@ -3664,7 +3672,21 @@ uint32_t loot_sync(WorldState& ws, uintptr_t world) {
         }
         uint64_t other = 0;
         std::string why;
-        const int rc = map_put(lreg + E.lootreg_map, d.id, d.loot_entry, true, &other, &why);
+        bool no_room = false;
+        int rc = map_put(lreg + E.lootreg_map, d.id, d.loot_entry, true, &other, &why, &no_room);
+        if (no_room) {
+            const IdRoom room = id_list_room(g_loot_kind, ws.loot_list, lreg, list_place(KILN_WORLD_SERVER), quiet, [&] {
+                std::vector<uint32_t> ids;
+                for (size_t i = at; i < defs.size(); ++i)
+                    if (wants(*defs[i])) ids.push_back(defs[i]->id);
+                return not_in_map(lreg + E.lootreg_map, ids);
+            }, &why);
+            if (room == IdRoom::Later) {
+                *settled = false;
+                continue;
+            }
+            if (room == IdRoom::Yes) rc = map_put(lreg + E.lootreg_map, d.id, d.loot_entry, true, &other, &why);
+        }
         if (!rc) {
             fail_once(ws, KILN_WORLD_SERVER, d, "loot: " + why);
             continue;

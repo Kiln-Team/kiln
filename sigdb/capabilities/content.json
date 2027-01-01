@@ -394,6 +394,52 @@
       "confidence": "guess",
       "note": "the write path is the shared store (set_field); which loot fields packs reach was not walked entry by entry"
     },
+    "content.loot_map": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "features": [
+          "content.loot_new",
+          "gamedata.perk_map_layout",
+          "gamedata.perk_map_free"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a server world's random-loot map replaced by a bigger one that the game's own create made with the registry's allocator, every entry copied by the game's probe and checked first; the map stays one that does not grow by itself (its first field 0). Its old arrays freed by the game's own destroy, called on a copy of the old header two Pres later. Only when the entry of a mod's item does not fit the game's own room, and only in Kiln's Pre of that world",
+          "via": [
+            "gamedata/PerkMapCreate",
+            "gamedata/PerkMapDestroy"
+          ],
+          "constants": [
+            "content/lootmap.reg_offset",
+            "content/lootmap.bits",
+            "content/lootmap.cap",
+            "content/lootmap.keys",
+            "content/lootmap.values",
+            "content/lootmap.limit",
+            "content/lootmap.count"
+          ],
+          "at": "native/services/content/id_map_room.h#grow"
+        }
+      ],
+      "api": [
+        "Content.Define"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp#id_lists_boot",
+        "native/services/content/newcontent.cpp#loot_sync",
+        "native/services/content/id_map_room.h#release",
+        "native/services/content/tests/limits_4_ids_sigdb_test.py"
+      ],
+      "note": "Belongs to LIMITS.md row 192: an item that is random loot needs a place here too. The map's own init and destroy are the item map's, byte for byte on the 13 recorded builds. Where the feature is off the game's own room (8,192) stays and kiln.log says why once"
+    },
     "content.loot_new": {
       "kind": "sigdb-feature",
       "sides": [

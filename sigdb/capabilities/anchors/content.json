@@ -306,6 +306,9 @@
     "native/services/content/newcontent.cpp#item_shown_after": [
       "void item_shown_after"
     ],
+    "native/services/content/newcontent.cpp#loot_sync": [
+      "uint32_t loot_sync(WorldState& ws, uintptr_t world, bool quiet, bool* settled);"
+    ],
     "native/services/content/newcontent.cpp#nc_boot": [
       "N.on = E.items && E.",
       "// client only: names",

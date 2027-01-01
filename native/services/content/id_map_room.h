@@ -149,13 +149,14 @@ inline bool allocated_by(uintptr_t at, uintptr_t allocator) {
 }
 
 // Whether the map at `map` is as the game's create leaves it with its registry's allocator; another mod loader's is left alone.
-// `growable`: its first field is the allocator too (the game made it so that its own insert could enlarge it).
+// `growable`: its first field is the allocator too, and its limit half its slots (the game made it so that its own insert could
+// enlarge it). Otherwise that field is 0 and the limit is the number of entries the game asked for, which those slots are for.
 inline bool as_the_game_made(uintptr_t map, uintptr_t allocator, bool growable = true) {
     Table m;
     uint32_t limit = 0;
     uintptr_t grows = 0;
-    return table_at(map, &m) && rdv(map + static_cast<uintptr_t>(E.hm_count) - 4, limit) && limit == m.cap / 2 && rdv(map, grows) &&
-           grows == (growable ? allocator : 0) && allocated_by(map, allocator);
+    return table_at(map, &m) && rdv(map + static_cast<uintptr_t>(E.hm_count) - 4, limit) && limit <= m.cap / 2 &&
+           limit > (growable ? m.cap / 2 - 1 : m.cap / 4) && rdv(map, grows) && grows == (growable ? allocator : 0) && allocated_by(map, allocator);
 }
 
 // The entries a map must be made for to hold `want`, at least twice as many as it holds now; 0: more than any map of Kiln's.
