@@ -464,9 +464,11 @@ The game stops at start with "too many streamed textures" when the models, mater
 
 Kiln counts the game's own list just before the game takes it, and when the list is over the limit it gives the surplus textures no place of their own: they are shown by a plain texture of the game's, so the game starts (kiln#536).
 
-- **Only textures that mods added are left out.** The game's own never are, and neither is a texture the game and a mod share, nor one of a loader that keeps no record of what it added (a player's own ShroudForge, for one).
-- **As few mods as possible.** The mod with the most such textures gives first; equal ones go by name. The same mods give the same result at every start.
-- **What is missed least goes first:** normal maps (a flat one stands in), then the packed surface maps, then masks, then colour maps. A surface, mask or colour map is replaced by the plain one of the game's that is closest to its average colour. HDR (BC6H) textures are never left out.
+- **Only textures that mods added are left out.** The game's own never are, and neither is a texture the game and a mod share, nor one of a loader that keeps no record of what it added (a player's own ShroudForge, for one). A mod's file with the same bytes as one of the game's is the game's.
+- **What is missed least goes first,** over all mods: normal maps (a flat one stands in), the packed surface maps and masks. Colour maps follow only when no other map is left. A surface, mask or colour map is replaced by the plain one of the game's that is closest to its average colour, and a dark colour map never by a brighter one, since it may be a glow map.
+- **As few mods as possible.** At each of these two steps the mod with the most such textures gives first; equal ones go by name. The same mods give the same result at every start.
+- **Last come the textures no plain one is like:** colour maps with see-through parts (the stand-in is solid, so cut-out leaves show as full cards) and colours far from every plain one. They look wrong, and go only when the game would not start otherwise.
+- **Never left out:** HDR (BC6H) textures, and the four maps of a foliage card (`CardClusterResource`), whose mask is its shape.
 
 kiln.log says what happened, in one warning:
 
@@ -480,7 +482,9 @@ Whenever fewer than 500 places are free, it also names what fills the table, the
 streamed textures: 16,583 of 16,383, 200 over; game or unknown 15,233, a.big 1,000, b.middle 300, c.small 50
 ```
 
-Doctor shows the warning too. If Kiln cannot help (more textures over the limit than mods added, or a game build Kiln has not checked), the warning says so and the game stops as it would without Kiln.
+A line names ten mods and counts the rest ("and 2 more mods"). Doctor shows the warning too. If Kiln cannot help (more textures over the limit than it can leave out, or a game build it has not checked), nothing is changed, the warning says why, and the game stops as it would without Kiln.
+
+A start within the limit is not changed in any way: Kiln only counts.
 
 **If you make a mod**, a texture of yours costs one place whether it is on screen or not. Share textures between materials, leave a channel empty when it is flat, and use the game's own where they fit.
 
