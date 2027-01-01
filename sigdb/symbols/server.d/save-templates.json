@@ -1,0 +1,248 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "More than 8,192 different templates standing in one world at a save (saves.many_templates; docs/re/saves.md \"Different templates in one save\"). Shared by the server and the client: a hosted world is saved by the same code. A save gives each template it meets a number, in a map with room for 8,192 that cannot grow; the file then holds up to 16 containers, each with its own table of at most 8,192. Kiln lets the map grow with the save's own allocator and starts a new container before one holds too many. A number here is never a place in the world's template list.",
+  "symbols": {
+    "saves/TemplateNumber": {
+      "comment": "TemplateNumber(tables, GUID*): the number of a template in this save, a new one if it has none. With a full map the slot is past the end, the value's address becomes 0 and the next instruction reads it.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 20 48 8B D9 48 8B EA 48 83 C1 {saves/tables.map:d8} E8 {saves/TemplateSlot:rel32} 4C 8B C0 48 3B 43 ?? 72 07 33 FF E9 91 00 00 00 48 8B 43 ??"
+        }
+      ]
+    },
+    "@saves/TemplateNumber.list": {
+      "comment": "A new template is counted in the map and added to the save's list of GUIDs (the tables' first array): both counts are the same.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/TemplateNumber", "size": 258},
+          "pattern": "FF 43 ?? 48 8B 43 ?? 0F 10 45 00 42 0F 11 04 C0 0F B7 43 {saves/tables.guids:d8} 4C 8D 43 10 66 89 07"
+        }
+      ]
+    },
+    "@saves/TemplateSlot.full": {
+      "comment": "A template the map doesn't hold: at the limit the map has to grow first.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/TemplateSlot", "size": 321},
+          "pattern": "8B 4F {saves/number_map.limit:d8} 39 4F {saves/number_map.count:d8} 73 1E 49 8B C1"
+        }
+      ]
+    },
+    "@saves/TemplateSlot.grow": {
+      "comment": "Asks for four times the slots (twice from 131,072 on), and gives the old slot count back when it can't have them.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/TemplateSlot", "size": 321},
+          "pattern": "49 81 FA 00 00 02 00 4B 8D 04 12 4A 8D 14 95 00 00 00 00 48 8B CF 48 0F 43 D0 E8 {saves/GrowTemplateMap:rel32} 4C 8B 4F {saves/number_map.slots:d8} 84 C0 74 BB"
+        }
+      ]
+    },
+    "@saves/GrowTemplateMap.allocator": {
+      "comment": "GrowTemplateMap(map, slots): false at once when the map's first word, the allocator it may grow with, is empty. Called only for a full map.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/GrowTemplateMap", "size": 64},
+          "pattern": "4C 8B FA 48 8B F9 48 8B 11 48 85 D2 75 0E 32 C0"
+        }
+      ]
+    },
+    "saves/MakeSaveTables": {
+      "comment": "Where a save's tables are made: the map gets room for 8,192 and, by r9 = 0, no allocator to grow with.",
+      "find": [
+        {
+          "pattern": "45 33 C9 48 8D 4E {saves/tables.map:d8} 48 89 46 18 41 B8 {saves/tables.room:d32} 48 8B D3 E8 {saves/MakeTemplateMap:rel32} 48 8D AE F8 00 00 00"
+        }
+      ]
+    },
+    "@saves/MakeTemplateMap.keys": {
+      "comment": "The allocator the map's keys came from, the same one as its values'.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/MakeTemplateMap", "size": 417},
+          "pattern": "4C 89 67 28 4C 89 67 30 48 89 77 {saves/number_map.keys_allocator:d8} 48 85 DB"
+        }
+      ]
+    },
+    "@saves/MakeTemplateMap.values": {
+      "comment": "As above, for the values.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/MakeTemplateMap", "size": 417},
+          "pattern": "4C 89 67 40 4C 89 67 48 48 89 77 {saves/number_map.values_allocator:d8} 48 85 DB"
+        }
+      ]
+    },
+    "@saves/MakeTemplateMap.growable": {
+      "comment": "What makes a map one that can grow: that same allocator in its first word. Its limit is then half its slots.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/MakeTemplateMap", "size": 417},
+          "pattern": "45 84 FF 74 0C 41 D1 EE 44 89 77 {saves/number_map.limit:d8} 48 89 37 EB 03 89 6F {saves/number_map.limit:d8}"
+        }
+      ]
+    },
+    "saves/LayOutContainers": {
+      "comment": "LayOutContainers(result*, layout, save): sorts what a save holds into groups (one family of one 128 m cube) and gives each group a container of the file. The second pattern is the game before its 15th family (the builds of 26430253 and 26430625): the same code, its fields 16 bytes lower.",
+      "find": [
+        {
+          "pattern": "4C 89 44 24 18 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 68 49 8B 80 80 00 00 00 45 33 ED 48 89 82 B0 01 00 00"
+        },
+        {
+          "pattern": "4C 89 44 24 18 48 89 4C 24 08 55 53 56 57 41 54 41 56 41 57 48 8B EC 48 83 EC 70 49 8B 80 80 00 00 00 45 33 C9 48 89 82 A0 01 00 00"
+        }
+      ]
+    },
+    "@saves/LayOutContainers.families": {
+      "comment": "The rows of the families, 16 bytes each: where a family's groups start, and how many they are.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/LayOutContainers", "size": 6303},
+          "pattern": "4C 8D 6E {saves/family.first:d8} 0F B6 5D ?? 41 BC {saves/families:d32}"
+        }
+      ]
+    },
+    "@saves/LayOutContainers.family": {
+      "comment": "As above: a family's row, and the count of its groups, read again after each group.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/LayOutContainers", "size": 6303},
+          "pattern": "0F B6 00 33 C9 48 C1 E0 04 48 03 C6 48 89 45 ?? 66 3B 48 {saves/family.groups:d8} 0F 83"
+        }
+      ]
+    },
+    "saves/ContainerChoice": {
+      "comment": "Before a group gets its container. rsi the layout, r8 the group, eax its size, r14 the container in use, edx how many there are. The game starts a new one when the size passes 1 MiB, and gives up past 16. It never looks at how many templates a container holds.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/LayOutContainers", "size": 6303},
+          "pattern": "0F B7 40 {saves/family.first:d8} 8B 96 {saves/layout.containers:d32} 41 03 C5 48 8D 0C 80 48 8B 86 {saves/layout.groups:d32} 4C 8D 04 C8 8B 44 C8 {saves/group.bytes:d8} 8D 4A FF 4C 69 F1 88 00 00 00 49 81 C6 ?? 01 00 00 4C 03 F6 41 03 06 3D {saves/entity_container.bytes:d32} 76 18 83 FA {saves/entity_containers.max:d8} 0F 83 {saves/ContainerOverflow:rel32} FF C2 89 96 {saves/layout.containers:d32} 49 81 C6 88 00 00 00",
+          "offset": 52
+        }
+      ]
+    },
+    "@saves/ContainerChoice.group": {
+      "comment": "A group, 0x28 bytes: its key, its size, the container it got, its records (12 bytes each) and their count.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/ContainerChoice", "size": 80},
+          "pattern": "8D 42 FF 41 89 40 {saves/group.container:d8} 41 8B 40 {saves/group.bytes:d8} 41 01 06 4D 8B 78 {saves/group.records:d8} 49 8B 40 {saves/group.count:d8} 48 8D 0C 40 4D 8D 24 8F"
+        }
+      ]
+    },
+    "@saves/ContainerChoice.record": {
+      "comment": "A record's template number + 1 (0: none), and the map of numbers a container holds.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/ContainerChoice", "size": 128},
+          "pattern": "41 0F B7 7F {saves/group_record.number:d8} 66 85 FF 74 57 66 FF CF 48 8D 55 ?? 49 8D 4E 08"
+        }
+      ]
+    },
+    "@saves/ContainerChoice.map": {
+      "comment": "As above: the map's slots and which of them are in use. A full map leaves the template out without a word.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/ContainerChoice", "size": 160},
+          "pattern": "49 3B 46 {saves/entity_container.slots:d8} 73 3A 49 8B 4E {saves/entity_container.used:d8}"
+        }
+      ]
+    },
+    "@saves/ContainerChoice.numbers": {
+      "comment": "As above: how many numbers the container holds, the numbers, and the size of a record.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/ContainerChoice", "size": 192},
+          "pattern": "41 FF 46 {saves/entity_container.count:d8} 49 8B 46 {saves/entity_container.numbers:d8} 66 42 89 3C 40 49 83 C7 {saves/group_record.size:d8} 4D 3B FC 75 96"
+        }
+      ]
+    },
+    "@saves/ContainerOverflow.flag": {
+      "comment": "No container left: the save fails (\"[g38save2] Block overflow\") before a file is opened.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/ContainerOverflow", "size": 16},
+          "pattern": "C6 86 {saves/layout.overflow:d32} 01 4C 8B 4D ??"
+        }
+      ]
+    },
+    "saves/AddGroup": {
+      "comment": "Where the game adds a group to the layout's list: its place is a u16, and a full list grows through its own function with the count it needs, negated.",
+      "find": [
+        {
+          "pattern": "4C 8D 83 {saves/layout.groups_cap:d32} 0F B7 83 {saves/layout.groups_count:d32} 66 89 02 48 8B 93 {saves/layout.groups_count:d32} 48 FF C2 48 89 54 24 40 49 3B 10 76 ?? 48 8B 83 {saves/layout.groups_grow:d32} 48 85 C0 74 ?? 48 F7 DA 48 8D 8B {saves/layout.groups:d32} 45 33 C0 FF D0 84 C0 75"
+        }
+      ]
+    },
+    "saves/ContainerTableCheck": {
+      "comment": "The loader's side: a container whose table is longer than this is refused (error 0x16), and with it the world.",
+      "find": [
+        {
+          "pattern": "44 0F B7 F0 B8 {saves/entity_container.templates:d32} 66 44 3B F0 76 ?? 80 BF A0 1D 01 00 00"
+        }
+      ]
+    }
+  },
+  "features": {
+    "saves.many_templates_layout": {
+      "symbols": [
+        "saves/TemplateNumber",
+        "@saves/TemplateNumber.list",
+        "saves/TemplateSlot",
+        "@saves/TemplateSlot.full",
+        "@saves/TemplateSlot.grow",
+        "saves/GrowTemplateMap",
+        "@saves/GrowTemplateMap.allocator",
+        "saves/MakeSaveTables",
+        "saves/MakeTemplateMap",
+        "@saves/MakeTemplateMap.keys",
+        "@saves/MakeTemplateMap.values",
+        "@saves/MakeTemplateMap.growable",
+        "saves/LayOutContainers",
+        "@saves/LayOutContainers.families",
+        "@saves/LayOutContainers.family",
+        "saves/ContainerChoice",
+        "@saves/ContainerChoice.group",
+        "@saves/ContainerChoice.record",
+        "@saves/ContainerChoice.map",
+        "@saves/ContainerChoice.numbers",
+        "saves/ContainerOverflow",
+        "@saves/ContainerOverflow.flag",
+        "saves/AddGroup",
+        "saves/ContainerTableCheck"
+      ],
+      "constants": [
+        "saves/tables.map",
+        "saves/tables.guids",
+        "saves/tables.room",
+        "saves/number_map.limit",
+        "saves/number_map.count",
+        "saves/number_map.slots",
+        "saves/number_map.keys_allocator",
+        "saves/number_map.values_allocator",
+        "saves/family.first",
+        "saves/family.groups",
+        "saves/families",
+        "saves/layout.containers",
+        "saves/layout.groups",
+        "saves/layout.groups_count",
+        "saves/layout.groups_cap",
+        "saves/layout.groups_grow",
+        "saves/layout.overflow",
+        "saves/group.bytes",
+        "saves/group.container",
+        "saves/group.records",
+        "saves/group.count",
+        "saves/group_record.number",
+        "saves/group_record.size",
+        "saves/entity_container.bytes",
+        "saves/entity_container.slots",
+        "saves/entity_container.used",
+        "saves/entity_container.count",
+        "saves/entity_container.numbers",
+        "saves/entity_container.templates",
+        "saves/entity_containers.max"
+      ]
+    }
+  }
+}

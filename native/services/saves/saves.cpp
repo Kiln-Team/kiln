@@ -26,6 +26,7 @@
 #include "loading_window.h"
 #include "saves_loading_internal.h"
 #include "furniture.h"
+#include "save_templates_arm.h"
 #include "../shutdown_line.h"
 #include "../world/kiln_world_lifetime_internal.h"
 #include <intrin.h>
@@ -1507,6 +1508,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                               &kTerrainTable) != KILN_OK)
         logf(KILN_LOG_WARN, "saves: kiln.build can't report its terrain pass; the save-size line comes without it");
     g_furniture = ksaves::furniture::start(api, owner);
+    ksaves::templates::start(api, owner);
     KilnHandle h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);
     g_log_time = static_cast<const KilnLogApi*>(api->service(KilnStr{KILN_LOG_SERVICE, sizeof(KILN_LOG_SERVICE) - 1}, 1));
