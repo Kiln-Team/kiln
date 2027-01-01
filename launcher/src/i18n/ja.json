@@ -6871,6 +6871,18 @@
       "sfPassCommit": "ゲームのファイルを準備中: ゲームデータを書き込み中",
       "sfPassPreparing": "ゲームのファイルを準備中",
       "dataDecode": "アップデート後にゲームデータを読み込み中: {pct} %",
+      "checking": "モッドを確認中（{checked}/{checks}）",
+      "checkingStart": "モッドを確認中",
+      "modList": "ゲームのモッド一覧を更新中",
+      "tools": "ツールを準備中",
+      "modelOf": "モデル {n}/{of}",
+      "clipOf": "アニメーション {n}/{of}",
+      "calm": "大きなモッドは初回に数分かかることがあります。次回以降の起動は速くなります。",
+      "packages": "モッドパッケージを読み込み中（{current}/{total}）",
+      "packagesStart": "モッドパッケージを準備中",
+      "unpacking": "モッドパッケージを展開中（{current}/{total}）",
+      "readingMods": "モッドを読み込み中",
+      "backup": "セーブをバックアップ中",
       "dataDecodeStep": "アップデート後にゲームデータを読み込み中"
     },
     "appShell": {
@@ -6938,6 +6950,8 @@
       "taskMultiFailed": "{active} 個のモッドを準備中 ({total} 件中 {done} 件完了、{failed} 件失敗)",
       "taskOneOf": "{name} を準備中 ({n} / {total})",
       "taskWaiting": "ランチャーの他の処理の完了を待機中",
+      "taskChecking": "モッドを確認中（{checked}/{checks}）",
+      "taskTools": "ツールを準備中",
       "taskPausedRunning": "ゲームの実行中は一時停止",
       "taskPausedStarting": "ゲームの起動中は一時停止",
       "taskPausedSteam": "Steam によるゲーム更新中は一時停止",
@@ -7423,6 +7437,8 @@
     "startPanel": {
       "barAria": "ゲームを起動中",
       "stepsAria": "起動の手順",
+      "modsAria": "準備中のモッド",
+      "andMore": "ほか {count} 個",
       "cookingMods": "モッドを準備中"
     },
     "stoppedStart": {

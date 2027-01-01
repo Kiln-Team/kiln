@@ -2482,16 +2482,22 @@ pub fn record_server_cook(install: &GameInstall, folder: &Path, kiln: Option<Str
 /// unpacks it into), so the game finds what the cook makes, and each folder's cooked files are checked against their
 /// receipts. A mod whose folder is not there (not activated yet) is left out. Nothing is written.
 pub fn plan(install: &GameInstall) -> Result<Vec<CookJob>> {
+    plan_with(install, &mut |_, _| {})
+}
+
+/// [`plan`] that says how far it is: `checked(done, of)` before each mod of the profile, and once at the end. With large
+/// mods this takes a while (it reads every file), and a start shows it.
+pub fn plan_with(install: &GameInstall, checked: &mut dyn FnMut(usize, usize)) -> Result<Vec<CookJob>> {
     let Some(file) = crate::profile::read_game_profile(&install.path)? else { return Ok(Vec::new()) };
     Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false,
-        crate::mod_package::fast_read::play_workers(), &|| false).unwrap_or_default())
+        crate::mod_package::fast_read::play_workers(), &|| false, checked).unwrap_or_default())
 }
 
 /// [`plan`] that `stop()` ends between two mods or pieces (it hashes every file of each): None then.
 pub(crate) fn plan_until(install: &GameInstall, stop: &dyn Fn() -> bool) -> Result<Option<Vec<CookJob>>> {
     let Some(file) = crate::profile::read_game_profile(&install.path)? else { return Ok(Some(Vec::new())) };
     Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false,
-        crate::mod_package::fast_read::background_workers(), stop))
+        crate::mod_package::fast_read::background_workers(), stop, &mut |_, _| {}))
 }
 
 /// Doctor and reports only need the affected ids. Never forward tool output or inspect healthy mods' receipts here. A mod
@@ -2508,29 +2514,35 @@ pub(crate) fn failed_mods(install: &GameInstall, file: &crate::profile::ProfileF
         return Vec::new();
     }
     let installed = installed_kiln(install);
-    profile_jobs(install, file, &state, &build, true, crate::mod_package::fast_read::play_workers(), &|| false).unwrap_or_default().into_iter()
+    profile_jobs(install, file, &state, &build, true, crate::mod_package::fast_read::play_workers(), &|| false, &mut |_, _| {})
+        .unwrap_or_default().into_iter()
         .filter(|job| job.reason == Some(CookReason::LastFailed) && crate::manifest::is_mod_id(&job.id))
         .filter(|job| waits_for_kiln(job.kiln.as_deref(), installed.as_ref()).is_none())
         .map(|job| job.id.trim_end().to_owned()).collect()
 }
 
 /// None: `stop()` said stop (asked before each mod and between pieces).
+#[allow(clippy::too_many_arguments)]
 fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state: &CookedState, build: &str, failures_only: bool,
-                workers: usize, stop: &dyn Fn() -> bool) -> Option<Vec<CookJob>> {
+                workers: usize, stop: &dyn Fn() -> bool, checked: &mut dyn FnMut(usize, usize)) -> Option<Vec<CookJob>> {
     let folders = crate::launch::kiln_folders(install, file).into_iter().map(|(m, p)| (m.id.clone(), p));
-    jobs_for(install, Some(file), folders, state, build, failures_only, workers, stop)
+    jobs_for(install, Some(file), folders, state, build, failures_only, workers, stop, checked)
 }
 
 /// Both Play and server startup use the same package, identity and receipt checks. Only discovery differs.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn jobs_for(install: &GameInstall, file: Option<&crate::profile::ProfileFile>,
                        folders: impl IntoIterator<Item = (String, PathBuf)>, state: &CookedState, build: &str,
-                       failures_only: bool, workers: usize, stop: &dyn Fn() -> bool) -> Option<Vec<CookJob>> {
+                       failures_only: bool, workers: usize, stop: &dyn Fn() -> bool,
+                       checked: &mut dyn FnMut(usize, usize)) -> Option<Vec<CookJob>> {
     let mut jobs = Vec::new();
-    for (id, folder) in folders {
+    let folders: Vec<(String, PathBuf)> = folders.into_iter().collect();
+    let of = folders.len();
+    for (at, (id, folder)) in folders.into_iter().enumerate() {
         if stop() {
             return None;
         }
+        checked(at, of);
         if failures_only && !state.mods.get(&id).is_some_and(|last| !last.ok && last.game_build == build) {
             continue;
         }
@@ -2581,6 +2593,7 @@ pub(crate) fn jobs_for(install: &GameInstall, file: Option<&crate::profile::Prof
             .or_else(|| worn_cloth_with_old_values(last.as_ref(), &folder, crate::version()));
         jobs.push(CookJob { id, name, folder, package: package.map(|(p, _)| p), identity, kiln, reason, last });
     }
+    checked(of, of);
     Some(jobs)
 }
 
@@ -2857,6 +2870,10 @@ pub fn cook_due(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Opti
 
 /// Parallel-aware progress event emitted by [`cook_due_after_events`].
 pub enum CookProgress<'a> {
+    /// Before the first mod: what the cook is busy with (the mod list written again, the tools).
+    Doing(crate::cook_track::Doing),
+    /// Before the first mod: the mods' files read and checked so far ([`plan_with`]).
+    Checking { checked: usize, total: usize },
     Start { index: usize, total: usize, active: usize, done: usize, failed: usize, job: &'a CookJob },
     Line { index: usize, total: usize, active: usize, done: usize, failed: usize, job: &'a CookJob, line: &'a str },
     End { index: usize, total: usize, active: usize, done: usize, failed: usize, job: &'a CookJob, ok: bool },
@@ -2866,6 +2883,7 @@ impl CookProgress<'_> {
     /// The same with `first` mods done before it.
     fn after(mut self, first: usize) -> Self {
         match &mut self {
+            CookProgress::Doing(_) | CookProgress::Checking { .. } => {}
             CookProgress::Start { index, total, done, .. } | CookProgress::Line { index, total, done, .. } | CookProgress::End { index, total, done, .. } => {
                 *index += first;
                 *total += first;
@@ -2886,7 +2904,7 @@ pub fn cook_due_after(dirs: &crate::paths::DataDirs, install: &GameInstall, only
     cook_due_after_events(dirs, install, only, before, locate, &mut |ev| match ev {
         CookProgress::Start { index, total, job, .. } => on_event(index, total, job, None),
         CookProgress::Line { index, total, job, line, .. } => on_event(index, total, job, Some(line)),
-        CookProgress::End { .. } => {}
+        CookProgress::Doing(_) | CookProgress::Checking { .. } | CookProgress::End { .. } => {}
     }, stop)
 }
 
@@ -2903,8 +2921,10 @@ pub fn cook_due_after_events(dirs: &crate::paths::DataDirs, install: &GameInstal
     if crate::launch::started_within(dirs, install, AFTER_START) {
         return Err(Error::new(ErrorCode::GameRunning, "The game was just started: preparing a mod now would write the files it is reading. Prepare it again once the game is closed."));
     }
+    use crate::cook_track::Doing;
+    on_event(CookProgress::Doing(Doing::List));
     let activation = crate::profile::refresh_active(dirs, install)?;
-    let mut jobs = plan(install)?;
+    let mut jobs = plan_with(install, &mut |checked, total| on_event(CookProgress::Checking { checked, total }))?;
     if let Some(id) = only {
         jobs = jobs.into_iter().filter(|j| j.id == id).map(asked).collect();
         if jobs.is_empty() {
@@ -2935,6 +2955,7 @@ pub fn cook_due_after_events(dirs: &crate::paths::DataDirs, install: &GameInstal
         }
         on_event(ev.after(first));
     };
+    on_event(CookProgress::Doing(Doing::Tools));
     let tools = crate::cooktools::locate(locate);
     let opts = CookOptions { game: Some(install.path.clone()), force: true, clean: true, limits: Limits::LAUNCHER, leave_out: true,
         ..CookOptions::default() };

@@ -25,9 +25,10 @@ internal static unsafe class PackageContentBootstrap
 
     [MethodImpl(MethodImplOptions.NoInlining)] // resolve host dependencies before this method's ModManager is JIT-compiled
     internal static void Prepare(IHostServices host, string mods, string data, HostProfile profile, bool pin = false,
-        ModManagerOptions? options = null)
+        ModManagerOptions? options = null, Action<bool, int, int>? progress = null)
     {
         using var manager = new ModManager(host, mods, profile.DataDirectory ?? data, options ?? new ModManagerOptions { Profile = profile });
+        manager.PackageProgress = progress;
         using var timed = StartTimes.Measure(host.Log, "reading, checking and unpacking the mod packages");
         manager.PreparePackageFiles();
         if (pin) PinPrepared(manager.TakePackages());
@@ -59,9 +60,22 @@ internal static unsafe class PackageContentBootstrap
                     Libraries = LibraryInstallation.SelectForPreflight(config, api),
                     KilnVersion = api->Version().ToString(),
                     HasFeature = host.HasFeature,
-                });
+                }, Progress(api));
         }
         finally { context.Resolving -= Resolve; }
+    }
+
+    /// <summary>Says the preflight's packages in progress.json: the detail of the running step `services` (boot.cpp).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // after the resolver is attached, as ServerCookPreflight does it
+    private static Action<bool, int, int> Progress(KilnApi* api)
+    {
+        // Host.Init has not bound the managed backend yet. Use the already registered core service.
+        if (api->Service != null)
+        {
+            var table = NativeCalls.WithUtf8(StartProgress.Service, s => (nint)api->Service(s, 1));
+            if (table != 0) StartProgress.Use(table);
+        }
+        return (unpacking, at, of) => StartProgress.Step("services", "", $"{(unpacking ? "Unpacking" : "Preparing")} mod package files: {at} of {of}");
     }
 
     internal sealed class PreflightHost : IHostServices

@@ -1,10 +1,10 @@
 // bun test unit/ (from launcher/): what a start says in words (shell/startProgress.ts) and the mock's scripted start
 // (src/api/mockProgress.ts: the owner's start of 13 Nov, the port of kiln_manage::start_progress::estimate).
 import { expect, test } from "bun:test";
-import type { StartStep, StartTimeline } from "../src/api/commands";
+import type { CookNow, StartStep, StartTimeline } from "../src/api/commands";
 import {
-  aboutText, askedSteamAt, cleanModName, displayStepLabel, isAlreadyStarting, isDataDecodeStep, isVanillaStart,
-  parseStepDetail, preStartLine, quietIsKiln, quietText, seededLaunch, startWords, stepLine, tookText,
+  aboutText, askedSteamAt, calmText, cleanModName, countText, displayStepLabel, isAlreadyStarting, isDataDecodeStep, isVanillaStart,
+  parseStepDetail, preStartLine, quietIsKiln, quietText, seededLaunch, startWords, stepLine, stepName, tookText,
 } from "../src/shell/startProgress";
 import { displayTaskMessage } from "../src/ui/taskTitle";
 import en from "../src/i18n/en.json";
@@ -95,7 +95,7 @@ test("the scripted start: the first start is timed, the second counts down from 
     firsts.forEach((tl, i) => { if (i) expect(tl.estimate.fraction).toBeGreaterThanOrEqual(firsts[i - 1].estimate.fraction); });
     const w = startWords(firsts[30]);
     expect(w.left).toMatch(/^First start with these mods on this PC: Kiln is timing it\. Step 1 of 14\.$/);
-    expect(w.line).toBe("Preparing BetterDummies (2 of 3): kiln, preparing assets/cook.json (modelcook)");
+    expect(w.line).toBe("Preparing BetterDummies (2 of 3): model 1 of 6");
     // the second identical start: a number within 3 s of the truth at every second
     mockBegin("g", "profile");
     let worst = 0;
@@ -109,6 +109,59 @@ test("the scripted start: the first start is timed, the second counts down from 
     Date.now = real;
     setStartScript(null);
   }
+});
+
+const cookNow = (o: Partial<CookNow>): CookNow => ({ doing: "preparing", checked: 0, checks: 0, done: 0, total: 1, failed: 0, mods: [], firstTime: true, ...o });
+const cookStep = (label: string, o: Partial<CookNow>, detail: string | null = null) => step({ id: "cook", label, detail, launcher: true, ms: 0, cook: cookNow(o) });
+
+test("preparing mods says what is done before the first mod, how far one mod is, and what several are", () => {
+  expect(stepLine(cookStep("Preparing mods", { doing: "checking", checked: 12, checks: 41 }))).toBe("Checking your mods, 12 of 41");
+  expect(stepLine(cookStep("Preparing mods", { doing: "checking" }))).toBe("Checking your mods");
+  expect(stepLine(cookStep("Preparing mods", { doing: "list" }))).toBe("Updating the game's mod list");
+  expect(stepLine(cookStep("Preparing mods", { doing: "tools" }))).toBe("Getting the tools ready");
+  const one = cookStep("Preparing Kiln Equipment", { mods: [{ name: "Kiln Equipment", unit: "model", n: 3, of: 14, ms: 0 }] }, "modelcook: model 3 of 14");
+  expect(stepLine(one)).toBe("Preparing Kiln Equipment: model 3 of 14");
+  expect(stepName(one)).toBe("Preparing Kiln Equipment: model 3 of 14");
+  expect(countText({ unit: "clip", n: 2, of: 7 })).toBe("animation 2 of 7");
+  // a tool that says no number: its own line stays, as before
+  const silent = cookStep("Preparing Kiln Equipment", { mods: [{ name: "Kiln Equipment", n: 0, of: 0, ms: 0 }] }, "kiln: cooking assets/cook.json (modelcook)");
+  expect(stepLine(silent)).toBe("Preparing Kiln Equipment: kiln, preparing assets/cook.json (modelcook)");
+  // several side by side: the count of finished mods stays on the line, their names are the rows below
+  const three = cookStep("Preparing 3 mods (1 of 5 done)", { done: 1, total: 5, mods: [0, 1, 2].map((i) => ({ name: `Mod ${i}`, n: 0, of: 0, ms: i })) });
+  expect(stepLine(three)).toBe("Preparing 3 mods (1 of 5 done)");
+});
+
+test("the sentence about large mods comes only when it is true for what runs", () => {
+  const tl = (atMs: number, leftMs: number | null, o: Partial<CookNow>): StartTimeline => ({
+    phase: "launcher", started: "2027-01-01T17:30:00.000Z", atMs, launcher: true, running: 0, steps: [cookStep("Preparing mods", o)],
+    estimate: { leftMs, starts: leftMs === null ? 0 : 1, same: true, slow: null, fraction: 0.1, byTime: leftMs !== null, stepsDone: 0, stepsPlanned: 14, usual: [] },
+  });
+  const calm = "Large mods can take several minutes the first time. Later starts are quicker.";
+  expect(calmText(tl(1_000, null, {}))).toBe(calm);
+  expect(calmText(tl(5_000, 60_000, {}))).toBeNull();
+  expect(calmText(tl(20_000, 60_000, {}))).toBe(calm);
+  expect(calmText(tl(60_000, null, { firstTime: false }))).toBeNull();
+  expect(calmText(tl(60_000, null, { doing: "checking" }))).toBeNull();
+  expect(calmText({ ...tl(60_000, null, {}), phase: "ready" })).toBeNull();
+});
+
+test("the game's package step and the tasks of preparing are said in the launcher's words", () => {
+  const packages = (detail: string) => stepLine(step({ detail }));
+  expect(packages("Preparing mod package files: 4 of 13")).toBe("Reading the mod packages, 4 of 13");
+  expect(packages("Preparing mod package files")).toBe("Preparing the mod packages");
+  expect(packages("Unpacking mod package files: 2 of 13")).toBe("Unpacking the mod packages, 2 of 13");
+  expect(stepLine(step({ id: "profile", label: "Checking the profile", detail: "Reading your mods", launcher: true }))).toBe("Reading your mods");
+  expect(stepLine(step({ id: "profile", label: "Checking the profile", detail: "Backing up your saves", launcher: true }))).toBe("Backing up your saves");
+  expect(displayTaskMessage("Checking your mods (12 of 41)", t)).toBe("Checking your mods (12 of 41)");
+  expect(displayTaskMessage("Getting the tools ready", t)).toBe("Getting the tools ready");
+  expect(displayTaskMessage("Kiln Equipment: modelcook: model 3 of 14", t)).toBe("Kiln Equipment: model 3 of 14");
+  expect(displayTaskMessage("Kiln Equipment: modelcook: region Embervale: model 3 of 14", t)).toBe("Kiln Equipment: model 3 of 14");
+  registerLocale("de", de);
+  setLanguage("de");
+  expect(displayTaskMessage("Checking your mods (12 of 41)", t)).toContain("12");
+  expect(displayTaskMessage("Checking your mods (12 of 41)", t)).not.toBe("Checking your mods (12 of 41)");
+  expect(displayTaskMessage("Kiln Equipment: animcook: clip 2 of 7", t)).not.toContain("animcook");
+  resetLocalesForTests();
 });
 
 test("a slow step says it takes longer than usual", () => {

@@ -1,12 +1,47 @@
 // The start's bar on the Play page (and the bar alone on the Deck's Home): the running step's line (a status), the bar
 // (a progressbar with the step and the time left as its text), the time left or the first start's sentence (where the
-// number comes from on hover), and, where there is room, every step: the done ones with what they took, the running
-// one, the ones to come with what they usually take. shell/startProgress.ts has the words. `action` sits after the time
-// left, on its line when there is room (Play's "Stop waiting" while Steam has not started the game).
+// number comes from on hover) with the start's running time, the mods being prepared side by side, and, where there is
+// room, every step: the done ones with what they took, the running one, the ones to come with what they usually take.
+// shell/startProgress.ts has the words. `action` sits after the time left, on its line when there is room (Play's "Stop
+// waiting" while Steam has not started the game).
 import type { ReactNode } from "react";
 import type { PreStart, StartTimeline } from "../api/commands";
-import { displayStepLabel, isDataDecodeStep, startWords, stepTime } from "./startProgress";
+import { calmText, cleanModName, cooking, countText, displayStepLabel, isDataDecodeStep, startWords, stepTime } from "./startProgress";
+import { clock } from "./play";
+import { isolateModName } from "../ui/taskTitle";
 import { useT } from "../i18n";
+
+/** How long the start has run, "02:14": something on the screen moves whatever the step says. */
+export function StartClock({ t: tl, className = "k-start-clock" }: { t: StartTimeline; className?: string }) {
+  return <span className={className} data-testid="start-clock">{clock(Math.max(0, Math.floor(tl.atMs / 1000)))}</span>;
+}
+
+/** The mods being prepared side by side, in the order they began: each with how far its tool says it is and how long it
+ *  has run; at most `max` rows, then how many more. One mod is the start's own line. */
+export function CookMods({ t: tl, max, className = "k-start-mods" }: { t: StartTimeline; max: number; className?: string }) {
+  const t = useT();
+  const mods = cooking(tl)?.cook.mods ?? [];
+  if (mods.length < 2) return null;
+  const shown = mods.length > max ? mods.slice(0, max - 1) : mods;
+  return (
+    <ul className={className} aria-label={t("shell.startPanel.modsAria")} data-testid="start-mods">
+      {shown.map((m) => (
+        <li key={`${m.ms} ${m.name}`}>
+          <span className="k-start-modname">{isolateModName(cleanModName(m.name))}</span>
+          <span className="k-start-modcount">{countText(m)}</span>
+          <span className="k-start-time">{clock(Math.max(0, Math.floor((tl.atMs - m.ms) / 1000)))}</span>
+        </li>
+      ))}
+      {shown.length < mods.length && <li className="k-start-more">{t("shell.startPanel.andMore", { count: mods.length - shown.length })}</li>}
+    </ul>
+  );
+}
+
+/** The sentence about large mods, when this start is one it is true for (shell/startProgress.ts calmText). */
+export function CalmLine({ t: tl, className = "k-start-calm" }: { t: StartTimeline; className?: string }) {
+  const text = calmText(tl);
+  return text ? <p className={className} data-testid="start-calm">{text}</p> : null;
+}
 
 export function StartBar({ t: tl, words, className = "k-start-bar" }: { t: StartTimeline; words: ReturnType<typeof startWords>; className?: string }) {
   const t = useT();
@@ -31,8 +66,11 @@ export function StartProgress({ t: tl, prep, action }: { t: StartTimeline; prep?
           {words.left}
           {words.basis && <span className="k-start-basis"> {words.basis}.</span>}
         </p>
+        <StartClock t={tl} />
         {action}
       </div>
+      <CalmLine t={tl} />
+      <CookMods t={tl} max={5} />
       <ol className="k-start-steps" aria-label={t("shell.startPanel.stepsAria")}>
         {steps.map((s) => (
           <li key={s.id} className={`k-start-step is-${s.state}`} aria-current={s.state === "running" ? "step" : undefined}>

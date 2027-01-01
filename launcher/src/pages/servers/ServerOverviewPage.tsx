@@ -28,6 +28,7 @@ import { alwaysLocal, offerHere, webPanelLines, webPanelOf } from "./webPanel";
 import { useT } from "../../i18n";
 import { BuildPackNote } from "../../components/GameStart";
 import { webPanelMod } from "./webPanelMod";
+import { countText } from "../../shell/startProgress";
 
 /** Windows (WebView2): a Steam install starts without Wine there. */
 const WIN = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
@@ -134,7 +135,7 @@ function Starting({ id, flow, panel }: { id: string; flow: Flow | undefined; pan
         </div>
         {v.stage === "cooking" && <>
           {!!cook?.active.length && <div className="k-scooks">{cook.active.map((a) => <div className="k-slastline" key={a.number}>
-            <span>{t("servers.overview.cookingMod", { name: a.name, number: a.number, total: cook.total, time: elapsed(Math.max(0, now - a.sinceMs)) })}</span>
+            <span>{t("servers.overview.cookingMod", { name: a.name, number: a.number, total: cook.total, time: elapsed(Math.max(0, now - a.sinceMs)) })}{a.count && ` · ${countText(a.count)}`}</span>
           </div>)}</div>}
           {step?.taskId && <Button size="s" variant="ghost" onClick={() => cancelStep(id).catch((e) => toast.error(e))}>
             {t("servers.activity.cancel")}

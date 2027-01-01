@@ -191,3 +191,26 @@ public sealed class PackageRecoveryTests : ModsFixture
         finally { PackageSpace.TestSpace = null; }
     }
 }
+
+public sealed class PackagePreflightProgressTests : ModsFixture
+{
+    private void Pack(string id)
+    {
+        using var zip = ZipFile.Open(Path.Combine(ModsDir, id + ".kiln"), ZipArchiveMode.Create);
+        using var writer = new StreamWriter(zip.CreateEntry(Manifest.FileName).Open());
+        writer.Write($$"""{"id":"{{id}}","version":"1.0.0","apiVersion":"0.2","side":"both"}""");
+    }
+
+    // The start's progress says the preflight's packages: each read, then each unpacked, counted up to how many there are.
+    [Fact]
+    public void The_preflight_says_which_package_of_how_many_it_reads_and_unpacks()
+    {
+        Pack("first");
+        Pack("second");
+        Pack("third");
+        var said = new List<(bool Unpacking, int At, int Of)>();
+        PackageContentBootstrap.Prepare(new FakeHost(), ModsDir, DataDir, HostProfile.Legacy,
+            progress: (unpacking, at, of) => said.Add((unpacking, at, of)));
+        Assert.Equal([(false, 1, 3), (false, 2, 3), (false, 3, 3), (true, 1, 3), (true, 2, 3), (true, 3, 3)], said);
+    }
+}

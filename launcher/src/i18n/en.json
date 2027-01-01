@@ -6968,6 +6968,18 @@
       "sfPassCommit": "Preparing the game's files: writing game data",
       "sfPassPreparing": "Preparing the game's files",
       "dataDecode": "Reading the game's data after an update: {pct} %",
+      "checking": "Checking your mods, {checked} of {checks}",
+      "checkingStart": "Checking your mods",
+      "modList": "Updating the game's mod list",
+      "tools": "Getting the tools ready",
+      "modelOf": "model {n} of {of}",
+      "clipOf": "animation {n} of {of}",
+      "calm": "Large mods can take several minutes the first time. Later starts are quicker.",
+      "packages": "Reading the mod packages, {current} of {total}",
+      "packagesStart": "Preparing the mod packages",
+      "unpacking": "Unpacking the mod packages, {current} of {total}",
+      "readingMods": "Reading your mods",
+      "backup": "Backing up your saves",
       "dataDecodeStep": "Reading the game's data after an update"
     },
     "appShell": {
@@ -7036,6 +7048,8 @@
       "taskMultiFailed": "Preparing {active} mods ({done} of {total} done, {failed} failed)",
       "taskOneOf": "Preparing {name} ({n} of {total})",
       "taskWaiting": "Waiting for the launcher's other work",
+      "taskChecking": "Checking your mods ({checked} of {checks})",
+      "taskTools": "Getting the tools ready",
       "taskPausedRunning": "Paused while the game runs",
       "taskPausedStarting": "Paused while the game starts",
       "taskPausedSteam": "Paused while Steam updates the game",
@@ -7536,6 +7550,8 @@
     "startPanel": {
       "barAria": "Starting the game",
       "stepsAria": "Steps of the start",
+      "modsAria": "Mods being prepared",
+      "andMore": "and {count} more",
       "cookingMods": "Preparing mods"
     },
     "stoppedStart": {

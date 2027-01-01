@@ -27,8 +27,8 @@ import { ElapsedClock, clock, usePlayControl } from "../../shell/play";
 import { kilnStat } from "../../shell/playWord";
 import { inTheWayWords } from "../../shell/kilnInTheWay";
 import { applyingWord } from "../../shell/applying";
-import { startWords } from "../../shell/startProgress";
-import { StartBar } from "../../shell/StartPanel";
+import { cooking, startWords } from "../../shell/startProgress";
+import { CalmLine, CookMods, StartBar, StartClock } from "../../shell/StartPanel";
 import { detectGames, useDetect, useEnsureProfile, useKilnInstall } from "../../shell/firstRun";
 import { notifyLibraryChanged } from "../../shell/libraryChanged";
 import { ModIcon, iconRef } from "../../shell/modIcons";
@@ -167,7 +167,7 @@ export default function Home() {
   // the text column
   const tl = ctl.timeline;
   const tw = tl ? startWords(tl) : null;
-  if (tw) sub = tw.first ? tw.stepOf : tw.short;
+  if (tl && tw) sub = !tw.first ? tw.short : cooking(tl) ? clock(Math.floor(tl.atMs / 1000)) : tw.stepOf;
   // the fire: the mouth stands on Home, at this heat (Fire.tsx). Home's own field, not the top bar's: the bar renders on
   // its own too (a gamepad connecting), and the one that rendered last used to set the heat for both
   useLayoutEffect(() => { deckFire.home = heat; return () => { deckFire.home = null; }; }, [heat]);
@@ -487,7 +487,9 @@ export default function Home() {
               <div className="deck-d6-start-wrap" data-testid="deck-start">
                 <p className="deck-line deck-start-line" role="status">{tw.line}</p>
                 <StartBar t={tl} words={tw} className="k-start-bar deck-start-bar" />
-                <p className={"deck-line deck-start-left" + (tl.estimate.slow ? " k-tone-warn" : "")}>{tw.left}{tw.basis && <span className="deck-start-basis"> {tw.basis}.</span>}</p>
+                <p className={"deck-line deck-start-left" + (tl.estimate.slow ? " k-tone-warn" : "")}>{tw.left}{tw.basis && <span className="deck-start-basis"> {tw.basis}.</span>}<StartClock t={tl} /></p>
+                <CalmLine t={tl} className="deck-start-calm" />
+                <CookMods t={tl} max={4} className="deck-start-mods" />
                 {ctl.waitingForGame && <DeckButton id="stop-waiting" onClick={ctl.stopWaiting}>{t("shell.play.stopWaiting")}</DeckButton>}
               </div>
             ) : (
@@ -575,7 +577,9 @@ export default function Home() {
           <div className="deck-start" data-testid="deck-start">
             <p className="deck-line deck-start-line" role="status">{tw.line}</p>
             <StartBar t={tl} words={tw} className="k-start-bar deck-start-bar" />
-            <p className={"deck-line deck-start-left" + (tl.estimate.slow ? " k-tone-warn" : "")}>{tw.left}{tw.basis && <span className="deck-start-basis"> {tw.basis}.</span>}</p>
+            <p className={"deck-line deck-start-left" + (tl.estimate.slow ? " k-tone-warn" : "")}>{tw.left}{tw.basis && <span className="deck-start-basis"> {tw.basis}.</span>}<StartClock t={tl} /></p>
+            <CalmLine t={tl} className="deck-start-calm" />
+            <CookMods t={tl} max={4} className="deck-start-mods" />
           </div>
         )}
         {game && !tl && <p className="deck-line" data-testid="deck-last-boot"><span className="deck-label">{t("deck.home.lastBoot")}</span> <Word tone={boot.tone}>{boot.text}</Word></p>}

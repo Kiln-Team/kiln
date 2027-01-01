@@ -7284,6 +7284,18 @@
       "sfPassCommit": "Подготовка файлов игры: запись данных игры",
       "sfPassPreparing": "Подготовка файлов игры",
       "dataDecode": "Чтение данных игры после обновления: {pct} %",
+      "checking": "Проверяем ваши моды: {checked} из {checks}",
+      "checkingStart": "Проверяем ваши моды",
+      "modList": "Обновляем список модов в игре",
+      "tools": "Готовим инструменты",
+      "modelOf": "модель {n} из {of}",
+      "clipOf": "анимация {n} из {of}",
+      "calm": "Крупные моды в первый раз могут готовиться несколько минут. Следующие запуски будут быстрее.",
+      "packages": "Читаем пакеты модов: {current} из {total}",
+      "packagesStart": "Готовим пакеты модов",
+      "unpacking": "Распаковываем пакеты модов: {current} из {total}",
+      "readingMods": "Читаем ваши моды",
+      "backup": "Делаем копию сохранений",
       "dataDecodeStep": "Чтение данных игры после обновления"
     },
     "appShell": {
@@ -7354,6 +7366,8 @@
       "taskMultiFailed": "Готовим моды: {active} (готово {done} из {total}, с ошибкой: {failed})",
       "taskOneOf": "Готовим {name} ({n} из {total})",
       "taskWaiting": "Ждём завершения других задач лаунчера",
+      "taskChecking": "Проверяем ваши моды ({checked} из {checks})",
+      "taskTools": "Готовим инструменты",
       "taskPausedRunning": "На паузе, пока запущена игра",
       "taskPausedStarting": "На паузе, пока запускается игра",
       "taskPausedSteam": "На паузе, пока Steam обновляет игру",
@@ -7890,6 +7904,8 @@
     "startPanel": {
       "barAria": "Запуск игры",
       "stepsAria": "Шаги запуска",
+      "modsAria": "Моды, которые готовятся",
+      "andMore": "и ещё {count}",
       "cookingMods": "Готовим моды"
     },
     "stoppedStart": {

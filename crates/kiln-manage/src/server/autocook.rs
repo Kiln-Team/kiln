@@ -41,6 +41,9 @@ pub struct Active {
     pub name: String,
     pub number: usize,
     pub since_ms: i64,
+    /// How far its tool says it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<crate::cook_track::Count>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,7 +128,7 @@ fn server_step(p: &crate::start_progress::Progress, pid: u32, start: SystemTime,
     let name = crate::start_progress::clean_mod_name(name);
     if number == 0 || number > total || name.is_empty() || step.total.is_some_and(|n| n != total as u64)
         || step.done.is_some_and(|n| n >= total as u64) { return None; }
-    Some(Status { pid, total, since_ms: Some(since_ms), active: vec![Active { name, number, since_ms: active_since }], warnings: vec![] })
+    Some(Status { pid, total, since_ms: Some(since_ms), active: vec![Active { name, number, since_ms: active_since, count: None }], warnings: vec![] })
 }
 
 /// Count only intervals outside preparation. A second cook cannot erase time already spent loading.
@@ -303,7 +306,8 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
     let state = cook::read_state(&install.path);
     let build = cook::game_build(install);
     let stop = || monitor.canceled();
-    let jobs = cook::jobs_for(install, file, folders, &state, &build, false, crate::mod_package::fast_read::play_workers(), &stop)
+    let jobs = cook::jobs_for(install, file, folders, &state, &build, false, crate::mod_package::fast_read::play_workers(), &stop,
+        &mut |_, _| {})
         .ok_or_else(canceled)?;
     let mut due = Vec::new();
     for job in jobs {
@@ -359,6 +363,7 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
     let limits = Limits { run: None, quiet: Some(Duration::from_secs(300)), ..Limits::LAUNCHER };
     let opts = CookOptions { game: Some(install.path.clone()), force: true, clean: true, limits,
         leave_out: true, ..CookOptions::default() };
+    let mut told = Instant::now();
     let run = crate::cook_pool::cook_play_events(dirs, install, &due, &tools, &opts, &mut |event| {
         let mut m = report.borrow_mut();
         match event {
@@ -366,7 +371,7 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
                 let number = index + 1;
                 let name = crate::sfi_launch::console_safe(&job.name);
                 let since_ms = crate::start_progress::unix_ms(std::time::SystemTime::now());
-                m.snapshot.active.push(Active { name: name.clone(), number, since_ms });
+                m.snapshot.active.push(Active { name: name.clone(), number, since_ms, count: None });
                 m.publish();
                 m.say(format!("preparing mod {number} of {total}: {name}"));
             }
@@ -374,7 +379,19 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
                 m.snapshot.active.retain(|a| a.number != index + 1);
                 m.publish();
             }
-            CookProgress::Line { .. } => {}
+            CookProgress::Line { index, line, .. } => {
+                if let Some((_, unit, n, of)) = crate::cook_track::counted(line)
+                    && let Some(active) = m.snapshot.active.iter_mut().find(|a| a.number == index + 1)
+                {
+                    active.count = Some(crate::cook_track::Count { unit, n, of });
+                    // the page reads it every few seconds: a tool that counts fast does not write the file each time
+                    if told.elapsed() >= Duration::from_secs(1) {
+                        told = Instant::now();
+                        m.publish();
+                    }
+                }
+            }
+            CookProgress::Doing(_) | CookProgress::Checking { .. } => {}
         }
     }, &poll)?;
     for failure in run.failed() {
@@ -454,7 +471,7 @@ fn silent_tools_report_elapsed_time_without_spamming_the_console() {
         dir: dir.path(), progress: &mut lines, capture: None, console: None,
         last: Instant::now() - Duration::from_secs(31),
         snapshot: Status { pid: std::process::id(), total: 3, since_ms: Some(since), warnings: vec![],
-            active: vec![Active { name: "Clips".into(), number: 2, since_ms: since }] },
+            active: vec![Active { name: "Clips".into(), number: 2, since_ms: since, count: None }] },
     };
     monitor.heartbeat();
     monitor.heartbeat();
@@ -475,10 +492,10 @@ fn only_a_current_open_server_cook_pauses_the_world_clock() {
     let read = |doc: &serde_json::Value| server_step(&parse_progress(&doc.to_string())?, 42, start, now, now);
     let live = read(&json).unwrap();
     assert_eq!(live.total, 4);
-    assert_eq!(live.active, [Active { number: 2, name: "Long mod".into(), since_ms: unix_ms(start) + 5000 }]);
+    assert_eq!(live.active, [Active { number: 2, name: "Long mod".into(), since_ms: unix_ms(start) + 5000, count: None }]);
     let mut age = json.clone();
     age["steps"][0]["detail"] = "cook: 2/4 Long mod (45 s)".into();
-    assert_eq!(read(&age).unwrap().active, [Active { number: 2, name: "Long mod".into(), since_ms: unix_ms(start) + 645_000 }]);
+    assert_eq!(read(&age).unwrap().active, [Active { number: 2, name: "Long mod".into(), since_ms: unix_ms(start) + 645_000, count: None }]);
     for (key, value) in [("pid", 41.into()), ("side", "client".into()), ("state", "ready".into()),
         ("atMs", 600_000.into()), ("atMs", 790_000.into()), ("started", fmt_ms(unix_ms(start)-10).into())] {
         let mut doc = json.clone();

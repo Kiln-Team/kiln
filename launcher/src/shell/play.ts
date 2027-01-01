@@ -272,8 +272,9 @@ export function usePlayControlSource(activeOwner = true): PlayControl {
         clearStop(gameId);
         qc.setQueryData(["launch_state", gameId], (old: api.BootState | undefined) => old ? { ...old, stoppedStart: null, preferSystem32: null } : old);
         // (0.2.0-dev.31.13) another start of the game is pending (a page loaded again while Steam was asked): refused
-        await api.launchBegin(gameId, req.mode).catch((e) => { if (isAlreadyStarting(e)) throw e; });
+        // an earlier start's timeline goes first: launch_begin reads and checks the mods, and the window asks meanwhile
         qc.setQueryData(["launch_progress", gameId], null);
+        await api.launchBegin(gameId, req.mode).catch((e) => { if (isAlreadyStarting(e)) throw e; });
         void qc.invalidateQueries({ queryKey: ["launch_progress", gameId] });
         await confirmProfileChoice(req, installed);
         if (await switchBackFirst(gameId, req)) invalidateGame(qc, gameId);

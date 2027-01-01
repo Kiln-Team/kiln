@@ -1504,6 +1504,22 @@ export interface PreStart {
    *  shell/startProgress.ts `preStartLine` says a startup pass in the launcher's language. */
   message: string;
 }
+/** How far a tool that prepares a mod says it is (`model 3 of 14`). */
+export interface CookCount { unit: "model" | "clip"; n: number; of: number }
+/** What the running `cook` step is busy with (kiln_manage::cook_track). */
+export interface CookNow {
+  /** Before the first mod: waiting for another work, the mod list, checking the mods, the tools; then preparing. */
+  doing: "waiting" | "list" | "checking" | "tools" | "preparing";
+  checked: number;
+  checks: number;
+  done: number;
+  total: number;
+  failed: number;
+  /** The mods being prepared, in the order they began; `ms` when, on the steps' clock. `unit` absent: no count (yet). */
+  mods: { name: string; unit?: "model" | "clip"; n: number; of: number; ms: number }[];
+  /** Some mod is prepared for the first time (or again after a change): it takes long. */
+  firstTime: boolean;
+}
 /** One step of a start (`launch_progress`, kiln_manage::start_progress): the launcher's own (`cook`, `profile`,
  *  `steam`) or the runtime's (kiln/state/progress.json). Times in milliseconds since the start began. */
 export interface StartStep {
@@ -1519,6 +1535,8 @@ export interface StartStep {
   usualMs?: number | null;
   state: "done" | "running" | "next" | "skipped";
   launcher: boolean;
+  /** The running `cook` step's. */
+  cook?: CookNow | null;
 }
 export interface StartEstimate {
   /** null: a step still to come has no basis (no number is shown; the bar counts steps). */
@@ -1903,7 +1921,7 @@ export interface ServerStatus {
     pid: number;
     total: number;
     sinceMs?: number;
-    active: { name: string; number: number; sinceMs: number }[];
+    active: { name: string; number: number; sinceMs: number; count?: CookCount }[];
     warnings: { name: string; reason: string }[];
   } | null;
   id: ServerId;

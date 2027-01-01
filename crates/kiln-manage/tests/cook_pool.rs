@@ -723,19 +723,22 @@ fn review_hardening_panic_is_failed_readonly_play_and_memory_estimates() {
         None,
         None,
     );
-    ls.cook_parallel_event(1000, 1, 0, 2, 0, "a@1", "Mod A", None, false);
-    ls.cook_parallel_event(1050, 2, 0, 2, 0, "b@2", "Mod B", None, false);
+    let cooked = |id: &str, identity: &str, name: &str| CookJob { id: id.into(), name: name.into(), folder: root.0.join(id), package: None,
+        identity: identity.into(), kiln: None, reason: Some(CookReason::NotCooked), last: None };
+    let (a, b) = (cooked("a", "1", "Mod A"), cooked("b", "2", "Mod B"));
+    ls.cook_parallel_event(1000, 1, 0, 2, 0, &a, None, false);
+    ls.cook_parallel_event(1050, 2, 0, 2, 0, &b, None, false);
     assert_eq!(ls.steps[0].label, "Preparing 2 mods (0 of 2 done)");
     assert_eq!(ls.steps[0].detail, None);
-    ls.cook_parallel_event(1550, 1, 1, 2, 0, "b@2", "Mod B", None, true);
-    ls.cook_parallel_event(2000, 0, 2, 2, 0, "a@1", "Mod A", None, true);
+    ls.cook_parallel_event(1550, 1, 1, 2, 0, &b, None, true);
+    ls.cook_parallel_event(2000, 0, 2, 2, 0, &a, None, true);
     assert_eq!(ls.steps[0].done, Some(2));
     assert_eq!(ls.steps[0].parts.iter().find(|p| p.key == "a@1").unwrap().ms, 1000);
     assert_eq!(ls.steps[0].parts.iter().find(|p| p.key == "b@2").unwrap().ms, 500);
 
     // 7. A cook that ran in the background before Play is kept with its whole time, not the part after Play.
     let mut ls = kiln_manage::start_progress::LauncherStart::new(1000, Some(vec!["a@1".into()]), None, None);
-    ls.cook_parallel_event(1000, 1, 0, 1, 0, "a@1", "Mod A", None, false);
+    ls.cook_parallel_event(1000, 1, 0, 1, 0, &a, None, false);
     ls.cook_took("a@1", 90_000);
     ls.cook_done(6000);
     assert_eq!(ls.steps[0].parts[0].ms, 90_000);

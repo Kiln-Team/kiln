@@ -530,8 +530,8 @@ the form.
 call it cooking, and so do `kiln cook`, `cook.json`, the task kinds and the rest of this section.
 
 **Starting a local server.** After the backup, the launcher prepares the server's own enabled mods, including
-packages, on starts and restarts. If any need it, Overview shows **Preparing mods**, each active mod's name
-and number, and how long it has taken so far. Large mods can take minutes. The world-loading estimate and timeout
+packages, on starts and restarts. If any need it, Overview shows **Preparing mods**, each active mod's name,
+number and how far its tool says it is ("model 3 of 14"), and how long it has taken so far. Large mods can take minutes. The world-loading estimate and timeout
 exclude that time. Canceling during preparation or quitting the launcher stops the tools and the start. A mod
 that could not be prepared leaves a warning on Overview and in the Console. The server starts with the files available.
 [Server mods](../dedicated-servers.md#mods-on-the-server) explains how to retry. An SSH start uses the remote
@@ -645,10 +645,15 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   missing, the newest one's plain `cooked` folder becomes `assets/cooked` again (without receipts: the next cook that
   ends well writes them), and every set-aside of the mod is deleted only after a cook of it that ended well. A mod whose
   cooked files no receipt lists (an older Kiln's cook) is due too.
-- **What the player sees.** "Preparing <mod>" (or "Preparing N mods"), then one task showing "Preparing <mod> (i of n)" and
-  each line the tools print when one mod cooks, or a steady count ("Preparing N mods (done of total done)") whose
-  percentage never moves backwards while several cook at once, then "Starting" as before. Nothing is said when nothing
-  needs a cook.
+- **What the player sees.** The start screen ("What a start is doing" below) says what preparing does from the first
+  second: "Checking your mods, 12 of 41" (every mod's files are read and checked), "Getting the tools ready", then the
+  mod with its tool's number ("Preparing Kiln Equipment: model 3 of 14") or, for several side by side, "Preparing N
+  mods (done of total done)" with a row for each. The task says the same ("Checking your mods (12 of 41)", then
+  "Preparing <mod> (i of n)" with the tool's lines when one mod cooks, or the steady count while several do), and its
+  percentage never moves backwards: it is the share of the mods done and of the work inside the ones that run. Then
+  "Starting" as before. Nothing is prepared, and no row shows, when nothing needs a cook. launcher.log has a line when
+  each mod begins and when it ends, with how long it took ("preparing Kiln Equipment (kiln-equipment) done after
+  35.2 s"), for the background as for Play.
 - **Never stuck.** Each tool runs within limits: 30 minutes for one recipe, 10 minutes without a line, 2 minutes for a
   check. One that passes a limit is stopped with every process it started (its process group; on Windows its job), its
   mod is reported as not prepared, and the next mod and the start go on. The task's Cancel stops the tool that runs the
@@ -696,23 +701,26 @@ local server's mods (a server sync copies a mod without `assets/cooked`; `kiln c
 From Play to the game's main menu the launcher shows one bar for the whole start, the step it is on, and how long it
 still takes (0.2.0-dev.27; `kiln_manage::start_progress`, commands `launch_begin` and `launch_progress`).
 
-- **The steps.** First the launcher's own: `cook` (the mods that need a cook, side by side when several are due: the
-  mod's name and the tool's current line for one mod, or the steady parallel count for several), `boot-snapshot` ("Making the game data for OnBoot mods (once per game update)": only on a
+- **The steps.** First the launcher's own: `cook` (the check of every mod, the tools, then the mods that need a cook,
+  side by side when several are due; "Preparing mods, from the first second" below), `boot-snapshot` ("Making the game data for OnBoot mods (once per game update)": only on a
   start where the boot game-data tool builds a snapshot, from its line that a build begins to its end, with the
   tool's current line; a start whose snapshot is there, or that needs none, never shows it; with no earlier start
   that had it, its usual time is its known cost, 60 s), `profile` (the active profile checked or written again, the
-  save backup), `steam` (Steam asked to start the game, until the game's process exists). Play, a single start with
+  save backup; while it runs it says "Reading your mods" or "Backing up your saves", which large mods and many saves make
+  long), `steam` (Steam asked to start the game, until the game's process exists). Play, a single start with
   another profile and Launch in a server's modpack offer go through these the same way. While the tool checks for a
   snapshot after the cook, the start is not taken for one that stalled. Then the steps Kiln itself reports from inside the game
   in `<game>/kiln/state/progress.json` (written by kiln-core: Kiln's settings, native mods, the early plugins such as
   ShroudForge, finding the game's functions, Kiln's services, plugins, native mods, .NET, the mods, their content,
-  and the game's own loading), up to the main menu. A progress.json is shown only when it belongs to the running
+  and the game's own loading), up to the main menu. While the game reads and unpacks large mod packages, before its
+  plugins, Kiln's services step says "Reading the mod packages, 4 of 13", then "Unpacking the mod packages, 4 of 13". A progress.json is shown only when it belongs to the running
   game (the rule of boot.json: written after the process started).
 - **What the window shows.** On Play, in place of the boot stages and the mod list: the step's line ("Starting Kiln's
-  services: kiln-vfx, building 85 materials (13 of 31)"), the bar, the time left, and every step with what it took,
-  the one running, and what the ones to come usually take. Below 700 px of height only the bar and the line show. In
-  the top bar (on other pages) and under the Play button: the time left (or the percentage) and the step; the Deck's
-  Home shows the line, the bar and the time left. The bar is a `progressbar` whose text is the step and the time
+  services: kiln-vfx, building 85 materials (13 of 31)"), the bar, the time left with how long the start has run
+  ("02:14"), and every step with what it took, the one running, and what the ones to come usually take. Below 700 px of
+  height only the bar, these lines and the mods being prepared show. In the top bar (on other pages) and under the Play
+  button: the time left (or the percentage; while preparing has no number yet, how long the start has run) and the step;
+  the Deck's Home shows the line, the bar, the time left with the running time, and the mods being prepared. The bar is a `progressbar` whose text is the step and the time
   left; the line is a `status`. "Running" comes only when the main menu is there, not when Kiln's boot ends. While
   kiln-eml prepares the game data, its own progress is the line of the early plugins.
 - **Where the time left comes from.** This PC's own earlier starts, in `<data>/state/start-times.json` (the last 10
@@ -724,9 +732,20 @@ still takes (0.2.0-dev.27; `kiln_manage::start_progress`, commands `launch_begin
   running step that counts (13 of 31) also has its own pace; with starts of other mods or another Kiln the larger of
   the two counts. The number is rounded ("about 40 s", to 5 s above 20 s, "a few seconds" below 5 s) and says on hover
   which starts it comes from.
+- **Preparing mods, from the first second** (1.0.6-beta.2, `kiln_manage::cook_track`). `launch_begin` records the
+  start before anything is read, then checks the mods with a count ("Checking your mods, 12 of 41"). Before the first
+  mod the line also says "Updating the game's mod list", "Getting the tools ready" or that it waits for the launcher's
+  other work. One mod: its name and the number its tool prints ("model 3 of 14", a clip cook's "animation 2 of 7"); a
+  tool that prints no number keeps its own line. Several side by side: the line keeps the count of finished mods, and
+  a row for each mod that runs says its number and how long it has run, in the order they began; at most five rows on
+  the desktop and four on the Deck, the last then "and 8 more". At heights below 900 px the step list steps aside for
+  the rows. A mod cooked for the first time or after a change, while no time to go by is known or once preparing has
+  taken 20 s, adds "Large mods can take several minutes the first time. Later starts are quicker." The bar moves with
+  the models done inside the mods; where no tool says how far it is, the name and the running time are what moves.
 - **The first start.** While any step still to come has no earlier start to go by (the first start with these mods
   on this PC, a mod cooked for the first time), no number is shown: "First start with these mods on this PC: Kiln is
-  timing it", and the bar counts steps (gold) instead of time (ember).
+  timing it", and the bar counts steps (gold) instead of time (ember); preparing counts there for as much as its mods
+  (at least three steps, at most as many as all the others together), filled by the share of their work that is done.
 - **Slower than usual.** A step at 1.5 times its usual time says "taking longer than usual (usually 19 s)", and the
   time left stays at what the steps after it take until it ends. The bar never moves back, and it is full only at the
   main menu.

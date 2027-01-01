@@ -897,7 +897,7 @@ fn the_deadline_comes_before_a_late_process_is_taken_for_the_start() {
     // a cook that goes on for longer (its own after the one it waited for) is still a start: "Cook again" lets it go first
     let mut w = LauncherStart::new(BASE, Some(vec!["m@1".into()]), None, None);
     let said = BASE + 14 * 60_000;
-    w.cook_parallel_event(said, 1, 0, 1, 0, "m@1", "M", Some("still at it"), false);
+    w.cook_parallel_event(said, 1, 0, 1, 0, &cook_job("m", "1", "M"), Some("still at it"), false);
     assert!(w.keep_tracking(false, said + FORGET_UNASKED_MS as i64));
     assert!(!w.keep_tracking(false, said + FORGET_UNASKED_MS as i64 + 1), "silent for as long");
 }
@@ -1174,4 +1174,29 @@ fn launcher_start_prepass_event_updates_play_timeline_cleanly() {
     l.cook_done(BASE + 3_000);
     assert_eq!(l.steps[0].label, default_label("cook"));
     assert_eq!(l.steps[0].took_ms, Some(3_000));
+}
+
+#[test]
+fn the_profile_step_says_what_it_does_before_steam_is_asked() {
+    let mut l = LauncherStart::new(BASE, None, Some(KILN.into()), Some(FP.into()));
+    // no step of the profile yet: nothing to say it on
+    l.profile_work(crate::launch::StartWork::Backup);
+    assert!(l.steps.is_empty());
+    l.begin("profile", BASE + 1_000);
+    l.profile_work(crate::launch::StartWork::Mods);
+    assert_eq!(l.steps[0].detail.as_deref(), Some("Reading your mods"));
+    l.profile_work(crate::launch::StartWork::Backup);
+    assert_eq!(l.steps[0].detail.as_deref(), Some("Backing up your saves"));
+    assert_eq!(l.steps[0].label, default_label("profile"));
+    // Steam is asked: the profile's step is over
+    l.begin("steam", BASE + 2_000);
+    l.profile_work(crate::launch::StartWork::Mods);
+    assert_eq!(l.steps[0].detail.as_deref(), Some("Backing up your saves"));
+    assert_eq!(l.steps[1].detail, None);
+}
+
+/// A mod of a cook, as the launcher's cook tells of it.
+fn cook_job(id: &str, identity: &str, name: &str) -> crate::cook::CookJob {
+    crate::cook::CookJob { id: id.into(), name: name.into(), folder: std::path::PathBuf::from("no-such-folder"), package: None,
+        identity: identity.into(), kiln: None, reason: Some(crate::cook::CookReason::NotCooked), last: None }
 }

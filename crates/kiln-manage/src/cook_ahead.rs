@@ -87,8 +87,9 @@ struct State {
     /// What an earlier round had done of the same work before something cut it off ([`cook::done_before`]): it counts in
     /// what the player sees, and is not cooked again.
     before: Vec<String>,
-    /// The mods the running round cooks right now (in plan order), each with the newest line of its tools.
-    now: Vec<(usize, usize, Box<CookJob>, Option<String>)>,
+    /// The mods the running round cooks right now (in plan order), each with the newest line of its tools, and the
+    /// newest that counted something (`model 3 of 14`: how far the mod is, for a Play that joins).
+    now: Vec<(usize, usize, Box<CookJob>, Option<String>, Option<String>)>,
     /// When each mod of the running round began (id, identity), and what each took that has ended.
     began: Vec<(String, String, Instant)>,
     took: Vec<(String, String, Duration)>,
@@ -236,7 +237,7 @@ impl Ahead {
     /// `(running_ids, done, total, failed)`.
     pub fn progress_detail(&self) -> (Vec<String>, usize, usize, usize) {
         let s = self.lock();
-        let running = s.now.iter().map(|(_, _, j, _)| j.id.clone()).collect();
+        let running = s.now.iter().map(|(_, _, j, ..)| j.id.clone()).collect();
         let done = s.before.len() + s.results.len() + s.batch_results.len();
         let failed = s.results.iter().filter(|(m, _)| !m.ok).count()
             + s.batch_results.iter().filter(|(_, m, _)| !m.ok).count();
@@ -267,8 +268,11 @@ impl Ahead {
             s.running.then(|| {
                 s.joined = true;
                 let (tx, rx) = channel();
-                for (i, n, job, line) in &s.now {
+                for (i, n, job, line, counted) in &s.now {
                     let _ = tx.send(Msg::Event(*i, *n, job.clone(), None));
+                    if let Some(counted) = counted.as_ref().filter(|c| line.as_ref() != Some(c)) {
+                        let _ = tx.send(Msg::Event(*i, *n, job.clone(), Some(counted.clone())));
+                    }
                     if let Some(line) = line {
                         let _ = tx.send(Msg::Event(*i, *n, job.clone(), Some(line.clone())));
                     }
@@ -324,7 +328,7 @@ impl Ahead {
         let pos = s.now.partition_point(|(idx, ..)| *idx < i);
         s.began.retain(|(id, ..)| *id != job.id);
         s.began.push((job.id.clone(), job.identity.clone(), Instant::now()));
-        s.now.insert(pos, (i, n, job, None));
+        s.now.insert(pos, (i, n, job, None, None));
     }
 
     fn tell_line(&self, i: usize, n: usize, job: &CookJob, line: &str) {
@@ -333,11 +337,15 @@ impl Ahead {
         for l in &s.listeners {
             let _ = l.send(Msg::Event(i, n, job.clone(), Some(line.to_owned())));
         }
+        let counted = crate::cook_track::counted(line).map(|_| line.to_owned());
         if let Some(entry) = s.now.iter_mut().find(|(idx, ..)| *idx == i) {
             entry.3 = Some(line.to_owned());
+            if counted.is_some() {
+                entry.4 = counted;
+            }
         } else {
             let pos = s.now.partition_point(|(idx, ..)| *idx < i);
-            s.now.insert(pos, (i, n, job, Some(line.to_owned())));
+            s.now.insert(pos, (i, n, job, Some(line.to_owned()), counted));
         }
     }
 
@@ -576,7 +584,14 @@ impl Ahead {
                                     s.took.push((id, identity, began.elapsed()));
                                 }
                             }
-                            s.now.first().map(|(ri, rn, rj, rl)| (*ri, *rn, rj.clone(), rl.clone()))
+                            let next = s.now.first().map(|(ri, rn, rj, rl, _)| (*ri, *rn, rj.clone(), rl.clone()));
+                            // a Play that joined sees at once that the mod is over (the others may be silent for long)
+                            if let Some((ri, rn, rj, rl)) = &next {
+                                for l in &s.listeners {
+                                    let _ = l.send(Msg::Event(*ri, *rn, rj.clone(), rl.clone()));
+                                }
+                            }
+                            next
                         };
                         if cooked_opt.is_some() {
                             done.insert((j.folder.clone(), j.identity.clone()));

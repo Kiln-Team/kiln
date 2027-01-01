@@ -66,6 +66,8 @@ static FOCUSED: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// The Python the launcher carries, told once at its start (commands::cook::bundled_python).
 pub fn set_python(python: Option<PathBuf>) {
+    // every cook's mods, as they begin and end, in the launcher's log (Play's, the background's, a server's)
+    kiln_manage::cook_pool::set_cook_log(|line| super::app::launcher_log("cook", line));
     if let Some(path) = python.clone() { kiln_manage::server::autocook::set_bundled_python(path); }
     let _ = PYTHON.set(python);
 }

@@ -921,6 +921,36 @@ impl Drop for PanicNotify {
     }
 }
 
+/// Where a cook says when each mod began and ended (the launcher: its log). Set once; none: nothing is said.
+static COOK_LOG: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
+/// Every cook of this process (Play's, the background's, a server's) writes one line when a mod begins and when it
+/// ends being prepared, with what it took, so that a report shows where a long start went.
+pub fn set_cook_log(log: fn(&str)) {
+    let _ = COOK_LOG.set(log);
+}
+
+/// The log line of a mod's start or end.
+fn cook_line(event: &PoolEvent<'_>, began: &mut HashMap<usize, Instant>) -> Option<String> {
+    let name = |job: &CookJob| format!("{} ({})", crate::sfi_launch::console_safe(&job.name), crate::sfi_launch::console_safe(&job.id));
+    match event {
+        PoolEvent::Start { index, total, job } => {
+            began.insert(*index, Instant::now());
+            Some(format!("preparing {} begins, mod {} of {total}", name(job), index + 1))
+        }
+        PoolEvent::End { index, job, cooked } => {
+            let took = began.remove(index).map_or(0.0, |at| at.elapsed().as_secs_f64());
+            let how = match cooked {
+                Some(m) if m.ok => "done",
+                Some(_) => "failed",
+                None => "stopped",
+            };
+            Some(format!("preparing {} {how} after {took:.1} s", name(job)))
+        }
+        PoolEvent::Line { .. } => None,
+    }
+}
+
 /// Progress event delivered on the caller's thread by [`run_with_budget`].
 pub enum PoolEvent<'a> {
     Start { index: usize, total: usize, job: &'a CookJob },
@@ -953,6 +983,16 @@ pub fn run_with_budget(
         return PoolOutcome { mods: Vec::new(), stop: PoolStop::Done, any_mod_asked: false, finished: Vec::new(), record_failed: Vec::new() };
     }
     let total = due.len();
+    let mut began: HashMap<usize, Instant> = HashMap::new();
+    let mut logged = |event: PoolEvent<'_>| {
+        if let Some(log) = COOK_LOG.get()
+            && let Some(line) = cook_line(&event, &mut began)
+        {
+            log(&line);
+        }
+        on_event(event);
+    };
+    let on_event: &mut dyn FnMut(PoolEvent<'_>) = &mut logged;
     let build = cook::game_build(install);
     let installed = cook::installed_kiln(install);
     let pdir = budget.places_dir.clone().unwrap_or_else(places_dir);
