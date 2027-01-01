@@ -1,0 +1,181 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln#536. Over the game's limit on streamed textures Kiln adds further names for plain textures to the renderer's content map before the boot loop. Every instruction that reads or writes that map is checked here: the loop, the registration, the lookup and the teardown. See docs/re/texture-shapes.md.",
+  "symbols": {
+    "@assets/StreamLimit.loop": {
+      "find": [
+        {
+          "pattern": "48 8B 5C 24 30 48 8B 44 24 38 48 8D 3C C3 48 3B DF 74 1E 48 8B 13 83 7A 08 00 74 0C 48 8B 8D {assets/stream.renderer:d32} E8 ?? ?? ?? ?? 48 83 C3 08 48 3B DF 75 E2"
+        }
+      ],
+      "comment": "The boot loop after the sort: the renderer the hook reads from its frame."
+    },
+    "@assets/StreamLimit.register": {
+      "find": [
+        {
+          "pattern": "83 7A 08 00 4C 8B FA 48 8B F1 0F 84 ?? ?? ?? ?? 48 89 58 08 48 83 C2 08 4C 89 68 D8 48 8D 99 {assets/stream.map:d32} 44 8B A9 {assets/stream.count:d32} 48 8B CB E8 ?? ?? ?? ?? 48 8B D0 48 3B 43 10 0F 83 ?? ?? ?? ?? 48 8B 4B 40 4C 8B C0 4C 8B 5B 08 49 C1 E8 06 4C 8D 14 41 48 8B C8 83 E1 3F 4F 8B 0C C3 49 8B C1 48 D3 E8 A8 01 75 1F 49 0F AB C9 4F 89 0C C3 FF 43 54 48 8B 43 28 48 03 D2 41 0F 10 47 08 0F 11 04 D0 B0 01 EB 02 32 C0 4D 85 D2 0F 84 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 66 45 89 2A"
+        }
+      ],
+      "comment": "A hash that is in the map already returns before it takes a place or counts. The map's own fields are in the fixed bytes."
+    },
+    "@assets/StreamLimit.lookup": {
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 41 8B 58 08 4D 8B C8 4C 8B D2 4C 8B D9 85 DB 75 0B 89 19 48 8B C1 48 83 C4 20 5B C3 83 BA {assets/stream.count:d32} 00 48 89 6C 24 30 48 89 74 24 38 48 89 7C 24 40 48 8B BA {assets/stream.capacity:d32} 4C 89 74 24 48 0F 84 ?? ?? ?? ?? 41 8B 70 0C 4C 8D 47 FF 4C 8B B2 {assets/stream.bits:d32} 4C 23 C6 49 8B C0 41 0F B6 C8 48 C1 E8 06 49 8B 14 C6 48 D3 EA F6 C2 01 0F 84 ?? ?? ?? ?? 49 8B AA {assets/stream.keys:d32} 66 90 49 8B C8 48 C1 E1 04 48 03 CD 39 19 75 17 39 71 04 75 12 41 8B 41 10 39 41 08 75 09 41 8B 41 14 39 41 0C 74 27 49 8D 40 01 45 33 C0 48 3B C7 4C 0F 42 C0 49 8B C0 41 0F B6 C8 48 C1 E8 06 49 8B 14 C6 48 D3 EA F6 C2 01 74 50 EB B4 4C 3B C7 73 49 49 8B 82 {assets/stream.values:d32} 4A 8D 0C 40 48 85 C9 74 39 0F B7 11 49 8B 82 ?? ?? ?? ?? 48 8B 7C 24 40 48 8B 74 24 38 48 8B 6C 24 30 48 8D 0C D2 66 FF 44 C8 28 8B C2 4C 8B 74 24 48 0F BA E8 10 41 89 03 49 8B C3 48 83 C4 20 5B C3"
+        }
+      ],
+      "comment": "A material's lookup. A hash that is not there is the game's fatal 'corrupted streamed texture parameters'."
+    },
+    "@assets/StreamLimit.teardown": {
+      "find": [
+        {
+          "pattern": "4C 8D BE {assets/stream.bits:d32} 4C 89 B4 24 ?? ?? ?? ?? 49 8B CF E8 ?? ?? ?? ?? 4C 8D A6 ?? ?? ?? ?? 48 8B D8 48 3B 86 {assets/stream.capacity:d32} 74 ?? 66 90 48 8B 86 {assets/stream.values:d32} 45 33 C0 0F B7 14 58 49 8B 04 24 48 8D 0C D2 03 96 ?? ?? ?? ?? 4C 8D 34 C8 48 8B 4E 10 E8 ?? ?? ?? ?? 48 8B 4E 10 49 8D 56 30 E8 ?? ?? ?? ?? 48 8B D3 49 8B CF E8 ?? ?? ?? ?? 48 8B D8 48 3B 86 ?? ?? ?? ?? 75 B3"
+        }
+      ],
+      "comment": "Every occupied slot releases its place, so two names of one place release it twice: both callees do nothing the second time."
+    }
+  },
+  "constants": {
+    "assets/stream.renderer": {
+      "min_votes": 1
+    },
+    "assets/stream.map": {
+      "min_votes": 1
+    },
+    "assets/stream.count": {
+      "min_votes": 1
+    },
+    "assets/stream.capacity": {
+      "min_votes": 1
+    },
+    "assets/stream.bits": {
+      "min_votes": 1
+    },
+    "assets/stream.keys": {
+      "min_votes": 1
+    },
+    "assets/stream.values": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "assets.stream_limit": {
+      "requires": [
+        "assets.stream_shape_count"
+      ],
+      "symbols": [
+        "@assets/StreamLimit.loop",
+        "@assets/StreamLimit.register",
+        "@assets/StreamLimit.lookup",
+        "@assets/StreamLimit.teardown"
+      ],
+      "constants": [
+        "assets/stream.renderer",
+        "assets/stream.map",
+        "assets/stream.count",
+        "assets/stream.capacity",
+        "assets/stream.bits",
+        "assets/stream.keys",
+        "assets/stream.values"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "assets/stream.renderer": 304,
+              "assets/stream.map": 3976,
+              "assets/stream.count": 4060,
+              "assets/stream.capacity": 3992,
+              "assets/stream.bits": 3984,
+              "assets/stream.keys": 4016,
+              "assets/stream.values": 4040
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "assets/stream.renderer": 304,
+              "assets/stream.map": 3976,
+              "assets/stream.count": 4060,
+              "assets/stream.capacity": 3992,
+              "assets/stream.bits": 3984,
+              "assets/stream.keys": 4016,
+              "assets/stream.values": 4040
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "assets/stream.renderer": 304,
+              "assets/stream.map": 3976,
+              "assets/stream.count": 4060,
+              "assets/stream.capacity": 3992,
+              "assets/stream.bits": 3984,
+              "assets/stream.keys": 4016,
+              "assets/stream.values": 4040
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "assets/stream.renderer": 304,
+              "assets/stream.map": 3976,
+              "assets/stream.count": 4060,
+              "assets/stream.capacity": 3992,
+              "assets/stream.bits": 3984,
+              "assets/stream.keys": 4016,
+              "assets/stream.values": 4040
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "assets/stream.renderer": 304,
+              "assets/stream.map": 3976,
+              "assets/stream.count": 4060,
+              "assets/stream.capacity": 3992,
+              "assets/stream.bits": 3984,
+              "assets/stream.keys": 4016,
+              "assets/stream.values": 4040
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "assets/stream.renderer": 304,
+              "assets/stream.map": 3976,
+              "assets/stream.count": 4060,
+              "assets/stream.capacity": 3992,
+              "assets/stream.bits": 3984,
+              "assets/stream.keys": 4016,
+              "assets/stream.values": 4040
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "assets/stream.renderer": 304,
+              "assets/stream.map": 3976,
+              "assets/stream.count": 4060,
+              "assets/stream.capacity": 3992,
+              "assets/stream.bits": 3984,
+              "assets/stream.keys": 4016,
+              "assets/stream.values": 4040
+            }
+          }
+        ]
+      }
+    }
+  }
+}

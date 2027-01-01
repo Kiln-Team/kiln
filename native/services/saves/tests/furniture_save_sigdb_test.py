@@ -5,6 +5,7 @@
 import argparse
 import copy
 import json
+import re
 import struct
 import sys
 from pathlib import Path
@@ -17,6 +18,7 @@ from peimg import Image  # noqa: E402
 from sigdb_check import Resolver  # noqa: E402
 import sides  # noqa: E402
 
+SOURCE = ROOT / "native/services/saves/furniture.cpp"
 FEATURE = "saves.furniture_layout"
 WINDOW = bytes.fromhex("49 8B 0E 48 89 54 24 48 48 8D 54 24 60 48 89 44 24 40")  # what the mid-hook replaces, before the call
 EXPECTED = {
@@ -30,6 +32,13 @@ EXPECTED = {
     "page.next": 0x8, "page.stacks": 0x1D0, "load.templates": 0x50, "load.stacks": 0x60, "chest_read.template": 0x60,
     "stack.size": 0x38, "stack.slot": 0x4,
 }
+
+
+def result_hook(result):
+    """Where furniture.cpp puts its hook on the serializer's result."""
+    source = SOURCE.read_text()
+    place = re.search(r"mid2_checked\(g_owner, (g_result[^,]*), &result_order", source)[1]
+    return result + (int(re.search(r"kResultHook = (\d+);", source)[1]) if place == "g_result + kResultHook" else 0)
 
 
 def resolve(image, doc):
@@ -115,10 +124,21 @@ def check(path, side, doc):
     # The serializer hands the result pointer back in rax on both return paths.
     assert bytes.fromhex("41 C6 06 00 49 8B C6 48 83 C4 70") in image.img[serializer:serializer + 0x540]
     broken(result + 12, 0x98, "saves/FurnitureWriteResult")
+    # Its hook is not on the serializer's return address: a jump there ends the search for an exception handler after a
+    # fault in the serializer. It replaces whole instructions, nothing jumps into them, and the result it changes is the
+    # local that the serializer was handed and the game tests next.
+    hook = result_hook(result)
+    assert hook > result, f"the hook stands on the serializer's return address {result:#x}"
+    assert image.img[hook : hook + 5] == bytes.fromhex("41 8B CF 87 08"), image.img[hook : hook + 5].hex(" ")
+    assert image.img[result + 9 : result + 13] == bytes.fromhex("44 38 7D 90") and bytes.fromhex("48 8D 4D 90") in image.img[result - 72 : result]
+    code = list(md.disasm(image.img[write : result + 0x600], write))
+    assert any(i.address == hook for i in code)
+    lands = [i for i in code if i.mnemonic.startswith("j") and i.op_str.startswith("0x") and result <= int(i.op_str, 16) < hook + 5]
+    assert not lands, [hex(i.address) for i in lands]
     for name in ("gamedata/tinfo.world_data", "gamedata/tinfo.size", "gamedata/tarr.count"):
         assert table[name]["ok"], (side, name)
     print(f"{path.parent.name}: side={side} WritePiece={rva['saves/WritePiece']:#x} ChestWriter={writer:#x} ChestReaderCreate={site:#x} "
-          f"WriteResult={result:#x} {len(c)} constants, 6 changes refused")
+          f"WriteResult={result:#x} hook={hook:#x} {len(c)} constants, 6 changes refused")
 
 
 def main():

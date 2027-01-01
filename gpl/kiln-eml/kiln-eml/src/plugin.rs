@@ -567,18 +567,34 @@ fn shroudforge_root(game: &Utf8Path) -> Utf8PathBuf {
     loader_roots(game).into_iter().next().unwrap_or_else(|| game.join("mods"))
 }
 
-/// ShroudForge's own proxy runs ShroudForge unless its config makes it plain EML (`"modloader": "eml"`).
-fn shroudforge_mode(game: &Utf8Path) -> bool {
-    std::fs::read_to_string(game.join("shroudforge/config/modloader-config.json")).ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}')).ok())
-        .and_then(|v| v.get("modloader").and_then(|m| m.as_str()).map(str::to_owned))
-        .is_none_or(|m| !m.eq_ignore_ascii_case("eml"))
+/// What ShroudForge's own loader (1.8.6 and 1.9.0) goes by, as far as Kiln can know it. Its router reads ShroudForge's
+/// settings file first (bonsaibauer/kfc-parser, mod-loader-bridge `selected_backend`). No file, up to and including
+/// 1.9.0-dev.52829794736: a plain EML loader that reads no switch (matenm, kiln#518: every pack ran, and Kiln said all
+/// were off). A later one (bonsaibauer/shroudforge 558771b2c7) picks ShroudForge then and writes the file as it starts,
+/// which is after kiln-eml has looked. A ShroudForge unpacked from its ZIP has no file before its first start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SfSwitches {
+    /// ShroudForge's settings are there: a package runs while its switch is on (discover::shroudforge_switch).
+    Read,
+    /// They say `"modloader": "eml"`: a plain EML loader, no switches.
+    Plain,
+    /// ShroudForge has written no settings file (yet): Kiln cannot see which packages are switched off there.
+    Unseen,
+}
+
+fn shroudforge_switches(game: &Utf8Path) -> SfSwitches {
+    let Ok(bytes) = std::fs::read(game.join("shroudforge/config/modloader-config.json")) else { return SfSwitches::Unseen };
+    let eml = serde_json::from_slice::<serde_json::Value>(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).ok()
+        .is_some_and(|v| v.get("modloader").and_then(|m| m.as_str()).is_some_and(|m| m.eq_ignore_ascii_case("eml")));
+    if eml { SfSwitches::Plain } else { SfSwitches::Read }
 }
 
 /// The `aside` outcome: `why` names the loader that runs the EML mods; the profile's EML mods are listed as running
-/// under it (Kiln's copy is in its folder) or not loading (only in the Library), the latter as warnings. `shroudforge`:
-/// that loader is ShroudForge, which reads only its own mods folder and runs a package there only while the package's
-/// switch is on, for this side (discover::shroudforge_switch). Under ShroudForge with drop-ins on (no profile, or the
+/// under it (Kiln's copy is in its folder) or not loading (only in the Library), the latter as warnings. `sf`: that loader
+/// is ShroudForge. With its switches ([`SfSwitches::Read`]) it reads only its own mods folder and runs a package there
+/// only while the package's switch is on, for this side (discover::shroudforge_switch). Where Kiln cannot see them
+/// ([`SfSwitches::Unseen`]) no row and no line says that a package is off (discover::unseen_rows, unseen_log,
+/// unseen_dropins). Under ShroudForge with drop-ins on (no profile, or the
 /// profile's drop-ins on), the drop-in folders' EML mods that nothing runs are listed too (discover::aside_dropins): one
 /// warning in kiln.log; their rows in the state file on a dedicated server only (a client's in-game menu already lists
 /// ShroudForge's folder as ShroudForge's rows) and for kiln/eml/mods. Under ShroudForge, one info line also counts the EML
@@ -586,19 +602,25 @@ fn shroudforge_mode(game: &Utf8Path) -> bool {
 /// except while Kiln hosts ShroudForge (`skip`, discover::aside_entries_with): a profile mod that is off, whose folder
 /// ShroudForge would run (the player's own folder, which Kiln never writes into), is named to ShroudForge's runtime to be
 /// skipped this start ([`host_skip`]).
-fn aside_outcome(why: &str, who: &str, shroudforge: bool, skip: Option<&mut dyn FnMut(&str) -> bool>) -> Outcome {
+fn aside_outcome(why: &str, who: &str, sf: Option<SfSwitches>, skip: Option<&mut dyn FnMut(&str) -> bool>) -> Outcome {
     let mut out = Outcome::new(Phase::Aside, Vec::new());
     out.aside = Some(why.into());
+    let (shroudforge, unseen) = (sf == Some(SfSwitches::Read), sf == Some(SfSwitches::Unseen));
+    out.sf_switches = match sf { Some(SfSwitches::Unseen) => Some("unseen"), Some(SfSwitches::Plain) => Some("plain"), _ => None };
     let (Some(game), Some(kiln)) = (kpath(KILN_PATH_GAME), kpath(KILN_PATH_KILN)) else { return out };
     let mode = profile().map(|p| unsafe { (p.mode)() });
     if matches!(mode, Some(KILN_PROFILE_NO_MODS | KILN_PROFILE_INVALID)) { return out; }
     let json = profile().filter(|_| matches!(mode, Some(KILN_PROFILE_ACTIVE | KILN_PROFILE_ONCE)))
         .map(|p| unsafe { (p.json)().to_string() });
     let server = exe_stem().is_some_and(|s| s == "enshrouded_server");
-    let roots = if shroudforge { vec![shroudforge_root(&game)] } else { loader_roots(&game) };
+    let roots = if shroudforge || unseen { vec![shroudforge_root(&game)] } else { loader_roots(&game) };
     if let Some(json) = &json {
         out.mods = discover::aside_entries_with(json, &kiln, &roots, who, shroudforge.then_some(server), skip);
-        for (level, line) in discover::aside_log(&out.mods, who) {
+        if unseen {
+            discover::unseen_rows(&mut out.mods, &roots[0]);
+        }
+        let lines = if unseen { discover::unseen_aside_log(&out.mods) } else { discover::aside_log(&out.mods, who) };
+        for (level, line) in lines {
             klog(level, &line);
         }
         for (level, line) in discover::apply_partial(json, &mut out.mods) {
@@ -613,10 +635,17 @@ fn aside_outcome(why: &str, who: &str, shroudforge: bool, skip: Option<&mut dyn 
             klog(3, &line);
         }
     }
+    if unseen && let Some(line) = discover::unseen_log(&roots[0]) {
+        klog(3, &line);
+    }
     // no profile (or the legacy layout): drop-ins on, as run_now reads them
-    if shroudforge && json.as_deref().is_none_or(discover::profile_dropins) {
+    if (shroudforge || unseen) && json.as_deref().is_none_or(discover::profile_dropins) {
         let ids = json.as_deref().map(discover::profile_ids).unwrap_or_default();
-        let mut extra = discover::aside_dropins(&roots[0], &kiln, &ids, &out.mods, who, server);
+        let mut extra = if unseen {
+            discover::unseen_dropins(&roots[0], &kiln, &ids, &out.mods, who)
+        } else {
+            discover::aside_dropins(&roots[0], &kiln, &ids, &out.mods, who, server)
+        };
         if let Some(line) = discover::aside_dropins_log(&extra, &roots[0], server) {
             // on a client a package switched off in ShroudForge's own menu is usually the player's choice: info there.
             // A server (nothing switches it on), or EML mods in kiln/eml/mods (ShroudForge never reads them): a warning.
@@ -1034,20 +1063,7 @@ fn start(api: *const KilnApi, owner: u64, info: *mut KilnPluginInfo, with_ready:
     let kiln = with_ready && kiln_early(loaders.as_ref());
     let loaders = loaders.filter(|_| !kiln);
     if let Some(found) = loaders {
-        RAN.store(true, Ordering::Release);
-        let LoadedLoaders { why, who, paths, several } = found;
-        if several.is_some() {
-            klog(2, &format!("kiln-eml: standing aside: {why}. Remove them to let Kiln run the EML mods (kiln/state/eml.json)"));
-        } else {
-            klog(3, &format!("kiln-eml: standing aside: {why}. Remove it to let Kiln run the EML mods (kiln/state/eml.json)"));
-        }
-        let sf = who.starts_with("ShroudForge") && kpath(KILN_PATH_GAME).is_some_and(|g| shroudforge_mode(&g));
-        let mut out = aside_outcome(&why, who, sf, None);
-        out.loaders = paths;
-        if several.is_some() {
-            out.reason = several;
-        }
-        publish(&out, state_dir(kpath(KILN_PATH_KILN).as_deref()).as_deref());
+        stand_aside_beside(found);
     }
     // a modified EML loader's settings next to the game while no such loader runs: its code (a hotkey) does nothing
     if let Some(game) = kpath(KILN_PATH_GAME)
@@ -1056,6 +1072,25 @@ fn start(api: *const KilnApi, owner: u64, info: *mut KilnPluginInfo, with_ready:
         klog(2, &line);
     }
     KILN_OK
+}
+
+/// Another loader runs the EML mods this start: kiln-eml stands aside for it, and says so in kiln.log and eml.json.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn stand_aside_beside(found: LoadedLoaders) {
+    RAN.store(true, Ordering::Release);
+    let LoadedLoaders { why, who, paths, several } = found;
+    if several.is_some() {
+        klog(2, &format!("kiln-eml: standing aside: {why}. Remove them to let Kiln run the EML mods (kiln/state/eml.json)"));
+    } else {
+        klog(3, &format!("kiln-eml: standing aside: {why}. Remove it to let Kiln run the EML mods (kiln/state/eml.json)"));
+    }
+    let sf = kpath(KILN_PATH_GAME).filter(|_| who.starts_with("ShroudForge")).map(|g| shroudforge_switches(&g));
+    let mut out = aside_outcome(&why, who, sf, None);
+    out.loaders = paths;
+    if several.is_some() {
+        out.reason = several;
+    }
+    publish(&out, state_dir(kpath(KILN_PATH_KILN).as_deref()).as_deref());
 }
 
 /// Kiln's early step (native/core/src/early_plugins.cpp).
@@ -1153,7 +1188,8 @@ unsafe extern "C" fn eml_stand_aside(reason: KilnStr) -> i32 {
             settle_owed_handoff_under_hosted(&game);
         } else { return KILN_ERR_UNAVAILABLE; }
         RAN.store(true, Ordering::Release);
-        let out = aside_outcome(reason, "ShroudForge (hosted by Kiln)", true, Some(&mut host_skip));
+        // (Kiln's bundled runtime is ShroudForge with its switches)
+        let out = aside_outcome(reason, "ShroudForge (hosted by Kiln)", Some(SfSwitches::Read), Some(&mut host_skip));
         publish(&out, state_dir(kpath(KILN_PATH_KILN).as_deref()).as_deref());
         KILN_OK
     })).unwrap_or(KILN_ERR_INTERNAL)
@@ -1909,6 +1945,112 @@ mod tests {
         }
     }
 
+
+    /// matenm on kiln#518 (2027-01-01): ShroudForge unpacked from its ZIP, its loader chained beside Kiln
+    /// (`shroudforge-loader.dll`), four EML packs in mods/ without extended.mod.json. ShroudForge ran all four, and
+    /// kiln-eml said "0 of 4 ... run under ShroudForge" and "4 ... switched off in ShroudForge or refused by it". Such a
+    /// ShroudForge has written no settings file: kiln-eml says that ShroudForge decides which packs run and that Kiln
+    /// cannot see which are off. With ShroudForge's settings there, its switches count as before; with
+    /// `"modloader": "eml"` there is no switch either. In child processes: the API pointer and RAN are process-wide.
+    #[test]
+    fn a_shroudforge_without_settings_is_not_said_to_keep_packages_off() {
+        const CHILD: &str = "KILN_EML_UNSEEN_TEST_CHILD";
+        if let Ok(case) = std::env::var(CHILD) {
+            let game = Utf8PathBuf::from(std::env::var("KILN_EML_UNSEEN_GAME").unwrap());
+            let _ = std::fs::remove_dir_all(&game);
+            let package = |dir: &str, id: &str, ext: Option<&str>| {
+                let p = game.join(dir);
+                std::fs::create_dir_all(p.join("src")).unwrap();
+                std::fs::write(p.join("mod.json"), serde_json::json!({"id": id, "name": id, "version": "1.0.0", "capabilities": ["patch"]}).to_string()).unwrap();
+                std::fs::write(p.join("src/mod.lua"), "-- fixture").unwrap();
+                if let Some(ext) = ext { std::fs::write(p.join("extended.mod.json"), ext).unwrap(); }
+            };
+            package("mods/a", "a", None);
+            package("mods/b", "b", None);
+            package("mods/c", "c", None);
+            // (a switch someone set: a ShroudForge without settings does not read it)
+            package("mods/d", "d", Some(r#"{"schemaVersion":1,"launcher":"EML","enabled":false}"#));
+            package("kiln/eml/mods/drop", "drop", None);
+            let config = |text: &str| {
+                std::fs::create_dir_all(game.join("shroudforge/config")).unwrap();
+                std::fs::write(game.join("shroudforge/config/modloader-config.json"), text).unwrap();
+            };
+            match case.as_str() {
+                "settings" => config(r#"{"modloader":"shroudforge"}"#),
+                "eml" => config(r#"{"modloader":"eml"}"#),
+                _ => {}
+            }
+            GAME_DIR.set(game.to_string()).unwrap();
+            EXE_STEM.set("enshrouded".into()).unwrap();
+            if case == "profile" {
+                PROFILE_JSON.set(r#"{"mods":{"eml":[{"id":"a","path":"../mods/a","enabled":true},
+                    {"id":"b","path":"../mods/b","enabled":false},{"id":"lib","path":"library/eml/lib","enabled":true}]},"dropins":true}"#);
+            } else {
+                PROFILE_MODE.set(0);  // KILN_PROFILE_LEGACY: no kiln/profile.json
+            }
+            API.store(fake_api(), Ordering::Release);
+            serve((24, 1), None, None);
+            let chained = game.join("shroudforge-loader.dll").to_string();
+            stand_aside_beside(loaded_loaders(Vec::new(), Some(chained)).unwrap());
+            let logged = LOGGED.with_borrow(|l| l.clone());
+            let text = std::fs::read_to_string(game.join("kiln/state/eml.json")).unwrap();
+            let state: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(state["phase"], "aside", "{text}");
+            let rows: Vec<(String, String, String)> = state["mods"].as_array().unwrap().iter().map(|m| (
+                m["id"].as_str().unwrap().to_owned(), m["state"].as_str().unwrap().to_owned(),
+                m["reason"].as_str().unwrap_or("").to_owned())).collect();
+            let ids: Vec<(&str, &str)> = rows.iter().map(|(id, s, _)| (id.as_str(), s.as_str())).collect();
+            let has = |what: &str| logged.iter().any(|(_, t)| t.contains(what));
+            let mods = game.join("mods");
+            let packs = discover::folder_candidates(&mods, "game-mods")[0].path.parent().unwrap().to_string();
+            // true of a loader that is plain EML without its settings file and of a later one that then writes it and reads
+            // the switches: nothing says that a pack runs, or that one is off
+            let unseen = format!("kiln-eml: ShroudForge itself decides which of the 4 EML packages in {packs} run (a, b, c, d). \
+                Kiln can't see which ones are switched off there: ShroudForge has written no shroudforge/config/modloader-config.json");
+            match case.as_str() {
+                "zip" => {
+                    assert!(logged.contains(&(3, unseen)), "{logged:?}");
+                    assert!(!has("switched off in ShroudForge") && !has("run under ShroudForge") && !has("switch them on"), "{logged:?}");
+                    assert_eq!(state["sfSwitches"], "unseen", "{text}");
+                    // what ShroudForge never reads is still said, without advice about a switch
+                    assert_eq!(ids, [("drop", "not-loaded")], "{text}");
+                    assert!(!rows[0].2.contains("switch it on"), "{text}");
+                }
+                "profile" => {
+                    assert!(logged.contains(&(3, unseen)), "{logged:?}");
+                    assert_eq!(ids, [("a", "own-loader"), ("b", "own-loader"), ("lib", "not-loaded"), ("drop", "not-loaded")], "{text}");
+                    for row in &rows[..2] {
+                        assert!(row.2.contains("Kiln can't see whether it is switched off there"), "{text}");
+                    }
+                    assert!(rows[0].2.starts_with("ShroudForge itself decides whether it runs: "), "{text}");
+                    assert!(rows[1].2.starts_with("off in the profile, but ShroudForge itself decides whether it runs: "), "{text}");
+                    assert!(logged.iter().any(|(level, t)| *level == 2 && t.starts_with("kiln-eml: profile EML mod b is off in the profile, but ")), "{logged:?}");
+                    assert!(!has("switched off in ShroudForge") && !has("switch them on") && !has("run under") && !has("runs under"),
+                        "{logged:?}");
+                }
+                "settings" => {
+                    assert!(has("kiln-eml: 0 of 4 EML packages in ") && has("4 EML package(s) in "), "{logged:?}");
+                    assert!(state.get("sfSwitches").is_none() && !has("can't see"), "{text} {logged:?}");
+                }
+                _ => {
+                    assert!(!has("switched off in ShroudForge") && !has("run under ShroudForge") && !has("can't see"), "{logged:?}");
+                    assert_eq!(state["sfSwitches"], "plain", "{text}");
+                    assert!(rows.is_empty(), "{text}");
+                }
+            }
+            let _ = std::fs::remove_dir_all(&game);
+            return;
+        }
+        for case in ["zip", "profile", "settings", "eml"] {
+            let game = std::env::temp_dir().join(format!("kiln-eml-unseen-{case}-{}", std::process::id()));
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child.args(["--exact", "plugin::tests::a_shroudforge_without_settings_is_not_said_to_keep_packages_off"])
+                .env(CHILD, case).env("KILN_EML_UNSEEN_GAME", &game).env_remove("KILN_SHROUDFORGE");
+            let out = mod_loader_lua::test_gate::output(&mut child).unwrap();
+            assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"), "{case}: {}{}",
+                String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        }
+    }
 
     /// "Play once: Without mods" (play-once no-mods: kiln.profile mode NO_MODS, kiln.launch idle 0x201; kiln-core loads
     /// only Kiln's game-data writers then): through the plugin's early step and on_ready, kiln-eml runs its no-EML-mods

@@ -827,6 +827,12 @@
       "hosted_menu": "ShroudForge : runtime hébergé par Kiln. Choisissez un mod pour l'activer ou le désactiver et changer ses réglages ici (la fenêtre Modloader de ShroudForge ne tourne pas).",
       "hosted": "ShroudForge : runtime hébergé par Kiln. Choisissez un mod pour l'activer ou le désactiver et changer ses réglages.",
       "self_hosted": "ShroudForge : son propre chargeur exécute les mods ; Kiln reste en retrait. Choisissez un mod pour l'activer ou le désactiver et changer ses réglages.",
+      "self_hosted_unread": "ShroudForge : son propre chargeur est dans le jeu ; Kiln reste en retrait. Kiln ne peut pas voir quels mods y sont désactivés.",
+      "unread_unseen": "ShroudForge exécute ce mod lui-même. Kiln ne peut pas voir s'il y est désactivé : ShroudForge n'a écrit aucun shroudforge/config/modloader-config.json.",
+      "unread_plain": "ShroudForge fonctionne comme un simple chargeur EML (ses réglages indiquent \"modloader\": \"eml\"), sans interrupteur pour les mods.",
+      "unread_help": "Pour désactiver le mod, sortez son dossier du dossier des mods de ShroudForge.",
+      "unread_runtime": "Ce mod ShroudForge ne s'exécute pas : ShroudForge fonctionne comme un simple chargeur EML, sans le runtime ShroudForge.",
+      "unread_runtime_help": "Pour l'exécuter, mettez ';' devant shroudforge-loader.dll dans dinput8-chain.ini, puis redémarrez : Kiln l'exécute alors.",
       "not_installed": "ShroudForge n'est pas installé, ses mods ne peuvent donc pas tourner.",
       "off": "ShroudForge est désactivé à ce lancement.",
       "off_why": "ShroudForge est désactivé : {reason}.",
@@ -1690,8 +1696,20 @@
     "stopped": "Saving this world stopped at {time}.\nAnything done since the last save will be lost.\nStop playing until the server or game is restarted.",
     "incomplete": "A placed inventory could not be saved safely.",
     "hook_failed": "A hook needed to protect the world save failed.",
+    "unfinished": "A world save began and was never finished, and the game starts no other while it runs.",
     "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "Kiln n'a pas pu enregistrer certaines données de mods ; kiln.log indique lesquelles."
+  },
+  "modelroom": {
+    "models": "Certains modèles ne peuvent pas être affichés.",
+    "models_why": "Le jeu n'a plus de place pour les matériaux d'autres modèles.",
+    "textures": "Certaines textures restent floues.",
+    "textures_why": "Le jeu n'a plus de place pour d'autres textures en pleine résolution.",
+    "affected": "Concerne : {names}",
+    "also": "Concerne aussi : {names}",
+    "others": "des modèles du jeu ou d'autres mods",
+    "others_too": "{names}, ainsi que des modèles du jeu ou d'autres mods",
+    "hint": "Pour libérer de la place, désactivez les mods dont vous pouvez vous passer et redémarrez le jeu."
   },
   "modstart": {
     "title": {

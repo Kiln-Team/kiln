@@ -15,6 +15,7 @@
 #include <windows.h>
 #include "snapshot_stage.h"
 #include "save_budget.h"
+#include "save_watch.h"
 #include "terrain_note.h"
 #include "stage_barrier.h"
 #include "restore_transaction.h"
@@ -321,6 +322,7 @@ double g_accepted_mono = 0;
 uint32_t g_current_reason = 0;
 uint64_t g_autosaves_logged = 0;
 ksaves::SnapshotStage g_snapshot_stage;
+ksaves::SaveWatch g_watch;  // the save in progress: one that is never finished is said (save_watch.h)
 // The game's save buffer and retry count (save_budget.h). g_fit: the last world file known to hold this world.
 bool g_last_write_worked = false;
 ksaves::WorldSize g_fit{};
@@ -433,6 +435,19 @@ uint64_t push_event(KilnSaveEvent ev) {  // g_mu held
     while (g_events.size() > 256) g_events.pop_front();
     g_st.last_seq = ev.seq;
     return ev.seq;
+}
+
+// The first stop of saving in this world session, beside the bounded ring; false when one is known. One for good takes the
+// place of a save that isn't finished yet, which may still end well. g_mu held.
+bool note_stop(uint32_t reason, int64_t since) {
+    if (g_stopped.seq && (g_stopped.result != ksaves::kStopUnfinished || reason == ksaves::kStopUnfinished)) return false;
+    g_stopped.size = sizeof g_stopped;
+    g_stopped.kind = KILN_SAVE_EVENT_STOPPED;
+    g_stopped.result = reason;
+    g_stopped.unix_ms = since;
+    g_stopped.step = g_step.load();
+    g_st.last_seq = g_stopped.seq = ++g_seq;
+    return true;
 }
 
 // Reads GUID / revision / slot from the game's Save2System (any thread; plain loads of game memory).
@@ -601,6 +616,7 @@ void on_request_after(gf::saves::requestServerSave::AfterEvent& ev) {
         g_st.state = KILN_SAVES_STATE_SAVING;
         g_st.last_reason = reason;
         g_st.last_accepted_unix_ms = unix_ms();
+        g_watch.began(seq, g_st.last_accepted_unix_ms, SteadyClock::now());
         ++g_st.accepted;
         if (have && !zero16(guid)) {
             std::memcpy(g_st.world_guid, guid, 16);
@@ -683,7 +699,7 @@ void on_write_after(gf::saves::save2WriteWorld::AfterEvent& ev) {
     ksaves::WorldSize size{};
     const bool sized = g_can_buffer && result == 0 && hdr && ksaves::read_world_size(file, &size) &&
                        size.bytes <= static_cast<uint64_t>(O.container_buffer);
-    bool say_size = false, say_full = false;
+    bool say_size = false, say_full = false, again = false;
     ksaves::WorldSize fit{};
     uint32_t enlarged = 0, left = 0;
     double dur;
@@ -736,8 +752,11 @@ void on_write_after(gf::saves::save2WriteWorld::AfterEvent& ev) {
                 g_st.slot = slot;
             }
             g_st.state = KILN_SAVES_STATE_RUNNING;
+            g_watch.ended(save_seq, g_st.last_written_unix_ms);
+            if (g_stopped.seq && g_stopped.result == ksaves::kStopUnfinished) g_stopped = {}, again = true;
         } else {
             ++g_st.failed;
+            g_watch.again(save_seq, SteadyClock::now());  // the retry has its own time; a save already said stays said
             g_snapshot_stage.retry(save_seq);  // the retry's snapshot is staged again (snapshot_stage.h)
         }
         n_auto = reason == KILN_SAVE_REASON_AUTOSAVE ? g_autosaves_logged : 0;
@@ -768,6 +787,9 @@ void on_write_after(gf::saves::save2WriteWorld::AfterEvent& ev) {
                  rev, staged.ms, t);
     }
     log_wait_summary(now);
+    if (again)
+        logf(KILN_LOG_INFO, "saves: the world save that took so long is finished after all, %.0f s after the request: this world is "
+             "being saved again", dur / 1000);
     const auto buffer = static_cast<uint64_t>(O.container_buffer);
     if (say_size) say_world_size(size, buffer, enlarged, left);
     if (say_full)
@@ -796,8 +818,8 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
     g_inst.store(inst);
     uint8_t valid = 0;
     uint16_t slot = 0;
-    if (rd(inst + static_cast<uintptr_t>(O.inst_slot_valid), &valid) && valid)
-        rd(inst + static_cast<uintptr_t>(O.inst_slot_valid - 2), &slot);
+    const bool valid_read = rd(inst + static_cast<uintptr_t>(O.inst_slot_valid), &valid);
+    if (valid_read && valid) rd(inst + static_cast<uintptr_t>(O.inst_slot_valid - 2), &slot);
     const uintptr_t save2 = save2_of(inst);
     if (save2) g_save2.store(save2);
     uint8_t guid[16]{};
@@ -811,6 +833,8 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
     ksaves::WorldSize size{};
     const bool sized = g_can_buffer && hdr && ksaves::read_world_size(file, &size);
     bool new_world = false;
+    const bool adventure =
+        kiln::saves::adventure_world(g_client, valid_read, valid, have, !zero16(guid), rev, s2slot);
     {
         std::lock_guard lk(g_mu);
         if (sized) g_fit = size;
@@ -825,6 +849,7 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
         ev.world_unix = compatible ? h.unix_s : 0;
         new_world = kiln::saves::new_world_file(file, hdr, have, rev, !zero16(guid));
         if (new_world) ev.flags |= KILN_SAVE_EVENT_NEW_WORLD;
+        if (adventure) ev.flags |= KILN_SAVE_EVENT_ADVENTURE;
         if (have && !zero16(guid)) {
             ev.flags |= KILN_SAVE_EVENT_HAS_GUID;
             std::memcpy(ev.world_guid, guid, 16);
@@ -843,11 +868,11 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
         g_st.state = KILN_SAVES_STATE_RUNNING;
     }
     logf(KILN_LOG_INFO, "saves: world loaded: slot 0x%04x (%s), %s, revision %u (memory %s, header %s rev %u), "
-         "step %llu, server thread %lu%s%s",
+         "step %llu, server thread %lu%s%s%s",
          slot, file.empty() ? "?" : u8s(file.filename()).c_str(), have ? guid_text(guid).c_str() : "guid ?", rev,
          have ? "ok" : "unreadable", hdr ? "ok" : "missing", h.revision, static_cast<unsigned long long>(g_step.load()),
          GetCurrentThreadId(), g_api->on_tick_thread() ? " (tick thread)" : " (NOT the tick thread)",
-         new_world ? ", a new world" : "");
+         new_world ? ", a new world" : "", adventure ? ", an adventure" : "");
 }
 
 // ---- what a load needs before the game reads it (KILN_SAVE_EVENT_LOADING; docs/re/saves.md) ----
@@ -1064,14 +1089,36 @@ void issue_pending() {  // tick thread, Pre
     }
 }
 
+// A save has taken longer than any save should (save_watch.h). The game has the last word on whether it still runs: a try
+// that failed before the world write ends without a word to Kiln.
+void save_unfinished() {  // tick thread
+    uintptr_t ss = 0;
+    uint8_t state = 0, flags = 0;
+    const uintptr_t inst = g_inst.load();
+    const bool known = inst && rd(inst + static_cast<uintptr_t>(O.inst_save_sys), &ss) && ss &&
+                       rd(ss + static_cast<uintptr_t>(O.ss_state), &state) && rd(ss + static_cast<uintptr_t>(O.ss_flags), &flags);
+    std::string line;
+    {
+        std::lock_guard lk(g_mu);
+        if (!g_watch.save()) return;  // it ended just now
+        if (known && state == 0 && !(flags & 1)) return g_watch.ended(g_watch.save(), 0);
+        if (note_stop(ksaves::kStopUnfinished, g_watch.since()))
+            line = ksaves::unfinished_text(g_watch.since(), g_watch.finished(), unix_ms(), g_client);
+    }
+    if (!line.empty()) logf(KILN_LOG_ERROR, "%s", line.c_str());
+}
+
 void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     g_step.store(t->step);
     g_pre_thread.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    bool overdue = false;
     {
         std::lock_guard lk(g_mu);
         g_st.step = t->step;
         if (g_st.state == KILN_SAVES_STATE_NONE) g_st.state = KILN_SAVES_STATE_LOADING;
+        overdue = g_watch.step(SteadyClock::now());
     }
+    if (overdue) save_unfinished();
     if (g_can_request) issue_pending();
     uint32_t kind = 0;
     {
@@ -1140,6 +1187,7 @@ void drop_world(const char* why) {
         g_current_save_seq = 0;
         g_current_reason = 0;
         g_snapshot_stage.clear();
+        g_watch.closed();
         g_load_seen = {};
         g_last_write_worked = false;  // a new hosting session starts its own count of failed writes
         g_fit = {};
@@ -1347,14 +1395,8 @@ void ksaves::saving_stopped(uint32_t reason) {
     SYSTEMTIME utc{};
     {
         std::lock_guard lk(g_mu);
-        if (g_stopped.seq) return;
+        if (!note_stop(reason, unix_ms())) return;
         GetSystemTime(&utc);
-        g_stopped.size = sizeof g_stopped;
-        g_stopped.kind = KILN_SAVE_EVENT_STOPPED;
-        g_stopped.result = reason;
-        g_stopped.unix_ms = unix_ms();
-        g_stopped.step = g_step.load();
-        g_st.last_seq = g_stopped.seq = ++g_seq;
     }
     logf(KILN_LOG_ERROR, "saves: world saving stopped at %04u-%02u-%02u %02u:%02u:%02u UTC (%s). Changes will be lost. "
          "Please restart the server from the last successful save.", utc.wYear, utc.wMonth, utc.wDay, utc.wHour, utc.wMinute, utc.wSecond,

@@ -6,6 +6,7 @@
 // A lab has one world, so this plays the order on Kiln.Saves' lab hooks (the same close and load code a hosted game runs):
 //   world A saved -> closed -> the next world started, not loaded -> another world B loads -> closed -> A loads again.
 // PASS / FAIL lines in kiln.log. Boot it on a world you can spare: B's sidecar stays in kiln/data/worlds/.
+// Lab: tools/run lab <worktree> --build --name x --mod mods/tests/world-switch-test -- python3 mods/tests/lab_checks.py 'world-switch-test done:'
 using Kiln;
 
 namespace WorldSwitchTest;

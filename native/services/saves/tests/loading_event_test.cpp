@@ -6,6 +6,7 @@
 #include "../loading_window.h"
 #include "../new_world.h"
 #include "../save_budget.h"
+#include "../save_watch.h"
 
 #include "services/kiln_saves.h"
 #include <atomic>
@@ -61,7 +62,9 @@ template <class T> bool rd(uintptr_t at, T* out) {
     return true;
 }
 uintptr_t save2_of(uintptr_t) { return reinterpret_cast<uintptr_t>(&g_memory); }
+bool g_identity_read = true;  // false: the Save2System's identity cannot be read
 bool read_save2(uintptr_t, uint8_t* guid, uint32_t* revision, uint16_t* slot) {
+    if (!g_identity_read) return false;
     std::memcpy(guid, g_memory.guid, 16);
     *revision = g_memory.revision;
     *slot = g_memory.slot;
@@ -121,6 +124,7 @@ std::string guid_text(const uint8_t (&g)[16]) { return std::to_string(g[0]); }
 uint64_t g_current_save_seq = 0;
 uint32_t g_current_reason = 0;
 struct { void clear() {} } g_snapshot_stage;
+ksaves::SaveWatch g_watch;
 // the world's size on disk (save_budget.h), which a loaded world sets and a closed one clears
 bool g_can_buffer = true;
 ksaves::WorldSize g_fit{};
@@ -211,6 +215,22 @@ int main() {
     assert(t_next_event(bound, &ev) == KILN_OK && ev.kind == KILN_SAVE_EVENT_STOPPED && ev.unix_ms == unix_ms());
     g_stopped = {};
     assert(t_next_event(bound, &ev) == KILN_ERR_NOT_FOUND);
+
+    // A save that was never finished: the stop carries when it began. It can end, so a stop that can't takes its place, as
+    // one of its own with its line in the log; nothing takes the place of that one.
+    assert(note_stop(ksaves::kStopUnfinished, 1234) && !note_stop(ksaves::kStopUnfinished, 2345));
+    assert(t_next_event(bound, &ev) == KILN_OK && ev.kind == KILN_SAVE_EVENT_STOPPED && ev.result == ksaves::kStopUnfinished &&
+           ev.unix_ms == 1234);
+    const auto unfinished = ev.seq;
+    g_log.clear();
+    ksaves::saving_stopped(KILN_SAVE_STOP_HOOK);
+    assert(g_log.size() == 1 && g_log.front().find("a required save hook failed") != std::string::npos);
+    assert(t_next_event(unfinished, &ev) == KILN_OK && ev.kind == KILN_SAVE_EVENT_STOPPED && ev.result == KILN_SAVE_STOP_HOOK &&
+           ev.unix_ms == unix_ms());
+    assert(!note_stop(ksaves::kStopUnfinished, 3456) && !note_stop(KILN_SAVE_STOP_INCOMPLETE, 4567) &&
+           t_next_event(ev.seq, &ev) == KILN_ERR_NOT_FOUND && g_stopped.result == KILN_SAVE_STOP_HOOK);
+    g_stopped = {};
+    g_log.clear();
 
     put(1, 42, 900);
 
@@ -332,4 +352,52 @@ int main() {
     g_push_throws = true;
     assert(step() && g_events.empty());
     g_push_throws = false;
+
+    // An adventure (a hosted world the game never saves): a game client, the instance keeps no save slot, and the identity
+    // reads as nothing. Anything unknown stays unknown. One process hosts one world after another.
+    constexpr uint32_t kAdventure = 1u << 4;  // KILN_SAVE_EVENT_ADVENTURE
+    g_local_dir = "saves";                    // where a client's local worlds are (drop_world takes it)
+    struct World {
+        bool client = true;
+        uint8_t slot_set = 0;
+        bool identity_read = true;
+        uint8_t guid = 0;
+        uint32_t revision = 0;
+        uint16_t slot = 0;
+    };
+    auto loaded = [](World w) -> uint32_t {  // the LOADED event's flags when the game has loaded such a world
+        g_client = w.client;
+        fresh();
+        g_save_dir = "saves";
+        g_identity_read = w.identity_read;
+        g_memory = {};
+        g_memory.guid[0] = w.guid;
+        g_memory.revision = w.revision;
+        g_memory.slot = w.slot;
+        g_instance.slot = w.slot;
+        g_instance.slot_valid = w.slot_set;
+        g_out = 0;
+        on_load_observe({&g_out, &g_instance});
+        assert(g_events.size() == 1 && g_events[0].kind == KILN_SAVE_EVENT_LOADED);
+        const uint32_t flags = g_events[0].flags;
+        g_instance = {};
+        g_identity_read = true;
+        return flags;
+    };
+    fs::remove(g_save_dir / "world0.ksd");
+    const World normal{.slot_set = 1, .guid = 5, .revision = 3, .slot = 1};
+    assert(loaded(normal) == KILN_SAVE_EVENT_HAS_GUID);
+    assert(loaded({}) == kAdventure);  // after a normal world, in the same process
+    assert(!g_st.has_guid);
+    assert(loaded(normal) == KILN_SAVE_EVENT_HAS_GUID);  // a normal world after an adventure
+    assert(loaded({}) == kAdventure);
+    // a brand-new world after an adventure: its own identity and no file yet
+    assert(loaded({.slot_set = 1, .guid = 6, .slot = 1}) == (KILN_SAVE_EVENT_HAS_GUID | KILN_SAVE_EVENT_NEW_WORLD));
+    assert(!(loaded({.client = false}) & kAdventure));          // a dedicated server has none
+    assert(!(loaded({.slot_set = 1}) & kAdventure));            // a save slot: a world the game saves
+    assert(!(loaded({.identity_read = false}) & kAdventure));   // an identity that cannot be read
+    assert(!(loaded({.guid = 7}) & kAdventure));                // it has a GUID
+    assert(!(loaded({.revision = 3}) & kAdventure));            // a revision
+    assert(!(loaded({.slot = 2}) & kAdventure));                // a slot number
+    g_client = false;
 }

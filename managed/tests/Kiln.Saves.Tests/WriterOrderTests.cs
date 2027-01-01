@@ -145,6 +145,75 @@ public class WriterOrderTests : IDisposable
         return store;
     }
 
+    private static void StopFor(uint reason, DateTimeOffset since) =>
+        typeof(SavesRuntime).GetMethod("Dispatch", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null,
+            [new SavesNative.Event { Kind = SavesNative.EvStopped, Seq = 50, UnixMs = since.ToUnixTimeMilliseconds(), Result = reason }]);
+
+    /// <summary>A save hangs, then Kiln stops saving for good: that stop is said too, and the hanging save being finished after
+    /// all does not end it. Nothing takes the place of a stop for good.</summary>
+    [Theory]
+    [InlineData(SavesNative.StopHook, "hook")]
+    [InlineData(SavesNative.StopIncomplete, "inventory")]
+    public void AStopForGoodTakesThePlaceOfAnUnfinishedSave(uint reason, string says)
+    {
+        using var native = new FakeSavesTable();
+        var began = DateTimeOffset.FromUnixTimeMilliseconds(1_798_803_832_000);
+        var seen = new List<WorldSavingStoppedEvent>();
+        using var sub = Events.On<WorldSavingStoppedEvent>(seen.Add);
+        SavesRuntime.ClearStop();
+        try
+        {
+            FiveBundles(1);
+            SaveThroughEvents(1, 100, beforeTheConfirmation: () =>
+            {
+                StopFor(SavesNative.StopUnfinished, began);
+                StopFor(SavesNative.StopUnfinished, began.AddMinutes(1));
+                StopFor(reason, began.AddMinutes(4));
+            });
+            Assert.Equal(began.AddMinutes(4), SavesRuntime.SavingStopped?.Since);
+            Assert.Contains(says, SavesRuntime.SavingStopped!.Reason);
+            StopFor(SavesNative.StopUnfinished, began.AddMinutes(9));
+            StopFor(SavesNative.StopHook, began.AddMinutes(9));
+            Assert.Equal(began.AddMinutes(4), SavesRuntime.SavingStopped.Since);
+            Assert.Equal([began, began.AddMinutes(4)], seen.Select(s => s.Since));
+        }
+        finally
+        {
+            SavesRuntime.ClearStop();
+        }
+    }
+
+    /// <summary>A save that took too long warns with the time it began. Finished after all, it ends the warning, and the next
+    /// one that hangs is said again. Kiln's own stops last.</summary>
+    [Theory]
+    [InlineData(SavesNative.StopUnfinished, true)]
+    [InlineData(SavesNative.StopIncomplete, false)]
+    [InlineData(SavesNative.StopHook, false)]
+    public void OnlyASaveThatIsFinishedAfterAllEndsTheWarning(uint reason, bool ends)
+    {
+        using var native = new FakeSavesTable();
+        var began = DateTimeOffset.FromUnixTimeMilliseconds(1_798_803_832_000);
+        void Stop() => StopFor(reason, began);
+        SavesRuntime.ClearStop();
+        try
+        {
+            FiveBundles(1);
+            SaveThroughEvents(1, 100, beforeTheConfirmation: () =>
+            {
+                Stop();
+                Assert.Equal(began, SavesRuntime.SavingStopped!.Since);
+                Assert.Equal(ends, SavesRuntime.SavingStopped.Reason.Contains("never finished"));
+            });
+            Assert.Equal(ends, SavesRuntime.SavingStopped is null);
+            Stop();
+            Assert.NotNull(SavesRuntime.SavingStopped);
+        }
+        finally
+        {
+            SavesRuntime.ClearStop();
+        }
+    }
+
     [Fact]
     public void TheTickThreadReturnsBeforeTheFilesAndTheWorldWriteWaitsForThem()
     {

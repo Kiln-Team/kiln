@@ -50,6 +50,12 @@ that save will be lost. Kiln tells players in its own notice or, without it, in 
 The warning repeats every five minutes for each player and every ten minutes in `kiln.log`, with the original UTC time.
 Kiln leaves the server running and players can still use containers.
 
+**A save that is never finished (since 1.0.5).** When a world save has run for three minutes, Kiln says the same: an error in
+`kiln.log` with when that save began and when the last one was finished, the warning to everybody who plays, and `SavingStopped` with
+the time the save began. The game starts no other save while one runs, so nothing done since the last finished one is kept: restart the
+server. The slowest save measured so far took 5.5 seconds, and time in which the server stood still doesn't count. Should the
+save be finished after all, `kiln.log` says so, the warnings end and `SavingStopped` is null again.
+
 ## Persistent data
 
 ```csharp
@@ -148,7 +154,8 @@ data (objects are serialized when the mod unloads and read into the new instance
   writer has written everything it was handed, and while it writes nothing; they wait for that at most 10 s, so a disk
   that never answers cannot hold the server for good. A load that cannot read then is **deferred**: the world's mod
   data is unavailable as a hosted world's is before its load (`Saves.WorldDataReady` false, the data stores empty, what
-  is written to them goes, instance data throws `KilnUnavailableException`), nothing is staged or confirmed over it (that
+  is written to them is dropped, with one warning for each mod, except in a new world that
+  [takes early data](#data-stored-before-the-world-is-open), instance data throws `KilnUnavailableException`), nothing is staged or confirmed over it (that
   save's world file gets no generation of its own; loading it later takes the newest one on disk, the data this world
   had), and it is read at the first pump (about once a second) after the writer is done; `WorldLoadedEvent` waits for
   that, and so do character sessions (carried progress imports and player storage restores). A backup fails if the writer is still busy, the latest staging failed or no usable manifest matches
@@ -1485,8 +1492,13 @@ when the game logged the line being delivered; kiln.saves times the shutdown fro
 `KILN_SAVE_EVENT_LOADING` (since 1.0) is queued from the game's load step once the save to be read is known, before the game
 makes its first placed thing: what must exist in the game for that save can still be added. `LOADED` follows when it is read.
 
+`LOADED` on a game client carries `KILN_SAVE_EVENT_ADVENTURE` (since 1.0.5) when the world is an adventure: the server
+instance keeps no save slot and the game holds no identity (GUID, revision and slot all zero). A world Kiln can't read, and
+every world of a dedicated server, goes without it.
+
 `KILN_SAVE_EVENT_STOPPED` (since 1.0) keeps the first stop time in `unix_ms` and the reason in `result`.
-It stays readable for the session even when newer events fill the ring.
+It stays readable for the session even when newer events fill the ring. Since 1.0.5 `result` can also be 3: a save began and was
+not finished within three minutes (`unix_ms`: when it began). Only this stop can end: it is gone once a world file is written.
 
 The pump (`set_pump`) is taken by Kiln.Saves; native plugins poll `next_event` (a ring of 256). So is `stage_progress`
 (appended in 0.2.0-dev.29.3, `KILN_SAVES_CAN_STAGE_BARRIER` in `status.features`): the pump reports each staging it hands
@@ -1495,10 +1507,30 @@ its writer, the writer each one it has on disk, and the world write waits for th
 (`kiln.internal.gate.records` for Kiln.Saves, `kiln.internal.gate.net` for Kiln.Network), since the managed host's KilnApi
 resolves no `kiln.internal.*` name; no other name, and no ABI promise behind the pointer.
 
+## Data stored before the world is open
+A brand-new world has no id yet when a dedicated server's mods load, so what their `OnLoad` stores with `WorldData`,
+`PlayerData` or `CharacterData` is only in memory. It goes into the world that opens next when all of these hold:
+- that world is a new one (`WorldLoadedEvent.NewWorld`) and Kiln has no record of it;
+- it is the first world the process opens;
+- it was stored since that world's server started (a game client's menu, and a server it joined, are before that);
+- the world has no value under the key.
+
+An object `Get` gave out before the load then stays the stored one. Everything else is dropped when the world opens (or
+closes without having opened), and `kiln.log` warns once for each mod, with the keys. If such a new world's folder cannot
+be read yet when the game loads it, the data stays in memory until it can, with what mods store meanwhile. So an
+existing world's data is never overwritten or added to by what was stored before it opened, and nothing passes from one
+world of a game client to the next. Data every world needs is best stored from `WorldLoadedEvent` on. (An existing world is different on a dedicated server: it is open when
+`OnLoad` runs, and what is stored there goes straight into it.)
+
+On a dedicated server with [server characters](server-characters.md), `CharacterData` in `OnLoad` already uses the server's
+own set, although `ServerCharacters.Enabled` is still false there: the set follows `server-characters.json` from the start.
+Up to 1.0.5-beta.1 it used the players' ordinary set, which server characters do not read. What a mod stored there stays
+there and counts when server characters are off.
+
 ## Limits
 - One world per server (the dedicated server's `saveDirectory/world0.ksd`). A brand-new world gets its id while it
-  loads (`WorldLoadedEvent.NewWorld` says that it is new) and its file at the first save. Write its mod data from
-  `WorldLoadedEvent` on: what `OnLoad` wrote before goes when the new world's data opens.
+  loads (`WorldLoadedEvent.NewWorld` says that it is new) and its file at the first save. For what a mod stores before
+  that, see [Data stored before the world is open](#data-stored-before-the-world-is-open).
 - After a process exit, recovery depends on the world header and the last complete manifests on disk.
   A staging that failed or exceeded the world write's bounded wait can leave only an older generation.
   See [How consistency works](#how-consistency-works) for ambiguous dates and power loss.
@@ -1520,9 +1552,13 @@ resolves no `kiln.internal.*` name; no other name, and no ABI promise behind the
   `restore.refused-<time>.json`): never write into a client's Steam cloud or local save folders.
 - Each hosted game is a session: after the game's shutdown save and the world's close, the state returns to NONE and the
   next world's load is reported again (`LOADED`, with its own GUID, slot and revision).
+- **Adventures** are hosted worlds the game never saves, and they have no id: `Saves.WorldDataReady` stays false in one and
+  `WorldLoadedEvent` does not come. What a mod writes there with `WorldData`, `PlayerData`, `CharacterData` or `EntityData`
+  stays in memory and is dropped when the world closes.
 - **Mod data goes with the world.** A hosted world's data closes with it, and the next world's opens at the game's load (`WorldLoadedEvent`).
   The next world starts (`ServerStartedEvent`, server-side mods' `OnLoad`) about 10 s before that: in between `WorldData`, `PlayerData`,
-  `CharacterData` and `EntityData` are empty, `Saves.WorldDataReady` is false, and what is written there goes, in a new world too.
+  `CharacterData` and `EntityData` are empty, `Saves.WorldDataReady` is false, and what is written there is dropped at the load, except
+  in the cases of [Data stored before the world is open](#data-stored-before-the-world-is-open) (a new world, the process's first).
   Every world of a process starts as the first does. So decide nothing from "this key is not there" before `Saves.WorldDataReady`: `WorldLoadedEvent` is the moment. Before that fix the
   closed world's data stayed open: a later world read it in those 10 s (the Warden "was placed once in this world and is gone" while he stood there), and a new world filed its
   data under the old world's id. A late write can leave a pending manifest for the next load. Closing a world

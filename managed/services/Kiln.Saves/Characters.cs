@@ -66,8 +66,8 @@ public readonly record struct CharacterKey(ulong Account, Guid Id)
 /// </remarks>
 public static class CharacterData
 {
-    internal static string WorldPrefix => ServerCharacters.Enabled ? "server-character/" : "character/";
-    internal static string CarriedPrefix => ServerCharacters.Enabled ? "server-carried/" : "carried/";
+    internal static string WorldPrefix => ServerCharacters.OwnSet ? "server-character/" : "character/";
+    internal static string CarriedPrefix => ServerCharacters.OwnSet ? "server-carried/" : "carried/";
 
     /// <summary>The character of a connected player (<see cref="CharacterKey.None"/> when the player is unknown). On a build
     /// without the game's character id it is an account-only key: see <see cref="CharacterKey.IsAccountOnly"/>. Any thread.</summary>
@@ -337,8 +337,8 @@ public sealed class PlayerStorageSettings
 internal static class CharacterStore
 {
     private const string OwnMod = "kiln-saves";
-    private static string MetaPrefix => ServerCharacters.Enabled ? "server-carried-meta/" : "carried-meta/";
-    private static string LastKey => ServerCharacters.Enabled ? "lastServerCharacter" : "lastCharacter";
+    private static string MetaPrefix => ServerCharacters.OwnSet ? "server-carried-meta/" : "carried-meta/";
+    private static string LastKey => ServerCharacters.OwnSet ? "lastServerCharacter" : "lastCharacter";
     private static bool _accountOnlyWarned;
 
     internal static CharacterKey KeyOf(EntityId player)
@@ -461,7 +461,7 @@ internal static class CharacterStore
         // the retired instance gets the checks, then nothing: the legacy value stays where the next load can move it
         if (ModContext.LateCall(api, mod)) return false;
         // A first visit with a server character must not claim a personal character's legacy values.
-        if (ServerCharacters.Enabled) return false;
+        if (ServerCharacters.OwnSet) return false;
         if (b.Keys.TryGetValue(key, out var have) && (have.Value != null || have.Json != null)) return false;
         foreach (var id in ids)
         {

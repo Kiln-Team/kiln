@@ -819,6 +819,12 @@
       "hosted_menu": "ShroudForge: Kiln がホストするランタイム。モッドを選ぶと、ここでオン/オフの切り替えや設定の変更ができます（ShroudForge 自身の Modloader ウィンドウは動作していません）。",
       "hosted": "ShroudForge: Kiln がホストするランタイム。モッドを選ぶと、オン/オフの切り替えや設定の変更ができます。",
       "self_hosted": "ShroudForge: 独自のローダーがモッドを実行しており、Kiln は控えています。モッドを選ぶと、オン/オフの切り替えや設定の変更ができます。",
+      "self_hosted_unread": "ShroudForge: 独自のローダーがゲームに入っており、Kiln は控えています。そこでどのモッドがオフになっているかは、Kiln には分かりません。",
+      "unread_unseen": "このモッドは ShroudForge 自身が実行します。そこでオフになっているかは Kiln には分かりません。ShroudForge が shroudforge/config/modloader-config.json を書き出していないためです。",
+      "unread_plain": "ShroudForge は単なる EML ローダーとして動いています（設定は \"modloader\": \"eml\"）。モッドのスイッチはありません。",
+      "unread_help": "モッドをオフにするには、そのフォルダーを ShroudForge のモッドフォルダーの外へ移してください。",
+      "unread_runtime": "この ShroudForge モッドは実行されません。ShroudForge が単なる EML ローダーとして動いていて、ShroudForge のランタイムがないためです。",
+      "unread_runtime_help": "実行するには、dinput8-chain.ini の shroudforge-loader.dll の前に ';' を付けて再起動してください。Kiln が実行します。",
       "not_installed": "ShroudForge がインストールされていないため、そのモッドは実行できません。",
       "off": "今回の起動では ShroudForge はオフです。",
       "off_why": "ShroudForge はオフです: {reason}。",
@@ -1671,8 +1677,20 @@
     "stopped": "Saving this world stopped at {time}.\nAnything done since the last save will be lost.\nStop playing until the server or game is restarted.",
     "incomplete": "A placed inventory could not be saved safely.",
     "hook_failed": "A hook needed to protect the world save failed.",
+    "unfinished": "A world save began and was never finished, and the game starts no other while it runs.",
     "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "Kiln は一部のモッドデータを保存できませんでした。どのデータかは kiln.log にあります。"
+  },
+  "modelroom": {
+    "models": "一部のモデルを表示できません。",
+    "models_why": "ゲームにこれ以上マテリアルを読み込む空きがありません。",
+    "textures": "一部のテクスチャがぼやけたままになります。",
+    "textures_why": "ゲームにこれ以上テクスチャを高精細で読み込む空きがありません。",
+    "affected": "影響を受けるもの: {names}",
+    "also": "ほかに影響を受けるもの: {names}",
+    "others": "ゲーム本体またはほかのモッドのモデル",
+    "others_too": "{names}、およびゲーム本体またはほかのモッドのモデル",
+    "hint": "空きを作るには、なくてもよいモッドを無効にして、ゲームを再起動してください。"
   },
   "modstart": {
     "title": {

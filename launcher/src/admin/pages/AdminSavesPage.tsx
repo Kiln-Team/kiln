@@ -77,6 +77,11 @@ function SavesPage() {
         actions={<Button variant="primary" loading={save.isPending} disabled={!st.session} onClick={() => save.mutate({})} title={t("admin.saves.saveNowTip")}>{t("admin.saves.saveNow")}</Button>} />
       <OfflineNote />
       <NeedsOp ops={["save_status", "save_now", "backup_list", "backup_create", "backup_restore"]} what={t("admin.saves.what")}>
+        {s?.stopped ? (
+          <Banner tone="err" title={s.stopped.title} actions={restartManaged ? <Button size="s" variant="danger" onClick={restart}>{t("admin.saves.restartNow")}</Button> : null}>
+            {fmtTime(s.stopped.since)}: {s.stopped.reason}
+          </Banner>
+        ) : null}
         {pending ? (
           <Banner tone="warn" title={t("admin.saves.stagedTitle", { name: pending })} actions={<><Button size="s" loading={cancel.isPending} onClick={() => cancel.mutate({})}>{t("admin.saves.cancelRestore")}</Button>{restartManaged ? <Button size="s" variant="danger" onClick={restart}>{t("admin.saves.restartNow")}</Button> : null}</>}>
             {t("admin.saves.stagedBody")}

@@ -1350,10 +1350,12 @@ internal static class ModCatalog
             modsDir = Str(d, "modsDir");
             menu = Str(d, "menu");
         }
+        // ShroudForge's own loader without its switches (unpacked from its ZIP): no row says a mod is switched off there
+        var unread = mode == "self-hosted" ? ShroudForgePackages.NoSwitches(b.Src.GameDir) : null;
         var (health, note, state) = mode switch
         {
             "hosted" => (EngineHealth.Ok, menu == "kiln" ? KilnText.T("catalog.sf.hosted_menu") : KilnText.T("catalog.sf.hosted"), ModRunState.Loaded),
-            "self-hosted" => (EngineHealth.Idle, KilnText.T("catalog.sf.self_hosted"), ModRunState.Loaded),
+            "self-hosted" => (EngineHealth.Idle, KilnText.T(unread is null ? "catalog.sf.self_hosted" : "catalog.sf.self_hosted_unread"), ModRunState.Loaded),
             "not-installed" => (EngineHealth.Problem, KilnText.T("catalog.sf.not_installed"), ModRunState.Failed),
             "off" => (EngineHealth.Idle, reason is null ? KilnText.T("catalog.sf.off") : KilnText.T("catalog.sf.off_why", ("reason", reason)), ModRunState.NotLoaded),
             "failed" => (EngineHealth.Problem, KilnText.T("catalog.sf.failed", ("reason", reason ?? KilnText.T("catalog.see_log"))), ModRunState.Failed),
@@ -1433,6 +1435,7 @@ internal static class ModCatalog
             var facts = SfFacts(sub) ?? (runs ? LegacyEmlFacts(sub) : null);
             if (facts is null) continue;
             var (sid, sname, sversion, on) = facts.Value;
+            on |= unread is not null;
             // Kiln's switched-off copy of a mod the profile no longer lists (Removed in the launcher): not the player's.
             // Keep it visible while this start still reports its runtime or applied data, even with the switch off.
             var stillPresent = runtime?.Active.Contains(sid ?? name) == true || assets is { Status: "applied" } && assets.Mods.ContainsKey(sid ?? name);
@@ -1470,14 +1473,14 @@ internal static class ModCatalog
                 // keeps a row's help then), ShroudForge's own window still shows its settings
                 var own = mode == "self-hosted" ? KilnText.T("catalog.sf.own_window") : null;
                 for (var i = start; i < list.Count; i++)
-                    if (!keepWord.Contains(i)) list[i] = SfRefine(own is not null && list[i].Help is null ? list[i] with { Help = own } : list[i], runtime, assets, b.Src.Side);
+                    if (!keepWord.Contains(i)) list[i] = SfRefine(own is not null && list[i].Help is null ? list[i] with { Help = own } : list[i], runtime, assets, b.Src.Side, unread);
             }
             // the EML mods ShroudForge runs from its folder: only while its switch is on (kiln-eml decided before
             // ShroudForge prepared, and an older kiln-eml said "runs" for every one of them)
             var off = 0;
             for (var i = 0; i < emlRows.Count; i++)
             {
-                emlRows[i] = EmlUnderSf(emlRows[i], dir, assets, b.Src.Side);
+                if (unread is null) emlRows[i] = EmlUnderSf(emlRows[i], dir, assets, b.Src.Side);
                 if (emlRows[i].Word == OffInShroudForge) off++;
             }
             if (off > 0 && b.Engines.TryGetValue("eml", out var en))
@@ -1810,12 +1813,27 @@ internal static class ModCatalog
         };
     }
 
-    private static CatalogMod SfRefine(CatalogMod m, SfRuntimeState? runtime, SfAssetState? assets, string side)
+    private static CatalogMod SfRefine(CatalogMod m, SfRuntimeState? runtime, SfAssetState? assets, string side, string? unread)
     {
         if (m.Missing || m.Folder is not { } folder) return m;
         SfPackage p;
         try { p = ShroudForgePackages.Read(folder); }
         catch (Exception) { return m with { State = m.State == ModRunState.Disabled ? m.State : ModRunState.Waiting, Word = "unconfirmed", Reason = KilnText.T("catalog.sf.settings_unreadable") }; }
+        // its files say nothing about this start: ShroudForge reads no switch, and Kiln does not call the mod off. Its own
+        // format with a runtime part does not run there: a plain EML loader has no runtime pass (kiln-manage
+        // no_runtime_words). This page opens after ShroudForge has started, so a later one would have its settings by now.
+        if (unread is not null && IsSfOwned(folder) && p.Capabilities.Any(c => c.StartsWith("runtime", StringComparison.Ordinal)))
+            return m with
+            {
+                State = ModRunState.NotLoaded, Word = "inactive",
+                Reason = KilnText.T("catalog.sf.unread_runtime"), Help = KilnText.T("catalog.sf.unread_runtime_help"),
+            };
+        if (unread is not null)
+            return m with
+            {
+                State = ModRunState.Waiting, Word = "unconfirmed",
+                Reason = KilnText.T(unread == "plain" ? "catalog.sf.unread_plain" : "catalog.sf.unread_unseen"), Help = KilnText.T("catalog.sf.unread_help"),
+            };
         var repair = ShroudForgeUi.RepairNote(p);
         // a legacy EML package the player put into ShroudForge's folder: the promised words (the switch below writes the
         // file); a copy Kiln's launcher placed there is not theirs, and says what is missing

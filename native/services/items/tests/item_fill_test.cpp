@@ -265,6 +265,21 @@ int main() {
     }
     g_off.store(true); CHECK(t_fill_flags() == 0); g_off.store(false);
 
+    // ---- a player who has left (their last world save is past) pays nothing and links nothing; the Magic chest still does ----
+    {
+        static StorageGuards guards{};
+        guards.departed = +[](uint32_t e) { return e == PLAYER; };
+        storage_guards.store(&guards);
+        reset();
+        CHECK(fill(4).status == KILN_STATION_NOT_ENOUGH && unchanged());  // 3 in the chest, 2 in the bag, 14 in the links
+        const KilnStationResult got = fill(3);
+        CHECK(got.status == KILN_STATION_DONE && held(PLAYER) == 2 && held(MAGIC) == 0 && held(L1) == 10 && held(STATION) == 10);
+        CHECK(std::none_of(fixture::calls.begin(), fixture::calls.end(), [](const auto& c) { return c.player != 0; }));
+        storage_guards.store(nullptr);
+        reset();
+        CHECK(fill(4).status == KILN_STATION_DONE && held(STATION) == 11);
+        reset();
+    }
     // ---- t_plan: the item plan counts what run_item_fill will (the bag 2 + the Magic chest 3, links L1 10 + L2 4) ----
     {
         KilnStationRequest r = request(12, KILN_STATION_FILL_LINKED);

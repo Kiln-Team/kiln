@@ -67,8 +67,8 @@ if (!retrieved.Succeeded) Log.Info(retrieved.Message);
 These are ordinary inventory moves (`items.move`), not a take followed by a give. Gear keeps its item entity on a move.
 Tasks finish after the queued simulation operation; re-enter the tick thread before any subsequent inventory call if
 your handler's continuation is no longer there. Resolve `PlayerStorage.Slot` again when needed; do not cache page ids
-across a leave or rebuild. `ItemsStatus.NoInventory` means storage is not ready; `ItemsStatus.Filtered` means its filter
-refused the item. Other refusal/partial outcomes follow [inventory.md](inventory.md).
+across a leave or rebuild. `ItemsStatus.NoInventory` means storage is not ready, or its player has left and the world save
+with their items is past: nothing of it changes any more. `ItemsStatus.Filtered` means its filter refused the item. Other refusal/partial outcomes follow [inventory.md](inventory.md).
 
 `Items.Read(player)` and crafting do not see the quiver. Inventory scans omit storage unless explicitly passed
 `InventoryKinds.PlayerStorage`; `InventoryKinds.All` deliberately excludes it. Storage never pays crafting costs.

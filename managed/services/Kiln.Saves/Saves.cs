@@ -293,13 +293,16 @@ public static class Saves
     public static bool SnapshotStagingAvailable => SavesRuntime.Ensure() && SavesNative.ReadStatus() is { } status && (status.Features & SavesNative.CanSnapshotStage) != 0;
 
     /// <summary>The world's GUID (from the world file header, or the game's memory once it saved), as text like
-    /// <c>11111111-2222-4333-8444-555555555555</c>; null before a new world's first save or when unavailable.</summary>
+    /// <c>11111111-2222-4333-8444-555555555555</c>; null while it has none yet (a brand-new world before the game loads it) or
+    /// when unavailable.</summary>
     public static string? WorldId => SavesRuntime.Ensure() ? SavesRuntime.WorldId : null;
 
     /// <summary>True when <see cref="WorldData"/>, <see cref="PlayerData"/>, <see cref="CharacterData"/> and <see cref="EntityData"/> read
-    /// this world's data. Always on a dedicated server. A game client's hosted world starts (<see cref="ServerStartedEvent"/>,
+    /// this world's data. Always on a dedicated server (a brand-new world has none yet, and what a mod stores there in
+    /// <c>OnLoad</c> goes into it). A game client's hosted world starts (<see cref="ServerStartedEvent"/>,
     /// server-side mods' <c>OnLoad</c>) about 10 s before the game loads it: until <see cref="WorldLoadedEvent"/> they are empty, and what is
-    /// written to them goes, in a new world too. Decide nothing from "this key is not there" before this is true.</summary>
+    /// written to them is dropped then, unless the world is a new one and the process's first. Decide nothing from "this key is
+    /// not there" before this is true.</summary>
     public static bool WorldDataReady => SavesRuntime.WorldDataReady;
 
     /// <summary>Lab, tick thread: plays what closing a hosted world does to the mod data, on a dedicated server, where a world never

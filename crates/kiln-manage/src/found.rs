@@ -431,6 +431,8 @@ struct Ctx<'a> {
     /// ShroudForge runs the EML mods of its mods folder this start ([`crate::own_loaders::sf_eml_folder`]): Some(its own
     /// loader does; false: Kiln hosts it for the profile).
     sf_eml: Option<bool>,
+    /// ShroudForge's own loader runs them and reads no switch ([`crate::own_loaders::sf_own_no_switches`]).
+    sf_no_switches: Option<crate::shroudforge::NoSwitches>,
     /// A dedicated server's folder.
     server: bool,
     /// Read EMF dependency candidates once, if this scan actually has an EMF Lua row to explain.
@@ -605,6 +607,16 @@ fn found_loads(cx: &Ctx, kind: ModKind, mut m: FoundMod) -> FoundMod {
         m.state = FoundState::Loads;
         m.via = Some(FoundVia::OwnLoader);
         m.reason = format!("{}'s own loader ({}) is in the game folder and loads it itself.", short_engine(l), l.file);
+        // ShroudForge's own loader without its switches has no runtime pass (shroudforge::no_runtime_words)
+        if kind == ModKind::ShroudForge && l.engine == Engine::ShroudForge && let Some(why) = cx.sf_no_switches
+            && crate::shroudforge::needs_runtime_pass(&cx.game.join(&m.path))
+        {
+            if why == crate::shroudforge::NoSwitches::Plain {
+                m.state = FoundState::CannotRun;
+                m.via = None;
+            }
+            m.reason = format!("ShroudForge's own loader ({}) is in the game folder. {}.", l.file, why.no_runtime());
+        }
         return m;
     }
     if !cx.kiln {
@@ -661,6 +673,16 @@ const EMF_LUA_HOST: &str = "lua";
 fn sf_eml_entry(cx: &Ctx, mut m: FoundMod, abs: &Path) -> FoundMod {
     use crate::shroudforge::SfOff;
     let own = cx.sf_eml == Some(true);
+    if let Some(why) = cx.sf_no_switches {
+        m.state = FoundState::Loads;
+        m.via = Some(FoundVia::OwnLoader);
+        m.reason = match why {
+            // true of a later ShroudForge too, which writes its settings as it starts and then reads the switches
+            crate::shroudforge::NoSwitches::Unseen => format!("ShroudForge itself decides whether it runs. {}.", why.words()),
+            crate::shroudforge::NoSwitches::Plain => format!("ShroudForge runs it. {}.", why.words()),
+        };
+        return m;
+    }
     match crate::shroudforge::switched_off(abs, cx.server) {
         None => {
             m.state = FoundState::Loads;
@@ -710,15 +732,17 @@ pub fn scan(dirs: &DataDirs, install: &GameInstall, profile: &Profile) -> FoundR
     // (the route decided once for the scan; Kiln's interpreter carries EML as Kiln's hosted ShroudForge
     // does: Kiln runs them, not a loader of their own)
     let route = crate::sfi_routing::route_of(game);
+    let mut sf_no_switches = None;
     let sf_eml = route.sf_mods(game).is_dir().then(|| {
         let view = crate::own_loaders::ProfileView::of_profile(profile);
         let mine = crate::own_loaders::find_routed(game, Some(&view), &route);
+        sf_no_switches = crate::own_loaders::sf_own_no_switches(game, &mine);
         crate::own_loaders::sf_eml_folder(game, &mine).map(|_| crate::own_loaders::of_kind(&mine, ModKind::Eml)
             .is_some_and(|l| l.engine == Engine::ShroudForge
                 && !matches!(l.via, crate::own_loaders::Via::HostedShroudForge | crate::own_loaders::Via::Interpreter)))
     }).flatten();
     let cx = Ctx { dirs, game, profile, loaders: &loaders, kiln: kiln_installed, wine: install.platform != crate::game::Platform::Windows,
-        sf_eml, server: install.kind == crate::game::GameKind::Server,
+        sf_eml, sf_no_switches, server: install.kind == crate::game::GameKind::Server,
         emf_mods: OnceCell::new() };
     let mut rep = FoundReport {
         game_id: install.id.clone(),

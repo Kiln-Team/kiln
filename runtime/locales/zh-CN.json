@@ -819,6 +819,12 @@
       "hosted_menu": "Kiln 正托管 ShroudForge，其自带的 Modloader 窗口未运行。在此选择模组即可启停或调整设置。",
       "hosted": "Kiln 正托管 ShroudForge。选择模组即可启停或调整设置。",
       "self_hosted": "本次由 ShroudForge 自带的加载器运行模组。选择模组即可启停或调整设置。",
+      "self_hosted_unread": "本次游戏中使用 ShroudForge 自带的加载器，Kiln 已让位。Kiln 无法得知哪些模组在那里被关闭。",
+      "unread_unseen": "ShroudForge 自行运行此模组。Kiln 无法得知它在那里是否已关闭：ShroudForge 没有写入 shroudforge/config/modloader-config.json。",
+      "unread_plain": "ShroudForge 作为普通 EML 加载器运行（其设置为 \"modloader\": \"eml\"），没有模组开关。",
+      "unread_help": "要关闭此模组，请将它的文件夹移出 ShroudForge 的模组目录。",
+      "unread_runtime": "此 ShroudForge 模组不会运行：ShroudForge 正作为普通 EML 加载器运行，没有 ShroudForge 运行时。",
+      "unread_runtime_help": "要运行它，请在 dinput8-chain.ini 中的 shroudforge-loader.dll 前加 ';'，然后重新启动：之后由 Kiln 运行它。",
       "not_installed": "尚未安装 ShroudForge，其模组无法运行。",
       "off": "本次启动未启用 ShroudForge。",
       "off_why": "ShroudForge 已停用：{reason}。",
@@ -1671,8 +1677,20 @@
     "stopped": "Saving this world stopped at {time}.\nAnything done since the last save will be lost.\nStop playing until the server or game is restarted.",
     "incomplete": "A placed inventory could not be saved safely.",
     "hook_failed": "A hook needed to protect the world save failed.",
+    "unfinished": "A world save began and was never finished, and the game starts no other while it runs.",
     "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "Kiln 未能保存部分模组数据；具体是哪些见 kiln.log。"
+  },
+  "modelroom": {
+    "models": "部分模型无法显示。",
+    "models_why": "游戏中已没有空间容纳更多材质。",
+    "textures": "部分纹理会一直模糊。",
+    "textures_why": "游戏中已没有空间以完整清晰度加载更多纹理。",
+    "affected": "受影响：{names}",
+    "also": "同样受影响：{names}",
+    "others": "游戏本体或其他模组的模型",
+    "others_too": "{names}，以及游戏本体或其他模组的模型",
+    "hint": "要腾出空间，请停用不需要的模组并重启游戏。"
   },
   "modstart": {
     "title": {

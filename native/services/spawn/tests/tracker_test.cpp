@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -159,6 +160,35 @@ int main(int argc, char** argv) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     check(read(keyed).find("before-close") != std::string::npos && ms_since(t0) < 2000, "save_now wrote it without a flush");
     tr::set_write_gap_ms(2000);
+
+    // a world without a name (1.0.5): in memory only, then adopted by its sidecar. Its serials are its own, so none changes;
+    // with the clock set back a serial can be taken all the same, and then the new record gives way, not the file's.
+    const auto files = [&] {
+        size_t n = 0;
+        for (const auto& e : std::filesystem::directory_iterator(dir)) n += e.is_regular_file();
+        return n;
+    };
+    const auto world = dir / "world.json";
+    tr::open({}, "unknown-world", "");
+    check(tr::memory_only() && tr::opened(), "a world without a name has no file");
+    const size_t before = files();
+    const uint64_t mine = tr::next_serial(), taken = tr::next_serial();
+    tr::add(rec(mine, "mine"));
+    tr::add(rec(taken, "clock"));
+    tr::save_now();
+    check(tr::flush(2000) && files() == before, "nothing of it is written");
+    check(mine > (uint64_t{1} << 50) && taken < (uint64_t{1} << 53), "its serials are none a sidecar hands out, and whole in a double");
+    std::ofstream(world) << R"({"format":1,"next_serial":4,"entities":[{"serial":3,"template":"ab000000","pos":[1,2,3],"name":"old"},)"
+                         << R"({"serial":)" << taken << R"(,"template":"ab000000","pos":[4,5,6],"name":"later"}]})";
+    tr::adopt(world, "world", "world1.ksd");
+    std::map<std::string, tr::Record> by_name;
+    for (const auto& one_of : tr::snapshot()) by_name[one_of.name] = one_of;
+    check(!tr::memory_only() && tr::file() == world && tr::world_key() == "world" && by_name.size() == 4, "adopted: the file's records and its own");
+    check(by_name["old"].serial == 3 && by_name["later"].serial == taken && by_name["mine"].serial == mine, "with the serials they had");
+    check(by_name["clock"].serial > taken && tr::next_serial() > by_name["clock"].serial, "only one that is taken gets a new one");
+    check(by_name["mine"].live && !by_name["old"].live, "what was made in this session stays found");
+    check(tr::flush(2000) && read(world).find("\"mine\"") != std::string::npos && read(world).find("\"old\"") != std::string::npos,
+          "and all of it is on disk");
     std::filesystem::remove_all(dir.parent_path(), ec);
     std::printf("tracker_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

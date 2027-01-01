@@ -38,8 +38,10 @@ public static partial class Config
     /// world's sidecar folder (<c>kiln/data/worlds/&lt;world id&gt;/config/&lt;modid&gt;[-&lt;name&gt;]-world.json</c>,
     /// beside <c>WorldData</c>), created from the schema when the world has none. The values are those of the world
     /// that is open: <see cref="ConfigFile.Changed"/> fires with <see cref="ConfigChangeSource.World"/> when another world
-    /// replaces them (a game client hosting one world after another), before <c>WorldLoadedEvent</c>. A world that has
-    /// no id yet (a new world before its first save) runs on the defaults, and its file appears with its first save.
+    /// replaces them (a game client hosting one world after another), before <c>WorldLoadedEvent</c>. A brand-new world has
+    /// its id when the game loads it, but not yet when a dedicated server's mods load: until then the config runs on the
+    /// defaults, and its file is written with the values of that moment when the id arrives. What is set after a hosted
+    /// world closed stays out of the next one's file: the defaults come back when that world's server starts.
     /// Tick thread (e.g. <c>OnLoad</c>). The config goes away when the mod unloads; the files stay.
     /// </summary>
     /// <param name="name">For a second per-world config of the mod: becomes part of the file name.</param>
@@ -89,7 +91,7 @@ internal static class WorldConfigs
 {
     private static readonly object Lock = new();
     private static string? _directory, _watching;
-    private static bool _tried;
+    private static bool _tried, _hadWorld;
     private static FileSystemWatcher? _watcher;
 
     internal static bool IsWatcher(object sender) => ReferenceEquals(sender, Volatile.Read(ref _watcher));
@@ -106,7 +108,9 @@ internal static class WorldConfigs
         {
             try
             {
-                return _directory = p();
+                _directory = p();
+                _hadWorld |= _directory is not null;
+                return _directory;
             }
             catch (Exception e)
             {
@@ -120,6 +124,7 @@ internal static class WorldConfigs
     internal static void Announce(string? directory)
     {
         _directory = directory;
+        _hadWorld |= directory is not null;
         var watching = false;
         foreach (var f in Config.All)
         {
@@ -143,6 +148,26 @@ internal static class WorldConfigs
         // Registry dispatch is an observer, not a reason for a save open/adoption to fail.
         try { RegistryRuntime.WorldChanged?.Invoke(directory); }
         catch (Exception e) { Backend.Current.Log(0, LogLevel.Warn, $"registry: world settings notification failed: {e.Message}"); }
+    }
+
+    /// <summary>Kiln.Host: a game client's hosted server world starts, before its mods load. After a world closed, what was set in
+    /// the menu may be about that world, so the configs go back to the defaults: the next world's file is written from
+    /// them and from what is set from here on. Nothing was open before the process's first world: what a mod's OnLoad set
+    /// goes into it, as on a dedicated server. Tick thread.</summary>
+    internal static void NewServer()
+    {
+        if (!_hadWorld || _directory is not null) return;
+        foreach (var f in Config.All)
+        {
+            try
+            {
+                f.StartNextWorld();
+            }
+            catch (Exception e)
+            {
+                Backend.Current.Log(0, LogLevel.Error, $"config {f.Id}: could not go back to the defaults for the next world: {e}");
+            }
+        }
     }
 
     /// <summary>A mod that only uses per-world configs never touches Kiln.Saves, so nothing would start it: this does
@@ -203,6 +228,7 @@ internal static class WorldConfigs
         }
         DirectoryProvider = null;
         _directory = null;
+        _hadWorld = false;
         _tried = true;  // tests never start Kiln.Saves
     }
 }

@@ -175,8 +175,10 @@ the client has the same code, a hosted world runs it.
   a base's box, and jobs over chunks for the things marked as changed. The mark is set for a list of component types that is one for the whole world, on the thing or, through
   an inventory's pages, on its owner: a cabinet whose items change is marked like a chest. Writers run one after another under a spin lock, on worker threads too.
 - **Failure of one piece.** The batch at server `0x7306f0` / client `0xe36c70` continues after a piece returns an error. The chest writer may have
-  already discarded the old pages. `saves/FurnitureWriteResult` at `0x733487` / `0xe39e37` sees the serializer's return buffer in RAX, the local
-  at `rbp-0x70`. On a failed conversion Kiln changes a successful status byte to the game's `saves/chest.full`. The next instructions release
+  already discarded the old pages. `saves/FurnitureWriteResult` at `0x733487` / `0xe39e37` is where the serializer returns to; its result is the local
+  at `rbp-0x70` (the pointer is in RAX too). Kiln's hook stands one instruction on, at `0x73348b` / `0xe39e3b`: a jump on a return address ends the
+  search for an exception handler there (the unwinder takes it for the end of the function), and a crash in the serializer then never reached the
+  game's own crash handling. On a failed conversion Kiln changes a successful status byte to the game's `saves/chest.full`. The next instructions release
   the snapshot and test that byte. The failure path copies the result, reports failure and skips file creation. A retry can use the same damaged
   record map, so the block lasts until a new world session. Never reset it on a mod reload or a stop request.
 - **One record each.** The save being built keeps one handle for a thing (family u8, slot u16, turn u32, block) in one map. A writer that finds a handle **doesn't compare its

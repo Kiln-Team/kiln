@@ -2283,7 +2283,8 @@ fn size_bounds() {
     }
     let r = build(&f.input());
     let log = file(&r, "game/kiln/logs/kiln.log").unwrap();
-    assert!(log.len() as u64 <= KILN_LOG_MAX + 200 && log.starts_with("... (older lines left out"), "{}", log.len());
+    assert!(log.len() as u64 <= KILN_LOG_HEAD + KILN_LOG_MAX + 200 && log.starts_with(line) && log.contains(LEFT_OUT_MARKER),
+        "{}", log.len());
     assert!(file(&r, "game/kiln/state/hooks.json").unwrap().len() as u64 <= FILE_MAX + 200);
     assert!(file(&r, "listings/mod-folders.txt").unwrap().contains("cut at"));
     let total: usize = r.files.iter().map(|(_, b)| b.len()).sum();
@@ -7830,4 +7831,213 @@ fn report_includes_limits_txt_identical_to_offline_formatter_and_redacts_json() 
     let partial = build(&f.input());
     assert!(file(&partial, "limits.txt").unwrap().contains("malformed"));
     assert!(file(&partial, "game/kiln/state/limits.json").is_none());
+}
+
+// ---------------------------------------------------------------- the start of a long kiln.log
+
+const KILN_ENTRY: &str = "game/kiln/logs/kiln.log";
+/// The two parts of a long kiln.log in the report: its first and its last bytes.
+const START: usize = 128 << 10;
+const END: usize = 1 << 20;
+const LEFT_OUT_MARKER: &str = "... (middle lines left out: log exceeded 1.0 MB; first 128.0 KB and last 1.0 MB kept)\n";
+
+/// `n` numbered lines of `len` bytes each, "\r\n" included, as Kiln writes them.
+fn numbered(tag: &str, n: usize, len: usize) -> String {
+    (0..n).map(|i| format!("{:<w$}\r\n", format!("[I 11:00:00.000] [host] {tag} line {i:07}"), w = len - 2)).collect()
+}
+
+/// A long session, or thousands of mod items at boot, push the start of kiln.log out of its last 1 MiB: version, mods,
+/// hooks and what failed at boot are what support needs first. The entry holds the first 128 KiB too.
+#[test]
+fn a_long_kiln_log_keeps_its_start_and_its_end() {
+    let f = Fx::healthy("kiln-start");
+    let mut log = String::from(concat!(
+        "[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\r\n",
+        "[E 11:00:00.050] [host] mod early-bird 1.0.0 not loaded: boom at boot\r\n",
+        "[W 11:00:00.060] [service:kiln-world.dll] tracked writes: kiln_world_writes was not made; World.Write is off\r\n",
+        "[I 11:00:00.100] [kiln] boot complete; handing control to the game\r\n",
+    ));
+    // 100 bytes a line: neither part begins or ends on a line of its own accord
+    log.push_str(&numbered("session", 30_000, 100));
+    log.push_str("[E 12:00:00.000] [host] mod late-bird 1.0.0: boom at the end\r\n[I 12:00:00.100] [host] the last line\r\n");
+    f.w("kiln/logs/kiln.log", &log);
+    let r = build(&f.input());
+    let head = log[..START].rfind('\n').unwrap() + 1;
+    let from = log.len() - END;
+    let tail = from + log[from..].find('\n').unwrap() + 1;
+    let want = format!("{}{}{}", &log[..head], LEFT_OUT_MARKER, &log[tail..]).replace('\r', "");
+    let got = file(&r, KILN_ENTRY).unwrap();
+    assert!(got == want, "{} bytes instead of {}, starting {:?}", got.len(), want.len(), &got[..120]);
+    // summary.txt: the boot line comes from the start, the warnings and errors from the end as before
+    assert!(r.summary.contains(
+        "kiln.log:      last boot Kiln 0.2.0-dev.22 at 11:00:00.000 (pid 412), boot complete yes, 0 warnings, 1 errors in the last 1.0 MB\n  \
+         [host] mod late-bird 1.0.0: boom at the end\n"), "{}", r.summary);
+    assert!(!r.summary.contains("boom at boot"), "{}", r.summary);
+    // the findings read the end only: a line of the start gives none
+    assert!(!ids(&r).contains(&"world-writes-off"), "{:?}", ids(&r));
+}
+
+/// Only a little longer than the end alone: the start and the end would share lines, so the log goes in whole.
+#[test]
+fn a_kiln_log_little_longer_than_its_end_goes_in_whole() {
+    let f = Fx::healthy("kiln-start-whole");
+    let boot = format!("{:<62}\r\n", "[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)");
+    // lines of 64 bytes: the end alone is 16384 of them, the start 2048
+    for (lines, whole) in [(16384, true), (16385, true), (16384 + 2047, true), (16384 + 2049, false)] {
+        let log = format!("{boot}{}", numbered("session", lines - 1, 64));
+        f.w("kiln/logs/kiln.log", &log);
+        let r = build(&f.input());
+        let got = file(&r, KILN_ENTRY).unwrap();
+        let all: Vec<&str> = log.split_inclusive('\n').collect();
+        let want = if whole {
+            all.concat()
+        } else {
+            // the line at the first byte of the end is left to the marker, as the end alone always did
+            format!("{}{LEFT_OUT_MARKER}{}", all[..2048].concat(), all[all.len() - 16383..].concat())
+        }
+        .replace('\r', "");
+        assert!(got == want, "{lines} lines: {} bytes instead of {}, starting {:?}", got.len(), want.len(), &got[..120]);
+        assert!(r.summary.contains("last boot Kiln 0.2.0-dev.22 at 11:00:00.000 (pid 412)"), "{lines} lines: {}", r.summary);
+    }
+    // a link is not followed, for the start as for the end
+    #[cfg(unix)]
+    {
+        let outside = f.root.join("outside.txt");
+        std::fs::write(&outside, format!("SECRET-OF-ANOTHER-FILE\n{}", numbered("other", 30_000, 64))).unwrap();
+        f.rm("kiln/logs/kiln.log");
+        std::os::unix::fs::symlink(&outside, f.game.join("kiln/logs/kiln.log")).unwrap();
+        let r = build(&f.input());
+        assert!(file(&r, KILN_ENTRY).is_none());
+        assert!(r.files.iter().all(|(_, b)| !String::from_utf8_lossy(b).contains("SECRET-OF-ANOTHER-FILE")));
+        assert!(r.errors.iter().any(|e| e.contains(KILN_ENTRY) && e.contains("a link")), "{:?}", r.errors);
+    }
+}
+
+/// The start is redacted as every text, and the players it names are known before anything is redacted: what stands
+/// only there (a player, a path with the user's name, an address) is in no file of the report.
+#[test]
+fn the_start_of_a_long_kiln_log_is_redacted_and_names_its_players() {
+    let f = Fx::healthy("kiln-start-private");
+    let mut log = String::from(concat!(
+        "[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\n",
+        "[I 11:00:00.050] [kiln] paths: C:\\users\\frostling\\AppData\\Local and /var/home/frostling/.steam\n",
+        "[I 11:00:00.060] [mod:chat-plus] the last host was Brimwyn\n",
+        "[I 11:00:00.070] [kiln] net: Brimwyn (0x81) joined with Kiln 0.2.0-dev.22: 1 mod(s), 2 shared channel(s)\n",
+        "[I 11:00:00.080] [kiln] net: server at 203.0.113.7:15636\n",
+    ));
+    log.push_str(&numbered("session", 30_000, 100));
+    f.w("kiln/logs/kiln.log", &log);
+    // another file names the player in a line that does not say it is one: only kiln.log's start tells the name
+    f.w("shroudlink.log", "[1] addon: Brimwyn waved\n");
+    let r = build(&f.input());
+    let got = file(&r, KILN_ENTRY).unwrap();
+    for line in [
+        "paths: C:\\users\\<user>\\AppData\\Local and <home>/.steam\n",
+        "[mod:chat-plus] the last host was <player>\n",
+        "net: <player> (0x81) joined",
+        "net: server at <ip>:15636\n",
+    ] {
+        assert!(got.contains(line), "{line:?} in {}", &got[..600]);
+    }
+    assert_eq!(file(&r, "game/shroudlink.log"), Some("[1] addon: <player> waved\n"));
+    let mut texts: Vec<(&str, String)> = r.files.iter().map(|(n, b)| (n.as_str(), String::from_utf8_lossy(b).into_owned())).collect();
+    texts.extend([("summary", r.summary.clone()), ("short", r.short.clone())]);
+    for (name, text) in &texts {
+        for secret in ["Brimwyn", "frostling", "203.0.113.7"] {
+            assert!(!text.contains(secret), "{name} holds {secret}");
+        }
+    }
+}
+
+/// Redaction can make a text longer than what the relay takes for one file: the start and the end stay.
+#[test]
+fn a_kiln_log_too_long_once_redacted_keeps_its_start_and_its_end() {
+    let f = Fx::healthy("kiln-start-entry");
+    // lines are left out between the two parts, or none are and the whole log alone is too long
+    for lines in [30_000, 11_200] {
+        let mut log = b"[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\n".to_vec();
+        // a byte that is no UTF-8 takes three once read
+        for _ in 0..lines {
+            log.extend_from_slice(&[0xff; 99]);
+            log.push(b'\n');
+        }
+        log.extend_from_slice(b"[I 12:00:00.000] [host] the last line\n");
+        f.w("kiln/logs/kiln.log", &log);
+        let r = build(&f.input());
+        let got = file(&r, KILN_ENTRY).unwrap();
+        assert!(got.len() <= ENTRY_MAX && got.len() > ENTRY_MAX - 1024, "{lines}: {}", got.len());
+        assert!(got.starts_with("[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\n"), "{lines}: {:?}", got.lines().next());
+        assert!(got.ends_with("[I 12:00:00.000] [host] the last line\n"), "{lines}");
+        assert!(got.contains("\n... (middle lines left out"), "{lines}");
+    }
+}
+
+/// Where the report's budget ends first, the start and the end of kiln.log stay and its middle goes.
+#[test]
+fn budget_a_long_kiln_log_that_meets_the_end_of_the_budget_keeps_its_start_and_its_end() {
+    let f = Fx::healthy("budget-kiln-log");
+    let red = red(&f.root);
+    // lines are left out between the two parts, or none are
+    for size in [2 << 20, END + (64 << 10)] {
+        let mut log = String::from("[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\r\n");
+        log.push_str(&numbered("session", size / 100, 100));
+        log.push_str("[I 12:00:00.000] [host] the last line\r\n");
+        f.w("kiln/logs/kiln.log", &log);
+        let mut start = None;
+        let read = read_kiln_log(&f.game.join("kiln/logs/kiln.log"), &mut start);
+        let room = 600 << 10;
+        let mut cx = Ctx { game: Some(&f.game), red: &red, exclude: &[], files: Vec::new(), left_out: Vec::new(),
+            total: TOTAL_MAX - room, errors: Vec::new(), findings: Vec::new() };
+        let end = cx.add_kiln_log(&read, start.as_ref()).unwrap();
+        // 100 bytes a line, one of them the CR that is removed
+        assert!(end.len() > END * 98 / 100, "{size}: the findings read the whole end, whatever the zip keeps");
+        let text = std::str::from_utf8(&cx.files[0].1).unwrap();
+        assert!(cx.total <= TOTAL_MAX && text.len() > room - 1024, "{size}: {}", text.len());
+        assert!(text.starts_with("[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting") && text.ends_with("the last line\n"), "{size}");
+        assert!(text.contains("the report's size limit"), "{size}");
+        assert!(text.lines().all(|l| l.starts_with("[I ") || l.starts_with("... (middle lines left out")), "{size}: whole lines");
+        assert!(cx.errors.iter().any(|e| e.starts_with(KILN_ENTRY) && e.contains("size limit")), "{size}: {:?}", cx.errors);
+    }
+}
+
+/// Kiln writes on while the report is made, and the next start renames the file: both parts come from the file that
+/// was opened, to the length it had then.
+#[test]
+fn a_kiln_log_that_grows_or_is_replaced_is_read_to_one_length() {
+    use std::io::Write;
+    let f = Fx::new("kiln-start-growing");
+    let mut log = numbered("session", 20_000, 100);
+    log.push_str("[I 12:00:00.000] [host] half a li");
+    f.w("kiln/logs/kiln.log", &log);
+    let path = f.game.join("kiln/logs/kiln.log");
+    let open = std::fs::File::open(&path).unwrap();
+    let more = format!("ne\r\n{}", numbered("later", 100, 100));
+    std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(more.as_bytes()).unwrap();
+    std::fs::rename(&path, path.with_file_name("kiln.prev.log")).unwrap();
+    f.w("kiln/logs/kiln.log", numbered("next", 20_000, 100));
+    let mut start = None;
+    let (end, cut) = log_ends(&open, &path, log.len() as u64, &mut start).unwrap();
+    let start = start.unwrap();
+    assert!(cut && start.gap);
+    assert!(end.trim_end().lines().next_back().unwrap().starts_with("[I 11:00:00.000] [host] session line 0019999"), "no half line");
+    assert!(end.ends_with('\n') && !end.contains("later") && !end.contains("next line"));
+    assert!(start.text.starts_with("[I 11:00:00.000] [host] session line 0000000") && start.text.ends_with('\n'));
+    assert!(start.text.len() <= START && !start.text.contains("next line"));
+}
+
+/// ShroudForge's own loader without its settings beside Kiln: its ShroudForge mods with a runtime part run nowhere, and
+/// the report says which.
+#[test]
+fn shroudforge_mods_without_a_runtime_are_a_finding() {
+    let f = Fx::healthy("sf-no-runtime");
+    f.w("shroudforge-loader.dll", crate::pe::build_test_dll(&["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"], b"1.9.0"));
+    f.w("dinput8-chain.ini", "[Kiln]\r\nshroudforge-loader.dll\r\n");
+    f.w("mods/flight/mod.json", r#"{"id":"flight","name":"Flight","version":"1.0.0","capabilities":["runtime"]}"#);
+    f.w("mods/flight/src/mod.lua", "return {}");
+    f.w("mods/flight/extended.mod.json", r#"{"schemaVersion":1,"enabled":true}"#);
+    let r = build(&f.input());
+    let found = finding(&r, "sf-mods-without-runtime");
+    assert!(found.level == Level::Warning && found.text.contains("these ShroudForge mods then do not run: flight."), "{}", found.text);
+    f.w("shroudforge/config/modloader-config.json", r#"{"modloader":"shroudforge"}"#);
+    assert!(!ids(&build(&f.input())).contains(&"sf-mods-without-runtime"));
 }

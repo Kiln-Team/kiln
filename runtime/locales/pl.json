@@ -751,6 +751,12 @@
       "hosted_menu": "ShroudForge: środowisko hostowane przez Kiln. Wybierz mod, aby go przełączyć i zmienić tu jego ustawienia (własne okno Modloader ShroudForge nie działa).",
       "hosted": "ShroudForge: środowisko hostowane przez Kiln. Wybierz mod, aby go przełączyć i zmienić jego ustawienia.",
       "self_hosted": "ShroudForge: mody uruchamia jego własny loader; Kiln ustąpił. Wybierz mod, aby go przełączyć i zmienić jego ustawienia.",
+      "self_hosted_unread": "ShroudForge: w grze jest jego własny loader; Kiln ustąpił. Kiln nie widzi, które mody są tam wyłączone.",
+      "unread_unseen": "ShroudForge uruchamia ten mod sam. Kiln nie widzi, czy jest tam wyłączony: ShroudForge nie zapisał pliku shroudforge/config/modloader-config.json.",
+      "unread_plain": "ShroudForge działa jako zwykły loader EML (w jego ustawieniach jest \"modloader\": \"eml\"), który nie ma przełączników modów.",
+      "unread_help": "Aby wyłączyć mod, przenieś jego folder poza folder modów ShroudForge.",
+      "unread_runtime": "Ten mod ShroudForge nie działa: ShroudForge działa jako zwykły loader EML, który nie ma środowiska uruchomieniowego ShroudForge.",
+      "unread_runtime_help": "Aby go uruchomić, wstaw ';' przed shroudforge-loader.dll w dinput8-chain.ini i uruchom ponownie: wtedy uruchomi go Kiln.",
       "not_installed": "ShroudForge nie jest zainstalowany, więc jego mody nie mogą działać.",
       "off": "ShroudForge jest wyłączony w tym uruchomieniu.",
       "off_why": "ShroudForge jest wyłączony: {reason}.",
@@ -1813,8 +1819,20 @@
     "stopped": "Saving this world stopped at {time}.\nAnything done since the last save will be lost.\nStop playing until the server or game is restarted.",
     "incomplete": "A placed inventory could not be saved safely.",
     "hook_failed": "A hook needed to protect the world save failed.",
+    "unfinished": "A world save began and was never finished, and the game starts no other while it runs.",
     "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "Kiln nie mógł zapisać części danych modów; kiln.log podaje, których."
+  },
+  "modelroom": {
+    "models": "Niektórych modeli nie można wyświetlić.",
+    "models_why": "W grze nie ma miejsca na materiały kolejnych modeli.",
+    "textures": "Niektóre tekstury pozostają rozmyte.",
+    "textures_why": "W grze nie ma miejsca na więcej tekstur w pełnej jakości.",
+    "affected": "Dotyczy: {names}",
+    "also": "Dotyczy także: {names}",
+    "others": "modeli z gry lub innych modów",
+    "others_too": "{names} oraz modeli z gry lub innych modów",
+    "hint": "Aby zrobić miejsce, wyłącz mody, bez których możesz się obejść, i uruchom grę ponownie."
   },
   "modstart": {
     "title": {

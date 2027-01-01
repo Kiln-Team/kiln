@@ -189,6 +189,8 @@ export interface SaveStatus {
   dataGeneration: number | null;
   dataMatch: string | null;
   pendingRestore: string | null;
+  /** since 1.0.5: this world is not being saved any more (title and reason in the server's language); null while it is */
+  stopped?: { since: string; title: string; reason: string } | null;
 }
 export interface BackupInfo {
   name: string;

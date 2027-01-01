@@ -138,6 +138,11 @@ bool install_resource_hooks(std::string* why);
 bool install_content_hooks(std::string* why);
 bool install_ui_hooks(std::string* why);
 void install_stream_shapes();
+// The game's room for materials, watched (material_places.cpp).
+void install_material_places();
+void stop_material_places();
+// The next notice for the player, taken when it fits into cap with its end; "" when there is none. False: none ever comes.
+bool next_material_notice(size_t cap, std::string* text);
 // A boot-only snapshot for the streamed-texture census. Content blobs identify each mod
 // even when a service packed several mods' images into one building or terrain table.
 struct ShapeSources {
@@ -147,7 +152,13 @@ struct ShapeSources {
 };
 void KILN_CALL store_texture_source(KilnStr mod, const KilnContentHash* hash);
 ShapeSources store_shape_sources();
+// Every blob Kiln serves for a mod, replacements too: of several mods' the first by name, the same at every start. Asked only by
+// a start near or over the game's limit on streamed textures (stream_limit.h).
+std::unordered_map<HashK, std::string, HashKHash> store_served_names();
 bool verify_content_map(std::string* why);  // the game's map reads the way hooks.cpp assumes
+// Whether this content is in the installed game: 1 yes, 0 no, -1 the game has not opened its content index yet, or it cannot be
+// read. Never asks the game for it.
+int game_blob_known(const HashK& h);
 bool ioring_gate_on();  // the game's I/O ring lookups are refused, so it reads through the queue Kiln serves (ioring_gate.h)
 // The start's I/O ring decision (assets.cpp, ioring_gate.h), made once at the first call (the game making its async IO):
 // true = Kiln serves files this start, so the game's I/O ring is hidden and Kiln's container joins its queue.
@@ -634,6 +645,10 @@ std::string store_memory_json();
 void store_blob_report(const char* setting);
 void store_restore_blob_memory();
 std::string store_model_mods(std::string_view debug_name);
+// Whose models hang on these keen::RenderMaterialResources (material_places.cpp): the mods whose served models name one, and
+// for a material no mod's model names, the mod it is from. `others`: the game's models may use one too, or those of a mod
+// that changes the game's files, which Kiln does not serve.
+std::set<std::string> store_material_mods(const std::vector<std::array<uint8_t, 16>>& materials, bool* others);
 void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash& hash);
 // An owner the core revoked (the owner-retiring observer, which must not wait): marks it without waiting. From the mark on
 // its registrations are refused (KILN_ERR_REVOKED); what it had registered is reverted, as revert_owner does, by the next

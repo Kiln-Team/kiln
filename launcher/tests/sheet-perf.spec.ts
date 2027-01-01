@@ -173,6 +173,12 @@ test("Animated fire turned off while the launcher runs: no flicker, no torch, no
   await expect.poll(async () => (await counts(page)).moves).toBe(0);
   expect((await counts(page)).motion).toBe(gl ? motionOn - 1 : motionOn);
   expect(await rimFire(page)).toBe("");
+  // Play times its own frames once a start (shell/renderReport.ts: 1.5 s after it shows, for 2 s). A slow machine is
+  // still on Play by then, and those frames are no fire's: let that one sample pass (the facts' report is the first).
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Play" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __kilnMock: { calls: () => string[] } }).__kilnMock.calls()
+    .filter((c) => c === "app_render_report").length), { timeout: 20_000 }).toBe(2);
+  await page.locator(".k-head-link", { hasText: "Settings" }).click();
   // the save backups box is in Game & Kiln (the fire in General)
   await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "Game & Kiln", exact: true }).click();
   await expect(page.locator("#st-keep")).toBeVisible();

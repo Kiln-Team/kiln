@@ -220,7 +220,7 @@ and `content_entry`.
 | | `creative_give` | entity, item (name or id), count? (1..one stack, at most 9,999), level? (gear's range), rarity? (Common/Uncommon/Rare/Epic/Legendary string); async, refused unless the player is in creative mode; one pending take per player, 250 ms between admissions |
 | | `creative_cycle` | mode: normal, stopped or fast (the day and night cycle for the whole world, this session) |
 | saves (Ops.Saves.cs) | `save_now` (async) | - |
-| | `save_status` | - |
+| | `save_status` | - (since 1.0.5 the answer has `stopped`: null, or `since`, `title` and `reason` when this world is not being saved any more) |
 | Server characters | `server_characters` | Reads `enabled` and any gate `reason`, the loaded progression limits (`levelCap`, `skillPointsPerLevel`, both nullable), the saved `options`, profile `names`, installed `mods`, and `characters` on this world. Each character has an opaque `key`, name, level, profile, revision, created, lastSeen, playSeconds and pending. Use the key from this server, even when only one player has that name. |
 | | `server_character_options` | `previous` and `options` are the last read and replacement [server character settings](../services/server-characters.md). Rejects a stale edit. The new settings take effect at the next server start. |
 | | `character_profile_level` | `level` returns the server’s progression `cap` and the largest `maxXp` within the level. |

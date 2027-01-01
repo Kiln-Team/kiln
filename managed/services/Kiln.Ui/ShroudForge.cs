@@ -901,6 +901,23 @@ internal static class ShroudForgePackages
 
     // ---------------------------------------------------------------------------- actions and SF's folders ----
 
+    /// <summary>Why no ShroudForge switch counts while ShroudForge's own loader runs (kiln-eml plugin.rs
+    /// <c>SfSwitches</c>): <c>unseen</c>, it has written no settings file, so it runs as a plain EML loader and Kiln cannot
+    /// see what is switched off there; <c>plain</c>, its settings say <c>"modloader": "eml"</c>. Null: its settings are
+    /// there and its switches count.</summary>
+    public static string? NoSwitches(string gameDir)
+    {
+        try
+        {
+            var cfg = Path.Combine(gameDir, "shroudforge", "config", "modloader-config.json");
+            if (!File.Exists(cfg)) return "unseen";
+            return Parse(ReadText(cfg)) is JsonObject o && Str(o, "modloader") is { } m && m.Equals("eml", StringComparison.OrdinalIgnoreCase)
+                ? "plain" : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "unseen"; }
+        catch (Exception e) when (e is JsonException or SfEditException or DecoderFallbackException) { return null; }
+    }
+
     /// <summary>ShroudForge's folder for <paramref name="key"/> (its <c>paths</c> setting; ui, state, mods), from
     /// <c>&lt;game&gt;/shroudforge/config/modloader-config.json</c>.</summary>
     public static string Folder(string gameDir, string key)

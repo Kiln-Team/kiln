@@ -260,6 +260,11 @@ bool run_move(const Access&, const MoveJob& job, uint8_t*, KilnItemsMoveResult* 
         CHECK(src == 123 || src == late_item);
         return true;
     }
+    if (storage_departed(job.r.from) || storage_departed(job.r.to)) { // engine.cpp's own refusal
+        *out = {};
+        out->status = KILN_ITEMS_NO_INVENTORY;
+        return true;
+    }
     uint32_t count = kitems::storage::read<uint32_t>(source.data(), KILN_SLOT_INDEX(job.r.slot) * 12 + 4);
     std::memcpy(target.data(), source.data() + KILN_SLOT_INDEX(job.r.slot) * 12, 12);
     std::memset(source.data() + KILN_SLOT_INDEX(job.r.slot) * 12, 0, 12);
@@ -2569,6 +2574,435 @@ void new_character_carried_tests() {
         }
     }
 }
+// A storage whose player has left (kiln#535): from the world save that captures it for the last time, nothing of it may
+// change, and the guard the engine asks (storage_mutable) must say so: a change that still committed would be lost from
+// the save, or leave an item both in the save and where it went.
+KilnSavesApi leave_saves{};
+KilnSavesStatus leave_status{};
+struct LeaveTest : JoinTest {
+    static constexpr uint32_t kState = 0x10; // the record's state byte, as the game's receive step sets it
+    uint32_t lent = 0;
+    LeaveTest() {
+        kitems::state_offset = kState;
+        kitems::storage_guards.store(&kitems::guards);
+        lent = review_register(90, "mod:lent", 8);
+    }
+    ~LeaveTest() {
+        kitems::storage_guards.store(nullptr);
+        kitems::saves_api = nullptr;
+    }
+    // kiln.saves as it reports the game's saves (without it, LeaveTest is a build that cannot see them).
+    void with_saves(uint32_t features = KILN_SAVES_CAN_REQUEST) {
+        leave_status = {};
+        leave_status.features = features;
+        leave_status.state = KILN_SAVES_STATE_RUNNING;
+        leave_saves = {};
+        leave_saves.header = {sizeof leave_saves, 1};
+        leave_saves.status = +[](KilnSavesStatus* out) -> KilnResult { return *out = leave_status, KILN_OK; };
+        leave_saves.next_event = +[](uint64_t, KilnSaveEvent*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+        kitems::saves_api = &leave_saves;
+    }
+    // requestServerSave: the game takes none while a save is running.
+    static bool request_save() {
+        if (leave_status.state == KILN_SAVES_STATE_SAVING)
+            return false;
+        leave_status.state = KILN_SAVES_STATE_SAVING;
+        ++leave_status.accepted;
+        return true;
+    }
+    static void save_written() { leave_status.state = KILN_SAVES_STATE_RUNNING; }
+    // The receive step on a client's goodbye; kiln.players' snapshot still says "in game". True: it got its own save.
+    bool leave(uint32_t slot) {
+        record_state_byte(slot, 4);
+        return request_save();
+    }
+    void chest() { // entity 100, page 101
+        components[{100, kHashInventorySetup}].assign(84, 0);
+        const uint32_t page = 101;
+        std::memcpy(components[{100, kHashInventorySetup}].data(), &page, 4);
+        components[{100, kHashInventorySetup}][64] = 4;
+        components[{100, kHashInventorySetup}][81] = 8;
+        components[{100, kHashInventorySetup}][83] = 1;
+        components[{101, kHashInventory}].assign(96, 0);
+    }
+    // 7 of item 123 parked under gone:bag, and a return of them to the chest.
+    uint64_t parked_return() {
+        auto parked = kitems::entry_for("gone:bag", KIS_ENTRY_PARKED, 8, KIS_PARK_UNREGISTERED);
+        parked.records.push_back(review_record(0, 123, 7));
+        kitems::model.players.at(0).entries.push_back(parked);
+        chest();
+        uint64_t ticket = 0;
+        CHECK(kitems::return_parked(92, 1, {"gone:bag", 8}, 100, nullptr, nullptr, &ticket) == KILN_OK && ticket);
+        return ticket;
+    }
+    static uint32_t parked_items() {
+        uint32_t n = 0;
+        for (const auto& e : kitems::model.players.at(0).entries)
+            for (const auto& r : e.records)
+                n += std::string("gone:bag") == e.row.key ? r.count : 0;
+        return n;
+    }
+    void record_state_byte(uint32_t slot, uint8_t state) { player_records[slot * kRecStride + kState] = state; }
+    // A player in game with 5 of item 123 in a built storage; the holder.
+    uint32_t with_storage(uint32_t slot, uint32_t handle, uint64_t account, uint8_t id) {
+        saved_character(slot, handle, account, id);
+        record_state_byte(slot, 3);
+        CHECK(restore(slot, account, id, 5) == KILN_OK);
+        step();
+        uint32_t holder = 0;
+        CHECK(kitems::holder(90, lent, slot + 1, &holder) == KILN_OK && holder);
+        return holder;
+    }
+    static uint32_t page_of(uint32_t slot) { return kitems::model.players.at(slot).holders.at("mod:lent").pages.at(0); }
+    static bool changeable(uint32_t entity) { return kitems::storage_mutable(entity); }
+    static bool unchangeable(uint32_t holder, uint32_t page) { return !changeable(holder) && !changeable(page); }
+    // One world save as the game makes it: the captures, then CapturesDone.
+    Frozen world_save(std::initializer_list<uint32_t> slots) {
+        uint64_t tag = 0;
+        {
+            std::lock_guard lock(kitems::storage_mu);
+            for (uint32_t slot : slots)
+                game_capture(slot, character.data());
+            tag = kitems::model.active_tag();
+        }
+        carried_fixture::Call c;
+        kiln::gate::functions::saves::capturesDone::AfterEvent ev(&c.call);
+        kitems::on_captures_done_after(ev);
+        Frozen batch;
+        if (tag) {
+            std::lock_guard lock(kitems::storage_mu);
+            CHECK(kitems::model.take(tag, &batch, false) == KILN_OK);
+            kitems::model.release(tag);
+        }
+        return batch;
+    }
+    static bool left(const Frozen& batch, uint32_t slot) {
+        for (const auto& c : batch.captures)
+            if (c.slot == slot)
+                return (c.flags & KIS_CAPTURE_LEFT) != 0;
+        return false;
+    }
+    static uint32_t saved(const Frozen& batch) {
+        uint32_t n = 0;
+        for (const auto& r : batch.records)
+            n += r.item == 123 ? r.count : 0;
+        return n;
+    }
+};
+
+void departed_storage_tests() {
+    using namespace kitems;
+    using namespace kitems::storage;
+    using namespace carried_fixture;
+    {
+        std::puts("  left: the leave save, before Kiln saw the leave (the players snapshot is a step behind)");
+        LeaveTest t;
+        const uint32_t holder = t.with_storage(0, 0x40, 55, 0xC1), page = LeaveTest::page_of(0);
+        const uint32_t stays = t.with_storage(1, 0x41, 66, 0xC2), stays_page = LeaveTest::page_of(1);
+        CHECK(LeaveTest::changeable(holder) && LeaveTest::changeable(stays));
+        // The receive step sets the record to "removing entity" and asks for the save; the tick's Pre still reads the
+        // player as in game.
+        t.record_state_byte(0, 4);
+        t.step();
+        CHECK(LeaveTest::changeable(holder)); // not captured yet: a change now is still in the save
+        const auto batch = t.world_save({0, 1});
+        CHECK(LeaveTest::saved(batch) == 10 && LeaveTest::left(batch, 0) && !LeaveTest::left(batch, 1));
+        CHECK(LeaveTest::unchangeable(holder, page));
+        CHECK(LeaveTest::changeable(stays) && LeaveTest::changeable(stays_page));
+        t.step(); // the next Post destroys the torn-down holder
+        CHECK(!components.count({holder, kHashInventorySetup}) && !t.live(0) && t.live(1));
+        CHECK(LeaveTest::changeable(stays));
+        // a new occupant of the slot has a storage of its own
+        const uint32_t next = t.with_storage(0, 0x42, 77, 0xC3);
+        CHECK(LeaveTest::changeable(next));
+    }
+    {
+        std::puts("  left: Kiln saw the leave first, the save captures it for the last time");
+        LeaveTest t;
+        const uint32_t holder = t.with_storage(0, 0x40, 55, 0xC1), page = LeaveTest::page_of(0);
+        t.record_state_byte(0, 4);
+        record_state[0] = KILN_PLAYER_LEAVING;
+        t.step();
+        CHECK(LeaveTest::changeable(holder)); // still before the capture
+        const auto batch = t.world_save({0});
+        CHECK(LeaveTest::saved(batch) == 5 && LeaveTest::left(batch, 0));
+        CHECK(LeaveTest::unchangeable(holder, page)); // on the teardown list until the next Post
+    }
+    {
+        std::puts("  left: the character is out of the world, the storage not torn down yet");
+        LeaveTest t;
+        const uint32_t holder = t.with_storage(0, 0x40, 55, 0xC1), page = LeaveTest::page_of(0);
+        t.record_state_byte(0, 4);
+        record_state[0] = KILN_PLAYER_LEAVING;
+        components.erase({1, kHashInventorySetup});
+        t.step();
+        CHECK(t.live(0) && components.count({holder, kHashInventorySetup}));
+        CHECK(LeaveTest::unchangeable(holder, page));
+    }
+    {
+        std::puts("  left: another connection has the slot before the next step");
+        LeaveTest t;
+        const uint32_t holder = t.with_storage(0, 0x40, 55, 0xC1), page = LeaveTest::page_of(0);
+        set_handle(0, 0x99);
+        CHECK(LeaveTest::unchangeable(holder, page));
+        t.step();
+        CHECK(!t.live(0) && !components.count({holder, kHashInventorySetup}));
+    }
+    {
+        std::puts("  stays: a world save, and a leave that was no leave to the record");
+        LeaveTest t;
+        const uint32_t holder = t.with_storage(0, 0x40, 55, 0xC1);
+        const auto batch = t.world_save({0});
+        CHECK(LeaveTest::saved(batch) == 5 && !LeaveTest::left(batch, 0) && LeaveTest::changeable(holder));
+        t.step();
+        CHECK(t.live(0) && LeaveTest::changeable(holder));
+    }
+}
+// From a leaving player's last world save on nothing of theirs may change, their own inventory (entity 1..16) as little
+// as their storages; until then, and for everybody else, every change goes through.
+void last_save_tests() {
+    using namespace kitems;
+    using namespace kitems::storage;
+    {
+        std::puts("  last save: the leave's own, a player who stays beside it, a new one in the slot");
+        LeaveTest t;
+        t.with_saves();
+        const uint32_t holder = t.with_storage(0, 0x40, 55, 0xC1), page = LeaveTest::page_of(0);
+        const uint32_t stays = t.with_storage(1, 0x41, 66, 0xC2);
+        CHECK(!storage_departed(1) && !storage_departed(2) && !storage_departed_players());
+        CHECK(t.leave(0));
+        t.step();
+        // that save has not read them yet: what a PlayerLeft handler queues is still in it
+        CHECK(!storage_departed(1) && LeaveTest::changeable(holder) && !storage_departed_players());
+        CHECK(LeaveTest::saved(t.world_save({0, 1})) == 10);
+        CHECK(storage_departed(1) && LeaveTest::unchangeable(holder, page) && storage_departed_players() == 1);
+        CHECK(!storage_departed(2) && LeaveTest::changeable(stays));
+        LeaveTest::save_written();
+        t.step(); // the character stands until its client has the save
+        CHECK(storage_departed(1) && storage_departed_players() == 1);
+        CHECK(LeaveTest::request_save()); // the next one is accepted and would still read the character
+        t.step();
+        CHECK(storage_departed(1) && !storage_departed(2) && LeaveTest::changeable(stays));
+        t.world_save({1});
+        LeaveTest::save_written();
+        set_handle(0, 0); // the record is free
+        t.record_state_byte(0, 0);
+        t.step();
+        CHECK(storage_departed(1) && !storage_departed(2));
+        t.record(0, 0x80, 77, 0xC3, KILN_PLAYER_JOINING);
+        t.record_state_byte(0, 1);
+        CHECK(!storage_departed(1) && !storage_departed_players()); // at once, before the next step too
+        const uint32_t next = t.with_storage(0, 0x80, 77, 0xC3);
+        CHECK(!storage_departed(1) && LeaveTest::changeable(next) && !storage_departed_players());
+    }
+    {
+        std::puts("  last save: a leave during a save that had read the characters already");
+        LeaveTest t;
+        t.with_saves();
+        const uint32_t holder = t.with_storage(0, 0x40, 55, 0xC1), page = LeaveTest::page_of(0);
+        const uint32_t stays = t.with_storage(1, 0x41, 66, 0xC2), stays_page = LeaveTest::page_of(1);
+        CHECK(LeaveTest::request_save()); // the autosave
+        t.step();
+        CHECK(!storage_departed(1) && LeaveTest::changeable(holder));
+        const auto first = t.world_save({0, 1});
+        t.step();
+        CHECK(!LeaveTest::left(first, 0) && !storage_departed(1) && !storage_departed(2)); // both still play while it writes
+        CHECK(LeaveTest::changeable(holder) && LeaveTest::changeable(stays));
+        CHECK(!t.leave(0)); // the game ignores the leave's request: no later save is this client's
+        t.step();
+        CHECK(storage_departed(1) && LeaveTest::unchangeable(holder, page) && storage_departed_players() == 1);
+        CHECK(!storage_departed(2) && LeaveTest::changeable(stays) && LeaveTest::changeable(stays_page));
+        LeaveTest::save_written();
+        t.step();
+        CHECK(LeaveTest::request_save());
+        t.step(); // the next save was accepted: nothing opens again
+        CHECK(storage_departed(1) && LeaveTest::unchangeable(holder, page) && LeaveTest::changeable(stays));
+        const auto second = t.world_save({0, 1});
+        CHECK(LeaveTest::saved(second) == 10 && LeaveTest::left(second, 0) && !LeaveTest::left(second, 1));
+        t.step();
+        CHECK(!t.live(0) && !components.count({holder, kHashInventorySetup}) && LeaveTest::changeable(stays));
+    }
+    for (bool on : {true, false}) {
+        std::puts(on ? "  last save: such a leave is settled by the step alone, whoever asks later"
+                     : "  last save: the same with the storages off, and an idle step looks at no player's record");
+        LeaveTest t;
+        t.with_saves();
+        const uint32_t holder = t.with_storage(0, 0x40, 55, 0xC1), page = LeaveTest::page_of(0);
+        kitems::enabled = on;
+        static uint32_t looks = 0;
+        const auto status = fake_players.status;
+        static decltype(fake_players.status) real = nullptr;
+        real = status;
+        fake_players.status = +[](KilnPlayersStatus* out) -> KilnResult { return ++looks, real(out); };
+        looks = 0;
+        for (int i = 0; i < 200 && !on; ++i)
+            t.step();
+        CHECK(!looks);
+        CHECK(LeaveTest::request_save());
+        t.world_save({0});
+        CHECK(!t.leave(0));
+        t.step();
+        LeaveTest::save_written();
+        t.step();
+        CHECK(LeaveTest::request_save()); // it would read the character again
+        t.step();
+        CHECK(storage_departed(1) && storage_departed_players() == 1 && (!on || LeaveTest::unchangeable(holder, page)));
+        t.world_save({0});
+        LeaveTest::save_written();
+        t.step();
+        looks = 0;
+        for (int i = 0; i < 200 && !on; ++i)
+            t.step();
+        CHECK(!looks);
+        fake_players.status = status;
+        kitems::enabled = true;
+    }
+    {
+        std::puts("  last save: a leave while an accepted save has not read the characters yet");
+        LeaveTest t;
+        t.with_saves();
+        const uint32_t holder = t.with_storage(0, 0x40, 55, 0xC1), page = LeaveTest::page_of(0);
+        CHECK(LeaveTest::request_save() && !t.leave(0));
+        t.step();
+        CHECK(!storage_departed(1) && LeaveTest::changeable(holder)); // it will: a change is still in it
+        const auto batch = t.world_save({0});
+        CHECK(LeaveTest::left(batch, 0) && storage_departed(1) && LeaveTest::unchangeable(holder, page));
+    }
+    {
+        std::puts("  last save: the record takes the leave back, or the same connection is in game again");
+        LeaveTest t;
+        t.with_saves();
+        const uint32_t holder = t.with_storage(0, 0x40, 55, 0xC1);
+        CHECK(LeaveTest::request_save());
+        t.world_save({0});
+        t.leave(0);
+        t.step();
+        CHECK(storage_departed(1) && !LeaveTest::changeable(holder));
+        t.record_state_byte(0, 3);
+        CHECK(!storage_departed(1) && LeaveTest::changeable(holder)); // nothing stays locked, not for a step
+        t.step();
+        CHECK(!storage_departed(1) && LeaveTest::changeable(holder) && t.live(0) && !t.live(0)->leaving);
+        // and a later leave of the same connection waits for its own save again
+        LeaveTest::save_written();
+        CHECK(t.leave(0));
+        t.step();
+        CHECK(!storage_departed(1) && LeaveTest::changeable(holder));
+        CHECK(LeaveTest::left(t.world_save({0}), 0) && storage_departed(1) && !LeaveTest::changeable(holder));
+    }
+    {
+        std::puts("  last save: a dropped connection, before Kiln's next step");
+        LeaveTest t;
+        t.with_saves();
+        const uint32_t holder = t.with_storage(0, 0x40, 55, 0xC1), page = LeaveTest::page_of(0);
+        set_handle(0, 0);
+        t.record_state_byte(0, 0);
+        CHECK(storage_departed(1) && LeaveTest::unchangeable(holder, page));
+        set_handle(0, 0x40);
+        t.record_state_byte(0, 5); // or still "removing", with no save to come
+        CHECK(storage_departed(1) && LeaveTest::unchangeable(holder, page));
+        components.erase({1, kHashInventorySetup});
+        t.step(); // kiln.players' snapshot still says "in game": the record decides
+        CHECK(t.live(0) && t.live(0)->leaving && t.live(0)->gone && LeaveTest::unchangeable(holder, page));
+    }
+    {
+        std::puts("  last save: a storage whose connection is not known, and records without a state, lock nothing");
+        LeaveTest t;
+        t.with_saves();
+        const uint32_t holder = t.with_storage(0, 0x40, 55, 0xC1);
+        kitems::connections[0].entry = 0;
+        set_handle(0, 0);
+        t.record_state_byte(0, 0);
+        CHECK(LeaveTest::changeable(holder) && !storage_departed(1));
+        set_handle(0, 0x40);
+        t.record_state_byte(0, 4);
+        kitems::state_offset = -1;
+        CHECK(LeaveTest::changeable(holder) && !storage_departed(1));
+        kitems::state_offset = LeaveTest::kState;
+        kitems::players_api = nullptr;
+        CHECK(LeaveTest::changeable(holder) && !storage_departed(1) && !storage_departed_players());
+        kitems::players_api = &fake_players;
+    }
+    for (bool service : {false, true}) {
+        std::puts(service ? "  last save: kiln.saves cannot see the game's save requests"
+                          : "  last save: no kiln.saves: the next captures-done settles it");
+        LeaveTest t;
+        if (service)
+            t.with_saves(0);
+        const uint32_t holder = t.with_storage(0, 0x40, 55, 0xC1), page = LeaveTest::page_of(0);
+        t.record_state_byte(0, 4);
+        t.step();
+        CHECK(!storage_departed(1) && LeaveTest::changeable(holder));
+        const auto batch = t.world_save({0});
+        CHECK(LeaveTest::left(batch, 0) && storage_departed(1) && LeaveTest::unchangeable(holder, page));
+        t.step();
+        CHECK(storage_departed(1));
+    }
+    {
+        std::puts("  last save: the storages are off: the characters' own inventories keep the guard");
+        LeaveTest t;
+        t.with_saves();
+        t.record(0, 0x40, 55, 0xC1, KILN_PLAYER_IN_GAME);
+        t.record_state_byte(0, 3);
+        kitems::enabled = false;
+        t.step();
+        CHECK(!storage_departed(1));
+        CHECK(t.leave(0));
+        t.step();
+        CHECK(!storage_departed(1));
+        t.world_save({});
+        CHECK(storage_departed(1) && !storage_departed(2) && storage_departed_players() == 1);
+        kitems::enabled = true;
+    }
+    {
+        std::puts("  last save: a parked return not begun yet: nothing is taken out, and the mod hears that the player left");
+        LeaveTest t;
+        t.with_saves();
+        t.with_storage(0, 0x40, 55, 0xC1);
+        CHECK(LeaveTest::request_save());
+        t.world_save({0});
+        const uint64_t ticket = t.parked_return();
+        t.leave(0);
+        const auto built = creates;
+        t.step();
+        CHECK(creates == built && kitems::returns.empty() && LeaveTest::parked_items() == 7);
+        CHECK(kitems::returned.size() == 1 && kitems::returned.back().result.ticket == ticket &&
+              kitems::returned.back().result.status == KILN_ITEMS_DROPPED && !kitems::returned.back().result.done &&
+              kitems::returned.back().result.kept == 1);
+    }
+    {
+        std::puts("  last save: a parked return under way: its items go back where they were parked");
+        LeaveTest t;
+        t.with_saves();
+        t.with_storage(0, 0x40, 55, 0xC1);
+        CHECK(LeaveTest::request_save());
+        const uint64_t ticket = t.parked_return();
+        t.step();
+        CHECK(kitems::returns.size() == 1 && kitems::returns.front().phase == 1);
+        const uint32_t on_the_way = kitems::returns.front().holder.entity;
+        const auto batch = t.world_save({0});
+        CHECK(LeaveTest::saved(batch) == 12); // 5 in the storage, 7 on the way
+        t.leave(0);
+        while (++t.at % 50 == 0) {}
+        kitems::storage_pre(t.at);
+        CHECK(storage_departed(on_the_way));
+        kitems::storage_program(Access(kitems::structural_access));
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::returns.empty() && LeaveTest::parked_items() == 7 &&
+              read<uint32_t>(components[{101, kHashInventory}].data(), 0) == 0);
+        CHECK(kitems::returned.size() == 1 && kitems::returned.back().result.ticket == ticket &&
+              kitems::returned.back().result.status == KILN_ITEMS_DROPPED && !kitems::returned.back().result.done);
+        // the same, for a player who stays
+        t.record_state_byte(0, 3);
+        uint64_t again = 0;
+        t.step();
+        CHECK(kitems::return_parked(92, 1, {"gone:bag", 8}, 100, nullptr, nullptr, &again) == KILN_OK);
+        t.step();
+        kitems::storage_program(Access(kitems::structural_access));
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::returned.size() == 1 && kitems::returned.back().result.status == KILN_ITEMS_DONE &&
+              kitems::returned.back().result.done == 7 && !LeaveTest::parked_items());
+    }
+}
 // The one line that says why a storage is still not ready: only when a player really waits, then when the cause changes.
 void not_ready_line_tests() {
     using namespace kitems;
@@ -3299,6 +3733,8 @@ int main() {
     carried_tests();
     std::puts("storage native: new_character_join_tests");
     new_character_join_tests();
+    departed_storage_tests();
+    last_save_tests();
     new_character_carried_tests();
     std::puts("storage native: not_ready_line_tests");
     not_ready_line_tests();
