@@ -1484,7 +1484,7 @@ format: the game has room for it in the file, it only never uses it. Kiln isn't 
 
 - It counts what is saved in the whole world: each kind of piece, prop, chest or plant once, however many stand there.
 - There is no setting and nothing to do. In a world with up to 8,192 different things Kiln changes nothing and says nothing. Above that, kiln.log has one line a run:
-  `saves: more than 8192 different things stand in this world. Its save is laid out in more parts for that; the game reads it with or without Kiln`.
+  `saves: more than 8192 different things stand in this world. Its save is laid out in more parts for that; the game reads it with or without Kiln, but a Kiln older than 1.1.2 can't save this world`.
 - `saves.many_templates` ([caps.md](caps.md)) says whether it works on this build. Where it doesn't, 8,192 stays the limit, and kiln.log says why at the start.
 
 The bytes are in `docs/re/saves.md`.

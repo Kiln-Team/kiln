@@ -109,7 +109,7 @@ Placed guarded_choose(uint8_t* layout, uint8_t* group, const uint8_t* container)
 
 void KILN_CALL on_grow(KilnRegisters* r, void*) {
     if (!r || !guarded_grow(reinterpret_cast<uint8_t*>(r->rcx)) || g_grown.exchange(true, std::memory_order_relaxed)) return;
-    say(KILN_LOG_INFO, "saves: more than " + std::to_string(g_l.room) + " different things stand in this world. Its save is laid out in more parts for that; the game reads it with or without Kiln");
+    say(KILN_LOG_INFO, laid_out(g_l.room));
 }
 
 // rsi the layout, r8 the group, eax its size, r14 the container in use, edx how many containers there are. The game's next

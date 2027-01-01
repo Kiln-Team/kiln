@@ -8,7 +8,7 @@ out=${KILN_OUT:-$here/../../../build}/saves-host-tests
 mkdir -p "$out"
 g++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror \
     "$here/save_templates_test.cpp" -o "$out/save_templates_test"
-"$out/save_templates_test"
+"$out/save_templates_test" "$here/../../../../docs/kiln/services/saves.md"
 images=()
 if [[ -n "${KILN_SERVER_EXE:-}" ]]; then images+=(--server "$KILN_SERVER_EXE"); fi
 if [[ -n "${KILN_CLIENT_EXE:-}" ]]; then images+=(--client "$KILN_CLIENT_EXE"); fi

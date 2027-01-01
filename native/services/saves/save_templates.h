@@ -196,6 +196,11 @@ inline Answer answer(const Placed& p, uint32_t in_use, uint32_t most, uint32_t f
     return {true, p.group, full + 1, containers, p.choice == Choice::None ? Fails::Kiln : in_use < most ? Fails::No : Fails::Parts};
 }
 
+// The line in kiln.log, once a run, when a save's map grows. docs/kiln/services/saves.md has it word for word.
+inline std::string laid_out(uint32_t room) {
+    return "saves: more than " + std::to_string(room) + " different things stand in this world. Its save is laid out in more parts for that; the game reads it with or without Kiln, but a Kiln older than 1.1.2 can't save this world";
+}
+
 // The line in kiln.log for a save that fails at this place. The game's next tries fail the same way within seconds (docs/re/saves.md
 // "Failed saves"), so what a player can do comes after the session.
 inline std::string refusal(Fails why, uint32_t most) {

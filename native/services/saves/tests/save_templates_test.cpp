@@ -4,6 +4,8 @@
 #include "../save_templates.h"
 #include <algorithm>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <random>
 #include <set>
@@ -306,6 +308,16 @@ void the_containers() {
     }
 }
 
+// An older Kiln ends at the next save of such a world (docs/re/saves.md), so the line says it, and the docs have the line.
+void the_line(const char* docs) {
+    const std::string line = laid_out(0x2000);
+    check(line.find("a Kiln older than 1.1.2 can't save this world") != std::string::npos, "the line names the way back: " + line);
+    if (!docs) return;
+    std::ifstream in(docs, std::ios::binary);
+    const std::string text{std::istreambuf_iterator<char>(in), {}};
+    check(text.find("`" + line + "`") != std::string::npos, std::string(docs) + " has the line word for word");
+}
+
 // A failed save: the game tries five more times and then ends the session (docs/re/saves.md "Failed saves"), so nobody can take anything down in it.
 void the_lines() {
     const std::string parts = refusal(Fails::Parts, kMost), kiln = refusal(Fails::Kiln, kMost);
@@ -383,10 +395,11 @@ void the_numbers() {
 }
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     the_containers();
     free_lists();
     the_lines();
+    the_line(argc > 1 ? argv[1] : nullptr);
     any_world();
     the_numbers();
     std::printf("save_templates_test: %d ok, %d failed\n", g_ok, g_bad);
