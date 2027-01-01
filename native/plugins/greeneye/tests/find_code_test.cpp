@@ -282,6 +282,12 @@ int main(int argc, char** argv) {
         std::memset(live.data() + 0x181, 0x90, 12);
         file.clear();
     }
+    if (scenario == "fallback-nop-hook") { // Kiln's hook right behind a call: a nop in front of its jump
+        live[0x180] = 0x90;
+        live[0x181] = 0xE9;
+        std::memset(live.data() + 0x182, 0x90, 11);
+        file.clear();
+    }
     // An acquisition exception must fall back just like a failed open, including outside a mod's SafeStart.
     try { hot::Find("GG", nullptr); }
     catch (...) {
