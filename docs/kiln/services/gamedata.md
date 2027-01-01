@@ -108,7 +108,13 @@ with a lab player; should work the same in a player's game, which nobody has see
   between two steps of the world: in a mod's `OnReady` or tick, for instance, or when the server's content reaches a player. A
   template defined in the middle of a step (a game function hook, an ECS program) is then `waiting` and registers at the world's next
   step, and so does what is made from it.
-- **What it costs.** About 15 MB for each world whose table grew, besides what the templates themselves take.
+- **What it costs.** About 15 MB for each world whose table grew, and about 35 KB for each template of a mod. Measured on a
+  dedicated server (a rented machine with 16 shared cores; a mod with plain props), from the start command until the world
+  runs: 28 s without templates of mods, 30 s with 16,000 in the table, 33 s with 20,000, 41 s with 24,000, 46 s with 30,000
+  and 122 s with 65,484, where the server took 3.5 GB of memory instead of 1.7 to 2.0 GB. `kiln.log` has a line for each
+  template of a mod: 3 MB with 24,000. **A mod that is removed** goes on costing at least as much in a world it was saved with:
+  Kiln makes a [stand-in](../client.md#what-stays-as-a-plain-thing-since-10) for each of its templates that can be placed, also
+  for those nothing was placed of.
 - **The end.** A template past the last place is refused before it is in the list: `GameDataDefinitions()` lists it as `error`
   with the reason, `kiln.log` names the first ones and counts the rest by mod. Nothing that is in the list changes.
 - **Switch.** `kiln/config/content.json` with `{"expandedRoom": false}` keeps the game's table (a client and a server each
@@ -124,8 +130,8 @@ with a lab player; should work the same in a player's game, which nobody has see
 - **Back to an older Kiln, or the switch off.** Make a copy of the world first. A Kiln older than 1.0.6 has 16,384 places, about
   3,900 of them for mods; the switch leaves 13,000, 546 for mods. What is placed of a template without a place isn't in the world
   there, with what is in it, and the next save makes that final: this Kiln doesn't get it back. In a test on a dedicated
-  server with 24,000 templates, Kiln 1.0.5 kept 4,472 of 8,571 placed things. 1.0.5 copies the world before that save
-  (`kiln/backups/new-build/`). Items and recipes too: [client.md](../client.md#going-back-to-a-kiln-older-than-106).
+  server with 24,000 templates, 4,278 of the 8,978 placed things were of templates past the 16,384th: Kiln 1.0.5 left out those,
+  kept the rest, and copied the world before that save (`kiln/backups/new-build/`). Items and recipes too: [client.md](../client.md#going-back-to-a-kiln-older-than-106).
 - **Joining.** The network carries GUIDs, not places. A player whose own table is too small (a Kiln older than 1.0.6, or the
   switch off) does not get the templates that do not fit, and does not see what is made of them. Where the server's mods add
   buffs, such a player can't join: the game has to take the server's content whole there, and the refusal says what did not fit.
@@ -881,7 +887,8 @@ if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
   - **Families:** Container, Prop, Sign, Switch, Teleporter. Not Factory, Plant or Water, nothing with a component that goes
     on by itself (`FactoryStation`, `Growth`, `Upgrade`, `Fuel`, `FuelSetup`, `InteractionLootRefill`, a spawner, a trap or a
     water dispenser among them), no pets or villagers.
-  - **Room:** containers first; the last 64 places of the world's template table are left to mods that are loaded.
+  - **Room:** containers first. The table grows for stand-ins as for any template ([template room](#template-room)); where it
+    can't, its last 64 places are left to mods that are loaded.
   - **No stand-in** (and the copy and message of 0.2.0-dev.33.23) when the record does not say what it was built of, the game
     has no such base or component, the game takes no definition, or the load step does not reach Kiln in time.
   - A definition with state `error` counts as missing. A mod that defines the template while the game runs keeps the
