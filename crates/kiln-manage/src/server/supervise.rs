@@ -554,7 +554,19 @@ pub const SHUTDOWN_LINE: &str = "Trigger gameflow shutdown";
 /// Kiln's own line for the same moment (kiln/logs/kiln.log, docs/kiln/modding/lifecycle.md).
 const KILN_SHUTDOWN_LINE: &str = "lifecycle: the game began its shutdown";
 
-fn tail_contains(path: &Path, since: std::time::SystemTime, needle: &str) -> bool {
+/// A line of a log that begins with `words`, behind its `[level time] [part] `: other lines carry text the game did not write.
+fn line_begins(line: &str, words: &str) -> bool {
+    let mut rest = line;
+    for _ in 0..2 {
+        match rest.strip_prefix('[').and_then(|r| r.split_once("] ")) {
+            Some((_, r)) => rest = r,
+            None => break,
+        }
+    }
+    rest.starts_with(words)
+}
+
+fn tail_has_line(path: &Path, since: std::time::SystemTime, words: &str) -> bool {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(md) = std::fs::metadata(path) else { return false };
     if md.modified().map_or(true, |m| m + std::time::Duration::from_secs(1) < since) {
@@ -567,12 +579,12 @@ fn tail_contains(path: &Path, since: std::time::SystemTime, needle: &str) -> boo
         return false;
     }
     let mut buf = Vec::new();
-    f.read_to_end(&mut buf).is_ok() && String::from_utf8_lossy(&buf).contains(needle)
+    f.read_to_end(&mut buf).is_ok() && String::from_utf8_lossy(&buf).lines().any(|l| line_begins(l, words))
 }
 
 /// The game (or Kiln) logged the start of a shutdown since `since` (the run's start): a stop that saved.
 pub fn shutdown_logged(game_log: &Path, kiln_log: &Path, since: std::time::SystemTime) -> bool {
-    tail_contains(game_log, since, SHUTDOWN_LINE) || tail_contains(kiln_log, since, KILN_SHUTDOWN_LINE)
+    tail_has_line(game_log, since, SHUTDOWN_LINE) || tail_has_line(kiln_log, since, KILN_SHUTDOWN_LINE)
 }
 
 /// The newest Kiln crash report written since `since` (`kiln/crash-reports/<file>`).

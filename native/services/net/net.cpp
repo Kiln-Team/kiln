@@ -70,6 +70,7 @@
 #include "services/kiln_net.h"
 #include "services/kiln_net_holds.h"
 // Steam peer-to-peer messages (kiln_net.h, steam_messages.h)
+#include "../shutdown_line.h"
 #include "../../core/src/launch_internal.h"  // kiln.internal.launch (Kiln-internal, the core's own)
 #include "../../core/src/reload_subscriptions.h"
 #include "../../core/src/tickstats_internal.h"  // kiln.internal.tickstats (Kiln-internal, the core's own)
@@ -137,8 +138,6 @@ constexpr uint64_t kRetryMs = 2000;
 constexpr double kPeerFramesPerSec = 2000, kPeerFrameBurst = 4000;
 constexpr double kPeerBytesPerSec = 4.0 * 1024 * 1024, kPeerByteBurst = 8.0 * 1024 * 1024;
 constexpr uint64_t kLabIdleMs = 60000;
-// The game's own line when its shutdown begins (Ctrl+C, the console's quit): kiln.net sends nothing from then on.
-constexpr std::string_view kShutdownLine = "Trigger gameflow shutdown";
 
 constexpr uint8_t kKnock[4] = KILN_NET_KNOCK_INIT;
 constexpr uint8_t kLoginGameplayReady = 2;               // keen::GameMessageLoginType::GameplayReady
@@ -1683,7 +1682,7 @@ void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {
             return;
         }
     }
-    if (std::string_view(text.ptr, text.len).find(kShutdownLine) == std::string_view::npos) return;
+    if (!kiln::is_shutdown_line(std::string_view(text.ptr, text.len))) return;  // Ctrl+C, the console's quit
     size_t dropped = 0;
     if (!g_out.begin_shutdown(&dropped)) return;
     size_t client = 0;

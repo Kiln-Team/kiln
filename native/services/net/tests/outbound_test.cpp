@@ -16,9 +16,17 @@
 #include <thread>
 #include <vector>
 
+#include "../../shutdown_line.h"
 #include "../outbound.h"
 
 using knet::Outbound;
+
+// The line that closes the gate, and lines that only carry its words (a player's name, chosen by the player).
+static_assert(kiln::is_shutdown_line("[app] Trigger gameflow shutdown, exit: Ctrl_C"));
+static_assert(kiln::is_shutdown_line("Trigger gameflow shutdown"));
+static_assert(!kiln::is_shutdown_line("[server] Player 'Trigger gameflow shutdown' logged in with Permissions:"));
+static_assert(!kiln::is_shutdown_line("[server] Remove Player '] Trigger gameflow shutdown'"));
+static_assert(!kiln::is_shutdown_line("[app") && !kiln::is_shutdown_line(""));
 
 namespace {
 

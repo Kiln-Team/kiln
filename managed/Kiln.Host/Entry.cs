@@ -1242,11 +1242,25 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
             _runSeen = true;
             Log(LogLevel.Info, $"lifecycle: the game reports the world running (step {_step})");
         }
-        else if (text.Contains(ShutdownLine, StringComparison.Ordinal))
+        else if (IsShutdownLine(text))
         {
             Log(LogLevel.Info, $"lifecycle: the game began its shutdown ('{text.Trim()}')");
             Interlocked.CompareExchange(ref _stopRequest, "game-log", null);
         }
+    }
+
+    /// <summary>The game's own line when its shutdown begins, <c>[app] Trigger gameflow shutdown, exit: Ctrl_C</c>. The words
+    /// count only at the line's start, behind the game's <c>[part] </c>: other lines carry text the game did not write.</summary>
+    internal static bool IsShutdownLine(string line)
+    {
+        var text = line.AsSpan().TrimStart();
+        if (text.StartsWith('['))
+        {
+            var end = text.IndexOf("] ", StringComparison.Ordinal);
+            if (end < 0) return false;
+            text = text[(end + 2)..];
+        }
+        return text.StartsWith(ShutdownLine, StringComparison.Ordinal);
     }
 
     private void LoadMods(ulong step)
