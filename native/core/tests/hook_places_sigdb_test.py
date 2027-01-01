@@ -24,8 +24,9 @@ sys.path.insert(0, str(ROOT / "tools/sigport"))
 import sides  # noqa: E402
 
 SHORT, LONG = 5, 14
-# Places Kiln hooks that have no name of their own: the call in front of a named one (kCallLen in ui_values_sources.cpp).
-BESIDE = {"ui/GemForgeAffordSlot": -5, "ui/GemForgeAffordUpgrade": -5}
+# Places Kiln hooks that have no name of their own: the call in front of a named one (kCallLen in ui_values_sources.cpp), or
+# the instruction after it (kResultHook in services/saves/furniture.cpp).
+BESIDE = {"ui/GemForgeAffordSlot": -5, "ui/GemForgeAffordUpgrade": -5, "saves/FurnitureWriteResult": 4}
 # The game jumps into the first instructions of these. Nothing hooks them; a new hook on one has to move.
 RETURNS = "a return address, only compared"
 NOT_HOOKED = {
@@ -131,7 +132,7 @@ def check_exe(side, path):
     places = {name: s["rva"] for name, s in symbols.items() if s["ok"] and text[0] <= s.get("rva", 0) < text[1]}
     for name, offset in BESIDE.items():
         if name in places:
-            places[f"{name} {offset}"] = places[name] + offset
+            places[f"{name} {offset:+}"] = places[name] + offset
 
     decoder = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
     decoder.detail = True
