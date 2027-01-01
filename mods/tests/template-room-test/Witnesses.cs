@@ -154,6 +154,7 @@ public sealed partial class TemplateRoomTestMod
     private async Task Put(string group, int kind, Guid template, WorldPosition at, int start, PlayerBase home)
     {
         var name = $"{group} {Kinds[kind].Name}";
+        await Until(() => Spawn.Template(template) is { LoadedByGame: true }, 600);  // kiln.spawn reads the game's list again every 5 s at most
         if (Spawn.Template(template) is not { LoadedByGame: true } t)
         {
             Expect(false, $"the game has the template of the {name} ({template})");

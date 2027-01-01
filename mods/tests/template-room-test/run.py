@@ -27,7 +27,7 @@ LAB, OUT, CTL = Path(os.environ["KILN_LAB_DIR"]), Path(os.environ["KILN_LAB_OUT"
 KILN = LAB / "kiln"
 LOG, SAVES, DATA = KILN / "logs/kiln.log", LAB / "savegame", KILN / "data"
 GAMES, MOST = 13000, 65534  # the game's own table; the last place its save can name
-ABOUT = re.compile(r"template table|held back|mod templates|creature room|maxContentKiB|content sync|the sync of|\[E |\[W |crash|exception", re.I)
+ABOUT = re.compile(r"template table|held back|mod templates|creature room|maxContentKiB|content sync|the sync of|\[E |\[W |crash|exception|took \d+ ms", re.I)
 fails = 0
 
 
@@ -109,7 +109,7 @@ def far():
     clones = 24000 - games_own() - 9
     for n in (1, 2, 3):
         r = run(f"far-{n}", clones, witnesses=True, new=n == 1)
-        check(r["grew"] == 1, f"far-{n}: the log says once that the table grew ({r['grew']})")
+        check(r["grew"] == 2, f"far-{n}: the log says of both steps that the table grew ({r['grew']})")
 
 
 def edge():
