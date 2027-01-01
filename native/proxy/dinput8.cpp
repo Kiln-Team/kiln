@@ -1368,7 +1368,17 @@ void boot_core() {
     HMODULE core = nullptr;
     if (core_path(path, kPath) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
         core = LoadLibraryExW(path, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-        if (!core) trace(L"[kiln] proxy: LoadLibrary(%s) failed: %lu\n", path, GetLastError());
+        if (!core) {
+            // Without the core nobody writes kiln.log: this line is all there is, and Kiln Doctor and the support report
+            // look for it when Windows blocked the file (error 4551; kiln-manage doctor/windows_blocked.rs).
+            const DWORD error = GetLastError();
+            const wchar_t* leaf = path;
+            for (const wchar_t* p = path; *p; ++p) if (sep(*p)) leaf = p + 1;
+            g_log = append_proxy_log();
+            plog(L"%s failed to load (error %lu): Kiln does not run in this start", leaf, error);
+            if (g_log != INVALID_HANDLE_VALUE) CloseHandle(g_log);
+            g_log = INVALID_HANDLE_VALUE;
+        }
     }
     if (core) {
         auto boot = reinterpret_cast<BootWithChainFn>(GetProcAddress(core, KILN_BOOT_WITH_CHAIN));

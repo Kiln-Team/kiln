@@ -4,7 +4,8 @@
 //!   the native DLL: An Application Control policy has blocked this file. (os error 4551)` (Windows' words are in its language);
 //! - Greeneye Loader, in `greeneye/loader.log`: `x 1.0: could not load C:\...\greeneye\x\x.dll (error 4551)`;
 //! - Kiln, in kiln.log and proxy.log: `kiln\x.dll failed to load (error 4551)`, `early plugin x.dll: LoadLibrary failed (4551)`, of an
-//!   EMF mod `x 1.0: its DLL x.dll did not load (Windows error 4551)`.
+//!   EMF mod `x 1.0: its DLL x.dll did not load (Windows error 4551)`; of its own core, which writes no kiln.log then, the proxy in
+//!   proxy.log: `kiln-core.dll failed to load (error 4551): ...`.
 //!
 //! The check names the files of the last start. Nothing here changes a protection, and no step tells the player to.
 
@@ -141,6 +142,7 @@ mod tests {
             (r"[E 10:00:01.143] [kiln] early plugin kiln-x.dll: LoadLibrary failed (4551)", "kiln-x.dll"),
             (r"[E 10:00:01.143] [emf:my-mod] my-mod 1.0.1: its DLL harvest.dll did not load (Windows error 4551)", "harvest.dll"),
             (r"chain: chain.ini [chain]: ..\helper.dll failed to load (error 4551)", "helper.dll"),
+            (r"kiln-core.dll failed to load (error 4551): Kiln does not run in this start", "kiln-core.dll"),
             (r"Could not load file or assembly 'C:\Users\Somebody\lib.dll'. Richtlinie. (0x800711C7)", "lib.dll"),
         ] {
             assert_eq!(blocked_file(line, game).as_deref(), Some(want), "{line}");

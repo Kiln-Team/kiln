@@ -212,6 +212,36 @@ int main(int argc, char** argv) {
         log = start();
         CHECK(log.find(hint) == std::string::npos);
     }
+    // A kiln-core.dll Windows does not load (a file it blocks, or a damaged one): one line in proxy.log with the file's
+    // name and Windows' error, and the start goes on as it did. A core that loads, or none at all, adds no line.
+    {
+        const auto game = root / L"core";
+        const auto core = game / L"kiln" / L"kiln-core.dll";
+        fs::create_directories(game / L"kiln");
+        lstrcpynW(g_game, game.c_str(), kPath);
+        lstrcpynW(g_kiln, (game / L"kiln").c_str(), kPath);
+        auto start = [&] {
+            open_log();
+            CloseHandle(g_log);  // as gate_entry leaves it
+            g_log = INVALID_HANDLE_VALUE;
+            g_count = 0;
+            boot_core();
+            std::ifstream in(game / L"kiln" / L"logs" / L"proxy.log", std::ios::binary);
+            const std::string log(std::istreambuf_iterator<char>(in), {});
+            return log.substr(log.find("\r\n") + 2);  // after the "Kiln proxy" line of open_log
+        };
+        const std::string rest = "chain: 0 chained DLL(s) handled\r\n";
+        CHECK(start() == rest);
+        std::ofstream(core, std::ios::binary) << "not a program";
+        CHECK(!LoadLibraryExW(core.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH));
+        const DWORD error = GetLastError();
+        const std::string log = start();
+        std::printf("blocked core: %s", log.c_str());
+        CHECK(error && log == "kiln-core.dll failed to load (error " + std::to_string(error) +
+                                  "): Kiln does not run in this start\r\n" + rest);
+        fs::copy_file(fs::absolute(argv[3]), core, fs::copy_options::overwrite_existing);
+        CHECK(start() == rest);
+    }
     // EMF's shared dinput8-chain.ini spec: a quoted name and a comment after a name count there; Kiln's own files
     // keep kini.py's rules.
     {
