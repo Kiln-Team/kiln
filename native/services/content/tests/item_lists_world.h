@@ -295,8 +295,10 @@ int run_cases(const Case (&cases)[N], const char* title) {
         if (pids[i] == 0) {
             dup2(fileno(out[i]), 1), dup2(fileno(out[i]), 2);
             cases[i].second();
-            if (failures)  // what kiln.log ends with
-                for (size_t n = fake::lines.size() > 12 ? fake::lines.size() - 12 : 0; n < fake::lines.size(); ++n) std::printf("  log: %s\n", fake::lines[n].c_str());
+            if (failures) {  // what kiln.log ends with
+                const auto lines = fake::log_now();
+                for (size_t n = lines.size() > 12 ? lines.size() - 12 : 0; n < lines.size(); ++n) std::printf("  log: %s\n", lines[n].c_str());
+            }
             std::fflush(stdout);
             _exit(failures ? 1 : 0);
         }

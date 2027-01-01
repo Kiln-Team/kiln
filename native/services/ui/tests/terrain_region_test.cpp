@@ -7,8 +7,9 @@
 #include <new>
 #include <thread>
 #include <string_view>
-#include <barrier>
 #include <array>
+#include <condition_variable>
+#include <mutex>
 static std::atomic<unsigned> allocations{};
 [[gnu::noinline]] void* operator new(std::size_t n) {
     if (void* p = std::malloc(n ? n : 1)) { ++allocations; return p; }
@@ -48,7 +49,29 @@ bool deny{}, refresh = true, drift{}, server{}, self_retire{};
 uint32_t session = 1;
 unsigned processes{}, warnings{};
 std::atomic<unsigned> reads{};
-std::barrier pause_job(2);
+// All parties wait for each other, again and again. In place of std::barrier: ThreadSanitizer reports a race inside
+// libstdc++'s own (GCC 16).
+class Meet {
+public:
+    explicit Meet(unsigned parties) : parties_(parties) {}
+    void arrive_and_wait() {
+        std::unique_lock lock(lock_);
+        if (++here_ == parties_) {
+            here_ = 0;
+            ++round_;
+            all_.notify_all();
+            return;
+        }
+        all_.wait(lock, [this, round = round_] { return round_ != round; });
+    }
+
+private:
+    std::mutex lock_;
+    std::condition_variable all_;
+    const unsigned parties_;
+    unsigned here_ = 0, round_ = 0;
+};
+Meet pause_job(2);
 thread_local bool blocked{};
 thread_local uint8_t result = 17;
 Process invoke{};
@@ -239,7 +262,7 @@ void run() {
         stale.join();
         assert(!poll(11, a).state.chunks && !poll(22, b).state.chunks);
         // Two workers continually replace the same record while the mod copies it.
-        std::barrier frame(3);
+        Meet frame(3);
         auto produce = [&](uint16_t colour) {
             uint16_t pixels[8];
             Region grid = r;

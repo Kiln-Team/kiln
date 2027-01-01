@@ -38,6 +38,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -148,6 +149,7 @@ std::function<void()> before_client_registry;  // runs once inside the client wo
 uintptr_t server_world = 0, client_world = 0;
 uint32_t server_session = 0, client_session = 0;
 Registry server_reg, client_reg;
+std::mutex lines_lock;  // as the real log: the recipe record's thread writes too (flush_recipe_record)
 std::vector<std::string> lines;  // kiln.log
 
 KilnAssetsApi assets = [] {
@@ -218,8 +220,14 @@ KilnApi api = [] {
     return a;
 }();
 
+// kiln.log as it is now.
+std::vector<std::string> log_now() {
+    std::lock_guard lock(lines_lock);
+    return lines;
+}
 size_t logged(const std::string& part) {
     size_t n = 0;
+    std::lock_guard lock(lines_lock);
     for (const auto& l : lines) n += l.find(part) != std::string::npos;
     return n;
 }
@@ -236,7 +244,10 @@ void logf(int, const char* fmt, ...) {
     va_start(ap, fmt);
     std::vsnprintf(b, sizeof b, fmt, ap);
     va_end(ap);
-    fake::lines.emplace_back(b);
+    {
+        std::lock_guard lock(fake::lines_lock);
+        fake::lines.emplace_back(b);
+    }
     if (std::getenv("LATEREF_TEST_LOG")) std::printf("  log: %s\n", b);
 }
 uint32_t fnv1a(const void* p, size_t n) {
