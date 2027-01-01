@@ -105,9 +105,9 @@ with a lab player; should work the same in a player's game, which nobody has see
   such world of a server or a host, also what an older Kiln would do to it ("before you go back to a Kiln older than 1.1.2, make a
   backup: ...").
 - **A definition can wait for one step.** Past 16,384 the game's own map of the table has to grow as well, and that is safe only
-  between two steps of the world. A template defined at another moment (a mod's own tick, a command, the content sync) is then
-  `waiting` and registers at the world's next step, and so does what is made from it. Kiln's stand-ins for placed things of a
-  missing mod don't wait: they are made while the world is being read, between two steps.
+  between two steps of the world: in a mod's `OnReady` or tick, for instance, or when the server's content reaches a player. A
+  template defined in the middle of a step (a game function hook, an ECS program) is then `waiting` and registers at the world's next
+  step, and so does what is made from it.
 - **What it costs.** About 15 MB for each world whose table grew, besides what the templates themselves take.
 - **The end.** A template past the last place is refused before it is in the list: `GameDataDefinitions()` lists it as `error`
   with the reason, `kiln.log` names the first ones and counts the rest by mod. Nothing that is in the list changes.

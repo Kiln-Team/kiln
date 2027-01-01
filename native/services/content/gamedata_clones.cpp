@@ -59,6 +59,7 @@
 #include "gamedata_copier.h"
 #include "gamedata_span_arena.h"
 #include "gamedata_template_room.h"
+#include "kiln_hook.hpp"
 #include "../spawn/midstep.h"
 #include "ground_start.h"
 #include "id_map_room.h"
@@ -882,11 +883,21 @@ constexpr uint32_t kTellNoPlace = 20;         // ... and no more: the rest is in
 // A joined client takes every stand-in its server has ("server sync"): the server kept the room. All others leave the last places free.
 bool leaves_room(bool placeholder, KilnOwner owner) { return placeholder && owner_label(owner) != "server sync"; }
 
+// kiln.hooks' typed_install_ready: 1 in the Pre of the server world, or of a joined player's client world, on its thread.
+uint32_t(KILN_CALL* g_in_world_pre)() = nullptr;
+
+// Another handler of the active world's Pre than kiln.content's own: a mod's tick, the server's content as a player joins (the
+// values that come right after a template must find it), stand-ins on a dedicated server. As quiet as a QuietPoint.
+bool in_its_pre(uintptr_t world) {
+    const uint32_t kind = active_kind();
+    return g_in_world_pre && g_in_world_pre() == 1 && g_api->world && g_api->world(kind) == world && g_api->on_world_thread(kind) &&
+           (kind == KILN_WORLD_SERVER || !g_api->world(KILN_WORLD_SERVER));
+}
+
 // Kiln.Content's stand-ins for placed things of a missing mod (owner "missing gamedata", GameDataMissing.Placed.cs) can't wait for
-// the next Pre: in a hosted world the game reads the placed things right after they are made. They are made on the world's own
-// thread while none of its programs runs: in a Pre that is not kiln.content's (a dedicated server), or as kiln.saves announces
-// the load, which waits for the world's jobs first (saves.cpp announce_load; without "tick.wait_jobs" it can't). So the template
-// map may grow there as in a QuietPoint. Every other definition made away from one waits for the next Pre.
+// the next Pre: in a hosted world the game reads the placed things right after they are made. There they can come from the load
+// step, as kiln.saves announces it: after the world's step, on its thread, with its jobs waited for (saves.cpp announce_load;
+// without "tick.wait_jobs" it can't). No program of the world runs then, so the template map may grow there too.
 bool stand_in_at_rest(KilnOwner owner) {
     if (owner_label(owner) != "missing gamedata" || !g_api->on_tick_thread || !g_api->on_tick_thread() || !g_api->service || !g_api->feature ||
         !g_api->feature(KilnStr{"tick.wait_jobs", 14}))
@@ -912,7 +923,7 @@ Place template_place(uintptr_t world, const uint8_t* guid, bool placeholder, Kil
     if (const auto holds = room.holds.load(std::memory_order_acquire); holds && holds(storage, guid)) return Place::Free;
     std::string reason;
     const auto grow = room.grow.load(std::memory_order_acquire);
-    const bool quiet = g_quiet_world == world || (placeholder && stand_in_at_rest(owner));
+    const bool quiet = g_quiet_world == world || in_its_pre(world) || (placeholder && stand_in_at_rest(owner));
     const auto grown = grow ? grow(storage, quiet, &reason) : template_room::Growth::Refused;
     if (grown == template_room::Growth::Grown) return Place::Free;
     *why = "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(cap) + ")";
@@ -4920,6 +4931,9 @@ void clones_boot() {
                   g_api->constant(KilnStr{"gamedata/tarr.cap", 17}, &g_tcap) == KILN_OK &&
                   g_api->constant(KilnStr{"gamedata/tarr.count", 19}, &g_tcount) == KILN_OK;
     g_can_get_buff = gf::gamedata::getBuffType::is_resolved();
+    if (const KilnHooksApi* h = kiln::hooks_v2(g_api);
+        h && h->header.size >= offsetof(KilnHooksApi, typed_install_ready) + sizeof h->typed_install_ready)
+        g_in_world_pre = h->typed_install_ready;
     int64_t slot = -1;
     if (g_api->constant(KilnStr{"gamedata/buffreg.collection", 27}, &slot) == KILN_OK) g_buff_slot_sig = slot;
     if (g_api->side() == KILN_SIDE_CLIENT) {

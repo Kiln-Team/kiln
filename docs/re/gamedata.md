@@ -147,10 +147,10 @@ templates.
     for that one call, with four times the slots (131,072, limit 65,536), and takes it out again. Every reader of the map runs
     on its own world's thread and keeps no pointer into it: createEntity `0x627920`, the replication messages through `0x666620`,
     the save loader `0x7cc035`. So it happens in two places only: in the game's loop that fills a new world (`0x66b900`, the one
-    caller of `RegisterTemplateInfo`, before the world's first step) and in Kiln's `Pre` of that world. Asked for anywhere else,
-    the template waits for the world's next `Pre`, and so does what is made from it. The one exception is Kiln's own stand-ins for
-    placed things of missing mods: they are made in a `Pre` too, or in the game's load step after Kiln waited for the world's jobs
-    ([saves.md](saves.md)), and the game reads the placed things next (`stand_in_at_rest`).
+    caller of `RegisterTemplateInfo`, before the world's first step) and in the `Pre` of that world, on its thread, in any handler
+    (`in_its_pre`). Asked for anywhere else, the template waits for the world's next `Pre`, and so does what is made from it. The one
+    exception is Kiln's own stand-ins for placed things of missing mods: in a hosted world they can come from the game's load step, after
+    Kiln waited for the world's jobs ([saves.md](saves.md)), and the game reads the placed things next (`stand_in_at_rest`).
   - *Teardown.* `DestroyTemplateStorage` destroys the span arena, then calls `SetCapacity(table, 0)`: with `cap <= 13000` it
     zeroes three words, above it frees through `alloc`, which is 0. So Kiln puts `cap`, `count` and `data` back before the
     destructor runs, from the span arena's hook. The map's arrays go before that, in the world's end (server `0x641ae0`, client

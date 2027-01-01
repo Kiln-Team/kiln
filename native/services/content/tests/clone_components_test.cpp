@@ -2070,6 +2070,19 @@ void test_a_table_that_grows() {
     check(!at_full(31), "nor one made on another thread");
     tick_thread = true, jobs_waited = false;
     check(!at_full(31), "nor one where the load cannot wait for the world's jobs");
+    // any handler of the world's own Pre: a mod's tick, the server's content as a player joins
+    static uint32_t in_pre = 1;  // kiln.hooks' typed_install_ready
+    g_in_world_pre = [] { return in_pre; };
+    kc::g_fake_api.world = [](uint32_t kind) { return kind == KILN_WORLD_SERVER ? fake::world_ptr : uintptr_t{0}; };
+    check(at_full(23) && at_full(30), "in another handler of the world's Pre a mod's own is in at once");
+    kc::g_fake_api.world = [](uint32_t kind) { return kind == KILN_WORLD_SERVER ? fake::world_ptr + 8 : uintptr_t{0}; };
+    check(!at_full(23), "not in the Pre of another world");
+    kc::g_fake_api.world = [](uint32_t kind) { return kind == KILN_WORLD_SERVER ? fake::world_ptr : uintptr_t{0}; };
+    in_pre = 0;
+    check(!at_full(23), "nor in the middle of a step");
+    in_pre = 2;
+    check(!at_full(23), "nor where the hooks' rule only says that no world runs");
+    g_in_world_pre = nullptr;
     kc::g_fake_api = prev_api;
     {
         const QuietPoint pre(fake::world_ptr);
