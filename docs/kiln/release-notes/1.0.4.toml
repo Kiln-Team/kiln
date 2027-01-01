@@ -4,7 +4,7 @@ api      = "1.0.0"
 channels = ["stable", "dev", "beta"]
 headline = "Kiln 1.0 is here for everyone. Your mods keep working, and the launcher can now find, install and update them. Back up your worlds first."
 summary  = "Kiln 1.0, the framework for Enshrouded mods, leaves early access: a mod API that only grows from here, mods from kiln.nexus in the launcher, updates with undo, and room for many more mods."
-hold     = "Not before James says go: Sunday, January 3, 2027."
+hold     = ""
 
 [nexus]
 banner = "Kiln 1.0 is here: a mod API that only grows from here, updates with undo, a second key for every action, and room for many more mods."
