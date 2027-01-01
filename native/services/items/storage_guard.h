@@ -12,6 +12,7 @@ struct StorageGuards {
     bool (*actor)(uint32_t, uint32_t) = nullptr;
     uint32_t (*root)(uint32_t) = nullptr;
     bool (*available)(uint32_t) = nullptr;
+    bool (*departed)(uint32_t) = nullptr;
 };
 inline std::atomic<const StorageGuards*> storage_guards{nullptr};
 inline bool storage_contains(uint32_t entity) {
@@ -29,6 +30,12 @@ inline bool storage_accepts(uint32_t target, uint32_t item, bool pide, uint64_t 
 inline bool storage_mutable(uint32_t entity) {
     auto g = storage_guards.load();
     return !g || !g->available || g->available(entity);
+}
+// A storage (holder or page) whose player has left. Every change on it is refused as for a target that is gone: what the
+// last world save captured is what the player gets back.
+inline bool storage_departed(uint32_t entity) {
+    auto g = storage_guards.load();
+    return g && g->departed && g->departed(entity);
 }
 inline uint32_t storage_root(uint32_t entity) {
     auto g = storage_guards.load();

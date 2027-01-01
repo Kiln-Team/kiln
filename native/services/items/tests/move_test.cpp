@@ -3631,6 +3631,84 @@ Result12* __fastcall padded_storage_add(Result12* out,void*,uint32_t,uint64_t,ui
     *out={};push_op(0,KILN_SLOT_ID(B2,1),item,static_cast<uint16_t>(count),0);
     put(B2,1,item,count_at(B2,1)+count);return out;
 }
+// A storage whose player has left (kiln#535; storage.cpp answers so: storage_native_test.cpp): every kind of queued
+// change is refused as for a target that is gone, and nothing changes on either side.
+template <class Guards> void answer_departed(Guards& g) {
+    if constexpr (requires { g.departed; })
+        g.departed = +[](uint32_t e){return e==B||e==B2;};
+}
+void storage_departed_test() {
+    static StorageGuards guards{};
+    guards.contains = +[](uint32_t e){return e==B||e==B2;};
+    guards.holder = +[](uint32_t e){return e==B;};
+    guards.available = +[](uint32_t e){return e!=B&&e!=B2;};
+    answer_departed(guards);
+    storage_guards.store(&guards);
+    constexpr uint32_t SKIN = 555;
+    auto fill_world = [&] {
+        reset_world();
+        put(A,0,IRON,9);put(B,0,IRON,4);
+        put(B2,0,WOOD,1,SKIN);put(A2,0,WOOD,1,SKIN+1);
+        const uint64_t in_storage=KILN_SLOT_ID(B2,0), in_backpack=KILN_SLOT_ID(A2,0);
+        std::memcpy(comp(T_ITEMSTATE,SKIN,kItemStateSize).data(),&in_storage,8);
+        std::memcpy(comp(T_ITEMSTATE,SKIN+1,kItemStateSize).data(),&in_backpack,8);
+        for(uint32_t skin:{SKIN,SKIN+1}){
+            auto& fuel=comp(T_FUEL,skin,16);
+            const uint32_t group=9;const uint16_t values=8;const int32_t water[2]{1,10};
+            std::memcpy(fuel.data(),&group,4);std::memcpy(fuel.data()+4,&values,2);fuel[6]=1;fuel[7]=2;
+            std::memcpy(fuel.data()+8,water,8);
+        }
+    };
+    for (uint32_t kind:{uint32_t(KILN_MOVE_STACK),uint32_t(KILN_MOVE_QUICK_STACK),uint32_t(KILN_MOVE_ALL)})
+        for (bool out_of_storage:{false,true}) {
+            fill_world();FakeTx tx;Access access;access_from_tx(&tx,&access);
+            MoveJob job;job.r.size=sizeof job.r;job.r.kind=kind;job.r.from=out_of_storage?B:A;job.r.to=out_of_storage?A:B;
+            job.r.slot=kind==KILN_MOVE_STACK?KILN_SLOT_ID(job.r.from,0):0;
+            KilnItemsMoveResult result{};unsigned long code=0;const auto before=g_comps;
+            check(run_move(access,job,reinterpret_cast<uint8_t*>(&tx),&result,&code)&&result.status==KILN_ITEMS_NO_INVENTORY&&g_comps==before,
+                  out_of_storage?"departed storage: a move out is refused, nothing moved":"departed storage: a move in is refused, nothing moved");
+        }
+    {
+        fill_world();FakeTx tx;Access access;access_from_tx(&tx,&access);
+        MoveJob job;job.r.size=sizeof job.r;job.r.flags=KILN_ITEMS_MOVE_WITHIN;job.r.kind=KILN_MOVE_STACK;job.r.from=job.r.to=B;
+        job.r.slot=KILN_SLOT_ID(B,0);job.r.to_slot=KILN_SLOT_ID(B,1);
+        KilnItemsMoveResult result{};unsigned long code=0;const auto before=g_comps;
+        check(run_move(access,job,reinterpret_cast<uint8_t*>(&tx),&result,&code)&&result.status==KILN_ITEMS_NO_INVENTORY&&g_comps==before,
+              "departed storage: a move within it is refused");
+    }
+    for (bool take:{false,true}) {
+        fill_world();FakeTx tx;Access access;access_from_tx(&tx,&access);
+        Job job;job.r.size=sizeof job.r;job.r.entity=B;job.r.item=IRON;job.r.count=2;job.take=take;
+        KilnItemsResult result{};unsigned long code=0;const auto before=g_comps;
+        check(run_job(access,job,reinterpret_cast<uint8_t*>(&tx),&result,&code)&&result.status==KILN_ITEMS_NO_INVENTORY&&g_comps==before,
+              take?"departed storage: Take is refused":"departed storage: Give is refused");
+    }
+    namespace gf_items = kiln::gate::functions::items;
+    static uint8_t desc_cur[16]{}, desc_max[16]{};
+    const uint32_t group=9;const uint16_t one=1;
+    std::memcpy(desc_cur,&group,4);std::memcpy(desc_max,&group,4);std::memcpy(desc_max+0xC,&one,2);
+    auto attr=gf_items::attrFind::set_fake([](void* out,uint32_t id,void*)->void*{
+        *static_cast<AttrRef*>(out)={0,{},0,id==kAttrFuel?desc_cur:desc_max};return out;});
+    auto tracker=gf_items::jobTracker::set_fake([](void* j)->void*{return j;});
+    auto flag=gf_items::jobWriteFlag::set_fake([](void*)->uint8_t{return 0;});
+    auto write=gf_items::writeOther::set_fake([](void* out,void*,void*,uint64_t accessor,uint32_t e,uint8_t)->void*{
+        auto& v=g_comps.at({*reinterpret_cast<const uint16_t*>(accessor),e});
+        *static_cast<PtrSize*>(out)={v.data(),v.size()};return out;});
+    auto changed=gf_items::attrChanged::set_fake([](void*,void*){});
+    // the water of the storage (every inventory of it), of one skin in it, and (the control) of one in a backpack
+    for (uint32_t target:{B,SKIN,A,SKIN+1}) {
+        fill_world();FakeTx tx;Access access;access_from_tx(&tx,&access);
+        FuelJob job;job.r.size=sizeof job.r;job.r.entity=target;
+        job.r.flags=KILN_ITEMS_FUEL_FILL|(target==B||target==A?KILN_ITEMS_FUEL_INVENTORIES:0u);
+        KilnItemsFuelResult result{};unsigned long code=0;const auto before=g_comps;
+        const bool ran=run_fuel(access,job,&result,&code);
+        if(target==B||target==SKIN)
+            check(ran&&result.status==KILN_ITEMS_NO_INVENTORY&&g_comps==before,"departed storage: Fuel is refused, no water changed");
+        else
+            check(ran&&result.status==KILN_ITEMS_DONE&&result.changed==1&&g_comps!=before,"departed storage: other water still fills");
+    }
+    storage_guards.store(nullptr);
+}
 void storage_guard_test() {
     set_tx_ctor(&fake_tx_ctor);set_tx_init(&fake_tx_init);set_commit(&fake_tx_noop);set_rollback(&fake_tx_rollback);set_free_arrays(&fake_tx_noop);
     static const StorageGuards guards{
@@ -6311,7 +6389,7 @@ int main(int argc, char** argv) {
         std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
         return failures ? EXIT_FAILURE : EXIT_SUCCESS;
     }
-    if (mode == "storage") { storage_guard_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
+    if (mode == "storage") { storage_guard_test(); storage_departed_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
     if (mode == "part") {
         part_move_test();
         std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);

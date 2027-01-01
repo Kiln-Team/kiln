@@ -388,6 +388,8 @@ void equip_impl(const Access& a, KilnEntity p, const KilnItemsEquipRequest& r, u
     const bool in_place = (r.flags & KILN_ITEMS_EQUIP_IN_PLACE) != 0;
     if (in_place && !E.equip_in_place_ok)
         return fail(res, KILN_ITEMS_UNAVAILABLE, "in-place equip is unavailable on this build");
+    if (!unequip && storage_departed(KILN_SLOT_INVENTORY(r.slot)))
+        return fail(res, KILN_ITEMS_NO_INVENTORY, "the storage's player has left");
     if (!unequip && !storage_mutable(KILN_SLOT_INVENTORY(r.slot)))
         return fail(res, KILN_ITEMS_UNAVAILABLE, "player storage persistence is unavailable");
     std::vector<PageSet> v(2);
@@ -409,6 +411,8 @@ void equip_impl(const Access& a, KilnEntity p, const KilnItemsEquipRequest& r, u
         if (!s && from) {
             storage_source = storage_root(KILN_SLOT_INVENTORY(from));
             if (storage_source) {
+                if (storage_departed(KILN_SLOT_INVENTORY(from)))
+                    return fail(res, KILN_ITEMS_NO_INVENTORY, "the storage's player has left");
                 if (!storage_mutable(KILN_SLOT_INVENTORY(from)))
                     return fail(res, KILN_ITEMS_UNAVAILABLE, "player storage persistence is unavailable");
                 if (!storage_actor(KILN_SLOT_INVENTORY(from), p))
@@ -488,6 +492,8 @@ void equip_impl(const Access& a, KilnEntity p, const KilnItemsEquipRequest& r, u
             if (!prev_stack && storage_source) prev_stack = stack_in(v[1], prev_cell);
             if (!prev_stack) {
                 if (const uint32_t prev_root = storage_root(KILN_SLOT_INVENTORY(prev_cell)); prev_root && prev_root != storage_source) {
+                    if (storage_departed(KILN_SLOT_INVENTORY(prev_cell)))
+                        return fail(res, KILN_ITEMS_NO_INVENTORY, "the storage's player has left");
                     if (!storage_mutable(KILN_SLOT_INVENTORY(prev_cell)))
                         return fail(res, KILN_ITEMS_UNAVAILABLE, "player storage persistence is unavailable");
                     if (!storage_actor(KILN_SLOT_INVENTORY(prev_cell), p))

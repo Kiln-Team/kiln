@@ -440,6 +440,13 @@ bool player_leaving_or_gone(const Player& p) {
         return true;
     return entry && player.handle && player.handle != entry;
 }
+// The live record says the slot's connection is going: state 4 ("removing entity") or later. The game's receive step
+// sets 4 as it asks for the leave save. A record that cannot be read is no evidence.
+bool record_leaving(uint32_t slot) {
+    uint8_t st = 0;
+    const uint8_t* rec = state_offset >= 0 ? player_record(slot) : nullptr;
+    return rec && load(rec, static_cast<size_t>(state_offset), &st) && st >= 4;
+}
 // The game took this player's character out of the world: either another connection already holds the slot, or the
 // player is leaving/gone and its entity no longer has InventorySetup. An applied player still in game (or not yet
 // applied) is never treated as gone, even if InventorySetup is momentarily absent.
@@ -482,9 +489,23 @@ bool holder_kind(uint32_t entity) {
             return true;
     return false;
 }
+// A storage whose player has left: it waits for teardown, or its character is out of the world, or another connection has
+// the slot. Nothing of it may change any more: what the last world save captured is what the player gets back.
+bool departed(uint32_t entity) {
+    if (!entity)
+        return false;
+    std::lock_guard lock(storage_mu);
+    if (garbage_contains(entity))
+        return true;
+    for (const auto& [s, p] : model.players)
+        for (const auto& [key, h] : p.holders)
+            if (h.entity == entity || std::find(h.pages.begin(), h.pages.end(), entity) != h.pages.end())
+                return p.gone || slot_reassigned(p);
+    return false;
+}
 bool mutable_storage(uint32_t entity) {
     std::lock_guard lock(storage_mu);
-    return !contains(entity) || (!garbage_contains(entity) && enabled && model.bound());
+    return !contains(entity) || (!departed(entity) && enabled && model.bound());
 }
 bool actor(uint32_t entity, uint32_t player) {
     std::lock_guard lock(storage_mu);
@@ -521,7 +542,7 @@ uint32_t root_of(uint32_t entity) {
                 return h.entity;
     return 0;
 }
-const StorageGuards guards{&contains, &holder_kind, &accepts, &actor, &root_of, &mutable_storage};
+const StorageGuards guards{&contains, &holder_kind, &accepts, &actor, &root_of, &mutable_storage, &departed};
 bool build_bindings(const Access& a) {
     void* registry = nullptr;
     if (!load(a.storage, 0, &registry) || !registry)
@@ -804,6 +825,12 @@ void on_capture_after(gf::characters::capture::AfterEvent& ev) {
     auto p = model.players.find(slot);
     if (p == model.players.end() || (p->second.witness.flags & KIS_WITNESS_LEFT) || slot_reassigned(p->second))
         return; // left (or never read by this Kiln): no new pair for this slot
+    // The leave save can run before Kiln saw the leave (players' snapshot is a step behind the record). Then this capture
+    // is the storage's last one too: flagged, and the holders torn down with the captures-done, as for a leave Kiln saw.
+    if (!p->second.leaving && record_leaving(slot)) {
+        p->second.leaving = true;
+        p->second.leave_step = step;
+    }
     uint64_t w = 0;
     std::vector<Entry> entries;
     const uint64_t seq_before = p->second.witness.capture_seq;
@@ -2663,17 +2690,18 @@ void follow_players() {
                 p.leaving = true;
                 p.leave_step = step;
             }
+            p.gone = character_gone(p);
             if (step - p.leave_step > 250) {
                 // The game's leave save captures the live character (characters/Capture reads its entity). While the
                 // player entity exists that capture can still come, late behind a world save that is still writing;
                 // tearing the holders down first would let it publish a character whose storage was never captured
                 // with it (an item moved since the last save lost, or duplicated). Only a gone entity is torn down.
-                if (!character_gone(p))
+                if (!p.gone)
                     continue;
                 drop_entry(slot, p);
             }
         } else
-            p.leaving = false;
+            p.leaving = p.gone = false;
     }
 }
 } // namespace

@@ -1189,8 +1189,14 @@ bool fuel_one(const Access& a, const KilnItemsFuelRequest& r, KilnEntity e, Kiln
     return true;
 }
 
+const void* other_sized(const Access& a, Acc which, KilnEntity e, uint64_t min_size);
+
 void run_fuel_impl(const Access& a, const KilnItemsFuelRequest& r, KilnItemsFuelResult* res) {
     if (!a.acc[A_FUEL]) return fail_fuel(res, KILN_ITEMS_UNAVAILABLE, "no Fuel accessor to read water through");
+    const auto* item = static_cast<const uint8_t*>(other_sized(a, A_ITEMSTATE, r.entity, kItemStateSize));
+    // r.entity is a storage, or an item entity whose ItemState.containedInSlotId is a slot of one
+    if (storage_departed(r.entity) || (item && storage_departed(KILN_SLOT_INVENTORY(rd<uint64_t>(item, 0)))))
+        return fail_fuel(res, KILN_ITEMS_NO_INVENTORY, "the storage's player has left");
     if (!(r.flags & KILN_ITEMS_FUEL_INVENTORIES)) {
         if (!fuel_one(a, r, r.entity, 0, 0, res))
             return fail_fuel(res, KILN_ITEMS_SLOT_CHANGED, "entity %u holds no water (no Fuel)", r.entity);
@@ -1634,6 +1640,8 @@ void run_chest_move(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsM
 void run_move_impl(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res) {
     const auto& r = job.r;
     const auto* checked = (r.flags & KILN_ITEMS_MOVE_CHECKED) ? &job : nullptr;
+    if (storage_departed(r.from) || storage_departed(r.to))
+        return move_fail(res, KILN_ITEMS_NO_INVENTORY, "the storage's player has left");
     if (!storage_mutable(r.from) || !storage_mutable(r.to))
         return move_fail(res, KILN_ITEMS_UNAVAILABLE, "player storage persistence is unavailable");
     if ((r.from >= 1 && r.from <= 16 && !storage_actor(r.to, r.from)) ||
@@ -1913,6 +1921,9 @@ bool verify_access(const uint64_t* it, const int* sing, const int* accs, const i
 }
 
 bool run_job(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res, unsigned long* code) {
+    if (storage_departed(job.r.entity) || storage_departed(KILN_SLOT_INVENTORY(job.r.slot))) {
+        fail(res, KILN_ITEMS_NO_INVENTORY, "the storage's player has left"); return true;
+    }
     if (!storage_mutable(job.r.entity) || !storage_mutable(KILN_SLOT_INVENTORY(job.r.slot))) {
         fail(res, KILN_ITEMS_UNAVAILABLE, "player storage persistence is unavailable"); return true;
     }
@@ -2387,6 +2398,7 @@ void run_move_within_impl(const Access& a, const MoveJob& job, uint8_t* tx, Kiln
     const KilnItemsMoveRequest& r = job.r;
     const KilnEntity owner = r.from;
     res->requested = r.count;
+    if (storage_departed(owner)) return within_fail(res, KILN_ITEMS_NO_INVENTORY, "the storage's player has left");
     if (!storage_mutable(owner)) return within_fail(res, KILN_ITEMS_UNAVAILABLE, "player storage persistence is unavailable");
     if (!E.move_ok) return within_fail(res, KILN_ITEMS_UNAVAILABLE, "the game's slot transfer is not available on this build");
     std::vector<PageSet> v(2);  // the owner's pages before and after the transfer

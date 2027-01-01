@@ -101,6 +101,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 # Production queue and sweep lifecycle with host fakes (no Wine, no game).
 echo "== durability_refresh_runtime_test (host)"
 bash "$here/durability_refresh_runtime_test.sh" || fail=1
+# queued gear changes on the storage of a player who left (gear.cpp over a fake item) on the host (no Wine, no game)
+echo "== storage_leave_gear_test (host)"
+bash "$here/storage_leave_gear_test.sh" || fail=1
 # the builds whose record qualifies kiln.toolwear's debit against the program catalog (no Wine, no game)
 echo "== wear_catalog_test.py"
 python3 -I "$here/wear_catalog_test.py" || fail=1
