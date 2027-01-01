@@ -344,6 +344,11 @@ new options at the end of a node.
 The game enforces two rules on any entity with an NPC template (`unique_npc_spawns`):
 one entity per NpcId, and a **locked roster NPC is destroyed** (about a second after it spawns).
 
+The game's NPC registry says who is locked only once the world runs, and a dedicated server places its NPCs before that.
+So a roster NPC with an unlock waits until the registry answers (if it still does not after 300 steps of the running world,
+it is placed anyway). Up to 1.0.5-beta.1 Kiln spawned it at once: a locked one was removed by the game a second later, the five
+retries too, and the server gave up on it.
+
 | `place` of | Unlock not set | Default of `"unlock"` |
 |---|---|---|
 | a game NPC | Kiln grants it for this world, waits for the roster to report it, then spawns | `true` |

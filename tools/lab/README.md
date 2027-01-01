@@ -9,6 +9,13 @@ A lab test script usually: makes or resets the lab, deploys a build and its test
 `kiln/config/network.json` with a `labPort` (kiln.net's lab transport, `docs/kiln/network.md` "Lab tests"), starts the
 server, drives it over the lab transport (tools/nettest, tools/labbot), stops it and keeps the logs.
 
+## Test mods that only log PASS and FAIL
+
+`--wait-log '<mod> done'` ends a `tools/run lab` job with 0 once the mod says it is done, failed checks included. Give the
+job the driver instead; it ends with 1 on a FAIL line or a summary's failures and with 2 when the last line never comes:
+
+    tools/run lab <worktree> --build --name <lab> --mod mods/tests/<mod> -- python3 mods/tests/lab_checks.py '<mod> done:'
+
 ## Bot players (tools/labbot)
 
 A **bot player** is a player the dedicated lab server hosts itself: no game client, no Steam account, no password. It
