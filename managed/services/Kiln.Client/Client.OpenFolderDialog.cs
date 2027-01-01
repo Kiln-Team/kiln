@@ -172,9 +172,10 @@ internal static class FolderPicker
         IFileOpenDialog? dialog = null;
         try
         {
-            if (CoCreateInstance(in ClsidFileOpenDialog, 0, ClsctxInprocServer, in IIDFileOpenDialog, out var created) != HrOk || created is null)
+            // one reference per out-parameter: the dialog is created straight as an IFileOpenDialog (no object cast,
+            // no second QueryInterface reference to chase at release)
+            if (CoCreateInstance(in ClsidFileOpenDialog, 0, ClsctxInprocServer, in IIDFileOpenDialog, out dialog) != HrOk || dialog is null)
                 return new FolderPickResult(FolderPickOutcome.Unavailable, null);
-            dialog = (IFileOpenDialog)created;
             if (dialog.SetOptions(FosPickFolders | FosForceFileSystem) != HrOk)
                 return new FolderPickResult(FolderPickOutcome.Unavailable, null);
             if (!string.IsNullOrEmpty(initialPath))
@@ -217,12 +218,12 @@ internal static class FolderPicker
         }
     }
 
-    /// <summary>Releases one COM object the picker made (net10's Marshal.Release takes only an IntPtr: the
-    /// IUnknown this adds is the one dropped; the runtime's own bookkeeping stays). Only ever reached on Windows
-    /// (PickOnSta's guard), where the call is supported.</summary>
+    /// <summary>Releases one COM object the picker made (the RCW holds the one reference each out-parameter
+    /// returned; net10 dropped Marshal.Release(object), so ReleaseComObject is the release). Only ever reached on
+    /// Windows (PickOnSta's guard), where COM interop lives.</summary>
     private static void ReleaseCom(object? com)
     {
-        if (com is not null && OperatingSystem.IsWindows()) Marshal.Release(Marshal.GetIUnknownForObject(com));
+        if (com is not null && OperatingSystem.IsWindows()) Marshal.ReleaseComObject(com);
     }
 
     /// <summary>The game window a dialog is owned by: the foreground window when this process owns it, else 0 (the
@@ -254,7 +255,7 @@ internal static class FolderPicker
     private static readonly Guid IIDShellItem = new("43826D1E-E718-42EE-BC55-A1E261C37BFE");
 
     [DllImport("ole32")]
-    private static extern int CoCreateInstance(in Guid clsid, nint outer, uint context, in Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
+    private static extern int CoCreateInstance(in Guid clsid, nint outer, uint context, in Guid iid, [MarshalAs(UnmanagedType.Interface)] out IFileOpenDialog ppv);
 
     [DllImport("ole32")]
     private static extern int CoInitializeEx(nint reserved, uint coInit);
