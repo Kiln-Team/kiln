@@ -31,6 +31,7 @@
 
 #include "boot_with_chain.h"
 #include "launch.h"
+#include "long_paths.h"
 #include "services/kiln_content.h"
 #include "services/kiln_profile.h"
 #include "services/kiln_saves.h"
@@ -77,6 +78,7 @@ std::string read_launch(const char* who) {
 }  // namespace
 
 #define KLOG_I(...) (void)0
+#define KLOG_D(...) (void)0
 #define KLOG_W(...) (void)0
 #define KLOG_E(...) (void)0
 #define KILN_BUILD "+test"
@@ -273,6 +275,7 @@ const State& state() {
     return s;
 }
 }  // namespace profile
+KilnLongPathsResult kiln_enable_long_paths() { calls.push_back("long paths"); return ::kiln_enable_long_paths(); }
 namespace sigdb {
 inline void code_patch_map() {}
 inline bool check_overlay(const std::filesystem::path&, const std::filesystem::path&, std::string*) { return false; }
@@ -411,6 +414,7 @@ void run_case(const char* name, bool image_ok, bool verified, bool policy_any, b
     std::string seen;
     for (const auto& c : calls) seen += "[" + c + "] ";
     check(count("chain allowed") + count("chain skipped") == 1, std::string(name) + ": the chain is asked for once: " + seen);
+    check(count("long paths") == 1 && at("long paths") < at("kiln.log"), std::string(name) + ": Windows opens long paths before Kiln touches a file: " + seen);
     check(at("kiln.log") < at("staged") && at("staged") < at("kiln.json") && at("staged") < at("profile") &&
               at("staged") < at("discover") && at("staged") < at("freeze"),
           std::string(name) + ": staged mod updates after kiln.log opens, before kiln.json, the profile and native mods: " + seen);
