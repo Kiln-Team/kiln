@@ -67,6 +67,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../shutdown_line.h"
 #include "assets.h"
 #include "services/kiln_types.h"
 
@@ -875,7 +876,7 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
 
 // Kiln's log thread. Without a world no stop parks carrying, and the thread would ask a resource service that is gone.
 void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {
-    if (text.ptr && std::string_view(text.ptr, text.len).find("Trigger gameflow shutdown") != std::string_view::npos)
+    if (text.ptr && kiln::is_shutdown_line(std::string_view(text.ptr, text.len)))
         carry_end("the game shuts down");
 }
 

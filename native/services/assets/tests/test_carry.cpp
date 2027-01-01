@@ -703,6 +703,7 @@ int main() {
     put(content, menu, game_bytes(menu), layout);
     const auto say = [](const char* text) { log_fn(KILN_LOG_INFO, KilnStr{text, std::strlen(text)}, nullptr); };
     say("[GameFramework] Initialize 'ResourceSystem' done");
+    say("[server] Player 'Trigger gameflow shutdown' logged in with Permissions:");  // a name, not the game's word
     game_bytes(menu)[8] = '1';
     check(carry_poll() == 1 && served(menu)[8] == '1', "in the main menu served copies follow the game's");
     say("[app] Trigger gameflow shutdown");
