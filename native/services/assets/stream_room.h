@@ -258,14 +258,15 @@ const char* raise(Steps& s) {
     return nullptr;
 }
 
-using shapes::grouped;
+using shapes::number;
+using shapes::usable_textures;
 inline std::string counted(const Count& c) {
-    return "streamed textures: " + grouped(c.textures()) + (c.doubt() ? " or more (not all could be counted)" : "") + " for the game's " + grouped(kStock - 1);
+    return "streamed textures: " + number(c.textures()) + (c.doubt() ? " or more (not all could be counted)" : "") + " for the game's " + number(usable_textures());
 }
 inline std::string made_line(const Made& m) {
-    std::string s = m.places == kLarge ? "streamed textures: room for " + grouped(kLarge - 1) + " instead of the game's " + grouped(kStock - 1)
-                                       : "streamed textures: the game's " + grouped(kStock - 1) + " stay, " + (m.why ? m.why : "unknown");
-    if (m.heap.known) s += " (renderer memory before it: " + grouped(static_cast<uint32_t>(m.heap.used >> 20)) + " of " + grouped(static_cast<uint32_t>(m.heap.capacity >> 20)) + " MiB)";
+    std::string s = m.places == kLarge ? "streamed textures: room for " + number(usable_textures(kLarge)) + " instead of the game's " + number(usable_textures())
+                                       : "streamed textures: the game's " + number(usable_textures()) + " stay, " + (m.why ? m.why : "unknown");
+    if (m.heap.known) s += " (renderer memory before it: " + number(m.heap.used >> 20) + " of " + number(m.heap.capacity >> 20) + " MiB)";
     return s;
 }
 }  // namespace ka::room

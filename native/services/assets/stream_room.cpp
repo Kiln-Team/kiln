@@ -189,7 +189,7 @@ const char* missing() {
 void install_stream_room() {
     const char* why = missing();
     g_possible = !why;
-    if (why) LOGI("streamed textures: the game's own %s stay, %s", grouped(kStock - 1).c_str(), why);
+    if (why) LOGI("streamed textures: the game's own %s stay, %s", number(usable_textures()).c_str(), why);
 }
 uint32_t stream_places() { return g_places.load(std::memory_order_acquire); }
 uint32_t stream_places_most() { return g_possible ? kLarge : kStock; }

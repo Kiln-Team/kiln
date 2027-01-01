@@ -4,6 +4,7 @@
 #include "assets.h"
 
 #include "../../core/src/hooks_protect_internal.h"
+#include "../../core/src/limits_watch.h"
 #include "kiln_hook.hpp"
 #include "stream_shapes.h"
 
@@ -30,6 +31,38 @@ bool resolve(const char* name, uintptr_t& address) {
     return g_api->symbol(str(name), &address) == KILN_OK && address;
 }
 
+// For `kiln limits`: the renderer's two tables as this list fills them. The game's own part is what no mod is known for.
+void report(const Census& totals, uint32_t places) {
+    const auto* limits = kiln::limits::watch_api(g_api);
+    if (!limits) return;
+    const auto observe = [&](const char* key, uint64_t stock, uint64_t room, uint64_t used, const std::map<std::string, uint32_t>& mods) {
+        std::vector<KilnLimitContribution> by;
+        KilnLimitObserve o{};
+        for (const auto& [mod, n] : mods) {
+            by.push_back({{mod.data(), mod.size()}, n, KILN_LIMIT_CONTRIB_MOD, 0});
+            o.kiln_used += n;
+        }
+        o.size = sizeof o;
+        o.owner = g_self;
+        o.key = str(key);
+        o.scope = {KILN_LIMIT_SCOPE_INSTANCE, KILN_CAPACITY_NO_WORLD_KIND, 1, 0};  // one renderer from the start to the exit
+        o.readiness = KILN_CAPACITY_VALID;
+        o.stock_capacity = stock;
+        o.effective_capacity = room;
+        o.game_used = used > o.kiln_used ? used - o.kiln_used : 0;
+        o.contributions = by.data();
+        o.contribution_count = by.size();
+        o.phase = str("renderer start");
+        (void)limits->observe(&o, nullptr);
+    };
+    // One more than fit is where the count stops.
+    observe("render.stream.hashes", usable_textures(), usable_textures(places), std::min(totals.textures, usable_textures(places)), totals.added);
+    std::map<std::string, uint32_t> shapes;
+    for (const auto& [_, mod] : totals.owners)
+        if (!mod.empty()) ++shapes[mod];
+    observe("render.stream.shapes", kPage, g_rows.wide ? g_rows.count : kPage, totals.owners.size(), shapes);
+}
+
 // One pass over the pointers the renderer just sorted. No KFC reads, reflection, decoding or
 // changes to descriptors. This hook stands alone so a build without the repair still gets the warning.
 void on_list(KilnRegisters& r) {
@@ -48,11 +81,13 @@ void on_list(KilnRegisters& r) {
             --it;
             return address - it->first < it->second.bytes ? it->second.mod : std::string{};
         };
-        Census totals(stream_places());
+        const uint32_t places = stream_places();
+        Census totals(places);
         const auto* list = reinterpret_cast<const uint8_t* const*>(r.rbx);
         for (size_t i = 0; i < r.rax; ++i) totals.note(list[i], source);
         const std::string line = totals.line(g_rows);
         g_api->log(g_self, (g_rows.wide && !totals.saturated()) ? KILN_LOG_INFO : KILN_LOG_WARN, {line.data(), line.size()});
+        report(totals, places);
     } catch (...) {
         LOGW("streamed texture shapes: count unavailable, %u rows", g_rows.wide ? g_rows.count : kPage);
     }

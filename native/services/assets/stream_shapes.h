@@ -40,6 +40,16 @@ struct ShapeHash {
     }
 };
 
+// The one place the limit on streamed textures comes from (kiln#536): slot zero of the renderer's table is taken.
+// places: that table's size.
+constexpr uint32_t usable_textures(uint32_t places = kTextures) { return places - 1; }
+
+inline std::string number(uint64_t n) {  // 16,383
+    std::string s = std::to_string(n);
+    for (int at = static_cast<int>(s.size()) - 3; at > 0; at -= 3) s.insert(static_cast<size_t>(at), ",");
+    return s;
+}
+
 // How many rows the game allocates for its next renderer. take(): the game's own number back in its code. put(rows): this one in.
 struct Rows {
     bool wide = false;  // the nine readers and the allocation are changed; else the game's 128
@@ -111,18 +121,14 @@ uint8_t insert(uint8_t* table, uint8_t* texture, const Rows& all, Add add) {
 // first registration of a nonempty ContentHash wins, then only textures with a tail get a row.
 // Count a shape shared with stock once for stock, and one shared by mods once for its first mod.
 using Hash = std::array<uint32_t, 4>;
-inline std::string grouped(uint32_t n) {
-    std::string s = std::to_string(n);
-    for (int at = static_cast<int>(s.size()) - 3; at > 0; at -= 3) s.insert(static_cast<size_t>(at), ",");
-    return s;
-}
 struct Census {
-    explicit Census(uint32_t places_ = kTextures) : places(places_), hashes(2 * size_t{places_}) {}
-    uint32_t places;  // of this start, place zero included
+    uint32_t places;  // the texture table's size: nothing is counted past it
     std::vector<Hash> hashes;
     std::unordered_map<Shape, std::string, ShapeHash> owners;
+    std::map<std::string, uint32_t> added;  // textures by the mod that named them first
     uint32_t textures = 0;
 
+    explicit Census(uint32_t table = kTextures) : places(table), hashes(2 * size_t{table}) {}
     bool saturated() const noexcept { return textures >= places; }
 
     template <class Source>
@@ -137,16 +143,15 @@ struct Census {
         }
         hashes[slot] = hash;
         ++textures;
+        const std::string mod = source(hash, descriptor);
+        if (!mod.empty()) ++added[mod];
         Shape shape;
         uint32_t ranges;
         std::memcpy(&shape, descriptor, sizeof shape);
         std::memcpy(&ranges, descriptor + kRanges, sizeof ranges);
         if (shape.levels <= ranges) return;
         auto [it, fresh] = owners.try_emplace(shape);
-        if (fresh || !it->second.empty()) {
-            const auto mod = source(hash, descriptor);
-            if (fresh || mod.empty()) it->second = mod;
-        }
+        if (fresh || (!it->second.empty() && mod.empty())) it->second = mod;
     }
 
     std::string line(const Rows& rows) const {
@@ -161,8 +166,9 @@ struct Census {
                           (saturated() ? " [partial]" : "") +
                           ", game or unknown " + std::to_string(stock);
         for (const auto& [name, count] : mods) out += ", " + name + " +" + std::to_string(count);
-        if (saturated()) return out + ", at least " + grouped(places) + " texture hashes of " + grouped(places - 1) + " usable";
-        return out + ", " + std::to_string(textures) + "/" + std::to_string(places - 1) + " texture hashes";
+        const uint32_t usable = usable_textures(places);
+        if (saturated()) return out + ", at least " + number(places) + " texture hashes of " + number(usable) + " usable";
+        return out + ", " + std::to_string(textures) + "/" + std::to_string(usable) + " texture hashes";
     }
 };
 }  // namespace ka::shapes

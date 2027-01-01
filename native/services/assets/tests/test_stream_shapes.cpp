@@ -154,6 +154,8 @@ void census() {
     add({512, 512, 10, 0x91}, 8, "same hash");
     add({512, 512, 10, 0x91}, 9, "no tail", 10);
     assert(c.textures == 9 && c.owners.size() == 6);
+    // By mod, of every texture: also one whose shape another has, and one without a tail. A second name for the same content is none.
+    assert((c.added == std::map<std::string, uint32_t>{{"pack1", 4}, {"pack2", 2}, {"no tail", 1}}));
     assert(c.line({false}) == "streamed texture shapes: 6/128 (game limit unchanged), game or unknown 2, pack1 +3, pack2 +1, 9/16383 texture hashes");
     for (uint32_t i = 0; i < 123; ++i) add({static_cast<uint16_t>(100 + i), 32, 1, 0x91}, 10 + i, "pack3");
     assert(!c.saturated());
