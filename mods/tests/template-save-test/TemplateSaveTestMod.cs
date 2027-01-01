@@ -147,6 +147,7 @@ public sealed class TemplateSaveTestMod : Mod
                 var g = goods[(n * 97 + i) % goods.Count];
                 await Items.Give(e, g.Id, Math.Min(g.MaxStack, 1 + i % 7), options: GiveOptions.NoMerge);
             }
+            await Ticks(20);  // the game gives a piece of gear its level and rarity a moment after it is there
             var p = World.Position(e)!.Value;
             held[$"{p.X:0.0} {p.Y:0.0} {p.Z:0.0}"] = Stacks(e);
         }
