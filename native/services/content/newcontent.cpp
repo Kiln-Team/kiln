@@ -56,6 +56,7 @@
 #include "code_frontend.h"  // gate-writes-loops: the menu hook's reads land no Gate write (codefront::Look)
 #include "content.h"
 #include "definition_rows.h"  // item_definition_version() / item_definitions(): what Kiln's item names ask, without store_mutex()
+#include "id_counts.h"  // how many items and recipes a world's lists hold, for `kiln limits` and Kiln.Limits.GetRoom
 #include "held_warning.h"  // a kitbash "perks" reference's warning held back while a mod's PerkBlock may still come
 #include "item_find_priority.h"
 #include "menulayout.h"  // kiln.stationmenus: station menu layouts and the own workshops' trees (own_build)
@@ -1362,6 +1363,9 @@ struct WorldState {
     bool find_late_said = false; // ... and the one for an item defined while this world runs
     size_t find_items = 0;       // items mods defined when that line went out
     rl::Sizes list;              // the workshop lists' numbers in this world (list_sizes; {} until first asked)
+    bool counts_due = true;      // the item or recipe list may hold another number than last reported (note_id_counts)
+    uint64_t counts_next = 0;    // when (GetTickCount64) it may be reported again
+    uint64_t item_stock = 0, recipe_stock = 0;  // how many entries fit in the lists the game made (0: not seen yet)
 };
 
 // store_mutex held. A hosted game's two registries can disagree. Neither one's success clears the other's refusal.
@@ -2784,15 +2788,53 @@ void wr_add(WorldState& ws, uint32_t kind, uintptr_t world, uint32_t wid, const 
          named.c_str());
 }
 
+// ---- the live counts of a world's item list and recipe list (id_counts.h; LIMITS.md rows 192 and 193) ----
+idcounts::Counter g_item_counts[2] = {{"content.items", KILN_WORLD_SERVER}, {"content.items", KILN_WORLD_CLIENT}};
+idcounts::Counter g_recipe_counts[2] = {{"content.recipes", KILN_WORLD_SERVER}, {"content.recipes", KILN_WORLD_CLIENT}};
+
+// After a Pre's registrations, on the world's thread: a new world at once, then at most once a second while the lists change.
+void note_id_counts(uint32_t kind, WorldState& ws) {
+    if (!ws.counts_due || !ws.ireg) return;
+    const uint64_t now = GetTickCount64();
+    if (now < ws.counts_next) return;
+    ws.counts_next = now + 1000;
+    const size_t side = kind == KILN_WORLD_CLIENT;
+    const auto* limits = kiln::limits::watch_api(g_api);
+    bool all = true;
+    auto note = [&](idcounts::Counter& counter, uint32_t section, uintptr_t map, const auto& ours, uint64_t& stock) {
+        MapView m;
+        if (!map || !map_view(map, &m) || !m.count) return void(all = false);  // not loaded yet
+        if (!stock) stock = m.cap / 2;
+        const idcounts::Count c{m.count, static_cast<uint32_t>(ours.size()), stock, m.cap / 2};
+        if (!counter.changed(ws.session, c)) return;
+        std::map<std::string, uint64_t> mods;
+        {
+            std::unique_lock lock(store_mutex(), std::try_to_lock);  // a client's Pre never waits for it
+            if (!lock.owns_lock()) return void(all = false);
+            for (const DefPtr& d : g_defs)
+                if (d->kind == section && ours.count(d->id)) ++mods[d->internal ? "kiln" : !d->mod.empty() ? d->mod : d->owner_label];
+        }
+        counter.note(limits, g_owner, ws.session, c, {mods.begin(), mods.end()});
+    };
+    note(g_item_counts[side], KILN_CONTENT_ITEMS, ws.ireg + E.items_map, ws.items, ws.item_stock);
+    if (E.recipes) {
+        const uintptr_t reg = ws.rreg ? ws.rreg : g_api->singleton(ws.world, KilnStr{"g38_items::RecipeRegistry", 25});
+        note(g_recipe_counts[side], KILN_CONTENT_RECIPES, reg && recipes_loaded(reg) ? reg + E.recipes_map : 0, ws.recipes, ws.recipe_stock);
+    }
+    if (all) ws.counts_due = false;
+}
+
 std::atomic<bool> g_any_kitbash_retry{false};  // lock-free hint so retry_kitbash skips store_mutex when idle
 
 bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work = nullptr, bool try_only = false, bool pre = false);
+void note_id_counts(uint32_t kind, WorldState& ws);
 // Inserts every definition into `world`'s registries (its thread). Returns true when everything is settled. A required boot mod's
 // definition that did not register stops the start afterwards (boot_late_check).
 bool sync_world(uint32_t kind, uintptr_t world, bool try_only = false, bool pre = false) {
     bool did_work = false;
     const bool settled = sync_world_pass(kind, world, &did_work, try_only, pre);
     if (did_work) boot_late_check();
+    if (pre && g_ws[kind].world == world) note_id_counts(kind, g_ws[kind]);
     return settled;
 }
 
@@ -3003,6 +3045,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         {
             std::lock_guard store_lock(store_mutex());
             ws.items[d.id] = clone;
+            ws.counts_due = true;
             if (auto old = ws.stand_ins.find(d.id); old != ws.stand_ins.end()) {
                 // The returning item can have a different name. Retire only the name this stand-in still holds.
                 auto name = ws.names.find(lower(old->second->name));
@@ -3252,6 +3295,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                 std::lock_guard lock(g_ui_mu);
                 ws.recipes[d.id] = info;
                 ws.recipe_count_pending = true;
+                ws.counts_due = true;
                 d.published_recipe = info;
                 ++g_export_changes;
                 d.error.clear();
@@ -6406,6 +6450,10 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
             g_early_ireg.store(0);
             g_early_world.store(0);
         }
+        const size_t side = ev->kind == KILN_WORLD_CLIENT;
+        g_ws[ev->kind].counts_next = 0;
+        note_id_counts(ev->kind, g_ws[ev->kind]);
+        for (auto* counter : {&g_item_counts[side], &g_recipe_counts[side]}) counter->end(kiln::limits::watch_api(g_api), g_owner);
         reset_ws(ev->kind, 0, 0);
     }
     if (ev->event == KILN_WORLD_STOPPING && ev->kind == KILN_WORLD_CLIENT) item_names_world_stops(ev->world);

@@ -196,6 +196,8 @@ using the counts. A key in the list below does not guarantee that Kiln can enlar
 | `world.programs` | world (`Server` / `Client`) | programs | Occupied ECS program rows in the engine table |
 | `world.callbacks` | process (client & server) | callbacks | Registered Kiln ECS program callbacks |
 | `recipes.workshop.<id>` | process (`recipes.workshop.*`) | recipes | Recipe pointers attached to workshop `<id>` (e.g. `recipes.workshop.42`) |
+| `content.items` | world (`Server` / `Client`) | items | Entries in the world's item list, the game's and all mods' (counted since 1.1.2) |
+| `content.recipes` | world (`Server` / `Client`) | recipes | Entries in the world's recipe list, the game's and all mods' (counted since 1.1.2) |
 | `assets.kfc.bytes` | process (client & server) | bytes (`B`) | Unpacked KFC resource data area (16 MiB reserved) |
 | `render.stream.shapes` | client instance (renderer) | shapes | Streamed texture-shape table entries (kiln#524) |
 | `render.stream.hashes` | client instance (renderer) | hashes | Distinct non-empty streamed texture content hashes |

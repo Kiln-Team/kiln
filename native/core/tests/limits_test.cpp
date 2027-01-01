@@ -154,6 +154,8 @@ void test_catalogue_validation() {
           "directory count plus 128 has no fixed stock capacity");
     check(kLimitDescriptors[lookup_descriptor("world.programs")].element_size == 0,
           "world program stride varies by build");
+    for (const char* key : {"content.items", "content.recipes"})
+        check(kLimitDescriptors[lookup_descriptor(key)].scope == ScopeKind::World, "each world has an item list and a recipe list of its own");
     // Reject bad runtime keys (uppercase, pointer hex, empty, trailing dot, wildcard).
     check(lookup_descriptor("VFX.mesh.bytes") == kLimitCount, "uppercase key rejected");
     check(lookup_descriptor("recipes.workshop.0x7ff712345678") == kLimitCount, "pointer-like suffix rejected");

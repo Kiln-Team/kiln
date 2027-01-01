@@ -66,7 +66,10 @@ constexpr uint32_t kModel = 0x100;   // equipment.visualModel: an ObjectReferenc
 constexpr uint32_t kModels = 0x120;  // equipment.visualModels: a BlobArray header (8 bytes)
 
 // Kiln's near memory and every fake game object in one arena: a clone's self-relative blob offsets reach them all.
-alignas(16) uint8_t arena[1 << 20];
+#ifndef LATEREF_ARENA
+#define LATEREF_ARENA (1 << 20)
+#endif
+alignas(16) uint8_t arena[LATEREF_ARENA];
 size_t used = 0;
 void* alloc(size_t n) {
     used = (used + 15) & ~size_t{15};
