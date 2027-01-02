@@ -49,8 +49,8 @@ test("the list says what runs and what needs an update, and a start shows live i
   await expect(ember).toContainText(/59\.\d\/s/);
   await expect(ember).toContainText("0.2.0-dev.30.4");
   await expect(hollow).toContainText("Stopped");
-  // the log's last stop says since when
-  await expect(hollow).toContainText(/since \d\d:\d\d/);
+  // the log's last stop says since when (a stop of yesterday, as it is in the first hours after midnight, by its day)
+  await expect(hollow).toContainText(/since (\d\d:\d\d|[A-Z][a-z]{2} \d{1,2})/);
   await expect(hollow).toContainText("0.2.0-dev.30.2");
   await expect(hollow.getByText("Update", { exact: true })).toBeVisible();
   await expect(frost).toContainText("vps-01 over SSH");
