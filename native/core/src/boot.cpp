@@ -1211,8 +1211,11 @@ void boot() {
     // PIDs can be reused. Never consume an index left by a previous process with our PID.
     { std::error_code ec; std::filesystem::remove(mod_files::index_path(paths().state), ec); }
     if (allow_mods && config().clr && clr::packages_present()) {
-        progress_state::step("dotnet", {}, "Preparing mod package files");
+        // The writer accepts only the current step or the very next one, and dotnet follows plugins and native: said as
+        // dotnet this was refused and large packages were read in silence. Kiln.Host counts them in the detail.
+        progress_state::step("services", {}, "Preparing mod package files");
         if (!clr::prepare_mod_files(api())) KLOG_E("packages: native file views could not be prepared before plugins");
+        progress_state::step("services");
     }
     if (side == KILN_SIDE_SERVER && allow_mods && config().clr && clr::server_cook_candidates_present()) {
         // The writer accepts only the current step or the very next one. dotnet follows plugins

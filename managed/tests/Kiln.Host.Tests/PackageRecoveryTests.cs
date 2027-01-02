@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Kiln.Host;
 using Xunit;
 
@@ -189,5 +191,42 @@ public sealed class PackageRecoveryTests : ModsFixture
             Assert.Equal("1.0.0", old.ModContext.Files.ReadText("item.txt"));
         }
         finally { PackageSpace.TestSpace = null; }
+    }
+}
+
+public sealed class PackagePreflightProgressTests : ModsFixture
+{
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe void* NoProgressTable(KilnStr name, uint version) => null;
+
+    // A core without the progress table: the preflight says nothing. It must not ask for one on its own either: that
+    // answer would be kept, and the rest of the start (the menu with it) would never be said.
+    [Fact]
+    public unsafe void Without_the_cores_progress_table_the_preflight_has_nothing_to_say_it_to()
+    {
+        var bare = new KilnApi();
+        Assert.True(PackageContentBootstrap.Progress(&bare) is null);
+        var without = new KilnApi { Service = &NoProgressTable };
+        Assert.True(PackageContentBootstrap.Progress(&without) is null);
+    }
+
+    private void Pack(string id)
+    {
+        using var zip = ZipFile.Open(Path.Combine(ModsDir, id + ".kiln"), ZipArchiveMode.Create);
+        using var writer = new StreamWriter(zip.CreateEntry(Manifest.FileName).Open());
+        writer.Write($$"""{"id":"{{id}}","version":"1.0.0","apiVersion":"0.2","side":"both"}""");
+    }
+
+    // The start's progress says the preflight's packages: each read, then each unpacked, counted up to how many there are.
+    [Fact]
+    public void The_preflight_says_which_package_of_how_many_it_reads_and_unpacks()
+    {
+        Pack("first");
+        Pack("second");
+        Pack("third");
+        var said = new List<(bool Unpacking, int At, int Of)>();
+        PackageContentBootstrap.Prepare(new FakeHost(), ModsDir, DataDir, HostProfile.Legacy,
+            progress: (unpacking, at, of) => said.Add((unpacking, at, of)));
+        Assert.Equal([(false, 1, 3), (false, 2, 3), (false, 3, 3), (true, 1, 3), (true, 2, 3), (true, 3, 3)], said);
     }
 }

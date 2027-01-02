@@ -6826,6 +6826,19 @@
       "sfPassCommit": "正在准备游戏文件：写入游戏数据",
       "sfPassPreparing": "正在准备游戏文件",
       "dataDecode": "更新后正在读取游戏数据：{pct} %",
+      "checking": "正在检查你的模组（{checked}/{checks}）",
+      "checkingStart": "正在检查你的模组",
+      "modList": "正在更新游戏的模组列表",
+      "tools": "正在准备工具",
+      "updating": "正在更新你的模组",
+      "modelOf": "模型 {n}/{of}",
+      "clipOf": "动画 {n}/{of}",
+      "calm": "大型模组首次准备可能需要几分钟。之后启动会更快。",
+      "packages": "正在读取模组包（{current}/{total}）",
+      "packagesStart": "正在准备模组包",
+      "unpacking": "正在解压模组包（{current}/{total}）",
+      "readingMods": "正在读取你的模组",
+      "backup": "正在备份你的存档",
       "dataDecodeStep": "更新后正在读取游戏数据"
     },
     "appShell": {
@@ -6893,6 +6906,8 @@
       "taskMultiFailed": "正在准备 {active} 个模组（已完成 {done}/{total}，失败 {failed} 个）",
       "taskOneOf": "正在准备 {name}（第 {n} 个，共 {total} 个）",
       "taskWaiting": "正在等待启动器的其他任务完成",
+      "taskChecking": "正在检查你的模组（{checked}/{checks}）",
+      "taskTools": "正在准备工具",
       "taskPausedRunning": "游戏运行期间已暂停",
       "taskPausedStarting": "游戏启动期间已暂停",
       "taskPausedSteam": "Steam 更新游戏期间已暂停",
@@ -7356,6 +7371,8 @@
     "startPanel": {
       "barAria": "正在启动游戏",
       "stepsAria": "启动步骤",
+      "modsAria": "正在准备的模组",
+      "andMore": "另有 {count} 个",
       "cookingMods": "正在准备模组"
     },
     "stoppedStart": {

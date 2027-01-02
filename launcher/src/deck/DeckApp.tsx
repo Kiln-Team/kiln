@@ -21,7 +21,7 @@ import { windowUsed } from "../shell/gpuRest";
 import { reportFacts } from "../shell/renderReport";
 import { startWinFrameWatch } from "../shell/frameWatch";
 import { deckRoutes, DeckUpdatesWatcher, moreDeckTabs, nexusName, usePageHere } from "../modInstall";
-import { startWords } from "../shell/startProgress";
+import { cooking, startWords } from "../shell/startProgress";
 import { cancelForgeEggs, deckPadPress, quenchMasterwork, useForgeEggs } from "../shell/forgeEggs";
 import { QuitDialog } from "./dialogs";
 import { DeckFire, deckFire, wakeDeckFire } from "./Fire";
@@ -468,7 +468,9 @@ function TopBar({ tab, tabs, goTab, stepTab, newLook }: { tab: number; tabs: rea
   const v = ctl.view;
   // a start that says what it does: "Starting · about 40 s left" ("Starting · 42%" while it is being timed)
   const tw = ctl.timeline ? startWords(ctl.timeline) : null;
-  const word = tw ? (tw.first ? t("deck.app.startingPct", { pct: tw.pct }) : t("deck.app.startingLeft", { left: tw.short })) : ctl.starting ? t("deck.shared.starting")
+  const word = tw ? (!tw.first ? t("deck.app.startingLeft", { left: tw.short })
+    : cooking(ctl.timeline!) ? t("deck.app.startingLeft", { left: clock(Math.floor(ctl.timeline!.atMs / 1000)) })
+    : t("deck.app.startingPct", { pct: tw.pct })) : ctl.starting ? t("deck.shared.starting")
     : ctl.running ? (ctl.startedAt !== null ? <ElapsedClock since={ctl.startedAt} format={(sec) => t("deck.app.stateTime", { state: v.label, time: clock(sec) })} /> : v.label) : v.label;
   const tone = ctl.kilnMissing || v.tone === "warn" ? "warn" : ctl.starting || v.phase === "running" ? "ember" : v.phase === "vanilla" ? "info" : "idle";
   // the fire's heat from the game's state, on every tab (Home's own, deckFire.home, wins while Home is up: Fire.tsx fireHeat)

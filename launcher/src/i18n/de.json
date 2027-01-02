@@ -6992,6 +6992,19 @@
       "sfPassCommit": "Spieldateien werden vorbereitet: Spieldaten werden geschrieben",
       "sfPassPreparing": "Spieldateien werden vorbereitet",
       "dataDecode": "Spieldaten werden nach einem Update gelesen: {pct} %",
+      "checking": "Deine Mods werden geprüft: {checked} von {checks}",
+      "checkingStart": "Deine Mods werden geprüft",
+      "modList": "Die Mod-Liste des Spiels wird aktualisiert",
+      "tools": "Die Werkzeuge werden vorbereitet",
+      "updating": "Deine Mods werden aktualisiert",
+      "modelOf": "Modell {n} von {of}",
+      "clipOf": "Animation {n} von {of}",
+      "calm": "Große Mods können beim ersten Mal mehrere Minuten dauern. Spätere Starts gehen schneller.",
+      "packages": "Mod-Pakete werden gelesen: {current} von {total}",
+      "packagesStart": "Die Mod-Pakete werden vorbereitet",
+      "unpacking": "Mod-Pakete werden entpackt: {current} von {total}",
+      "readingMods": "Deine Mods werden gelesen",
+      "backup": "Deine Spielstände werden gesichert",
       "dataDecodeStep": "Spieldaten werden nach einem Update gelesen"
     },
     "appShell": {
@@ -7060,6 +7073,8 @@
       "taskMultiFailed": "{active} Mods werden aufbereitet ({done} von {total} fertig, {failed} fehlgeschlagen)",
       "taskOneOf": "{name} wird aufbereitet ({n} von {total})",
       "taskWaiting": "Wartet auf andere Aufgaben des Launchers",
+      "taskChecking": "Deine Mods werden geprüft ({checked} von {checks})",
+      "taskTools": "Die Werkzeuge werden vorbereitet",
       "taskPausedRunning": "Pausiert, solange das Spiel läuft",
       "taskPausedStarting": "Pausiert, solange das Spiel startet",
       "taskPausedSteam": "Pausiert, solange Steam das Spiel aktualisiert",
@@ -7562,6 +7577,8 @@
     "startPanel": {
       "barAria": "Das Spiel startet",
       "stepsAria": "Schritte des Starts",
+      "modsAria": "Mods, die gerade aufbereitet werden",
+      "andMore": "und {count} weitere",
       "cookingMods": "Mods werden aufbereitet"
     },
     "stoppedStart": {

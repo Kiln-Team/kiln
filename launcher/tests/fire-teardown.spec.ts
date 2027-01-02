@@ -347,6 +347,8 @@ test("pageHidden (kiln://tray hidden/shown) pauses WebGL rendering in Desktop an
 });
 
 test("survives 12 consecutive teardown/restore cycles without exhausting WebGL contexts or logging context-lost warnings", async ({ page }) => {
+  // twelve starts with a software renderer: 25 s alone, 50 s and more beside fifteen other browsers
+  test.setTimeout(150_000);
   const warnings: string[] = [];
   const errors: string[] = [];
   page.on("console", (m) => {

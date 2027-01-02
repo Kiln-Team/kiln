@@ -145,6 +145,7 @@ pub async fn pack_apply_queued(app: AppHandle, game_id: String) -> Result<TaskId
             if !pack::games_of(&d, &pid)?.iter().any(|g| g.id == game_id) {
                 continue;
             }
+            super::launch::say_updating(&game_id);
             let r = with_sources(&d, true, || pack::apply_queued(&d, &pid, &mut game_runs, p))?;
             log_outcome(&pid, &r);
             out.push(r);

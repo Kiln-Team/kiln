@@ -660,6 +660,52 @@ impl Gate for Ungated {
     }
 }
 
+/// What a start does before Steam is asked that can take long (large mods, many saves), for the start's own words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartWork {
+    /// The profile is written again and every mod's files are read.
+    Mods,
+    /// The saves are backed up.
+    Backup,
+}
+
+impl StartWork {
+    /// The detail of the start's `profile` step (the window has these sentences in its own languages).
+    pub fn detail(self) -> &'static str {
+        match self {
+            StartWork::Mods => "Reading your mods",
+            StartWork::Backup => "Backing up your saves",
+        }
+    }
+}
+
+type Tell = Box<dyn Fn(StartWork)>;
+
+thread_local! {
+    static TELL: std::cell::RefCell<Option<Tell>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `run` with `tell` told what a start made on this thread is doing, as it does it.
+pub fn telling<T>(tell: impl Fn(StartWork) + 'static, run: impl FnOnce() -> T) -> T {
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            TELL.with(|t| *t.borrow_mut() = None);
+        }
+    }
+    TELL.with(|t| *t.borrow_mut() = Some(Box::new(tell)));
+    let _done = Done;
+    run()
+}
+
+fn tell(work: StartWork) {
+    TELL.with(|t| {
+        if let Some(tell) = &*t.borrow() {
+            tell(work);
+        }
+    });
+}
+
 /// [`play_via`] with `gate` asked right before the start's flag, backup and opener.
 pub fn play_gated(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves: Option<&[crate::saves::SaveDir]>,
                   starter: Starter<'_>, gate: &mut dyn Gate) -> Result<LaunchResult> {
@@ -724,6 +770,9 @@ fn play_locked(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, 
     } else { None };
     // the active profile as it is now: a profile changed since its activation (kilnctl, the profile pages) is
     // written again, or the game would load the mods of the old profile.json
+    if matches!(request.mode, LaunchMode::Profile | LaunchMode::Once) {
+        tell(StartWork::Mods);
+    }
     let activation = if request.mode == LaunchMode::Profile {
         let refresh = || {
             if waited || request.profile_id.is_some() {
@@ -870,6 +919,7 @@ fn start(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves:
             // (Vanilla, without mods, Kiln idle on an unverified build), whose kms1 would be the empty set's
             // (`kms1:e3b0c442...`, sha256 of nothing) and read as a hash of no files; `withoutMods` says why
             let loaded = without.is_none_or(|w| !w.loads_no_mods()).then_some(fingerprint.as_str());
+            tell(StartWork::Backup);
             match crate::saves::backup_before_start(dirs, install, &dirs_list, loaded, without) {
                 Ok(b) => backup = Some(b),
                 Err(e) => {

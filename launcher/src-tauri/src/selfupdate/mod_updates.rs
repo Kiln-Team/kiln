@@ -497,7 +497,14 @@ mod imp {
 
     pub(super) async fn apply_at_play(game_id: String) -> Result<Value, Error> {
         super::stop_automatic();
-        blocking(move || to_value(apply_queued(&dirs()?, Some(&game_id), &process_runs)?)).await
+        blocking(move || {
+            let dirs = dirs()?;
+            if !apply::queued(&dirs)?.is_empty() {
+                kiln_launcher_lib::commands::launch::say_updating(&game_id);
+            }
+            to_value(apply_queued(&dirs, Some(&game_id), &process_runs)?)
+        })
+        .await
     }
 
     pub(crate) fn after_close(app: AppHandle) {

@@ -5,7 +5,7 @@
 // window's tests only: the Rust function is the one the launcher runs.
 // Off until a test turns it on (`__kilnMock.scriptStart`): a plain mock start has no progress.json (a 0.2.0-dev.26
 // runtime), as every older spec expects.
-import type { StartEstimate, StartPhase, StartStep, StartTimeline } from "./commands";
+import type { CookNow, StartEstimate, StartPhase, StartStep, StartTimeline } from "./commands";
 /** start_progress STEAM_SLOW_MS (tests: `window.__kilnSteamSlowMs`). */
 const STEAM_SLOW_MS: number = (globalThis as { __kilnSteamSlowMs?: number }).__kilnSteamSlowMs ?? 60_000;
 
@@ -17,7 +17,14 @@ interface RStep { id: string; label: string; ms: number; items?: number[]; detai
 export interface StartScript {
   /** Real time per scripted millisecond (0.1: the 147 s start in 14.7 s). */
   scale: number;
-  cook: { key: string; name: string; ms: number }[];
+  /** The mods prepared: one after the other, or side by side (`parallel`); `models`: what each one's tool counts
+   *  ("model 3 of 14"), none: it says no number. */
+  cook: { key: string; name: string; ms: number; models?: number }[];
+  parallel?: boolean;
+  /** Before the first mod the files of `mods` mods are checked, for `ms`. */
+  checking?: { mods: number; ms: number };
+  /** These mods were prepared before (a retry): no sentence about the first time. */
+  retry?: boolean;
   /** The boot game-data tool builds a snapshot for this long after the cook (start_progress `boot-snapshot`, once per
    *  game update); none: the snapshot is there, or no mod needs one. */
   bootSnapshotMs?: number;
@@ -51,8 +58,8 @@ export function ownerScript(o: Partial<StartScript> = {}): StartScript {
   return {
     scale: 0.1,
     cook: [
-      { key: "kiln-equipment@kdh1:aa", name: "Kiln Equipment", ms: 26_000 },
-      { key: "big-dummies@kdh1:bb", name: "BetterDummies", ms: 26_000 },
+      { key: "kiln-equipment@kdh1:aa", name: "Kiln Equipment", ms: 26_000, models: 14 },
+      { key: "big-dummies@kdh1:bb", name: "BetterDummies", ms: 26_000, models: 6 },
       { key: "watering-can@kdh1:cc", name: "Large Watering Can", ms: 27_000 },
     ],
     profileMs: 1_000,
@@ -183,7 +190,16 @@ export function setStartScript(s: StartScript | null) { script = s; }
 /** Tests: forgets the earlier starts (the next one is a first start). */
 export function clearStartHistory(gameId = "client-steam") { delete history[gameId]; }
 
-const total = (s: StartScript) => s.cook.reduce((a, c) => a + c.ms, 0);
+/** What preparing takes: the checking, then the mods one after the other or side by side. */
+const total = (s: StartScript) => (s.checking?.ms ?? 0) + (s.parallel ? Math.max(0, ...s.cook.map((c) => c.ms)) : s.cook.reduce((a, c) => a + c.ms, 0));
+
+/** start_progress `steps_fraction`: the bar of a start with no time to go by. */
+function stepsFraction(done: number, planned: number, mods: number, cook: StartStep["state"], part: number): number {
+  const others = Math.max(planned, 1) - 1;
+  const weight = mods === 0 ? 1 : Math.min(Math.max(mods, 3), Math.max(others, 3));
+  const reached = cook === "done" || cook === "skipped" ? Math.max(0, done - 1) + weight : cook === "running" ? done + weight * Math.min(1, Math.max(0, part)) : done;
+  return Math.min(0.99, reached / (others + weight));
+}
 export const processAt = (s: StartScript) => total(s) + (s.bootSnapshotMs ?? 0) + s.profileMs + s.steamMs;
 const bootAt = (s: StartScript) => processAt(s) + 100;
 const durOf = (s: StartScript, r: RStep) => r.ms * (s.slow?.id === r.id ? s.slow.factor : 1);
@@ -253,20 +269,41 @@ export function mockProgress(gameId: string, nowMs = Date.now()): StartTimeline 
   let steamSlow = false;
   // the launcher's steps
   let at = 0;
+  /** How far preparing is, 0..1 (kiln_manage::cook_track). */
+  let cookPart = 0;
   if (c.mode === "profile") {
     const keys = s.cook.map((x) => x.key);
     const parts: Part[] = [];
-    let i = 0, partMs = 0;
-    for (; i < s.cook.length && at + s.cook[i].ms <= t; i++) { parts.push({ key: s.cook[i].key, ms: s.cook[i].ms }); at += s.cook[i].ms; }
-    const cooking = i < s.cook.length;
-    partMs = at;
-    if (cooking) parts.push({ key: s.cook[i].key, ms: 0 });
-    const took = cooking ? null : at;
-    steps.push({ id: "cook", ms: 0, tookMs: took, done: Math.min(i, s.cook.length), total: s.cook.length, keys, parts, partMs });
     const n = s.cook.length;
-    shown.push({ id: "cook", label: cooking ? (n === 1 ? `Preparing ${s.cook[i].name}` : `Preparing ${s.cook[i].name} (${i + 1} of ${n})`) : LABELS.cook,
-      detail: cooking && t - partMs > 1000 ? "kiln: cooking assets/cook.json (modelcook)" : null, done: i, total: n, ms: 0, tookMs: took, state: "done", launcher: true });
-    if (cooking) return finish();
+    const checked = s.checking?.ms ?? 0;
+    const checking = t < checked;
+    // each mod's start, and the ones that run now
+    let from = checked, done = 0;
+    const running: { mod: StartScript["cook"][number]; from: number }[] = [];
+    for (const mod of s.cook) {
+      if (checking) break;
+      if (from > t) break;
+      if (from + mod.ms <= t) { parts.push({ key: mod.key, ms: mod.ms }); done++; }
+      else { parts.push({ key: mod.key, ms: 0 }); running.push({ mod, from }); }
+      if (!s.parallel) from += mod.ms;
+    }
+    const busy = checking || done < n;
+    const took = busy ? null : total(s);
+    const partMs = running[running.length - 1]?.from ?? from;
+    at = busy ? 0 : total(s);
+    steps.push({ id: "cook", ms: 0, tookMs: took, done, total: n, keys, parts, partMs });
+    const mods = running.map(({ mod, from }) => ({ name: mod.name, ms: from, ...(mod.models
+      ? { unit: "model" as const, n: Math.min(mod.models, Math.floor(((t - from) / mod.ms) * mod.models) + 1), of: mod.models }
+      : { n: 0, of: 0 }) }));
+    cookPart = n ? (done + mods.reduce((a, m) => a + (m.of ? (m.n - 1) / m.of : 0), 0)) / n : 0;
+    const label = !busy || checking ? LABELS.cook
+      : running.length > 1 ? `Preparing ${running.length} mods (${done} of ${n} done)`
+      : n === 1 ? `Preparing ${running[0].mod.name}` : `Preparing ${running[0].mod.name} (${done + 1} of ${n})`;
+    const cook: CookNow | null = busy ? { unplanned: checking, doing: checking ? "checking" : "preparing", checked: checking ? Math.floor((t / checked) * s.checking!.mods) : 0,
+      checks: checking ? s.checking!.mods : 0, done, total: n, failed: 0, mods, firstTime: !s.retry } : null;
+    shown.push({ id: "cook", label, detail: busy && !checking && running.length === 1 && t - partMs > 1000 ? "kiln: cooking assets/cook.json (modelcook)" : null,
+      done, total: n, ms: 0, tookMs: took, state: "done", launcher: true, cook });
+    if (busy) return finish();
   }
   if (s.bootSnapshotMs && c.mode !== "vanilla") {
     // the boot game-data tool builds a snapshot: its own step, right after the cook, with the tool's line
@@ -331,6 +368,12 @@ export function mockProgress(gameId: string, nowMs = Date.now()): StartTimeline 
       }
     }
     slowSteam();
+    if (!est.byTime && !ready && plan.includes("cook")) {
+      const cook = steps.find((x) => x.id === "cook");
+      est.fraction = stepsFraction(est.stepsDone, est.stepsPlanned, cook?.total ?? 0, !cook ? "next" : cook.tookMs === null ? "running" : "done", cookPart);
+    }
+    // before the mods were looked at nothing is known of the longest step (kiln_manage::start_progress::timeline)
+    if (shown[0]?.cook?.unplanned) { est.leftMs = null; est.byTime = false; est.slow = null; est.fraction = 0; }
     // the launcher keeps the bar's highest point per install and start (kiln_manage::start_progress::Steady)
     const key = `${gameId}\n${c!.began}`;
     est.fraction = ready ? 1 : Math.max(steadyMax.get(key) ?? 0, est.fraction);
