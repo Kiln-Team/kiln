@@ -1,1 +1,21 @@
 #nullable enable
+Kiln.FolderPickOutcome
+Kiln.FolderPickOutcome.Picked = 0 -> Kiln.FolderPickOutcome
+Kiln.FolderPickOutcome.Cancelled = 1 -> Kiln.FolderPickOutcome
+Kiln.FolderPickOutcome.Refused = 2 -> Kiln.FolderPickOutcome
+Kiln.FolderPickOutcome.Unavailable = 3 -> Kiln.FolderPickOutcome
+Kiln.FolderPickResult
+Kiln.FolderPickResult.FolderPickResult() -> void
+Kiln.FolderPickResult.FolderPickResult(Kiln.FolderPickOutcome Outcome, string? Path) -> void
+Kiln.FolderPickResult.Outcome.get -> Kiln.FolderPickOutcome
+Kiln.FolderPickResult.Outcome.init -> void
+Kiln.FolderPickResult.Path.get -> string?
+Kiln.FolderPickResult.Path.init -> void
+Kiln.FolderPickResult.Deconstruct(out Kiln.FolderPickOutcome Outcome, out string? Path) -> void
+Kiln.FolderPickResult.Equals(Kiln.FolderPickResult other) -> bool
+override Kiln.FolderPickResult.GetHashCode() -> int
+~override Kiln.FolderPickResult.ToString() -> string
+~override Kiln.FolderPickResult.Equals(object obj) -> bool
+static Kiln.FolderPickResult.operator !=(Kiln.FolderPickResult left, Kiln.FolderPickResult right) -> bool
+static Kiln.FolderPickResult.operator ==(Kiln.FolderPickResult left, Kiln.FolderPickResult right) -> bool
+static Kiln.Client.OpenFolderDialog(string? initialPath) -> System.Threading.Tasks.Task<Kiln.FolderPickResult>!
