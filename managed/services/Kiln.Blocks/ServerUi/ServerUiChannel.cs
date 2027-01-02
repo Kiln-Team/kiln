@@ -212,7 +212,7 @@ internal static class ServerUiChannel
         var clipboard = Client.ClipboardAvailable;
         ServiceCaps.Report(Client.ClipboardCapability, clipboard ? CapabilityState.Available : CapabilityState.Unavailable,
             clipboard ? CapabilityReason.None : CapabilityReason.ServiceMissing, clipboard ? null : "no system clipboard Kiln can write here");
-        // Client.OpenFolderDialog (1.0.4): the system's own folder picker, no overlay needed (the game is always a Windows PE)
+        // Client.OpenFolderDialog (1.1.0): the system's own folder picker, no overlay needed (the game is always a Windows PE)
         ServiceCaps.Report(Client.OpenFolderDialogCapability, CapabilityState.Available, CapabilityReason.None, null);
     }
 
