@@ -6,6 +6,7 @@ sdk_site = true
 headline = "More room for the materials of mods, so their models should no longer stay invisible. Back up your worlds before testing."
 summary  = "A small beta update: twice as much room for the materials of models when your mods need it, building shapes of mods in the hammer's menu, a start screen that shows each step while mods are prepared, and Browse shows Installed for mods from anywhere. Mod API 1.0.5."
 hold     = ""
+unchecked = "The full check is green on the commit that was built: 1,069 of its 1,071 steps at once, one more when it ran again (a test of ours that trips on busy machines), and the test of compiled poses, which needs a finished kiln, with this release's own. In the launcher's browser tests 4 of 2,715 were red on a busy machine and green when they ran again; they ran one commit before the built one, and the commit between changes nothing in the launcher's windows. The long tests of the nightly run had no run of their own for this beta."
 
 [nexus]
 banner = ""
