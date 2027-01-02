@@ -269,7 +269,7 @@
 .deck-start .k-start-clock, .deck-d6-start-wrap .k-start-clock { font-size: 1.2rem; margin-left: .6rem; }
 .deck-start-calm { font-size: 1.1rem; color: var(--k-text-1); margin: 0; }
 .deck-start-mods { list-style: none; margin: 0; padding: 0; }
-.deck-start-mods > li { display: grid; grid-template-columns: minmax(0, 1fr) auto 6ch; align-items: baseline; gap: 0 .9rem; font-size: 1.15rem; color: var(--k-head); }
+.deck-start-mods > li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(6ch, auto); align-items: baseline; gap: 0 .9rem; font-size: 1.15rem; color: var(--k-head); }
 .deck-start-mods .k-start-modcount { font-size: 1.05rem; }
 .deck-start-mods .k-start-time { font-size: 1.05rem; text-align: right; }
 .deck-start-mods > li.k-start-more { display: block; color: var(--k-text-2); font-size: 1rem; }
