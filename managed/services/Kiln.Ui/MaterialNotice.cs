@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The game has room for 4,096 materials at once and says nothing when it runs out: a model whose material finds no place is
+// The game has room for 4,096 materials at once (8,192 in a start that needs more) and says nothing when it runs out: a model whose material finds no place is
 // not drawn, and one without a texture feedback list stays blurry. kiln.assets sees it happen (material_places.cpp), writes
 // it into kiln.log and keeps one notice for the player here: what is missing, and whose models it hits. One toast the first
 // time a list is full, later ones only for mods that were not named yet, at most one a minute.
@@ -58,13 +58,20 @@ internal static unsafe class MaterialNotice
         return text + "\n" + KilnText.T("modelroom.hint");
     }
 
-    /// <summary>A mod's name by its id, from the Mods page's list; the id when it has none.</summary>
+    /// <summary>A mod's name by its id, from the Mods page's list; the id when it has none. A package that wrote into the game's files comes
+    /// as eml:id or shroudforge:id (1.0.6), and one of Kiln's mods can have the same id: each keeps its own name.</summary>
     internal static Func<string, string> Names(IEnumerable<CatalogMod> parts)
     {
-        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> mods = new(StringComparer.OrdinalIgnoreCase), packages = new(StringComparer.OrdinalIgnoreCase);
         foreach (var part in parts)
-            if (!string.IsNullOrWhiteSpace(part.Name)) names.TryAdd(part.Id, part.Name.Trim());
-        return id => names.GetValueOrDefault(id, id);
+            if (!string.IsNullOrWhiteSpace(part.Name)) (part.Engine is "eml" or "shroudforge" ? packages : mods).TryAdd(part.Id, part.Name.Trim());
+        return id =>
+        {
+            var (first, second) = (mods, packages);
+            foreach (var kind in (ReadOnlySpan<string>)["eml:", "shroudforge:"])
+                if (id.Length > kind.Length && id.StartsWith(kind, StringComparison.Ordinal)) (id, first, second) = (id[kind.Length..], packages, mods);
+            return first.GetValueOrDefault(id) ?? second.GetValueOrDefault(id, id);
+        };
     }
 
     public static void Start()

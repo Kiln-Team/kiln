@@ -1,0 +1,148 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The building menu's shape pages (kiln#541). The menu lists what keen::ItemRegistryResource.blueprints lists (27410447: 52 shapes), by the material pool and the size tag of each item. Its drawer has six pages on its stack, each a BaseDynamicArray of 72-byte rows with 16 places behind it and no allocator: a 17th row stops the game.",
+  "symbols": {
+    "ui/ShapePageFill": {
+      "comment": "void(page, const Guid* pool, const Guid* sizeTag): adds the listed shapes of one material pool (a zero GUID: all) and one size tag to a page and sorts the page by size (27410447 0xd2c7f0). Called only from the drawer, eight times each time the menu is drawn.",
+      "find": [
+        {
+          "pattern": "4C 89 44 24 18 48 89 54 24 10 55 57 41 54 41 55 41 56 41 57 48 8D 6C 24 D1 48 81 EC A8 00 00 00 48 8B 05 ?? ?? ?? ?? 4C 8B FA 33 FF 4D 8B E0 4C 8B F1 4C 8B 88 D0 00 00 00 49 8B 11"
+        }
+      ]
+    },
+    "ui/ShapeListReadReturn": {
+      "comment": "Where ui/ShapeListRead returns to in ui/ShapePageFill. Captures it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ShapePageFill",
+            "size": 160
+          },
+          "pattern": "48 8D 4D A7 48 89 9C 24 ?? ?? ?? ?? 48 89 B4 24 ?? ?? ?? ?? E8 {ui/ShapeListRead:rel32} 4C 8B EF 48 39 7D AF",
+          "offset": 25
+        }
+      ]
+    },
+    "@ui/ShapeListRead.list": {
+      "comment": "Slice*(out, item registry): the blueprints array of the ItemRegistryResource the registry holds at +0x20.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ShapeListRead",
+            "size": 64
+          },
+          "pattern": "48 8B 52 20 48 85 D2 75 11 33 C0 48 C7 01 04 00 00 00 48 89 41 08 48 8B C1 C3 48 63 42 ?? 48 83 C2 ?? 85 C0 75 10"
+        }
+      ]
+    },
+    "@ui/ShapePageFill.pool": {
+      "comment": "An item is taken when its material pool is the one asked for (or a zero GUID was asked for).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ShapePageFill",
+            "size": 360
+          },
+          "pattern": "49 8B 4F 08 49 8B 17 48 8B C1 48 0B C2 74 17 48 33 8E ?? ?? 00 00 48 33 96 ?? ?? 00 00 48 0B CA 0F 85"
+        }
+      ]
+    },
+    "@ui/ShapePageFill.item": {
+      "comment": "The row is built at rbp-0x29: the item id is at +8.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ShapePageFill",
+            "size": 400
+          },
+          "pattern": "48 8B 05 ?? ?? ?? ?? 4D 8B 1C 24 89 5D DF 4D 8B FB 49 8B 5C 24 08 48 89 45 D7 4C 0B FB"
+        }
+      ]
+    },
+    "@ui/ShapePageFill.size": {
+      "comment": "The size tag's two numbers: +0x40 nominator, +0x44 denominator.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ShapePageFill",
+            "size": 560
+          },
+          "pattern": "8B 4D C7 41 B2 01 89 4D 17 48 8B 4D C7 48 C1 E9 20 89 4D 1B"
+        }
+      ]
+    },
+    "@ui/ShapePageFill.full": {
+      "comment": "count (+8) + 1 > capacity (+0x10) calls the page's grow step at +0x18 (no allocator here: the game stops there).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ShapePageFill",
+            "size": 620
+          },
+          "pattern": "49 8B 56 08 4D 8D 46 10 48 FF C2 48 89 55 7F 49 3B 10 76 1C 49 8B 46 18 48 85 C0 0F 84 ?? ?? ?? ?? 48 F7 DA 45 33 C0 49 8B CE FF D0 84 C0 74"
+        }
+      ]
+    },
+    "@ui/ShapePageFill.row": {
+      "comment": "A row is 72 bytes: it is written behind the last one of rows (+0), then count goes up.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ShapePageFill",
+            "size": 680
+          },
+          "pattern": "49 8B 46 08 0F 28 45 D7 0F 28 4D E7 48 8D 0C C0 49 8B 06 0F 11 04 C8 0F 28 45 F7 0F 11 4C C8 10 0F 28 4D 07 0F 11 44 C8 20 F2 0F 10 45 17 0F 11 4C C8 30 F2 0F 11 44 C8 40 49 FF 46 08"
+        }
+      ]
+    },
+    "ui/ShapeMenuPages": {
+      "comment": "In the drawer: its six pages get 16 places (r8) each.",
+      "find": [
+        {
+          "pattern": "41 B8 10 00 00 00 0F 29 BC 24 ?? ?? ?? ?? 48 8D 85 ?? ?? ?? ?? 48 89 85 ?? ?? ?? ?? 0F 57 C0 44 0F 29 84 24 ?? ?? ?? ?? 48 8D 85 ?? ?? ?? ?? 48 89 85 ?? ?? ?? ?? 0F 57 F6 44 0F 29 8C 24"
+        }
+      ]
+    },
+    "ui/ShapeMenuClose": {
+      "comment": "The drawer's end: each page is set to no places. Captures the resize of the last one.",
+      "find": [
+        {
+          "pattern": "48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 45 33 C0 48 89 BD ?? ?? ?? ?? 33 D2 48 89 BD ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 45 33 C0 48 89 BD ?? ?? ?? ?? 33 D2 48 89 BD ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 45 33 C0 48 89 BD ?? ?? ?? ?? 33 D2 48 89 BD ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 45 33 C0 48 89 BD ?? ?? ?? ?? 33 D2 48 89 BD ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 45 33 C0 48 89 BD ?? ?? ?? ?? 33 D2 48 89 BD ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8 {ui/ShapePageResize:rel32} 45 33 C0 48 89 BD ?? ?? ?? ?? 33 D2 48 89 BD ?? ?? ?? ?? 48 8D 8D"
+        }
+      ]
+    },
+    "@ui/ShapePageResize.none": {
+      "comment": "A page with at most 16 places set to none: rows, count and capacity go to zero and nothing is freed. The 16 places are at +0x28, the allocator word at +0x20.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ShapePageResize",
+            "size": 128
+          },
+          "pattern": "4D 85 FF 74 09 F6 41 20 01 49 8B D7 74 05 BA 10 00 00 00 48 39 71 08 4C 8B F6 48 8B 29 4C 0F 42 71 08 48 89 5C 24 60 49 83 FF 10 77 22 48 3B F2 77 1D 33 DB 4C 89 71 08 48 85 F6 48 89 71 10 48 8D 41 28 48 0F 45 D8 48 89 19 E9"
+        }
+      ]
+    }
+  },
+  "features": {
+    "ui.shape_menu": {
+      "comment": "The fill of the building menu's shape pages, the list it reads, the rows it writes, and the 16 places each page has.",
+      "symbols": [
+        "ui/ShapePageFill",
+        "ui/ShapeListRead",
+        "ui/ShapeListReadReturn",
+        "@ui/ShapeListRead.list",
+        "@ui/ShapePageFill.pool",
+        "@ui/ShapePageFill.item",
+        "@ui/ShapePageFill.size",
+        "@ui/ShapePageFill.full",
+        "@ui/ShapePageFill.row",
+        "ui/ShapeMenuPages",
+        "ui/ShapeMenuClose",
+        "ui/ShapePageResize",
+        "@ui/ShapePageResize.none"
+      ]
+    }
+  }
+}

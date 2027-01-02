@@ -415,7 +415,7 @@ BudgetCheck Budget::check_add(const BudgetNeed& need) const {
     if (need.materials > room_materials()) {
         const uint32_t total = game_.materials + materials_ + need.materials;
         c.warnings.push_back("materials: needs " + std::to_string(need.materials) + ", " + std::to_string(room_materials()) +
-                             " left of the game's " + std::to_string(cap_.materials) + " Pbr material slots (" + std::to_string(total) +
+                             " left of " + std::to_string(cap_.materials) + " Pbr material slots (" + std::to_string(total) +
                              " total); once they are taken, models that need another one do not draw, the game's own included");
     }
     if (need.grid_materials > room_grid_materials()) {

@@ -72,6 +72,14 @@ struct ArchiveJournal {
         // format 2: the member paths written in each changed resource (GUID -> paths, sorted; "" the whole resource; a
         // GUID listed with several type hashes or parts: all their paths). A GUID without paths (format 1) is named whole.
         std::map<std::string, std::vector<std::string>> paths;
+        // The models and materials among them, whose GUIDs other types can have as well.
+        struct Drawn {
+            std::string guid;
+            uint32_t type = 0;  // kModel or kMaterial
+            bool created = false;
+        };
+        static constexpr uint32_t kModel = 0x177394c7u, kMaterial = 0xaee1894bu;  // FNV-1a("keen::RenderModel"), ("keen::RenderMaterialResource")
+        std::vector<Drawn> drawn;
         size_t contents = 0;  // the contents it created (assets: never a registry entry)
         bool truncated = false;
     };
@@ -124,8 +132,9 @@ bool hosted_generation(const std::filesystem::path& game, const std::filesystem:
 // place the text was read from ("kiln-eml", or "shroudforge" for the hosted record): a record whose "writer" is another's
 // (or a hosted one of another dialect or format than 2 of dialect "shroudforge") is unreadable.
 ArchiveJournal parse_archive_journal(const std::string& text, const std::string& live_generation, const std::string& writer = "kiln-eml");
-// Who created each content hash (GUID text). Like parse_archive_journal, only the live generation names packages.
-std::map<std::string, std::string> archive_content_creators(const std::string& text, const std::string& live_generation, const std::string& writer);
+// Who created each content hash (GUID text). Like parse_archive_journal, only the live generation names packages. `read`: the journal too.
+std::map<std::string, std::string> archive_content_creators(const std::string& text, const std::string& live_generation, const std::string& writer,
+                                                            ArchiveJournal* read = nullptr);
 // Like parse_archive_journal, taking whatever generation the record names as the live one (state "read" for a well-formed record): what it
 // lists, without the proof that it is this start's. Effect replay (replay.h) uses it only to see that nothing changed since
 // its last record, which needs no hash of the archive; everything it records or replays comes from parse_archive_journal.

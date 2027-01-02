@@ -72,7 +72,7 @@ inline Look look(const uint8_t* system, const uint8_t* material) {
         out.odd = true;
         return out;
     }
-    // The lists' own count: decals and other world textures take some between two materials.
+    // The lists' own count: distant trees, ground, building materials and decals take some between two materials.
     out.lists.peak = get<uint64_t>(textures + kFeedbackPool + kPoolPeak);
     if (out.lists.peak > 0xffff) {
         out.odd = true;
@@ -111,7 +111,7 @@ struct Notice {
     uint64_t capacity = 0;
     bool first = true;
     std::vector<std::string> mods;  // the mods named for the first time
-    bool others = false;            // and models no mod of Kiln's brought
+    bool others = false;            // and models nobody can name a mod for
 
     bool textures() const { return room == kFeedback; }
 

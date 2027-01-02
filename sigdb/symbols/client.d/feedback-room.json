@@ -1,0 +1,389 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Room for 16,384 texture feedback lists alive at once instead of 4,096: the number in the settings of the streamed texture cache and 18 numbers in its code change together, before the cache is made. A RUNTIME CHANGE of code. feedback_room.h also looks for readers and makers of a handle that no pattern here knows, and stays off when it finds one. docs/re/vfx.md 5.2. Static: seven archived client builds.",
+  "symbols": {
+    "@assets/FeedbackSetting": {
+      "comment": "The renderer's constructor asks the streamed texture cache for this many lists, in its settings.",
+      "find": [
+        {
+          "pattern": "C7 45 E0 ?? ?? ?? ?? C7 45 E8 80 00 00 00 C7 45 F0 {assets/feedback_room.places:d32} E8 ?? ?? ?? ?? 49 89 86 28 64 01 00"
+        }
+      ]
+    },
+    "@assets/FeedbackPool": {
+      "comment": "The pool of the lists' records, made for the number at settings+0x60 in one block...",
+      "find": [
+        {
+          "pattern": "4D 8B CC 45 8B 47 {assets/feedback_room.places_at:d8} 49 8B D6 E8 ?? ?? ?? ?? 41 8B 5F 58"
+        }
+      ]
+    },
+    "@assets/FeedbackPool.block": {
+      "comment": "... this one. With none the pool's constructor would count blocks against 12 bits.",
+      "find": [
+        {
+          "pattern": "49 8B 4F 18 41 BC {assets/feedback_room.pool_blocks:d32} 48 89 4F 08 49 8B 0F 48 89 4F 10"
+        }
+      ]
+    },
+    "assets/FeedbackMap": {
+      "comment": "The map from a list's images to its place: mov r8d, N.",
+      "find": [
+        {
+          "pattern": "48 8D 8F 80 11 00 00 45 33 C9 41 B8 {assets/feedback_room.places:d32} 49 8B D6 E8",
+          "offset": 10
+        }
+      ]
+    },
+    "assets/FeedbackCounters": {
+      "comment": "The counters the shaders count in, 16 of 4 bytes for a list: mov qword ptr [rbp-0x59], N * 64.",
+      "find": [
+        {
+          "pattern": "48 C7 45 A7 {assets/feedback_room.card_bytes:d32} 66 C7 45 CB 04 00"
+        }
+      ]
+    },
+    "assets/FeedbackFree": {
+      "comment": "The list of free places, one fewer: place zero is none. mov edx, N - 1.",
+      "find": [
+        {
+          "pattern": "48 89 87 38 04 00 00 BA {assets/feedback_room.most:d32} 48 8D 8F 18 04 00 00 E8",
+          "offset": 7
+        }
+      ]
+    },
+    "assets/FeedbackReadBuffer": {
+      "comment": "Once a frame the counters come back. A byte for each list: mov edx, N.",
+      "find": [
+        {
+          "pattern": "48 89 45 97 BA {assets/feedback_room.places:d32} 48 89 5D A7 41 B8 01 00 00 00 88 5D 67 48 8D 4D AF E8 ?? ?? ?? ?? 49 8B 97 10 04 00 00",
+          "offset": 4
+        },
+        {
+          "pattern": "48 89 45 A7 BA {assets/feedback_room.places:d32} 4C 89 65 B7 41 B8 01 00 00 00 40 88 7D 67 48 8D 4D BF E8 ?? ?? ?? ?? 49 8B 97 10 04 00 00",
+          "offset": 4
+        }
+      ]
+    },
+    "assets/FeedbackReadPart": {
+      "comment": "How many bytes that are: mov qword ptr [rbp+?], N.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/FeedbackReadBuffer",
+            "size": 256
+          },
+          "pattern": "48 C7 45 ?? {assets/feedback_room.places:d32} E8 ?? ?? ?? ?? 84 C0"
+        }
+      ]
+    },
+    "assets/FeedbackReadLoop": {
+      "comment": "The loop over every list, in use or not: cmp r8d, N.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/FeedbackReadBuffer",
+            "size": 256
+          },
+          "pattern": "49 FF C1 41 81 F8 {assets/feedback_room.places:d32} 72 ?? 40",
+          "offset": 3
+        }
+      ]
+    },
+    "assets/FeedbackMake": {
+      "comment": "A list's handle is made: how often its place was given out, above its place. and r8d, mask; shl eax, bits.",
+      "find": [
+        {
+          "pattern": "41 81 E0 {assets/feedback_room.times_mask:d32} 41 83 C8 01 49 8B CB 48 2B CA 45 89 03 49 FF 41 18 48 F7 E9 48 C1 FA 04 48 8B C2 48 C1 E8 3F 48 03 D0 41 8B C0 C1 E0 {assets/feedback_room.place_bits:d8} 44 0B D2 44 0B D0"
+        }
+      ]
+    },
+    "assets/FeedbackRelease": {
+      "comment": "One of five that read a handle: and edx, mask; shr r9d, bits.",
+      "find": [
+        {
+          "pattern": "4C 8B 83 40 10 00 00 81 E2 {assets/feedback_room.place_mask:d32} 44 8B D2 41 C1 E9 {assets/feedback_room.place_bits:d8} 4C 23 93 78 10 00 00",
+          "offset": 7
+        }
+      ]
+    },
+    "assets/FeedbackDrop": {
+      "comment": "The second: and eax, mask; shr edx, bits.",
+      "find": [
+        {
+          "pattern": "48 8B 89 68 10 00 00 8B C2 25 {assets/feedback_room.place_mask:d32} 44 8B C0 49 D3 E8 49 8B 89 78 10 00 00 48 23 C8 4D 3B 81 48 10 00 00 73 51 49 8B 81 40 10 00 00 49 C1 E0 06 4A 3B 4C 00 10 73 3F 4E 8B 44 00 08 48 6B C9 38 C1 EA {assets/feedback_room.place_bits:d8}",
+          "offset": 9
+        }
+      ]
+    },
+    "assets/FeedbackIndex": {
+      "comment": "The third, which makes the number for the shaders, place * 16, from it: and eax, mask; shr r8d, bits.",
+      "find": [
+        {
+          "pattern": "4C 8B 92 78 10 00 00 25 {assets/feedback_room.place_mask:d32} 44 8B C8 4C 23 D0 49 D3 E9 4C 3B 8A 48 10 00 00 73 4B 48 8B 82 40 10 00 00 49 C1 E1 06 4E 3B 54 08 10 73 39 4A 8B 54 08 08 49 6B CA 38 41 C1 E8 {assets/feedback_room.place_bits:d8}",
+          "offset": 7
+        }
+      ]
+    },
+    "@assets/FeedbackIndex.wide": {
+      "comment": "The place leaves it as 32 bits times 16: no handle and no narrower number reaches a shader.",
+      "find": [
+        {
+          "pattern": "8B 41 30 C1 E0 04 41 89 03 B0 01 C3 32 C0 C3"
+        }
+      ]
+    },
+    "assets/FeedbackUpdate": {
+      "comment": "The fourth, for what the frame counted: and eax, mask; shr r9d, bits.",
+      "find": [
+        {
+          "pattern": "49 8B 8D 68 10 00 00 41 8B C1 25 {assets/feedback_room.place_mask:d32} 8B D0 48 D3 EA 49 8B 8D 78 10 00 00 48 23 C8 49 3B 95 48 10 00 00 73 48 49 8B 85 40 10 00 00 48 C1 E2 06 48 3B 4C 02 10 73 36 48 8B 54 02 08 48 6B C9 38 41 C1 E9 {assets/feedback_room.place_bits:d8}",
+          "offset": 10
+        }
+      ]
+    },
+    "assets/FeedbackReleaseAll": {
+      "comment": "The fifth, for all lists of a block: and eax, mask; shr r8d, bits.",
+      "find": [
+        {
+          "pattern": "48 8B 8F 68 10 00 00 41 8B C0 25 {assets/feedback_room.place_mask:d32} 8B D0 48 D3 EA 48 8B 8F 78 10 00 00 48 23 C8 48 3B 97 48 10 00 00 73 51 48 8B 87 40 10 00 00 48 C1 E2 06 48 3B 4C 10 10 73 3F 4C 8B 4C 10 08 48 6B C9 38 41 C1 E8 {assets/feedback_room.place_bits:d8}",
+          "offset": 10
+        }
+      ]
+    },
+    "@assets/FeedbackListsOfBlock": {
+      "comment": "Where ground, building materials and decals keep their lists, of 8 bytes each and eight images at most.",
+      "find": [
+        {
+          "pattern": "49 63 44 24 {assets/feedback_room.block_lists:d8} 85 C0 75 05 49 8B C6 EB 07 48 83 C0 {assets/feedback_room.block_lists:d8} 49 03 C4 42 8B 7C F8 04 4A 8D 1C F8 0F B6 C1 48 3B F8 74 ?? 83 FF {assets/feedback_room.images:d8}"
+        }
+      ]
+    },
+    "@assets/FeedbackListsOfMaterial": {
+      "comment": "Where a material keeps them: the count behind the offset, and entries that start with a number of their own.",
+      "find": [
+        {
+          "pattern": "48 8B 4B 78 49 83 C4 {assets/feedback_room.material_entry:d8} 42 89 04 B9 49 FF C7 41 8B 46 {assets/feedback_room.material_count:d8} 4C 3B F8"
+        }
+      ]
+    },
+    "@assets/FeedbackListsOfMaterial.entry": {
+      "comment": "Such an entry: the list at +4, its count at +8, eight images at most.",
+      "find": [
+        {
+          "pattern": "8B 77 08 85 F6 74 ?? 83 FE {assets/feedback_room.images:d8} 0F 87 ?? ?? ?? ?? 48 85 F6"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "assets/feedback_room.places": {
+      "min_votes": 5
+    },
+    "assets/feedback_room.places_at": {
+      "min_votes": 1
+    },
+    "assets/feedback_room.pool_blocks": {
+      "min_votes": 1
+    },
+    "assets/feedback_room.card_bytes": {
+      "min_votes": 1
+    },
+    "assets/feedback_room.most": {
+      "min_votes": 1
+    },
+    "assets/feedback_room.times_mask": {
+      "min_votes": 1
+    },
+    "assets/feedback_room.place_mask": {
+      "min_votes": 5
+    },
+    "assets/feedback_room.place_bits": {
+      "min_votes": 6
+    },
+    "assets/feedback_room.block_lists": {
+      "min_votes": 2
+    },
+    "assets/feedback_room.material_entry": {
+      "min_votes": 1
+    },
+    "assets/feedback_room.material_count": {
+      "min_votes": 1
+    },
+    "assets/feedback_room.images": {
+      "min_votes": 2
+    }
+  },
+  "features": {
+    "assets.feedback_room": {
+      "symbols": [
+        "@assets/FeedbackSetting",
+        "@assets/FeedbackPool",
+        "@assets/FeedbackPool.block",
+        "assets/FeedbackMap",
+        "assets/FeedbackCounters",
+        "assets/FeedbackFree",
+        "assets/FeedbackReadBuffer",
+        "assets/FeedbackReadPart",
+        "assets/FeedbackReadLoop",
+        "assets/FeedbackMake",
+        "assets/FeedbackRelease",
+        "assets/FeedbackDrop",
+        "assets/FeedbackIndex",
+        "@assets/FeedbackIndex.wide",
+        "assets/FeedbackUpdate",
+        "assets/FeedbackReleaseAll",
+        "@assets/FeedbackListsOfBlock",
+        "@assets/FeedbackListsOfMaterial",
+        "@assets/FeedbackListsOfMaterial.entry"
+      ],
+      "constants": [
+        "assets/feedback_room.places",
+        "assets/feedback_room.places_at",
+        "assets/feedback_room.pool_blocks",
+        "assets/feedback_room.card_bytes",
+        "assets/feedback_room.most",
+        "assets/feedback_room.times_mask",
+        "assets/feedback_room.place_mask",
+        "assets/feedback_room.place_bits",
+        "assets/feedback_room.block_lists",
+        "assets/feedback_room.material_entry",
+        "assets/feedback_room.material_count",
+        "assets/feedback_room.images"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "assets/feedback_room.places": 4096,
+              "assets/feedback_room.places_at": 96,
+              "assets/feedback_room.pool_blocks": 1,
+              "assets/feedback_room.card_bytes": 262144,
+              "assets/feedback_room.most": 4095,
+              "assets/feedback_room.times_mask": 1048574,
+              "assets/feedback_room.place_mask": 4095,
+              "assets/feedback_room.place_bits": 12,
+              "assets/feedback_room.block_lists": 36,
+              "assets/feedback_room.material_entry": 12,
+              "assets/feedback_room.material_count": 28,
+              "assets/feedback_room.images": 8
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "assets/feedback_room.places": 4096,
+              "assets/feedback_room.places_at": 96,
+              "assets/feedback_room.pool_blocks": 1,
+              "assets/feedback_room.card_bytes": 262144,
+              "assets/feedback_room.most": 4095,
+              "assets/feedback_room.times_mask": 1048574,
+              "assets/feedback_room.place_mask": 4095,
+              "assets/feedback_room.place_bits": 12,
+              "assets/feedback_room.block_lists": 36,
+              "assets/feedback_room.material_entry": 12,
+              "assets/feedback_room.material_count": 28,
+              "assets/feedback_room.images": 8
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "assets/feedback_room.places": 4096,
+              "assets/feedback_room.places_at": 96,
+              "assets/feedback_room.pool_blocks": 1,
+              "assets/feedback_room.card_bytes": 262144,
+              "assets/feedback_room.most": 4095,
+              "assets/feedback_room.times_mask": 1048574,
+              "assets/feedback_room.place_mask": 4095,
+              "assets/feedback_room.place_bits": 12,
+              "assets/feedback_room.block_lists": 36,
+              "assets/feedback_room.material_entry": 12,
+              "assets/feedback_room.material_count": 28,
+              "assets/feedback_room.images": 8
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "assets/feedback_room.places": 4096,
+              "assets/feedback_room.places_at": 96,
+              "assets/feedback_room.pool_blocks": 1,
+              "assets/feedback_room.card_bytes": 262144,
+              "assets/feedback_room.most": 4095,
+              "assets/feedback_room.times_mask": 1048574,
+              "assets/feedback_room.place_mask": 4095,
+              "assets/feedback_room.place_bits": 12,
+              "assets/feedback_room.block_lists": 36,
+              "assets/feedback_room.material_entry": 12,
+              "assets/feedback_room.material_count": 28,
+              "assets/feedback_room.images": 8
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "assets/feedback_room.places": 4096,
+              "assets/feedback_room.places_at": 96,
+              "assets/feedback_room.pool_blocks": 1,
+              "assets/feedback_room.card_bytes": 262144,
+              "assets/feedback_room.most": 4095,
+              "assets/feedback_room.times_mask": 1048574,
+              "assets/feedback_room.place_mask": 4095,
+              "assets/feedback_room.place_bits": 12,
+              "assets/feedback_room.block_lists": 36,
+              "assets/feedback_room.material_entry": 12,
+              "assets/feedback_room.material_count": 28,
+              "assets/feedback_room.images": 8
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "assets/feedback_room.places": 4096,
+              "assets/feedback_room.places_at": 96,
+              "assets/feedback_room.pool_blocks": 1,
+              "assets/feedback_room.card_bytes": 262144,
+              "assets/feedback_room.most": 4095,
+              "assets/feedback_room.times_mask": 1048574,
+              "assets/feedback_room.place_mask": 4095,
+              "assets/feedback_room.place_bits": 12,
+              "assets/feedback_room.block_lists": 36,
+              "assets/feedback_room.material_entry": 12,
+              "assets/feedback_room.material_count": 28,
+              "assets/feedback_room.images": 8
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "assets/feedback_room.places": 4096,
+              "assets/feedback_room.places_at": 96,
+              "assets/feedback_room.pool_blocks": 1,
+              "assets/feedback_room.card_bytes": 262144,
+              "assets/feedback_room.most": 4095,
+              "assets/feedback_room.times_mask": 1048574,
+              "assets/feedback_room.place_mask": 4095,
+              "assets/feedback_room.place_bits": 12,
+              "assets/feedback_room.block_lists": 36,
+              "assets/feedback_room.material_entry": 12,
+              "assets/feedback_room.material_count": 28,
+              "assets/feedback_room.images": 8
+            }
+          }
+        ]
+      }
+    }
+  }
+}

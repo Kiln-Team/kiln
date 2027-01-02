@@ -1,7 +1,7 @@
 // What a start is doing, in words (launch_progress, kiln_manage::start_progress; docs/kiln/launcher/app.md "What a start
 // is doing"): the running step's line, the time left as a person reads it, where the number comes from, and what the
 // bar says to a screen reader. Shared by the Play page, the top bar's pill, the mouth and the Deck's Home.
-import type { LaunchMode, PreStart, StartStep, StartTimeline } from "../api/commands";
+import type { CookNow, LaunchMode, PreStart, StartStep, StartTimeline } from "../api/commands";
 import { toKilnError } from "../api/shared";
 import { t } from "../i18n";
 import { cleanModName, displayTaskMessage, displayTaskTitle, isolateModName, toolText } from "../ui/taskTitle";
@@ -17,7 +17,15 @@ export type ParsedStepDetail =
   | { kind: "sf-pass"; modName: string | null; current: number; total: number }
   | { kind: "sf-commit" }
   | { kind: "sf-preparing" }
-  | { kind: "data-decode"; percent: number };
+  | { kind: "data-decode"; percent: number }
+  /** What the start does before Steam is asked (kiln_manage::launch::StartWork). */
+  | { kind: "start-work"; work: "mods" | "backup" }
+  /** The game reads, checks and unpacks the mods' package files before its plugins (Kiln.Host's preflight). */
+  | { kind: "packages"; unpacking: boolean; current: number; total: number };
+
+/** The detail Kiln gives its package step (native/core/src/boot.cpp, Kiln.Host PackageContentBootstrap). */
+const PACKAGES_LABEL = "Preparing mod package files";
+const UNPACKING_LABEL = "Unpacking mod package files";
 
 function parseOfPair(raw: string): { current: number; total: number } | null {
   const m = raw.trim().match(/^(\d+)\s+of\s+(\d+)$/);
@@ -44,6 +52,14 @@ export function parseStepDetail(s: Pick<StartStep, "label" | "detail">): ParsedS
     if (pct !== null) return { kind: "data-decode", percent: pct };
   }
   const candidate = detail || label;
+  if (candidate === "Reading your mods") return { kind: "start-work", work: "mods" };
+  if (candidate === "Backing up your saves") return { kind: "start-work", work: "backup" };
+  if (candidate === PACKAGES_LABEL) return { kind: "packages", unpacking: false, current: 0, total: 0 };
+  for (const [prefix, unpacking] of [[PACKAGES_LABEL, false], [UNPACKING_LABEL, true]] as const) {
+    if (!candidate.startsWith(`${prefix}: `)) continue;
+    const pair = parseOfPair(candidate.slice(prefix.length + 2));
+    return pair ? { kind: "packages", unpacking, ...pair } : null;
+  }
   if (candidate.startsWith(`${DATA_DECODE_LABEL}:`)) {
     const pct = parsePercent(candidate.slice(DATA_DECODE_LABEL.length + 1));
     if (pct !== null) return { kind: "data-decode", percent: pct };
@@ -104,7 +120,82 @@ function formatParsedDetail(parsed: ParsedStepDetail): string {
       return t("shell.startProgress.sfPassPreparing");
     case "data-decode":
       return t("shell.startProgress.dataDecode", { pct: parsed.percent });
+    case "start-work":
+      return t(parsed.work === "backup" ? "shell.startProgress.backup" : "shell.startProgress.readingMods");
+    case "packages":
+      return !parsed.total ? t("shell.startProgress.packagesStart")
+        : t(parsed.unpacking ? "shell.startProgress.unpacking" : "shell.startProgress.packages", { current: parsed.current, total: parsed.total });
   }
+}
+
+/** How far a tool that prepares a mod says it is: "model 3 of 14". Empty: it says no number (yet). */
+export function countText(c: { unit?: "model" | "clip"; n: number; of: number } | null | undefined): string {
+  if (!c?.unit || !c.of) return "";
+  return c.unit === "model" ? t("shell.startProgress.modelOf", { n: c.n, of: c.of }) : t("shell.startProgress.clipOf", { n: c.n, of: c.of });
+}
+
+/** What the running `cook` step is doing, when that says more than its label: the work before the first mod, or the one
+ *  mod being prepared with how far it is. Null: the step's own label says it (several mods: "Preparing 3 mods"). */
+export function cookLine(s: StartStep): string | null {
+  const cook = s.cook;
+  if (!cook) return null;
+  switch (cook.doing) {
+    case "checking":
+      return cook.checks ? t("shell.startProgress.checking", { checked: cook.checked, checks: cook.checks }) : t("shell.startProgress.checkingStart");
+    case "list":
+      return t("shell.startProgress.modList");
+    case "tools":
+      return t("shell.startProgress.tools");
+    case "updating":
+      return t("shell.startProgress.updating");
+    case "waiting":
+      return t("shell.cook.taskWaiting");
+    case "preparing": {
+      // one mod with its tool's number; without one the tool's own line says more (stepLine)
+      const count = cook.mods.length === 1 ? countText(cook.mods[0]) : "";
+      return count ? t("shell.startProgress.stepDetail", { label: cookLabel(s.label), detail: count }) : null;
+    }
+  }
+}
+
+/** What a screen reader is told: the running step without what counts up in it, so that it speaks when the work changes
+ *  and not every second (the bar's own text has the numbers, for who asks). */
+export function spokenLine(tl: StartTimeline, prep?: PreStart | null): string {
+  const s = tl.running != null ? tl.steps[tl.running] : null;
+  if (!s || tl.phase === "waiting") return startWords(tl, prep).line;
+  const parsed = parseStepDetail(s);
+  switch (parsed?.kind) {
+    case "sf-pass": return t("shell.startProgress.sfPassPreparing");
+    case "data-decode": return t("shell.startProgress.dataDecodeStep");
+    case "packages": return t("shell.startProgress.packagesStart");
+    case undefined: break;
+    default: return formatParsedDetail(parsed!);
+  }
+  if (s.id !== "cook") return s.label;
+  if (s.cook?.doing === "checking") return t("shell.startProgress.checkingStart");
+  return (s.cook?.doing !== "preparing" ? cookLine(s) : null) ?? cookLabel(s.label);
+}
+
+/** The running step in a few words, for where there is little room (the pill, the mouth's title). */
+export function stepName(s: StartStep): string {
+  return (s.id === "cook" ? cookLine(s) : null) ?? displayStepLabel(s);
+}
+
+/** The running step, when it is the launcher's `cook` with what it is doing. */
+export function cooking(tl: StartTimeline): { step: StartStep; cook: CookNow } | null {
+  const step = tl.running != null ? tl.steps[tl.running] : null;
+  return step?.id === "cook" && step.cook && ACTIVE.has(tl.phase) ? { step, cook: step.cook } : null;
+}
+
+/** Preparing mods this long is called long: the sentence about large mods then comes, whatever the start's history. */
+export const LONG_COOK_MS = 20_000;
+/** The one calm sentence of a start that prepares mods for the first time (or again after a change), when Kiln is timing
+ *  it or it takes long. Null otherwise: a later start is not slow because of this. */
+export function calmText(tl: StartTimeline): string | null {
+  const c = cooking(tl);
+  if (!c || c.cook.doing !== "preparing" || !c.cook.firstTime || !c.cook.mods.length) return null;
+  const long = tl.atMs - (c.step.ms ?? 0) >= LONG_COOK_MS;
+  return tl.estimate.leftMs === null || long ? t("shell.startProgress.calm") : null;
 }
 
 /** A cook step's label in the launcher's language: with a count as the task says it, else as its title ("Preparing X"). */
@@ -234,6 +325,8 @@ export function stepLine(s: StartStep, prep?: PreStart | null): string {
   if (s.id === "early-plugins" && prep) return preStartLine(prep).replace(/[.。]$/, "");
   const parsed = parseStepDetail(s);
   if (parsed) return formatParsedDetail(parsed);
+  const said = s.id === "cook" ? cookLine(s) : null;
+  if (said) return said;
   const label = s.id === "cook" ? cookLabel(s.label) : s.label;
   const detail = s.detail ? toolText(s.detail).replace(/: /g, ", ") : "";
   const counted = s.id !== "cook" && !!s.total;
@@ -285,7 +378,8 @@ export function startWords(tl: StartTimeline, prep?: PreStart | null): StartWord
     left = direct ? t("shell.startProgress.directSlow") : t("shell.startProgress.steamSlow");
     short = direct ? t("shell.startProgress.directSlowShort") : t("shell.startProgress.steamSlowShort");
   } else if (first) {
-    left = t("shell.startProgress.firstStart", { stepOf });
+    // (until the mods were looked at it is not known whether this is a first start with them)
+    left = running?.cook?.unplanned ? stepOf : t("shell.startProgress.firstStart", { stepOf });
     short = t("shell.startProgress.stepOfShort", { n: Math.max(1, n), total: e.stepsPlanned });
   } else if (e.slow) {
     const slow = tl.steps.find((s) => s.id === e.slow!.id);

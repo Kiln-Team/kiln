@@ -70,8 +70,8 @@ function State({ mod, mark, place }: { mod: Pick<ModCard, "id">; mark: Mark | un
   if (press) return <Word tone="ember">{press.progress ? st("browse.do.goingPct", { pct: Math.round(press.progress * 100) }) : st("browse.do.going")}</Word>;
   if (!mark) return null;
   const { state, words } = doWords(st, mark, place);
-  if (state === "install" || state === "add" || state === "elsewhere") return null;
-  return <Word tone={state === "installed" ? "ok" : state === "update" || state === "waiting" ? "ember" : "warn"}>{words}</Word>;
+  if (state === "install" || state === "add") return null;
+  return <Word tone={state === "installed" || state === "elsewhere" ? "ok" : state === "update" || state === "waiting" ? "ember" : "warn"}>{words}</Word>;
 }
 
 // ---------------------------------------------------------------- the list

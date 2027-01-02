@@ -33,7 +33,7 @@ internal static class SaveFailures
     internal static void Reset() => (_shown, _sinceLastSave) = (0, false);
 }
 
-/// <summary>Only allocated after a permanent stop. The existing saves pump runs at least once every
+/// <summary>Only allocated after a stop, for good or not (<see cref="CanEnd"/>). The existing saves pump runs at least once every
 /// 25 steps, even with no further save requests. A new connection may occupy the very same player slot.</summary>
 internal sealed class WorldSaveWarning(WorldSavingStoppedEvent stop, long now, bool canEnd = false)
 {

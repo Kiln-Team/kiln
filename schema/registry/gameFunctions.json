@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -36792,6 +36792,40 @@
       ],
       "returns": "opaquePtr",
       "notes": "BaseDynamicArray<ItemId, 64> without an allocator: a 65th id stops the game (kiln#538). Called only from ui/MaterialOrderUse and ui/MaterialFavoriteToggle; caller() tells which. Neither reads the result."
+    },
+    {
+      "id": "ui.shapePageFill",
+      "displayName": "Ui: Shape Page Fill",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ShapePageFill",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "ui.shape_menu",
+      "doc": "Adds the building menu's shapes of one material pool and one size to a page of it and sorts the page (native/services/worldtables/shape_menu.h).",
+      "params": [
+        {
+          "name": "page",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "pool",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "sizeTag",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void",
+      "notes": "BaseDynamicArray<72-byte row, 16> without an allocator on the drawer's stack: a 17th row stops the game (kiln#541). pool and sizeTag are GUIDs. Called only by the menu's drawer, eight times each time the menu is drawn. kiln.worldtables wraps it at a start whose mods have shapes."
     },
     {
       "id": "items.collectAddPages",

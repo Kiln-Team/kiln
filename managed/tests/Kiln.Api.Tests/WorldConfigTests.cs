@@ -175,6 +175,28 @@ public sealed class WorldConfigTests : KilnTest
         Assert.Contains("\"maxHomes\": 9", File.ReadAllText(FileOf("aaaa", "wcfirst-world")));
     }
 
+    // An adventure is a hosted world without a folder: no world opens and none closes, and what was set in it is still its own.
+    [Fact]
+    public void What_was_set_in_an_adventure_does_not_reach_the_next_world()
+    {
+        var cfg = Register(NewMod("wcadventure"));
+        cfg.Set("greeting", "set in the menu");
+        NewServer();  // the process's first hosted world is an adventure
+        Assert.Equal("set in the menu", cfg.Value.Greeting);
+        cfg.Set("maxHomes", 9);
+        Open(null);  // it ends
+        cfg.Set("pvp.enabled", true);
+
+        NewServer();
+        Assert.Equal(3, cfg.Value.MaxHomes);
+        Assert.Equal("Welcome!", cfg.Value.Greeting);
+        Assert.False(cfg.Value.Pvp.Enabled);
+        Open(WorldDir("bbbb"));
+        var text = File.ReadAllText(FileOf("bbbb", "wcadventure-world"));
+        Assert.Contains("\"maxHomes\": 3", text);
+        Assert.DoesNotContain("set in the menu", text);
+    }
+
     // no stop event came for the old world: its values are still its own until the next one opens
     [Fact]
     public void A_server_start_leaves_the_values_of_an_open_world_alone()

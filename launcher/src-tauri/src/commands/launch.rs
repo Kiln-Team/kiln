@@ -476,8 +476,11 @@ pub(crate) async fn start_game(
             went.replace(r.as_ref().ok().filter(|_| !mark.is_empty()).map(|&pid| (at, crate::usage_counts::By::Direct { pid, mark })));
             count_if_started(kind, r.map(|_| ()), &count)
         };
+        // what takes long before Steam is asked (large mods read, saves backed up) is said on the `profile` step
+        let told = id.clone();
         let r = with_starter(&id, direct.as_ref().map(|c| (c, log.as_path())), dry_run(), &open,
-            &spawn, &crate::commands::app::launcher_log, |starter| run(&dirs, &g, starter));
+            &spawn, &crate::commands::app::launcher_log,
+            |starter| kiln_manage::launch::telling(move |work| track(&told, |t| t.profile_work(work)), || run(&dirs, &g, starter)));
         match &r {
             // the start's mod set, as the launch record has it
             Ok(res) => {
@@ -584,6 +587,12 @@ pub(crate) fn prune(game_id: &str, running: bool) {
     if starts.get_mut(game_id).is_some_and(|t| !t.keep_tracking(running, now_ms()) || (t.vanilla() && t.seen)) {
         starts.remove(game_id);
     }
+}
+
+/// Updates that waited for the game go in now, before Play's preparing: said on the start's screen. Nothing without a
+/// start of this game.
+pub fn say_updating(game_id: &str) {
+    track(game_id, |t| t.cook_doing(now_ms(), kiln_manage::cook_track::Doing::Updating));
 }
 
 /// Changes the record of `game_id`'s start, when there is one.
@@ -702,9 +711,24 @@ fn runtime_version(g: &kiln_manage::game::GameInstall) -> Option<String> {
 pub async fn launch_begin(game_id: String, mode: kiln_manage::launch::LaunchMode) -> Result<(), Error> {
     blocking(move || {
         let g = crate::state::game(&game_id)?;
-        begin_start(&game_id, || crate::state::refuse_running(&g), || Ok(new_start(&dirs()?, &g, mode, now_ms())))
+        begin_start(&game_id, || crate::state::refuse_running(&g), || Ok(new_start(&dirs()?, &g, mode, now_ms())))?;
+        // the plan after the record: with large mods it takes a while, and the start says how far it is meanwhile
+        if mode == kiln_manage::launch::LaunchMode::Profile {
+            let _ = plan_for_start(&g);
+            track(&game_id, |t| t.plan_over());
+        }
+        Ok(())
     })
     .await
+}
+
+/// The mods of the game's profile, read and checked ([`kiln_manage::cook::plan_with`]), telling the start that is tracked
+/// for this game (if any) how far it is and then what it prepares.
+pub(crate) fn plan_for_start(g: &kiln_manage::game::GameInstall) -> Result<Vec<kiln_manage::cook::CookJob>, Error> {
+    // ("Cook again" asks for the plan too: a start whose mods are being prepared goes on saying those)
+    let jobs = kiln_manage::cook::plan_with(g, &mut |checked, of| track(&g.id, |t| if !t.cook_began() { t.cook_checking(now_ms(), checked, of) }))?;
+    track(&g.id, |t| t.cook_planned(&jobs));
+    Ok(jobs)
 }
 
 /// launch_begin's steps for `game_id`: refused while another start is pending ([`refuse_pending`]), a game that runs
@@ -742,13 +766,13 @@ fn new_start(dirs: &kiln_manage::paths::DataDirs, g: &kiln_manage::game::GameIns
     let mut t = if mode == LaunchMode::Vanilla {
         kiln_manage::start_progress::LauncherStart::new(at, None, None, None)
     } else {
-        let cook = (mode == LaunchMode::Profile).then(|| {
-            kiln_manage::cook::plan(g).unwrap_or_default().into_iter().filter(|j| j.reason.is_some())
-                .map(|j| kiln_manage::start_progress::cook_key(&j.id, &j.identity)).collect()
-        });
+        // which mods are due is found once the record is there ([`plan_for_start`])
+        let cook = (mode == LaunchMode::Profile).then(Vec::new);
         let request = LaunchRequest { mode, profile_id: None, skip_backup: true, unverified_build: None };
         let fp = if mode == LaunchMode::Once { None } else { kiln_manage::launch::launch_fingerprint(dirs, g, &request).ok() };
-        kiln_manage::start_progress::LauncherStart::new(at, cook, runtime_version(g), fp)
+        let mut t = kiln_manage::start_progress::LauncherStart::new(at, cook, runtime_version(g), fp);
+        t.cook_unplanned();
+        t
     };
     // a direct start's last launcher step is the launcher starting the game, not Steam (its label before it begins)
     t.direct = kiln_manage::direct::mode_of(dirs, g) == kiln_manage::direct::StartMode::Direct;

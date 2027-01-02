@@ -46,7 +46,7 @@ KilnResult KILN_CALL fake_set(KilnOwner, uint32_t capacity) {
     ++g_set, g_capacity = capacity;
     return KILN_OK;
 }
-// What kiln.assets says a start can have of streamed textures (kiln#536); an older one has no such answer.
+// What kiln.assets says a start can have of streamed textures (kiln#536) and of materials; an older one has no such answer.
 KilnAssetsInternalApi g_assets_inside{};
 const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
     return std::string_view(name.ptr, name.len) == KILN_ASSETS_INTERNAL_SERVICE ? &g_assets_inside : nullptr;
@@ -56,6 +56,7 @@ const KilnApi* fake_api() {
     api.service = &fake_service;
     g_assets_inside.header.size = sizeof g_assets_inside;
     g_assets_inside.stream_textures = []() -> uint32_t { return 20479; };
+    g_assets_inside.materials = [](uint32_t kind) -> uint32_t { return kind == 1 ? 8192 : kind == 6 ? 1024 : 128; };
     return &api;
 }
 const KilnApi* const g_api = fake_api();
@@ -157,6 +158,23 @@ int main() {
             return std::fprintf(stderr, "FAIL: without the answer the game's own number stays\n"), 1;
     }
     std::puts("PASS VFX boot admission: 6,310 streamed textures of mods fit, 6,311 don't, and the game's own number without kiln.assets' answer");
+
+    // Materials the same way: 8,192 less the game's 3,471, and 1,024 on the Grid effect.
+    {
+        const kvb::Budget materials(opt.game, opt.capacity);
+        kvb::BudgetNeed fits, over;
+        fits.materials = 8192 - opt.game.materials, fits.grid_materials = 1024;
+        over.materials = fits.materials + 1, over.grid_materials = 1025;
+        const kvb::BudgetCheck ok = materials.check_add(fits), warned = materials.check_add(over);  // more than fit is a warning, no refusal
+        if (!ok.ok || !ok.warnings.empty() || !warned.ok || warned.warnings.size() != 2 ||
+            warned.warnings[0].find("needs 4722, 4721 left of 8192 Pbr material slots (8193 total)") == std::string::npos ||
+            warned.warnings[1].find("needs 1025, 1024 left of 1024 (1025 total)") == std::string::npos)
+            return std::fprintf(stderr, "FAIL: the room for materials: %s\n", warned.warnings.empty() ? "no warning" : warned.warnings[0].c_str()), 1;
+        g_assets_inside.header.size = offsetof(KilnAssetsInternalApi, materials);
+        if (kiln_assets_materials(g_api, 1, 4096) != 4096 || kiln_assets_materials(nullptr, 6, 128) != 128)
+            return std::fprintf(stderr, "FAIL: without the answer the game's own numbers of materials stay\n"), 1;
+    }
+    std::puts("PASS VFX boot admission: 8,192 PBR and 1,024 grid materials fit, one more is a warning, and the game's own numbers without kiln.assets' answer");
 
     {
         kvb::CookOptions opt{};

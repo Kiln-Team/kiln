@@ -554,8 +554,17 @@ internal sealed partial class ModManager
         var list = new List<ModCandidate>();
         var profile = _options.Profile;
         if (profile.LoadsNothing) return list;
-        var dropins = DropinSources().Select(ReadCandidate).ToList();
-        var profiles = profile.Folders.Select(f => (Folder: f, Candidate: ReadCandidate(f.Directory))).ToList();
+        var sources = DropinSources().ToList();
+        var progress = PackageProgress;
+        var packages = progress is null ? 0 : sources.Concat(profile.Folders.Select(f => f.Directory)).Count(PackageFile);
+        var read = 0;
+        ModCandidate Read(string path)
+        {
+            if (progress is not null && PackageFile(path)) progress(false, ++read, packages);
+            return ReadCandidate(path);
+        }
+        var dropins = sources.Select(Read).ToList();
+        var profiles = profile.Folders.Select(f => (Folder: f, Candidate: Read(f.Directory))).ToList();
         var folderIds = dropins.Concat(profiles.Select(p => p.Candidate)).Where(c => Directory.Exists(c.Directory) && c.Manifest is not null)
             .Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
         bool Conflict(ModCandidate c) => c.Package is not null && folderIds.Contains(c.Id);

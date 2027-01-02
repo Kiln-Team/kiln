@@ -219,7 +219,7 @@ bool add(const char* fields) {
 uintptr_t in_server() { return fake::server_reg.get(id_of_text(kBlade)); }
 uintptr_t in_client() { return fake::client_reg.get(id_of_text(kBlade)); }
 std::string refusal() {
-    for (const auto& l : fake::lines)
+    for (const auto& l : fake::log_now())
         if (l.find("not registered in the") != std::string::npos) return " (" + l + ")";
     return {};
 }

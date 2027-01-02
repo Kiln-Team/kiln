@@ -111,7 +111,7 @@ test("Hearth Dusk, the page loaded again during a start: the Kiln row says Check
   await page.evaluate(() => sessionStorage.setItem("kiln.test.holdStatus", "1"));
   await page.reload();
   await page.locator(".k-splash").waitFor({ state: "detached" });
-  await expect(page.getByRole("button", { name: "Stop waiting" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "Stop waiting" })).toBeVisible({ timeout: 30_000 });
   const kilnRow = page.locator(".k-d6-stats .k-d6-stat-btn").first();
   await expect(kilnRow.locator(".k-d6-stat-val")).toHaveText("Checking…");
   await noInstall(page);

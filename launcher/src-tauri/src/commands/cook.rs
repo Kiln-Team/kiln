@@ -9,6 +9,7 @@ use super::app::{spawn_task, to_value};
 use crate::state::{blocking, dirs};
 use kiln_manage::Error;
 use kiln_manage::cook::{self, CookJob, CookRun};
+use kiln_manage::cook_track::{Board, Doing};
 use kiln_manage::cook_turn::{self, Turn};
 use kiln_manage::cooktools::Locate;
 use kiln_manage::game::GameInstall;
@@ -18,6 +19,8 @@ use tauri::{AppHandle, Manager};
 
 /// What a task says while it waits for somebody else's cook, or for the game's lock (the window has it in every language).
 const WAITING: &str = "Waiting for the launcher's other work";
+/// What the task says while a background cook that Play waits for looks at the mods' files.
+const CHECKING: &str = "Checking your mods";
 
 /// The Python the Windows bundle carries (`<resources>/python/python.exe`, tools/launcher/build-windows.sh). None on
 /// Linux and in a development build: the cook tools then run on the system's python3 (or `$KILN_PYTHON`).
@@ -30,7 +33,8 @@ pub(crate) fn bundled_python(app: &AppHandle) -> Option<std::path::PathBuf> {
 /// gone) and how its last cook ended (`last`). Reads only: no tool is started.
 #[tauri::command]
 pub async fn cook_plan(game_id: String) -> Result<Vec<CookJob>, Error> {
-    blocking(move || cook::plan(&crate::state::game(&game_id)?)).await
+    // Play asks this right before its cook: the start on screen counts the mods as they are checked
+    blocking(move || super::launch::plan_for_start(&crate::state::game(&game_id)?)).await
 }
 
 /// Cooks the mods of the game's profile that need it, or with `mod_id` that one mod whatever its record says ("Cook
@@ -73,17 +77,37 @@ pub(super) fn run(dirs: &DataDirs, g: &GameInstall, mod_id: Option<&str>, locate
     if play {
         p.borrow_mut().stage(&format!("{}/", g.id));
     }
+    // How far this cook is, mod by mod from the tools' counts (kiln_manage::cook_track): the task's percentage.
+    let board = std::cell::RefCell::new(Board::default());
     // Keep Play's task percentage monotonic and free of multi-mod tool line flicker across joined + follow-up cooks.
     let max_pct = std::cell::Cell::new(0.0_f32);
+    // one mod alone has a percentage only from what its tool counted while it ran
+    let counting = std::cell::Cell::new(false);
     let last_report: std::cell::RefCell<Option<(Option<u32>, String)>> = std::cell::RefCell::new(None);
     let report = |active: usize, done: usize, total: usize, failed: usize, job: &CookJob, line: Option<&str>, ended: bool| {
+        let key = kiln_manage::start_progress::cook_key(&job.id, &job.identity);
+        let (pct, items) = {
+            let mut board = board.borrow_mut();
+            if ended {
+                board.ended(&key);
+            } else {
+                board.began(job, &key, 0);
+                if let Some(line) = line {
+                    board.said(&key, line);
+                }
+            }
+            board.counts(done, total, failed);
+            ((board.fraction() as f32).clamp(0.0, 0.999).max(max_pct.get()), board.items(&key))
+        };
         if play {
-            let key = kiln_manage::start_progress::cook_key(&job.id, &job.identity);
             super::launch::track(&g.id, |t| {
-                t.cook_parallel_event(super::launch::now_ms(), active, done, total, failed, &key, &job.name, line, ended)
+                // (read above: no file is read while the starts are locked)
+                if let Some(items) = items {
+                    t.board.expect(&key, items);
+                }
+                t.cook_parallel_event(super::launch::now_ms(), active, done, total, failed, job, line, ended)
             });
         }
-        let pct = (done as f32 / total.max(1) as f32).clamp(0.0, 0.999).max(max_pct.get());
         max_pct.set(pct);
         let text = if active > 1 || ended {
             let shown_active = active.max(1);
@@ -102,8 +126,11 @@ pub(super) fn run(dirs: &DataDirs, g: &GameInstall, mod_id: Option<&str>, locate
                 Some(l) => format!("{}: {l}", job.name),
             }
         };
-        // one mod: its cook has no parts to count, and "0%" all the way would say nothing happens
-        let pct = (total > 1).then_some(pct);
+        // one mod whose tool has counted nothing: no "0%" that says nothing happens, and no share for having ended
+        if done < total && pct > 0.0 {
+            counting.set(true);
+        }
+        let pct = (total > 1 || counting.get()).then_some(pct);
         let pct_key = pct.map(|p| (p * 10_000.0).round() as u32);
         let mut prev = last_report.borrow_mut();
         if prev.as_ref().is_none_or(|(k, m)| *k != pct_key || m != &text) {
@@ -118,7 +145,12 @@ pub(super) fn run(dirs: &DataDirs, g: &GameInstall, mod_id: Option<&str>, locate
         turn.said(cook_turn::Step { active, done, total, failed, job: job.clone(), line: line.map(str::to_owned), ended });
         report(active, done, total, failed, job, line, ended);
     };
-    let waiting = || p.borrow_mut().report(None, WAITING);
+    let waiting = || {
+        if play {
+            super::launch::track(&g.id, |t| t.cook_doing(super::launch::now_ms(), Doing::Waiting));
+        }
+        p.borrow_mut().report(None, WAITING)
+    };
     // A cook of this game that runs (Play's, "Cook again") is waited for, its progress shown as this one's. "Cook
     // again" lets a start go first, up to Steam asked: it takes the game's lock next.
     let start_coming = || super::launch::start_coming(&g.id);
@@ -127,6 +159,14 @@ pub(super) fn run(dirs: &DataDirs, g: &GameInstall, mod_id: Option<&str>, locate
         Some(s) => report(s.active, s.done, s.total, s.failed, &s.job, s.line.as_deref(), s.ended),
         None => waiting(),
     }, &canceled)?;
+    // a cook that was waited for, here or below, is over: its mods are not being prepared any more, whatever it said last
+    let nothing_runs = || {
+        if play {
+            super::launch::track(&g.id, |t| t.board.running(&[]));
+        }
+        board.borrow_mut().running(&[]);
+    };
+    nothing_runs();
     // "Cook again" of the mod the cook waited for has just cooked: that is the answer
     if let Some(id) = mod_id
         && !turn.before().is_empty()
@@ -182,9 +222,27 @@ pub(super) fn run(dirs: &DataDirs, g: &GameInstall, mod_id: Option<&str>, locate
                     p.borrow_mut().report(frac, &text);
                 }
             },
-            &canceled,
+            // asked after each of its lines and several times a second. It tells no end of a mod to who joined, and
+            // nothing while it looks at the files again: a mod that is over has no row any more, and a look is said.
+            &|| {
+                let (running, done, total, failed) = a.progress_detail();
+                let reading = a.reading();
+                super::launch::track(&g.id, |t| t.cook_joined(&running, done, total, failed, reading));
+                board.borrow_mut().running(&running);
+                if reading {
+                    let pct = (max_pct.get() > 0.0).then_some(max_pct.get());
+                    let mut prev = last_report.borrow_mut();
+                    if prev.as_ref().is_none_or(|(_, m)| m != CHECKING) {
+                        *prev = Some((pct.map(|p| (p * 10_000.0).round() as u32), CHECKING.to_string()));
+                        drop(prev);
+                        p.borrow_mut().report(pct, CHECKING);
+                    }
+                }
+                canceled()
+            },
         )
     });
+    nothing_runs();
     if let Some(j) = &joined {
         turn.joined(&j.cooked);
         super::launch::track(&g.id, |t| for (id, identity, took) in &j.took {
@@ -198,6 +256,27 @@ pub(super) fn run(dirs: &DataDirs, g: &GameInstall, mod_id: Option<&str>, locate
     // Another program holds the game: said at once, and a Cancel of it ends the start. After the join above: whoever
     // comes to the lock stops the background cook.
     let free = cook_turn::free(&g.path, &mut || waiting(), &canceled);
+    // what the cook does before its first mod, for the start on screen and for the task
+    let busy = |doing: Doing, checked: Option<(usize, usize)>| {
+        if play {
+            super::launch::track(&g.id, |t| match checked {
+                Some((checked, of)) => t.cook_checking(super::launch::now_ms(), checked, of),
+                None => t.cook_doing(super::launch::now_ms(), doing),
+            });
+        }
+        let text = match (doing, checked) {
+            (_, Some((checked, of))) => format!("Checking your mods ({checked} of {of})"),
+            (Doing::Tools, None) => "Getting the tools ready".to_string(),
+            _ => "Preparing mods".to_string(),
+        };
+        let pct = (max_pct.get() > 0.0).then_some(max_pct.get());
+        let mut prev = last_report.borrow_mut();
+        if prev.as_ref().is_none_or(|(_, m)| m != &text) {
+            *prev = Some((pct.map(|p| (p * 10_000.0).round() as u32), text.clone()));
+            drop(prev);
+            p.borrow_mut().report(pct, &text);
+        }
+    };
     // the wait can be long: a game updated meanwhile is cooked for the build it has now
     let fresh = kiln_manage::game::refresh_build(dirs, g).unwrap_or_else(|_| g.clone());
     let g = &fresh;
@@ -205,8 +284,13 @@ pub(super) fn run(dirs: &DataDirs, g: &GameInstall, mod_id: Option<&str>, locate
     let began = std::cell::Cell::new(false);
     let run = free.and_then(|()| cook_turn::past_busy(&mut || cook::cook_due_after_events(dirs, g, mod_id, &before, locate,
         &mut |ev| {
-            began.set(true);
+            // (the look at the files before the first mod is no beginning: a Cancel then still ends the start)
+            if !matches!(ev, cook::CookProgress::Doing(_) | cook::CookProgress::Checking { .. }) {
+                began.set(true);
+            }
             match ev {
+                cook::CookProgress::Doing(doing) => busy(doing, None),
+                cook::CookProgress::Checking { checked, total } => busy(Doing::Checking, Some((checked, total))),
                 cook::CookProgress::Start { total, active, done, failed, job, .. } => {
                     say(&turn, active, waited + done, waited + total, waited_failed + failed, job, None, false);
                 }

@@ -315,6 +315,22 @@ bool read_crafting_prop_layout(const uint8_t* image_base, size_t image_size, Cra
     return r.ok;
 }
 
+bool read_shape_list_layout(const uint8_t* image_base, size_t image_size, uint32_t* array, std::string* why) {
+    Image img{image_base, image_size, {}, {}};
+    if (!img.open()) {
+        *why = "the game's image has no data sections";
+        return false;
+    }
+    const std::string none;
+    Reader r{img, none, why};
+    const uint8_t* list = nullptr;
+    r.field_rec(r.type("keen::ItemRegistryResource"), "blueprints", array, &list);
+    list = r.resolved(list);
+    const uint8_t* id = list ? r.resolved(reinterpret_cast<const uint8_t*>(rd<uint64_t>(list + kRecInner))) : nullptr;
+    if (r.ok && r.size_of(id) != sizeof(uint32_t)) r.fail("keen::ItemRegistryResource.blueprints isn't a list of item ids");
+    return r.ok;
+}
+
 bool read_terrain_tables(const uint8_t* image_base, size_t image_size, TerrainTables* T, std::string* why) {
     Image img{image_base, image_size, {}, {}};
     if (!img.open()) {

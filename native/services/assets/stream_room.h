@@ -107,21 +107,23 @@ private:
 };
 
 // As the game goes through them, before it does. list(type, &keys, &n): the 32-byte keys of a type; data(key, &bytes, &size).
-template <class List, class Data>
-Count count(List list, Data data) {
+// more: others who count something in the same resources (material_room.h), each told of every one and of every doubt.
+template <class List, class Data, class... More>
+Count count(List list, Data data, More&... more) {
     Count c;
+    const auto unsure = [&] { c.unsure(), (more.unsure(), ...); };
     for (const Walk& w : kWalks) {
         const uint8_t* keys = nullptr;
         uint64_t n = 0;
         if (!list(w.type, &keys, &n) || n > kMostKeys || (n && !keys)) {
-            c.unsure();
+            unsure();
             continue;
         }
         for (uint64_t i = 0; i < n; ++i) {
             const uint8_t* bytes = nullptr;
             uint64_t size = 0;
-            if (data(keys + i * 32, &bytes, &size)) c.resource(w, bytes, size);
-            else c.unsure();
+            if (data(keys + i * 32, &bytes, &size)) c.resource(w, bytes, size), (more.resource(w, bytes, size), ...);
+            else unsure();
         }
     }
     return c;
@@ -263,10 +265,12 @@ inline std::string counted(const Count& c) {
     return "streamed textures: " + number(c.textures()) + (c.doubt() ? " or more (not all could be counted)" : "") + " in this start, the game has room for " +
            number(usable_textures());
 }
+inline std::string heap_text(const Heap& h) {
+    return h.known ? " (renderer memory before it: " + number(h.used >> 20) + " of " + number(h.capacity >> 20) + " MiB)" : "";
+}
 inline std::string made_line(const Made& m) {
     std::string s = m.places == kLarge ? "streamed textures: room for " + number(usable_textures(kLarge)) + " instead of the game's " + number(usable_textures())
                                        : "streamed textures: the game's " + number(usable_textures()) + " stay, " + (m.why ? m.why : "unknown");
-    if (m.heap.known) s += " (renderer memory before it: " + number(m.heap.used >> 20) + " of " + number(m.heap.capacity >> 20) + " MiB)";
-    return s;
+    return s + heap_text(m.heap);
 }
 }  // namespace ka::texture_room

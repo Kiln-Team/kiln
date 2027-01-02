@@ -47,7 +47,7 @@ const FestiveMantel = lazy(() => import("./Festive").then((m) => ({ default: m.F
 const FestiveRim = lazy(() => import("./Festive").then((m) => ({ default: m.FestiveRim })));
 import { reportFacts, reportFrames } from "./renderReport";
 import { startWinFrameWatch } from "./frameWatch";
-import { startWords } from "./startProgress";
+import { cooking, startWords, stepName } from "./startProgress";
 import { mouthKind } from "./playWord";
 import { useT } from "../i18n";
 import { CommunityDesktopHost } from "../community/Host";
@@ -402,8 +402,9 @@ function Header({ isPlay, ctl, newLook, fire, festive }: { isPlay: boolean; ctl:
   // a start that says what it does: its step, and the time left (else how far, in percent)
   const tl = ctl.timeline;
   const tw = tl ? startWords(tl) : null;
-  const stepNow = tl?.running != null ? tl.steps[tl.running].label : t("shell.gameState.starting");
-  const word: ReactNode = tl && tw ? t("shell.appShell.headStart", { progress: tw.first ? t("shell.appShell.pct", { pct: tw.pct }) : tw.short, step: stepNow })
+  const stepNow = tl?.running != null ? stepName(tl.steps[tl.running]) : t("shell.gameState.starting");
+  // a first start that prepares mods: its running time says more than a share of steps that stands for minutes
+  const word: ReactNode = tl && tw ? t("shell.appShell.headStart", { progress: !tw.first ? tw.short : cooking(tl) ? clock(Math.floor(tl.atMs / 1000)) : t("shell.appShell.pct", { pct: tw.pct }), step: stepNow })
     : ctl.starting ? t("shell.gameState.starting") : v.phase === "running" || v.phase === "vanilla"
     ? (ctl.startedAt !== null ? <ElapsedClock since={ctl.startedAt} format={(sec) => t("shell.appShell.labelTime", { label: v.label, time: clock(sec) })} /> : v.label)
     : v.label;
@@ -543,7 +544,8 @@ function Mouth({ isPlay, ctl }: { isPlay: boolean; ctl: PlayControl }) {
     act = kiln.shroudforge ? () => nav("/runtime") : () => useInstallPrompt.getState().show();
   } else if (kind === "timeline" && ctl.timeline) {
     const tw = startWords(ctl.timeline);
-    word = t("shell.gameState.starting"); wordLen = String(word).length; sub = tw.first ? tw.stepOf : tw.short; heat = "flare"; act = null;
+    word = t("shell.gameState.starting"); wordLen = String(word).length; heat = "flare"; act = null;
+    sub = !tw.first ? tw.short : cooking(ctl.timeline) ? clock(Math.floor(ctl.timeline.atMs / 1000)) : tw.stepOf;
     aria = t("shell.appShell.startingAria", { line: tw.line, left: tw.left });
   } else if (kind === "starting") {
     word = t("shell.gameState.starting"); wordLen = String(word).length; sub = t("shell.play.waitingForKiln"); heat = "flare"; act = null; aria = t("shell.gameState.starting");

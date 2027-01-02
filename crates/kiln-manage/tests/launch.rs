@@ -180,12 +180,20 @@ fn modes_write_play_once_backup_on_change_and_open_steam() {
     };
     let req = |mode| LaunchRequest { mode, profile_id: None, skip_backup: false, unverified_build: None };
     // the first launch backs up (no previous fingerprint), writes no flag in mode profile
-    let r = launch::play_with(&dirs, &inst, &req(LaunchMode::Profile), Some(&saves), &opener).unwrap();
+    // a start says what it does before Steam is asked, for the start screen
+    let told = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let hear = |told: &std::rc::Rc<RefCell<Vec<launch::StartWork>>>| {
+        let told = told.clone();
+        move |work| told.borrow_mut().push(work)
+    };
+    let r = launch::telling(hear(&told), || launch::play_with(&dirs, &inst, &req(LaunchMode::Profile), Some(&saves), &opener)).unwrap();
+    assert_eq!(told.take(), [launch::StartWork::Mods, launch::StartWork::Backup]);
     assert_eq!(r.uri, "steam://rungameid/1203620");
     assert!(r.nonce.is_none() && r.backup.is_some());
     assert!(playonce::pending(&game).unwrap().is_none());
     // the same mod set again: no backup
-    assert!(launch::play_with(&dirs, &inst, &req(LaunchMode::Profile), Some(&saves), &opener).unwrap().backup.is_none());
+    assert!(launch::telling(hear(&told), || launch::play_with(&dirs, &inst, &req(LaunchMode::Profile), Some(&saves), &opener)).unwrap().backup.is_none());
+    assert_eq!(told.take(), [launch::StartWork::Mods]);
     // vanilla: another (empty) mod set -> a backup and a play-once flag the proxy accepts
     let v = launch::play_with(&dirs, &inst, &req(LaunchMode::Vanilla), Some(&saves), &opener).unwrap();
     assert!(v.backup.is_some());

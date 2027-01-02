@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The count of stream_room.h over an installed game's archive: how many textures, whether all of it can be read, and how long it takes.
+"""The count of stream_room.h over an installed game's archive: how many textures, materials and texture feedback lists, whether all of it
+can be read, and how long it takes. For a new game build: it fails when feedback_room.h's kGameLists is another number.
 
     python3 native/services/assets/tests/archive/count_archive.py [game folder]
 
@@ -40,7 +41,7 @@ def main():
             for i, chunk in enumerate(archive.chunks):
                 assert out.tell() == chunk[3]
                 out.write(archive._chunk(i))
-        subprocess.run([os.environ.get("CXX", "g++"), "-std=c++20", "-O2", "-Wall", "-Wextra", str(HERE / "count_archive.cpp"), "-o", str(tool)], check=True)
+        subprocess.run([os.environ.get("CXX", "g++"), "-std=c++20", "-O2", "-Wall", "-Wextra", "-I", str(HERE.parents[3] / "core/abi"), str(HERE / "count_archive.cpp"), "-o", str(tool)], check=True)
         return subprocess.run([str(tool), str(archive.path), str(stream)]).returncode
 
 

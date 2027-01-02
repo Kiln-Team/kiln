@@ -7,6 +7,12 @@ internal sealed partial class ModManager
 {
     internal void PreparePackageFiles() => PublishContentSources(preflight: true);
 
+    /// <summary>The file preflight reads and checks every package, then unpacks them: told which of how many before each,
+    /// once, for the start's progress (progress.json). Null in every other look.</summary>
+    internal Action<bool, int, int>? PackageProgress { get; set; }
+
+    private static bool PackageFile(string path) => ModPackage.IsPackage(path) && !Directory.Exists(path);
+
     // A startup fingerprint is a refusal guard, never a grant. Resolve again with the actual host's
     // capabilities. Keep the verified bytes used by the loader independent of a later open by path.
     internal sealed record SourcePin(string Id, string Digest, ManifestSide Process, bool Hosted, string? Refusal);
@@ -253,6 +259,9 @@ internal sealed partial class ModManager
         // Ordinary folder-only installations keep their discovery. Two folders for one id need the
         // process index as well, otherwise native readers can independently pick a rejected author.
         var candidates = EnabledCandidates();
+        // a look after a failed package is not said again: the count never goes back
+        var unpacking = PackageProgress;
+        PackageProgress = null;
         var resolved = ResolveProcess(candidates, selectingLibraryFiles: preflight);
         // A failed unpack changes admission, including dependents. Resolve again before freezing pins or
         // publishing the native file list. Hold this choice across the rest of this start only.
@@ -261,9 +270,11 @@ internal sealed partial class ModManager
             while (true)
             {
                 ModCandidate? failed = null;
+                int unpacked = 0, packages = unpacking is null ? 0 : resolved.Order.Count(c => c.Package != null);
                 foreach (var candidate in resolved.Order)
                 {
                     if (candidate.Package == null) continue;
+                    unpacking?.Invoke(true, ++unpacked, packages);
                     try { PrepareTree(candidate, candidate.Package); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                     {
@@ -274,6 +285,7 @@ internal sealed partial class ModManager
                     }
                 }
                 if (failed == null) break;
+                unpacking = null;
                 candidates = EnabledCandidates();
                 resolved = ResolveProcess(candidates, selectingLibraryFiles: preflight);
             }

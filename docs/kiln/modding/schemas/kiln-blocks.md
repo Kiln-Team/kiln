@@ -500,7 +500,7 @@ What a creature does: attacks and rules on top of the game's combat AI, or a bra
 
 ## blueprint
 
-A new shape on the game's building materials: beside the walls and floors in the build menu, taking every material they take.
+A new shape on the game's building materials: behind the game's walls, or its roofs, in the build menu, taking every material they take.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -510,7 +510,7 @@ A new shape on the game's building materials: beside the walls and floors in the
 | `materialPool` | string |  | min length 1 |
 | `name` | string | yes | min length 1 |
 | `recipe` | [recipe](#recipe) |  |  |
-| `roof` | boolean |  | A roof shape: it cycles through the roof materials. |
+| `roof` | boolean |  | A roof shape: on the build menu's roof page, and built from roof materials. A player who has wall materials only can't place it. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `was` | [name](#name) |  |  |
 

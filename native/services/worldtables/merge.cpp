@@ -930,6 +930,34 @@ bool merge_crafting_props(const Bytes& game, const CraftingPropLayout& C, const 
     return true;
 }
 
+bool merge_shape_list(const Bytes& game_res, uint32_t array, const std::vector<Shape>& shapes, Bytes* out, std::vector<uint32_t>* listed, size_t* game,
+                      std::string* why) {
+    *out = game_res;
+    listed->clear();
+    *game = 0;
+    ArrayView v;
+    if (!array_at(game_res, array, 4, &v) || !v.count) {
+        *why = "the game's list of building shapes doesn't read as its layout says";
+        return false;
+    }
+    std::set<uint32_t> have;
+    for (uint32_t i = 0; i < v.count; ++i) {
+        listed->push_back(rd<uint32_t>(v.base + size_t{i} * 4));
+        have.insert(listed->back());
+    }
+    *game = listed->size();
+    for (const Shape& s : shapes)
+        if (s.building() && have.insert(s.item_id).second) listed->push_back(s.item_id);
+    if (listed->size() == *game) return true;
+    while (out->size() % 16) out->push_back(0);
+    const size_t at = out->size();
+    out->resize(at + listed->size() * 4);
+    std::memcpy(out->data() + at, listed->data(), listed->size() * 4);
+    wr<int32_t>(out->data() + array, static_cast<int32_t>(int64_t(at) - int64_t(array)));
+    wr<uint32_t>(out->data() + array + 4, static_cast<uint32_t>(listed->size()));
+    return true;
+}
+
 std::string handshake_hash(const std::vector<Placed>& placed, const std::vector<CraftingProp>& props) {
     const std::string materials = handshake_hash(placed);
     if (props.empty()) return materials;

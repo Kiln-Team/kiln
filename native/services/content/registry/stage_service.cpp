@@ -1687,9 +1687,19 @@ void name_archive_content() {
         std::string generation, why;
         const auto text = sf ? registry::stage::hosted_journal(&generation, &why) : registry::stage::archive_journal(&generation, &why);
         if (!text) return;
-        for (const auto& [guid, mod] : registry::archive_content_creators(*text, generation, sf ? "shroudforge" : "kiln-eml")) {
+        const char* const keeper = sf ? "shroudforge" : "kiln-eml";
+        registry::ArchiveJournal journal;
+        for (const auto& [guid, mod] : registry::archive_content_creators(*text, generation, keeper, &journal)) {
             KilnContentHash hash{};
             if (guid_parse(guid, reinterpret_cast<uint8_t*>(&hash))) assets->texture_source({mod.data(), mod.size()}, &hash);
+        }
+        if (journal.state != "read" || assets->header.size < offsetof(KilnAssetsInternalApi, resource_source) + sizeof(void*) || !assets->resource_source) return;
+        for (const auto& package : journal.packages) {  // for the notice that a material found no room: whose it is
+            const std::string who = registry::archive_writer_who(package.kind, package.id, keeper);
+            for (const auto& drawn : package.drawn) {
+                uint8_t guid[16];
+                if (guid_parse(drawn.guid, guid)) assets->resource_source({who.data(), who.size()}, guid, drawn.type, drawn.created);
+            }
         }
     } catch (...) {  // the renderer still counts the unnamed content
     }

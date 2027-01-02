@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "kiln_hook.hpp"
+#include "../../services/assets/feedback_code.h"
 #include "common.h"
 #include "image.h"
 #include "log.h"
@@ -3716,6 +3717,89 @@ void test_revoked_owner() {
     A->revoke(h);
 }
 
+// ---- since 1.0.6: the numbers of the texture feedback lists (kiln.assets' feedback_room.h, 18 in 12 instructions) stay in the game's code
+// while the game runs: a handle in use says its place in as many bits as they say. They belong to an owner of their own. A process of its
+// own, mode "lists": everything else that owns anything is retired here, as the core does it, and then the numbers are read.
+__asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n.balign 32, 0xCC\n"
+        ".globl game_lists\n.def game_lists; .scl 2; .type 32; .endef\ngame_lists:\n  .fill 12 * 64, 1, 0xCC\n"
+        "  .text\n");
+extern "C" char game_lists[];
+void test_feedback_lists() {
+    std::puts("-- the numbers of the texture feedback lists stay, whoever is retired");
+    namespace fr = ka::feedback_room;
+    const KilnHooksInternalApi* I = kiln::hooks::internal_table();
+    // The game's code: each instruction with its numbers, 64 bytes apart.
+    fr::Addresses at{};
+    const auto game = reinterpret_cast<uintptr_t>(game_lists);
+    size_t n = 0;
+    for (size_t i = 0; i < at.size(); ++i) {
+        if (i && std::strcmp(fr::kNumbers[i].symbol, fr::kNumbers[i - 1].symbol)) ++n;
+        at[i] = game + n * 64;
+    }
+    check(n == 11, "18 numbers in 12 instructions");
+    const fr::Sites sites = fr::sites(at);
+    DWORD old;
+    VirtualProtect(game_lists, 12 * 64, PAGE_EXECUTE_READWRITE, &old);
+    for (const auto& s : sites) std::memcpy(reinterpret_cast<void*>(s.address), s.original.data(), s.width);
+    VirtualProtect(game_lists, 12 * 64, old, &old);
+    for (size_t k = 0; k < 12 * 64; k += 16) snapshot_file(game_lists + k);
+    const auto are = [&](uint32_t places) {
+        for (size_t i = 0; i < at.size(); ++i) {
+            const fr::Number& number = fr::kNumbers[i];
+            uint32_t v = 0;
+            std::memcpy(&v, reinterpret_cast<const void*>(at[i] + number.at), number.byte() ? 1 : 4);
+            if (v != fr::value(number.part, places)) return false;
+        }
+        return true;
+    };
+    check(are(4096), "the game's own: 4,096 lists");
+
+    constexpr KilnOwner kOwn = 50;  // as feedback_room.cpp's owner_create gives it
+    g_owner_names[kOwn] = "kiln.assets.feedback";
+    fr::Code target(A, I, kOwn);
+    fr::Room room;
+    uint8_t settings[0x80] = {};
+    const uint32_t stock = fr::kStock;
+    std::memcpy(settings + fr::kPlacesAt, &stock, sizeof stock);
+    const char* why = "not made";
+    bool inside = false;
+    int cache = 0;
+    void* made = room.make(target, at, settings, [&]() -> void* { return inside = are(16384), &cache; }, &why);
+    check(made == &cache && !why && inside && are(16384), "all 18 say 16,384 when the cache is made, and after it", why ? why : "");
+
+    // Something of everybody: a hook and a change of the code, which have to go.
+    static int (*cont)(int) = nullptr;
+    static auto raw = +[](int x) { return cont(x) + 100; };
+    const KilnHookOrder o = ord(0, "t/lists");
+    KilnHandle h = 0, p = 0;
+    const auto other = reinterpret_cast<uintptr_t>(&game_asm_pr_i);
+    snapshot_file(reinterpret_cast<const void*>(other + 16));
+    const uint8_t byte = *reinterpret_cast<const uint8_t*>(other + 16) ^ 0x7f;
+    check(A->raw_detour(9, reinterpret_cast<uintptr_t>(&game_asm_pr_g), &o, reinterpret_cast<void*>(raw), reinterpret_cast<void**>(&cont), &h) == KILN_OK &&
+              game_asm_pr_g(1) == 102 && I->patch_code(10, other + 16, &byte, 1, &p) == KILN_OK,
+          "two services have a hook and a change of the code beside them");
+    size_t retired = 0;
+    for (const auto& [owner, name] : std::map(g_owner_names))
+        if (owner && owner != kOwn) {
+            retire_owner(owner);
+            A->revoke_owner(owner);
+            ++retired;
+        }
+    for (KilnOwner owner = 0; owner < 1000; ++owner)  // and every number that could be one
+        if (owner != kOwn) A->revoke_owner(owner);
+    uint32_t state = 99;
+    uint64_t generation = 0;
+    check(retired == 11 && game_asm_pr_g(1) == 2 && A->code_state(other + 16, 1, &state, &generation) == KILN_OK && state == KILN_CODE_ORIGINAL,
+          "every other owner is retired, and what they had is gone");
+    check(are(16384), "all 18 still say 16,384");
+    check(A->code_state(sites[0].address, sites[0].width, &state, &generation) == KILN_OK && state == KILN_CODE_MANAGED, "...and read as Kiln's own");
+
+    // That the test would see it: with their owner they go.
+    retire_owner(kOwn);
+    A->revoke_owner(kOwn);
+    check(are(4096), "only their own owner takes them along, and nobody has its number");
+}
+
 // ---- since 0.2.0-dev.32.15 (pr-q3): an entry link lands where a function starts. The host (boot.cpp: sigdb's exception
 // table) is asked before an entry link (raw, structured, v1, typed) on a target in the exe is written; a refusal is
 // KILN_ERR_UNAVAILABLE with nothing written and its reason for the thread (entry_refusal). Mid links are never asked, nor
@@ -5412,6 +5496,14 @@ int main(int argc, char** argv) {
         A = static_cast<const KilnHooksApi*>(g_service->table);
         test_patch_groups();
         test_group_switch_as_a_thread_goes_on();
+        std::printf("%d passed, %d failed\n", g_pass, g_fail);
+        std::puts(g_fail ? "FAILED" : "all passed");
+        return g_fail ? 1 : 0;
+    }
+    if (argc > 1 && !std::strcmp(argv[1], "lists")) {  // a process of its own: it retires every owner
+        g_service->init();
+        A = static_cast<const KilnHooksApi*>(g_service->table);
+        test_feedback_lists();
         std::printf("%d passed, %d failed\n", g_pass, g_fail);
         std::puts(g_fail ? "FAILED" : "all passed");
         return g_fail ? 1 : 0;

@@ -123,14 +123,14 @@ enum: None, NotFound, Full, NotSaved
 - `SkipsNight { get; init; } -> bool` — When every player in the world sleeps at night, in beds that say this, the morning comes.
 - `SpawnPoint { get; init; } -> bool` — A player who dies comes back at the last of these beds they used in this world, if it still stands.
 
-## BlueprintBlock — A new shape on the game's building materials: in the build menu beside the walls and floors, and uses their materials unless MaterialPool selects an opt-in pool.
+## BlueprintBlock — A new shape on the game's building materials: in the build menu behind the game's walls, or its roofs with `BlueprintBlock.Roof`, and uses their materials unless...
 - `Cells { get; init; } -> IReadOnlyList<IReadOnlyList<string>>` — The shape, half a metre a cell: layers from the bottom up; in a layer, rows from the back (+z) to the front; in a...
 - `Cost { get; init; } -> int?` — Not used.
 - `Description { get; init; } -> string?` — The shape's description.
 - `MaterialPool { get; init; } -> PartRef<BuildingMaterialPoolBlock>?` `0.2.4` — An opt-in custom pool.
 - `Name { get; init; } -> string` — The shape's name, as players read it in the build menu.
 - `Recipe { get; init; } -> RecipeBlock?` — How the shape is made.
-- `Roof { get; init; } -> bool` — A roof shape: it cycles through the roof materials, not the walls'.
+- `Roof { get; init; } -> bool` — A roof shape: on the build menu's roof page, and built from roof materials.
 - `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the blueprint item: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
 

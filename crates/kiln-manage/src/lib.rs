@@ -74,6 +74,7 @@
 //! | [`admin`] | KAP/1 protocol, admin client, file bridge, SSH tunnel, endpoint discovery |
 //! | [`modpack`] | server modpacks: build, publish, inspect, download, install |
 //! | [`cook`] | cooking a mod folder with them, what "needs a cook" means, the record per game (`cooktools`) |
+//! | [`cook_job`], [`cook_track`] | a mod that has something to prepare, and how far preparing is, for every program (no `cooktools`) |
 //! | [`prepass`] | pre-start ShroudForge asset pass (`kiln-prepass.exe`), run after the last background cook |
 //! | [`cooktools`] | the cook tools this build carries (`cooktools`): unpack, the Python to run them, the command |
 //! | [`gameart`] | game art from the installed client's KFC4 data (save editor icons, UI, fonts) |
@@ -100,6 +101,8 @@ pub mod hash;
 pub mod hostenv;
 pub mod launch;
 pub mod direct;
+pub mod cook_job;
+pub mod cook_track;
 pub mod start_progress;
 pub mod stopped_start;
 pub mod start_failures;

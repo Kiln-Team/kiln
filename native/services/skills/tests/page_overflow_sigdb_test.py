@@ -12,6 +12,7 @@ Without arguments it checks KILN_CLIENT_EXE and the known clients under /mnt/Don
      symbols and instruction-captured constants (zero fixed offsets); on 26430625 the feature stays off;
   3. every captured offset matches skills-canvas.json and skills.json where they overlap;
   4. skills/TreePageHoverRadius points to 90.0f and the captured inline caps are 256 / 512 / 32 / 8 (sentinel 0xffff);
+     the requested skill is read through the global ui/UiApp names, at ui/ui.data and then at +0x32e84;
   5. 27054636, 27063612, 27093864, 27234833 and 27410447 are the feature's qualification, each row's constants this exe's;
   6. with 27093864 (where the hooks were measured) and another qualified build both given: the hooked page functions
      and every function they call are the same instructions on both, relocations aside (canvas_sigdb_test.same_code).
@@ -103,6 +104,16 @@ def one(exe, parts, doc):
           f'{build}: inline caps 256/512/32/8 and sentinel 0xffff')
     check(c['skills/page.link_from'] == 4 and c['skills/page.link_to'] == 8 and c['skills/page.link_stride'] == 16,
           f'{build}: SkillTreeLink offsets 4/8 stride 16')
+    # The requested skill: TreePage's own read of the UI app is of the pointer Kiln reads (ui/UiApp).
+    step = own['symbols']['@skills/TreePage.request']['find'][0]
+    rx, _, _ = parse(step['pattern'])
+    base = found[step['scope']['symbol']]['rva']
+    load = rx.search(image.img, base, base + step['scope']['size']).start()
+    app = load + 7 + struct.unpack_from('<i', image.img, load + 3)[0]
+    check(app == found['ui/UiApp']['rva'], f'{build}: skills/TreePage reads the request through ui/UiApp ({app:#x})')
+    check(c['skills/page.app_data'] == consts['ui/ui.data']['value'],
+          f'{build}: skills/page.app_data == ui/ui.data ({c["skills/page.app_data"]:#x})')
+    check(c['skills/page.request'] == 0x32e84, f'{build}: skills/page.request == 0x32e84')
     # Cross-check against skills-canvas.json and skills.json captures on the same binary.
     pairs = [
         ('skills/page.entries', 'skills/tree.entries'),

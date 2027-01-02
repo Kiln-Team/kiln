@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // gate: binder localUi (the game's SKILLS page UI state block on the client: sidecar + proxy slots so the page renders,
 // hovers, learns/unlearns, links, and respec-checks all nodes past the game's 256-node inline cap; kiln#274)
-// gate: raw-function hooks eight internal SKILLS-page UI helpers and reads ui/UiApp + skills/TreePageHoverRadius
+// gate: raw-function hooks eight internal SKILLS-page UI helpers and reads ui/UiApp (also the skill the item menus ask
+// the page to open at, in its GameUiData) + skills/TreePageHoverRadius
 // (not public kiln.gate.functions; all addresses and layout constants are instruction-captured per build in
 // sigdb/symbols/client.d/skills-page.json)
 //
@@ -79,7 +80,8 @@ struct GameMem final : Mem {
     }
 };
 
-// The originals behind the hooks, and the gamepad flag and hover radius as skills/TreePageDrawNodes reads them.
+// The originals behind the hooks, the gamepad flag and hover radius as skills/TreePageDrawNodes reads them, and the
+// requested skill as skills/TreePage reads it.
 struct Originals final : GameOps {
     void init(uintptr_t state, uintptr_t records) override {
         g_hk_init.call<void>(reinterpret_cast<void*>(state), reinterpret_cast<void*>(records));
@@ -120,6 +122,15 @@ struct Originals final : GameOps {
         if (!m.rd(g_hover_radius, &r) || !std::isfinite(r) || r <= 0.0f) return false;
         *radius = r;
         return true;
+    }
+    uint32_t requested_node() override {
+        GameMem m;
+        uintptr_t app = 0, data = 0;
+        uint32_t id = 0;
+        if (!m.rd(g_ui_app, &app) || !app || !m.rd(at(app, g_layout.app_data), &data) || !data ||
+            !m.rd(at(data, g_layout.request), &id))
+            return 0;
+        return id;
     }
 };
 
@@ -230,6 +241,8 @@ const char* load_layout(PageLayout* L, Fn* fn) {
         {"skills/page.rec_unlocked", &L->rec_unlocked},
         {"skills/page.app_input", &L->app_input},
         {"skills/page.gamepad_flag", &L->gamepad_flag},
+        {"skills/page.app_data", &L->app_data},
+        {"skills/page.request", &L->request},
     };
     for (const Need& n : need)
         if (!cst(n.name, n.out)) return "a constant of skills.page_overflow is missing";

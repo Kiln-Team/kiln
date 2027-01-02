@@ -13,7 +13,7 @@ test("every state says what is true, with the longer word on the button", async 
     "cozy-camp": { have: "installed", version: "2.0.0", versionId: "mv_cozycamp200", pack: "Winter pack" }, "ember-ui": { have: "library" },
   } } });
   const want: [string, string, string, RegExp][] = [
-    ["busy-hands", "install", "Install", /Add it to Ember run/], ["ember-ui", "add", "Install", /Already downloaded/], ["more-spells", "elsewhere", "Install", /from Nexus Mods.*asks/],
+    ["busy-hands", "install", "Install", /Add it to Ember run/], ["ember-ui", "add", "Install", /Already downloaded/], ["more-spells", "elsewhere", "Installed", /from Nexus Mods.*asks/],
     ["map-pins", "update", "Update 1.6.0", /Ember run has 1\.5\.0/], ["fps-unlock", "installed", "Installed", /2\.0\.0 is in Ember run/], ["wolf-companions", "unchecked", "Couldn't check", /couldn't check/i],
     ["storage-terminal", "waiting", "After the game", /when the game closes/], ["better-blueprints", "installed", "Installed", /Stays on 2\.4\.1/], ["cozy-camp", "installed", "Installed", /modpack Winter pack/],
   ];
@@ -26,6 +26,12 @@ test("every state says what is true, with the longer word on the button", async 
   }
   // Installed is no button: there is nothing to press
   await expect(say(page, "fps-unlock")).not.toHaveRole("button");
+  // a copy from Nexus Mods says Installed too, and a press still asks to replace it
+  await expect(say(page, "more-spells")).toHaveRole("button");
+  await say(page, "more-spells").click();
+  await expect(page.getByTestId("mi-go")).toBeEnabled();
+  await page.getByTestId("mi-close").click();
+  await expect(page.getByTestId("install-window")).toHaveCount(0);
   // a newer Kiln first
   await page.getByRole("button", { name: "Remove Works with my Kiln" }).click();
   await search(page, "siege", "siege-of-the-hollow");

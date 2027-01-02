@@ -6871,6 +6871,19 @@
       "sfPassCommit": "게임 파일을 준비하는 중: 게임 데이터 쓰는 중",
       "sfPassPreparing": "게임 파일을 준비하는 중",
       "dataDecode": "업데이트 후 게임 데이터를 읽는 중: {pct} %",
+      "checking": "모드 확인 중 ({checked}/{checks})",
+      "checkingStart": "모드 확인 중",
+      "modList": "게임의 모드 목록을 업데이트하는 중",
+      "tools": "도구 준비 중",
+      "updating": "모드 업데이트 중",
+      "modelOf": "모델 {n}/{of}",
+      "clipOf": "애니메이션 {n}/{of}",
+      "calm": "큰 모드는 처음에 몇 분씩 걸릴 수 있습니다. 다음 실행부터는 더 빨라집니다.",
+      "packages": "모드 패키지 읽는 중 ({current}/{total})",
+      "packagesStart": "모드 패키지 준비 중",
+      "unpacking": "모드 패키지 압축 해제 중 ({current}/{total})",
+      "readingMods": "모드를 읽는 중",
+      "backup": "세이브를 백업하는 중",
       "dataDecodeStep": "업데이트 후 게임 데이터를 읽는 중"
     },
     "appShell": {
@@ -6938,6 +6951,8 @@
       "taskMultiFailed": "모드 {active}개 준비 중 ({total}개 중 {done}개 완료, {failed}개 실패)",
       "taskOneOf": "{name} 준비 중 ({n}/{total})",
       "taskWaiting": "런처의 다른 작업이 끝날 때까지 대기 중",
+      "taskChecking": "모드 확인 중 ({checked}/{checks})",
+      "taskTools": "도구 준비 중",
       "taskPausedRunning": "게임 실행 중 일시 중지됨",
       "taskPausedStarting": "게임 시작 중 일시 중지됨",
       "taskPausedSteam": "Steam 게임 업데이트 중 일시 중지됨",
@@ -7423,6 +7438,8 @@
     "startPanel": {
       "barAria": "게임 시작 중",
       "stepsAria": "시작 단계",
+      "modsAria": "준비 중인 모드",
+      "andMore": "외 {count}개",
       "cookingMods": "모드 준비 중"
     },
     "stoppedStart": {

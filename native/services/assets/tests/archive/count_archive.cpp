@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
-// The count of stream_room.h over a real archive, with the lookups the client does (27410447: list 10a9dc0, key 10a9170 with the walk
+// The count of stream_room.h, with that of material_room.h and feedback_room.h in it, over a real archive, with the lookups the client does (27410447: list 10a9dc0, key 10a9170 with the walk
 // 10a69f0, data 10a8c60), and how long it takes. count_archive.py runs it: <index .kfc> <unpacked resources>.
+#include "../../feedback_room.h"
+#include "../../material_room.h"
 #include "../../stream_room.h"
 
 #include <chrono>
@@ -102,16 +104,25 @@ int main(int argc, char** argv) {
     for (int run = 0; run < 6; ++run) {
         // Everything out of the processor's caches first, as at a start.
         Bytes other(run % 2 ? 0 : size_t{256} << 20, 1);
+        ka::material_room::Needs materials;
+        ka::feedback_room::Lists lists;
         const auto t0 = std::chrono::steady_clock::now();
         const Count c = count([&](uint32_t type, const uint8_t** k, uint64_t* n) { return a.list(type, k, n); },
                               [&](const uint8_t* key, const uint8_t** bytes, uint64_t* size) {
                                   const uint32_t h = a.handle(key);
                                   return h && a.data(h, bytes, size);
-                              });
+                              },
+                              materials, lists);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         std::printf("%u textures%s, %llu resources asked, %.2f ms%s\n", c.textures(), c.doubt() ? " AND A DOUBT" : "", static_cast<unsigned long long>(asked), ms,
                     other.empty() ? "" : " (cold)");
-        if (c.doubt() || places_for(c.textures(), c.doubt()) != kStock) return std::puts("FAIL: the game alone must fit its own room"), 1;
+        if (!run)
+            std::printf("%u PBR and %u grid materials%s, %u different feedback lists%s\n", materials.pbr, materials.grid, materials.doubt ? " AND A DOUBT" : "",
+                        lists.different(), lists.doubt() ? " AND A DOUBT" : "");
+        if (c.doubt() || places_for(c.textures(), c.doubt()) != kStock || ka::material_room::want(materials).more() ||
+            ka::feedback_room::more(lists.different(), lists.doubt(), false))
+            return std::puts("FAIL: the game alone must fit its own room"), 1;
+        if (lists.different() != ka::feedback_room::kGameLists) return std::puts("FAIL: kGameLists in feedback_room.h names another number of lists"), 1;
     }
-    std::puts("PASS stream room: the game's own archive, counted whole and without a doubt");
+    std::puts("PASS stream, material and feedback room: the game's own archive, counted whole and without a doubt");
 }

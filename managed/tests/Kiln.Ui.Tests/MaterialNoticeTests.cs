@@ -138,8 +138,27 @@ public sealed unsafe class MaterialNoticeTests : IDisposable
             new CatalogMod { Engine = "kiln", Id = "nameless", Name = " " },
         ]);
         Assert.Equal("Castle Doors", names("castle-doors"));
+        Assert.Equal("Castle Doors", names("eml:castle-doors"));  // a package that wrote into the game's files
+        Assert.Equal("stone-walls", names("shroudforge:stone-walls"));
         Assert.Equal("Castle Doors", names("Castle-Doors"));
         Assert.Equal("nameless", names("nameless"));
         Assert.Equal("gone", names("gone"));
+    }
+
+    [Theory]
+    [InlineData("eml", "eml:castle-doors")]
+    [InlineData("shroudforge", "shroudforge:castle-doors")]
+    [InlineData("shroudforge", "eml:castle-doors")]  // a package of EML that the hosted ShroudForge runs is in its list
+    public void A_package_and_a_mod_with_the_same_id_keep_their_own_names(string engine, string id)
+    {
+        CatalogMod mod = new() { Engine = "kiln", Id = "castle-doors", Name = "Castle Doors" },
+            package = new() { Engine = engine, Id = "Castle-Doors", Name = "Doors for EML" };
+        foreach (var parts in new[] { new[] { mod, package }, [package, mod] })
+        {
+            var names = MaterialNotice.Names(parts);
+            Assert.Equal("Castle Doors", names("castle-doors"));
+            Assert.Equal("Doors for EML", names(id));
+        }
+        Assert.Equal("Doors for EML", MaterialNotice.Names([package])("castle-doors"));
     }
 }

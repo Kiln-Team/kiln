@@ -49,7 +49,7 @@ def check(image, build):
         at = text.find(b"\xe8", at + 1)
     assert len(calls[take]) == 2, calls  # a new material, and the ones that wait
     lists = [c for c in calls[feedback] if take < c < take + 1024]
-    assert len(calls[feedback]) == 4 and len(lists) == 1, calls  # the other three are decals and world textures
+    assert len(calls[feedback]) == 4 and len(lists) == 1, calls  # the other three: distant trees twice, then ground, building materials and decals
     # Every refusal jumps to the one store of state 4.
     place = image.img.index(bytes.fromhex("88 53 34 48 8b 91 70 01 00 00 48 85 d2 0f 84"), take, take + 1024)
     refused = image.img.index(bytes.fromhex("c6 06 04 e9"), take, take + 1024)
