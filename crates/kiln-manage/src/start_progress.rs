@@ -882,7 +882,9 @@ impl LauncherStart {
     /// updates the running `cook` step so Play's timeline shows `"Preparing the game's files: <mod>, 3 of 14"`.
     pub fn prepass_event(&mut self, _now: i64, stage: &str, mod_name: &str, current: u32, total: u32) {
         let Some(s) = self.steps.last_mut().filter(|s| s.id == "cook" && s.took_ms.is_none()) else { return };
-        self.board.over();
+        // no mod is prepared beside the pass, but more may be after it: the rows go, nothing counts as done by this
+        self.board.running(&[]);
+        self.board.doing(Doing::Preparing);
         s.keys.clear();
         s.detail = None;
         let kind = if stage == "mod" && total > 0 {
@@ -938,11 +940,60 @@ impl LauncherStart {
         self.heard = self.rel(now);
         if self.running().is_some_and(|s| s.id == "cook") {
             self.board.checking(checked, checks);
+            self.cook_label();
         }
     }
 
-    /// The plan is there: `jobs` with a reason are what this start prepares.
+    /// The start is there before its plan: which mods are due is found next ([`LauncherStart::cook_planned`], and
+    /// [`LauncherStart::plan_over`] however that ended). Until then nothing is known of its longest step.
+    pub fn cook_unplanned(&mut self) {
+        if self.running().is_some_and(|s| s.id == "cook") {
+            self.board.unplanned(true);
+        }
+    }
+
+    /// The first look at the mods ended, with a plan or without one.
+    pub fn plan_over(&mut self) {
+        self.board.unplanned(false);
+    }
+
+    /// Mods of this start are being prepared already, or were: a plan made now is somebody else's ("Cook again").
+    pub fn cook_began(&self) -> bool {
+        self.steps.iter().any(|s| s.id == "cook" && !s.parts.is_empty())
+    }
+
+    /// A background cook this start waits for, between its lines: only `running` (ids) are being prepared, `done` of
+    /// `total` mods are over. `reading`: it prepares none right now and looks at the mods' files.
+    pub fn cook_joined(&mut self, running: &[String], done: usize, total: usize, failed: usize, reading: bool) {
+        if !self.running().is_some_and(|s| s.id == "cook") {
+            return;
+        }
+        self.board.running(running);
+        // (between two lots of mods `total` is what is done so far: no measure of how far the start is)
+        if !running.is_empty() {
+            self.board.counts(done, total, failed);
+        }
+        if reading {
+            self.board.looking();
+            self.cook_label();
+        }
+    }
+
+    /// The label of the `cook` step while it prepares nothing: not the last mod's, or the ShroudForge pass's.
+    fn cook_label(&mut self) {
+        if self.board.now().mods.is_empty()
+            && let Some(s) = self.steps.last_mut().filter(|s| s.id == "cook" && s.took_ms.is_none())
+        {
+            s.label = default_label("cook").into();
+            s.detail = None;
+        }
+    }
+
+    /// The plan is there: `jobs` with a reason are what this start prepares. Nothing once its mods are being prepared.
     pub fn cook_planned(&mut self, jobs: &[CookJob]) {
+        if self.cook_began() {
+            return;
+        }
         let Some(s) = self.steps.last_mut().filter(|s| s.id == "cook" && s.took_ms.is_none()) else { return };
         let due: Vec<&CookJob> = jobs.iter().filter(|j| j.reason.is_some()).collect();
         s.keys = due.iter().map(|j| cook_key(&j.id, &j.identity)).collect();
@@ -1059,7 +1110,8 @@ fn steps_fraction(done: u32, planned: u32, mods: u64, cook: StepState, part: f64
     let reached = match cook {
         // (`done` counts the cook as one step once it is over)
         StepState::Done | StepState::Skipped => (done - 1.0).max(0.0) + weight,
-        StepState::Running => done + weight * part.clamp(0.0, 1.0),
+        // (the step is not over while it runs: another look at the files, ShroudForge's pass)
+        StepState::Running => done + weight * part.clamp(0.0, 0.97),
         StepState::Next => done,
     };
     (reached / (others as f64 + weight)).min(0.99)
@@ -1497,9 +1549,21 @@ pub fn timeline(i: &Inputs) -> Option<Timeline> {
     if !est.by_time && !ready
         && let Some(cook) = out.iter().find(|s| s.id == "cook")
     {
-        let mods = l.map_or(0, |l| l.steps.iter().find(|s| s.id == "cook").and_then(|s| s.total).unwrap_or(0));
+        // (the step's own count is ShroudForge's mods while its pass runs: the weight does not change with it)
+        let mods = l.map_or(0, |l| match l.board.now().total {
+            0 => l.steps.iter().find(|s| s.id == "cook").and_then(|s| s.total).unwrap_or(0),
+            n => u64::from(n),
+        });
         let part = l.map_or(0.0, |l| l.board.fraction());
         est.fraction = steps_fraction(est.steps_done, est.steps_planned, mods, cook.state, part);
+    }
+    // which mods are due is not known yet (after an update of the game all of them may be): a number and a bar from what
+    // earlier starts took would stand far ahead of the work once mods turn out to be due
+    if l.is_some_and(|l| l.board.now().unplanned) {
+        est.left_ms = None;
+        est.by_time = false;
+        est.slow = None;
+        est.fraction = 0.0;
     }
     let running = out.iter().position(|s| s.state == StepState::Running);
     let quiet_ms = p.and(i.written).map(|w| i.now.saturating_sub(w).max(0) as u64);

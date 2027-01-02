@@ -1231,6 +1231,82 @@ fn what_follows_the_check_at_play_is_not_said_as_checking() {
     assert_eq!(doing(&l), Doing::Checking);
 }
 
+/// The bar at 0 and no number until the plan is there, whatever earlier starts took; then as for any start.
+#[test]
+fn until_the_mods_are_read_the_bar_waits_and_no_time_is_named() {
+    let (kept, _) = Owner::start().play(&[]);
+    let history = [kept];
+    let read = |l: &LauncherStart, now: i64| timeline(&Inputs { launcher: Some(l), now, history: &history, kiln: Some(KILN), fingerprint: Some(FP), ..Default::default() }).unwrap();
+    let mut l = LauncherStart::new(BASE, Some(vec![]), Some(KILN.into()), Some(FP.into()));
+    l.cook_unplanned();
+    l.cook_checking(BASE + 1_000, 3, 40);
+    let t = read(&l, BASE + 40_000);
+    assert_eq!((t.estimate.left_ms, t.estimate.by_time, t.estimate.fraction), (None, false, 0.0));
+    assert!(t.steps[0].cook.as_ref().unwrap().unplanned);
+    // a mod that was never prepared here is due: the bar starts at its work, not where the history would have put it
+    l.cook_planned(&[cook_job("new", "1", "New")]);
+    let t = read(&l, BASE + 40_000);
+    assert_eq!((t.estimate.left_ms, t.estimate.by_time), (None, false));
+    assert!(t.estimate.fraction < 0.01, "{}", t.estimate.fraction);
+    // nothing is due: the history's number
+    let mut l = LauncherStart::new(BASE, Some(vec![]), Some(KILN.into()), Some(FP.into()));
+    l.cook_unplanned();
+    l.cook_planned(&[]);
+    assert!(read(&l, BASE + 1_000).estimate.left_ms.is_some());
+    // the plan could not be read: as a start that knew no more than that from the beginning
+    let mut l = LauncherStart::new(BASE, Some(vec![]), Some(KILN.into()), Some(FP.into()));
+    l.cook_unplanned();
+    l.plan_over();
+    assert!(read(&l, BASE + 1_000).estimate.left_ms.is_some());
+    // a start without a cook is never waiting for a plan
+    let mut l = LauncherStart::new(BASE, None, Some(KILN.into()), Some(FP.into()));
+    l.cook_unplanned();
+    assert!(!l.board.now().unplanned);
+}
+
+/// "Cook again" asks for the plan while a start's own cook runs: the start goes on as it is.
+#[test]
+fn a_plan_asked_for_while_mods_are_prepared_changes_nothing_of_the_start() {
+    let mut l = LauncherStart::new(BASE, Some(vec![]), Some(KILN.into()), Some(FP.into()));
+    assert!(!l.cook_began());
+    let (a, b) = (cook_job("a", "1", "A"), cook_job("b", "1", "B"));
+    l.cook_planned(&[a.clone(), b.clone()]);
+    l.cook_parallel_event(BASE + 1_000, 1, 0, 2, 0, &a, None, false);
+    l.cook_parallel_event(BASE + 2_000, 0, 1, 2, 0, &a, None, true);
+    assert!(l.cook_began());
+    let was = l.clone();
+    l.cook_planned(&[b]);
+    assert_eq!(l, was);
+}
+
+/// A background cook that Play joined: a mod that ended has no row, its look at the files is said as one, and the bar
+/// does not take what is done so far for all there is.
+#[test]
+fn a_joined_background_cook_is_shown_as_it_is_between_its_lines() {
+    use crate::cook_track::Doing;
+    let mut l = LauncherStart::new(BASE, Some(vec![]), Some(KILN.into()), Some(FP.into()));
+    l.cook_checking(BASE + 500, 9, 9);
+    // joined while it reads, with three mods done by an earlier round
+    l.cook_joined(&[], 3, 3, 0, true);
+    let now = |l: &LauncherStart| l.board.now().clone();
+    assert_eq!((now(&l).doing, now(&l).checks, now(&l).done, l.board.fraction()), (Doing::Checking, 0, 0, 0.0));
+    let (a, b) = (cook_job("a", "1", "A"), cook_job("b", "1", "B"));
+    l.cook_parallel_event(BASE + 1_000, 2, 0, 2, 0, &a, None, false);
+    l.cook_parallel_event(BASE + 1_000, 2, 0, 2, 0, &b, None, false);
+    l.cook_joined(&["b".to_string()], 1, 2, 0, false);
+    assert_eq!((now(&l).mods.len(), now(&l).done, l.board.fraction()), (1, 1, 0.5));
+    l.cook_joined(&[], 2, 2, 0, true);
+    assert!(now(&l).mods.is_empty());
+    assert_eq!((now(&l).doing, l.steps[0].label.as_str()), (Doing::Checking, default_label("cook")));
+    // ShroudForge's pass after the mods: no row, and no mod counts as done by it
+    l.prepass_event(BASE + 3_000, "mod", "X", 1, 14);
+    assert_eq!((now(&l).doing, l.steps[0].label.as_str()), (Doing::Preparing, "Preparing the game's files: X, 1 of 14"));
+    assert_eq!(l.board.fraction(), 0.5);
+    // the start's own look after it: the pass's words are over
+    l.cook_checking(BASE + 4_000, 1, 9);
+    assert_eq!((now(&l).doing, l.steps[0].label.as_str()), (Doing::Checking, default_label("cook")));
+}
+
 /// A mod of a cook, as the launcher's cook tells of it.
 fn cook_job(id: &str, identity: &str, name: &str) -> crate::cook::CookJob {
     crate::cook::CookJob { id: id.into(), name: name.into(), folder: std::path::PathBuf::from("no-such-folder"), package: None,

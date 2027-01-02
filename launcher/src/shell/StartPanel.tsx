@@ -6,10 +6,21 @@
 // waiting" while Steam has not started the game).
 import type { ReactNode } from "react";
 import type { PreStart, StartTimeline } from "../api/commands";
-import { calmText, cleanModName, cooking, countText, displayStepLabel, isDataDecodeStep, startWords, stepTime } from "./startProgress";
+import { calmText, cleanModName, cooking, countText, displayStepLabel, isDataDecodeStep, spokenLine, startWords, stepTime } from "./startProgress";
 import { clock } from "./play";
 import { isolateModName } from "../ui/taskTitle";
 import { useT } from "../i18n";
+
+/** The running step's line. It may count every second ("model 3 of 14"), so a screen reader is not told of each change of
+ *  it but of the work itself, beside it (shell/startProgress.ts spokenLine). */
+export function StartLine({ t: tl, words, prep, className, title }: { t: StartTimeline; words: ReturnType<typeof startWords>; prep?: PreStart | null; className: string; title?: string }) {
+  return (
+    <>
+      <p className={className} role="status" aria-live="off" title={title}>{words.line}</p>
+      <span className="k-sr-only" aria-live="polite" data-testid="start-spoken">{spokenLine(tl, prep)}</span>
+    </>
+  );
+}
 
 /** How long the start has run, "02:14": something on the screen moves whatever the step says. */
 export function StartClock({ t: tl, className = "k-start-clock" }: { t: StartTimeline; className?: string }) {
@@ -25,8 +36,8 @@ export function CookMods({ t: tl, max, className = "k-start-mods" }: { t: StartT
   const shown = mods.length > max ? mods.slice(0, max - 1) : mods;
   return (
     <ul className={className} aria-label={t("shell.startPanel.modsAria")} data-testid="start-mods">
-      {shown.map((m) => (
-        <li key={`${m.ms} ${m.name}`}>
+      {shown.map((m, i) => (
+        <li key={`${m.ms} ${m.name} ${shown.slice(0, i).filter((x) => x.ms === m.ms && x.name === m.name).length}`}>
           <span className="k-start-modname">{isolateModName(cleanModName(m.name))}</span>
           <span className="k-start-modcount">{countText(m)}</span>
           <span className="k-start-time">{clock(Math.max(0, Math.floor((tl.atMs - m.ms) / 1000)))}</span>
@@ -59,7 +70,7 @@ export function StartProgress({ t: tl, prep, action }: { t: StartTimeline; prep?
   const steps = tl.steps.filter((s) => s.state !== "skipped");
   return (
     <div className="k-start" data-testid="start-progress">
-      <p className="k-hero-say k-start-line" role="status" title={words.line}>{words.line}</p>
+      <StartLine t={tl} words={words} prep={prep} className="k-hero-say k-start-line" title={words.line} />
       <StartBar t={tl} words={words} />
       <div className="k-start-leftrow">
         <p className={"k-start-left" + (tl.estimate.slow ? " k-tone-warn" : "")} title={words.basis ?? undefined} data-testid="start-left">

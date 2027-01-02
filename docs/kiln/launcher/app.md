@@ -721,7 +721,8 @@ still takes (0.2.0-dev.27; `kiln_manage::start_progress`, commands `launch_begin
   height only the bar, these lines and the mods being prepared show. In the top bar (on other pages) and under the Play
   button: the time left (or the percentage; while preparing has no number yet, how long the start has run) and the step;
   the Deck's Home shows the line, the bar, the time left with the running time, and the mods being prepared. The bar is a `progressbar` whose text is the step and the time
-  left; the line is a `status`. "Running" comes only when the main menu is there, not when Kiln's boot ends. While
+  left; the line is a `status`; a screen reader is told of the work when it changes (`spokenLine`), not of each
+  count. "Running" comes only when the main menu is there, not when Kiln's boot ends. While
   kiln-eml prepares the game data, its own progress is the line of the early plugins.
 - **Where the time left comes from.** This PC's own earlier starts, in `<data>/state/start-times.json` (the last 10
   starts per game install that reached the main menu, with every step's time, each mod's cook time keyed by the mod
@@ -733,10 +734,12 @@ still takes (0.2.0-dev.27; `kiln_manage::start_progress`, commands `launch_begin
   the two counts. The number is rounded ("about 40 s", to 5 s above 20 s, "a few seconds" below 5 s) and says on hover
   which starts it comes from.
 - **Preparing mods, from the first second** (1.0.6-beta.2, `kiln_manage::cook_track`). `launch_begin` records the
-  start before anything is read, then checks the mods with a count ("Checking your mods, 12 of 41"). Before the first
+  start before anything is read, then checks the mods with a count ("Checking your mods, 12 of 41"). Until this first
+  check is over nobody knows which mods are due: the bar stays at its start and no time is named. Before the first
   mod the line also says "Updating your mods" (updates that waited for the game go in), "Updating the game's mod
   list", "Getting the tools ready" or that it waits for the launcher's other work. One mod: its name and the number its tool prints ("model 3 of 14", a clip cook's "animation 2 of 7"); a
-  tool that prints no number keeps its own line. Several side by side: the line keeps the count of finished mods, and
+  tool that prints no number keeps its own line. A background cook that Play joins is shown the same way; while it looks
+  at the mods' files again the line says "Checking your mods". Several side by side: the line keeps the count of finished mods, and
   a row for each mod that runs says its number and how long it has run, in the order they began; at most five rows on
   the desktop and four on the Deck, the last then "and 8 more". At heights below 900 px the step list steps aside for
   the rows. A mod cooked for the first time or after a change, while no time to go by is known or once preparing has

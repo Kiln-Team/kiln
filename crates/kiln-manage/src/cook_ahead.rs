@@ -245,6 +245,13 @@ impl Ahead {
         (running, done, total, failed)
     }
 
+    /// Whether the running round prepares no mod right now but looks at the mods' files (or for its tools), which it says
+    /// to nobody.
+    pub fn reading(&self) -> bool {
+        let s = self.lock();
+        s.running && s.now.is_empty() && s.batch_total == 0 && s.prepass_now.is_none()
+    }
+
     /// Play's cook: the rest of the round that runs is waited for, its progress told to `on_event` as if it were Play's
     /// own; `canceled` cancels it, and then it is waited for [`CANCEL_WAIT`] at most (a disk that does not answer must
     /// not hold the player). Locks `play` beside the places so running cooks ramp up immediately. No round starts until

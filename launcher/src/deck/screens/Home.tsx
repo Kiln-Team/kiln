@@ -28,7 +28,7 @@ import { kilnStat } from "../../shell/playWord";
 import { inTheWayWords } from "../../shell/kilnInTheWay";
 import { applyingWord } from "../../shell/applying";
 import { cooking, startWords } from "../../shell/startProgress";
-import { CalmLine, CookMods, StartBar, StartClock } from "../../shell/StartPanel";
+import { CalmLine, CookMods, StartBar, StartClock, StartLine } from "../../shell/StartPanel";
 import { detectGames, useDetect, useEnsureProfile, useKilnInstall } from "../../shell/firstRun";
 import { notifyLibraryChanged } from "../../shell/libraryChanged";
 import { ModIcon, iconRef } from "../../shell/modIcons";
@@ -485,7 +485,7 @@ export default function Home() {
 
             {tl && tw ? (
               <div className="deck-d6-start-wrap" data-testid="deck-start">
-                <p className="deck-line deck-start-line" role="status">{tw.line}</p>
+                <StartLine t={tl} words={tw} className="deck-line deck-start-line" />
                 <StartBar t={tl} words={tw} className="k-start-bar deck-start-bar" />
                 <p className={"deck-line deck-start-left" + (tl.estimate.slow ? " k-tone-warn" : "")}>{tw.left}{tw.basis && <span className="deck-start-basis"> {tw.basis}.</span>}<StartClock t={tl} /></p>
                 <CalmLine t={tl} className="deck-start-calm" />
@@ -575,7 +575,7 @@ export default function Home() {
         <StoppedStartNotice ctl={ctl} deck />
         {tl && tw && (
           <div className="deck-start" data-testid="deck-start">
-            <p className="deck-line deck-start-line" role="status">{tw.line}</p>
+            <StartLine t={tl} words={tw} className="deck-line deck-start-line" />
             <StartBar t={tl} words={tw} className="k-start-bar deck-start-bar" />
             <p className={"deck-line deck-start-left" + (tl.estimate.slow ? " k-tone-warn" : "")}>{tw.left}{tw.basis && <span className="deck-start-basis"> {tw.basis}.</span>}<StartClock t={tl} /></p>
             <CalmLine t={tl} className="deck-start-calm" />

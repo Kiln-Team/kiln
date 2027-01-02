@@ -158,6 +158,24 @@ export function cookLine(s: StartStep): string | null {
   }
 }
 
+/** What a screen reader is told: the running step without what counts up in it, so that it speaks when the work changes
+ *  and not every second (the bar's own text has the numbers, for who asks). */
+export function spokenLine(tl: StartTimeline, prep?: PreStart | null): string {
+  const s = tl.running != null ? tl.steps[tl.running] : null;
+  if (!s || tl.phase === "waiting") return startWords(tl, prep).line;
+  const parsed = parseStepDetail(s);
+  switch (parsed?.kind) {
+    case "sf-pass": return t("shell.startProgress.sfPassPreparing");
+    case "data-decode": return t("shell.startProgress.dataDecodeStep");
+    case "packages": return t("shell.startProgress.packagesStart");
+    case undefined: break;
+    default: return formatParsedDetail(parsed!);
+  }
+  if (s.id !== "cook") return s.label;
+  if (s.cook?.doing === "checking") return t("shell.startProgress.checkingStart");
+  return (s.cook?.doing !== "preparing" ? cookLine(s) : null) ?? cookLabel(s.label);
+}
+
 /** The running step in a few words, for where there is little room (the pill, the mouth's title). */
 export function stepName(s: StartStep): string {
   return (s.id === "cook" ? cookLine(s) : null) ?? displayStepLabel(s);
@@ -360,7 +378,8 @@ export function startWords(tl: StartTimeline, prep?: PreStart | null): StartWord
     left = direct ? t("shell.startProgress.directSlow") : t("shell.startProgress.steamSlow");
     short = direct ? t("shell.startProgress.directSlowShort") : t("shell.startProgress.steamSlowShort");
   } else if (first) {
-    left = t("shell.startProgress.firstStart", { stepOf });
+    // (until the mods were looked at it is not known whether this is a first start with them)
+    left = running?.cook?.unplanned ? stepOf : t("shell.startProgress.firstStart", { stepOf });
     short = t("shell.startProgress.stepOfShort", { n: Math.max(1, n), total: e.stepsPlanned });
   } else if (e.slow) {
     const slow = tl.steps.find((s) => s.id === e.slow!.id);

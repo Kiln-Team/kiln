@@ -67,14 +67,13 @@ internal static unsafe class PackageContentBootstrap
 
     /// <summary>Says the preflight's packages in progress.json: the detail of the running step `services` (boot.cpp).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // after the resolver is attached, as ServerCookPreflight does it
-    private static Action<bool, int, int> Progress(KilnApi* api)
+    internal static Action<bool, int, int>? Progress(KilnApi* api)
     {
-        // Host.Init has not bound the managed backend yet. Use the already registered core service.
-        if (api->Service != null)
-        {
-            var table = NativeCalls.WithUtf8(StartProgress.Service, s => (nint)api->Service(s, 1));
-            if (table != 0) StartProgress.Use(table);
-        }
+        // Host.Init has not bound the managed backend yet. Use the already registered core service. Without one nothing is
+        // said: StartProgress would look for it now, find none and never look again, and the whole start would be silent.
+        var table = api->Service == null ? 0 : NativeCalls.WithUtf8(StartProgress.Service, s => (nint)api->Service(s, 1));
+        if (table == 0) return null;
+        StartProgress.Use(table);
         return (unpacking, at, of) => StartProgress.Step("services", "", $"{(unpacking ? "Unpacking" : "Preparing")} mod package files: {at} of {of}");
     }
 

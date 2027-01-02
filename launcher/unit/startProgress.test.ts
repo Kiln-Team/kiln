@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import type { CookNow, StartStep, StartTimeline } from "../src/api/commands";
 import {
   aboutText, askedSteamAt, calmText, cleanModName, countText, displayStepLabel, isAlreadyStarting, isDataDecodeStep, isVanillaStart,
-  parseStepDetail, preStartLine, quietIsKiln, quietText, seededLaunch, startWords, stepLine, stepName, tookText,
+  parseStepDetail, preStartLine, quietIsKiln, quietText, seededLaunch, spokenLine, startWords, stepLine, stepName, tookText,
 } from "../src/shell/startProgress";
 import { displayTaskMessage } from "../src/ui/taskTitle";
 import en from "../src/i18n/en.json";
@@ -111,7 +111,7 @@ test("the scripted start: the first start is timed, the second counts down from 
   }
 });
 
-const cookNow = (o: Partial<CookNow>): CookNow => ({ doing: "preparing", checked: 0, checks: 0, done: 0, total: 1, failed: 0, mods: [], firstTime: true, ...o });
+const cookNow = (o: Partial<CookNow>): CookNow => ({ unplanned: false, doing: "preparing", checked: 0, checks: 0, done: 0, total: 1, failed: 0, mods: [], firstTime: true, ...o });
 const cookStep = (label: string, o: Partial<CookNow>, detail: string | null = null) => step({ id: "cook", label, detail, launcher: true, ms: 0, cook: cookNow(o) });
 
 test("preparing mods says what is done before the first mod, how far one mod is, and what several are", () => {
@@ -336,6 +336,37 @@ test("1.0 ShroudForge pass and game-data decode lines format cleanly alongside 3
   expect(isDataDecodeStep(decode)).toBe(true);
   expect(stepLine(decode)).toBe("Reading the game's data after an update: 62 %");
   expect(displayStepLabel(decode)).toBe("Reading the game's data after an update: 62 %");
+});
+
+test("a screen reader hears what is done, not every count of it", () => {
+  const tl = (s: StartStep, phase: StartTimeline["phase"] = "launcher"): StartTimeline => ({
+    phase, started: "2027-01-02T12:00:00.000Z", atMs: 9_000, quietMs: null, launcher: true, steps: [s], running: 0,
+    estimate: { leftMs: null, starts: 0, same: false, slow: null, fraction: 0, byTime: false, stepsDone: 0, stepsPlanned: 14, usual: [] },
+  });
+  const model = (n: number) => [{ name: "Wood", unit: "model" as const, n, of: 14, ms: 0 }];
+  const check = (checked: number) => spokenLine(tl(cookStep("Preparing mods", { doing: "checking", checked, checks: 41 })));
+  expect([check(1), check(40)]).toEqual(["Checking your mods", "Checking your mods"]);
+  expect(spokenLine(tl(cookStep("Preparing mods", { doing: "tools" })))).toBe("Getting the tools ready");
+  const one = (n: number) => spokenLine(tl(cookStep("Preparing Wood", { mods: model(n) })));
+  expect([one(1), one(9)]).toEqual(["Preparing Wood", "Preparing Wood"]);
+  expect(spokenLine(tl(cookStep("Preparing 3 mods (1 of 3 done)", { mods: model(2) })))).toBe("Preparing 3 mods (1 of 3 done)");
+  // Kiln's own steps in the game: the step, not the item it is at
+  const services = (done: number) => spokenLine(tl(step({ id: "services", label: "Starting Kiln's services", detail: `item ${done}`, done, total: 31 }), "booting"));
+  expect([services(3), services(14)]).toEqual(["Starting Kiln's services", "Starting Kiln's services"]);
+  const packages = (n: number) => spokenLine(tl(step({ id: "services", label: "Starting Kiln's services", detail: `Preparing mod package files: ${n} of 60` }), "booting"));
+  expect(packages(1)).toBe(packages(59));
+  expect(packages(1)).not.toMatch(/\d/);
+  expect(spokenLine(tl(step({ id: "early-plugins", label: "Running the early plugins", detail: "Preparing the game's files: Alpha, 3 of 14" }), "booting"))).toBe("Preparing the game's files");
+});
+
+test("until the mods were looked at nobody is told that this is a first start with them", () => {
+  const tl = (unplanned: boolean): StartTimeline => ({
+    phase: "launcher", started: "2027-01-02T12:00:00.000Z", atMs: 9_000, quietMs: null, launcher: true, running: 0,
+    steps: [cookStep("Preparing mods", { unplanned, doing: "checking", checked: 3, checks: 41 })],
+    estimate: { leftMs: null, starts: 0, same: false, slow: null, fraction: 0, byTime: false, stepsDone: 0, stepsPlanned: 14, usual: [] },
+  });
+  expect(startWords(tl(true)).left).toBe("Step 1 of 14");
+  expect(startWords(tl(false)).left).toBe("First start with these mods on this PC: Kiln is timing it. Step 1 of 14.");
 });
 
 test("a stalled game-data decode on step mods is reported as a quiet Kiln step, not the menu wait", () => {

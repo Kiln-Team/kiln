@@ -299,7 +299,7 @@ export function mockProgress(gameId: string, nowMs = Date.now()): StartTimeline 
     const label = !busy || checking ? LABELS.cook
       : running.length > 1 ? `Preparing ${running.length} mods (${done} of ${n} done)`
       : n === 1 ? `Preparing ${running[0].mod.name}` : `Preparing ${running[0].mod.name} (${done + 1} of ${n})`;
-    const cook: CookNow | null = busy ? { doing: checking ? "checking" : "preparing", checked: checking ? Math.floor((t / checked) * s.checking!.mods) : 0,
+    const cook: CookNow | null = busy ? { unplanned: checking, doing: checking ? "checking" : "preparing", checked: checking ? Math.floor((t / checked) * s.checking!.mods) : 0,
       checks: checking ? s.checking!.mods : 0, done, total: n, failed: 0, mods, firstTime: !s.retry } : null;
     shown.push({ id: "cook", label, detail: busy && !checking && running.length === 1 && t - partMs > 1000 ? "kiln: cooking assets/cook.json (modelcook)" : null,
       done, total: n, ms: 0, tookMs: took, state: "done", launcher: true, cook });
@@ -372,6 +372,8 @@ export function mockProgress(gameId: string, nowMs = Date.now()): StartTimeline 
       const cook = steps.find((x) => x.id === "cook");
       est.fraction = stepsFraction(est.stepsDone, est.stepsPlanned, cook?.total ?? 0, !cook ? "next" : cook.tookMs === null ? "running" : "done", cookPart);
     }
+    // before the mods were looked at nothing is known of the longest step (kiln_manage::start_progress::timeline)
+    if (shown[0]?.cook?.unplanned) { est.leftMs = null; est.byTime = false; est.slow = null; est.fraction = 0; }
     // the launcher keeps the bar's highest point per install and start (kiln_manage::start_progress::Steady)
     const key = `${gameId}\n${c!.began}`;
     est.fraction = ready ? 1 : Math.max(steadyMax.get(key) ?? 0, est.fraction);

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Kiln.Host;
 using Xunit;
 
@@ -194,6 +196,20 @@ public sealed class PackageRecoveryTests : ModsFixture
 
 public sealed class PackagePreflightProgressTests : ModsFixture
 {
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe void* NoProgressTable(KilnStr name, uint version) => null;
+
+    // A core without the progress table: the preflight says nothing. It must not ask for one on its own either: that
+    // answer would be kept, and the rest of the start (the menu with it) would never be said.
+    [Fact]
+    public unsafe void Without_the_cores_progress_table_the_preflight_has_nothing_to_say_it_to()
+    {
+        var bare = new KilnApi();
+        Assert.True(PackageContentBootstrap.Progress(&bare) is null);
+        var without = new KilnApi { Service = &NoProgressTable };
+        Assert.True(PackageContentBootstrap.Progress(&without) is null);
+    }
+
     private void Pack(string id)
     {
         using var zip = ZipFile.Open(Path.Combine(ModsDir, id + ".kiln"), ZipArchiveMode.Create);

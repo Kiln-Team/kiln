@@ -715,6 +715,7 @@ pub async fn launch_begin(game_id: String, mode: kiln_manage::launch::LaunchMode
         // the plan after the record: with large mods it takes a while, and the start says how far it is meanwhile
         if mode == kiln_manage::launch::LaunchMode::Profile {
             let _ = plan_for_start(&g);
+            track(&game_id, |t| t.plan_over());
         }
         Ok(())
     })
@@ -724,7 +725,8 @@ pub async fn launch_begin(game_id: String, mode: kiln_manage::launch::LaunchMode
 /// The mods of the game's profile, read and checked ([`kiln_manage::cook::plan_with`]), telling the start that is tracked
 /// for this game (if any) how far it is and then what it prepares.
 pub(crate) fn plan_for_start(g: &kiln_manage::game::GameInstall) -> Result<Vec<kiln_manage::cook::CookJob>, Error> {
-    let jobs = kiln_manage::cook::plan_with(g, &mut |checked, of| track(&g.id, |t| t.cook_checking(now_ms(), checked, of)))?;
+    // ("Cook again" asks for the plan too: a start whose mods are being prepared goes on saying those)
+    let jobs = kiln_manage::cook::plan_with(g, &mut |checked, of| track(&g.id, |t| if !t.cook_began() { t.cook_checking(now_ms(), checked, of) }))?;
     track(&g.id, |t| t.cook_planned(&jobs));
     Ok(jobs)
 }
@@ -768,7 +770,9 @@ fn new_start(dirs: &kiln_manage::paths::DataDirs, g: &kiln_manage::game::GameIns
         let cook = (mode == LaunchMode::Profile).then(Vec::new);
         let request = LaunchRequest { mode, profile_id: None, skip_backup: true, unverified_build: None };
         let fp = if mode == LaunchMode::Once { None } else { kiln_manage::launch::launch_fingerprint(dirs, g, &request).ok() };
-        kiln_manage::start_progress::LauncherStart::new(at, cook, runtime_version(g), fp)
+        let mut t = kiln_manage::start_progress::LauncherStart::new(at, cook, runtime_version(g), fp);
+        t.cook_unplanned();
+        t
     };
     // a direct start's last launcher step is the launcher starting the game, not Steam (its label before it begins)
     t.direct = kiln_manage::direct::mode_of(dirs, g) == kiln_manage::direct::StartMode::Direct;

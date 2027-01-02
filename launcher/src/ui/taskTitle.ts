@@ -117,6 +117,7 @@ const EXACT_MESSAGES: Record<string, string> = {
   "Preparing the game's files: writing game data": "shell.startProgress.sfPassCommit",
   "Preparing ShroudForge mods": "shell.startProgress.sfPassPreparing",
   "Getting the tools ready": "shell.cook.taskTools",
+  "Checking your mods": "shell.startProgress.checkingStart",
 };
 
 const BIDI_CONTROL = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
@@ -162,7 +163,7 @@ const MESSAGE_PATTERNS: readonly [RegExp, (m: RegExpMatchArray, tr: TFunction) =
   [/^Checking your mods \((\d+) of (\d+)\)$/, (m, tr) => tr("shell.cook.taskChecking", { checked: Number(m[1]), checks: Number(m[2]) })],
   // one mod's line from its tool, where it only counts: the count in the launcher's words
   [/^([\s\S]+): (?:modelcook|animcook):(?: region [^:]+:)? (model|clip) (\d+) of (\d+)$/, (m, tr) =>
-    `${m[1]}: ${tr(m[2] === "model" ? "shell.startProgress.modelOf" : "shell.startProgress.clipOf", { n: Number(m[3]), of: Number(m[4]) })}`],
+    `${isolateModName(cleanModName(m[1]))}: ${tr(m[2] === "model" ? "shell.startProgress.modelOf" : "shell.startProgress.clipOf", { n: Number(m[3]), of: Number(m[4]) })}`],
 ];
 
 /** What the tools of a cook printed, as a player reads it: "kiln: cooking <recipe>" (the words of `kiln cook`) says

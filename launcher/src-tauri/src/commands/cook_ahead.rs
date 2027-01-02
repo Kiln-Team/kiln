@@ -1283,6 +1283,76 @@ print('ok: 1 file(s)')
         assert_eq!(w.blob("horse"), "old");
     }
 
+    /// A start on screen at each word its cook says, and a Cancel the moment it says `cancel_at`.
+    struct OnScreen {
+        game: String,
+        said: Vec<(String, kiln_manage::cook_track::CookNow)>,
+        cancel_at: Option<&'static str>,
+        canceled: bool,
+    }
+
+    impl OnScreen {
+        fn of(w: &World, cancel_at: Option<&'static str>) -> OnScreen {
+            use super::super::launch::{begin_start, now_ms};
+            begin_start(&w.game.id, || Ok(()), || Ok(kiln_manage::start_progress::LauncherStart::new(now_ms(), Some(Vec::new()), None, None))).unwrap();
+            OnScreen { game: w.game.id.clone(), said: Vec::new(), cancel_at, canceled: false }
+        }
+        fn play(&mut self, w: &World) -> Result<serde_json::Value, Error> {
+            let run = super::super::cook::run(&w.dirs, &w.game, None, &Locate::from_process(checkout(), None, None), self);
+            super::super::launch::forget(&w.game.id);
+            run
+        }
+    }
+
+    impl Progress for OnScreen {
+        fn report(&mut self, _: Option<f32>, message: &str) {
+            let mut now = None;
+            super::super::launch::track(&self.game, |t| now = Some(t.board.now().clone()));
+            self.said.push((message.to_owned(), now.expect("the start is there")));
+            self.canceled |= self.cancel_at.is_some_and(|at| message.starts_with(at));
+        }
+        fn canceled(&self) -> bool {
+            self.canceled
+        }
+    }
+
+    /// The background cook tells no end of a mod to a Play that joined it: the mod is not on the start's screen any
+    /// more when Play looks at the mods itself, and the look is what the screen says then.
+    #[test]
+    fn a_joined_cook_leaves_no_mod_on_the_screen_once_it_is_over() {
+        use kiln_manage::cook_track::Doing;
+        let Some(w) = world("joinedrows", &["horse"]) else { return };
+        w.hold("horse");
+        w.wake_and_cook("horse");
+        let mut screen = OnScreen::of(&w, None);
+        let done = std::thread::scope(|s| {
+            let play = s.spawn(|| { let r = screen.play(&w); (r, screen) });
+            std::thread::sleep(Duration::from_millis(600));
+            w.release("horse");
+            play.join().unwrap()
+        });
+        let (run, screen) = done;
+        run.unwrap();
+        assert!(screen.said.iter().any(|(_, now)| now.mods.iter().any(|m| m.name == "horse name")), "{:?}", screen.said);
+        let looks: Vec<_> = screen.said.iter().filter(|(said, _)| said.starts_with("Checking your mods (")).collect();
+        assert!(!looks.is_empty(), "{:?}", screen.said);
+        for (said, now) in looks {
+            assert!(now.mods.is_empty() && now.doing == Doing::Checking && now.checks == 1, "{said}: {now:?}");
+        }
+        assert_eq!(w.runs(), ["horse"]);
+    }
+
+    /// A Cancel while the mods are looked at, before the first is prepared: no tool starts, and the mod is as it was.
+    #[test]
+    fn a_cancel_while_the_mods_are_checked_prepares_none() {
+        let Some(w) = world("checkstop", &["horse"]) else { return };
+        let mut screen = OnScreen::of(&w, Some("Checking your mods"));
+        let e = screen.play(&w).expect_err("canceled");
+        assert_eq!(e.code, ErrorCode::Canceled, "{e:?}");
+        assert!(w.runs().is_empty());
+        assert_eq!(w.blob("horse"), "old");
+    }
+
     /// A Kiln part that a start has to add first: the install comes after the cook, and no other cook gets between.
     #[test]
     fn a_start_with_a_step_before_its_cook_waits_for_the_cook_that_runs() {
