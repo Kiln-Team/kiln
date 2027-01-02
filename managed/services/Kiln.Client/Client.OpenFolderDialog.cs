@@ -12,7 +12,7 @@ using System.Runtime.InteropServices;
 
 namespace Kiln;
 
-/// <summary>How <see cref="Client.OpenFolderDialog"/> ended. Since 1.0.4.</summary>
+/// <summary>How <see cref="Client.OpenFolderDialog"/> ended. Since 1.1.0.</summary>
 public enum FolderPickOutcome
 {
     /// <summary>The player chose a folder; its path is in <see cref="FolderPickResult.Path"/>.</summary>
@@ -27,7 +27,7 @@ public enum FolderPickOutcome
 }
 
 /// <summary>The answer of <see cref="Client.OpenFolderDialog"/>: the outcome and, when
-/// <see cref="FolderPickOutcome.Picked"/>, the folder's absolute Windows path (else null). Since 1.0.4.</summary>
+/// <see cref="FolderPickOutcome.Picked"/>, the folder's absolute Windows path (else null). Since 1.1.0.</summary>
 /// <param name="Outcome">How the call ended.</param>
 /// <param name="Path">The picked folder's path when <paramref name="Outcome"/> is <see
 /// cref="FolderPickOutcome.Picked"/>, else null. Under Proton this is the Windows path the picker shows (a <c>Z:\</c>
@@ -41,13 +41,15 @@ public static unsafe partial class Client
 
     /// <summary>Opens the system's own folder picker (Windows: <c>IFileOpenDialog</c> with <c>FOS_PICKFOLDERS</c>; under
     /// Proton that is Wine's, the same picker Explorer's would show) and returns the folder the player chose.
-    /// <paramref name="initialPath"/> is where the picker opens: an absolute Windows path (<c>C:\...</c>,
-    /// <c>\\server\share</c> or <c>/</c>), at most <see cref="FolderPicker.MaxLength"/> characters, no control
-    /// characters; null or empty opens the picker at its own place, and a path the shell cannot make an item of is
-    /// that place too. Under Proton the path is already a Windows one: Kiln never translates it (no <c>Z:\</c>
+    /// <paramref name="initialPath"/> is where the picker opens: a Windows drive path (<c>C:\...</c> or
+    /// <c>C:/...</c> — forward slashes become backslashes before the path reaches the shell) or a share
+    /// (<c>\\server\share</c> or <c>//server/share</c>), at most <see cref="FolderPicker.MaxLength"/> characters, no
+    /// control characters; a single leading slash is not a folder (it would mean the root of whatever drive is
+    /// current) and is refused. null or empty opens the picker at its own place, and a path the shell cannot make an
+    /// item of is that place too. Under Proton the path is already a Windows one: Kiln never translates it (no <c>Z:\</c>
     /// rewriting). Refused while the game has no focus, and a second call while one picker is open is refused too.
     /// Game client only; any thread (the picker runs on a dedicated STA thread; the task completes when the player
-    /// answers). Since 1.0.4.</summary>
+    /// answers). Since 1.1.0.</summary>
     /// <returns><see cref="FolderPickOutcome.Picked"/> with the folder's path; <see cref="FolderPickOutcome.Cancelled"/>;
     /// <see cref="FolderPickOutcome.Refused"/> (a bad path, no focus or one already open: a warn-once log line says why,
     /// never the path); <see cref="FolderPickOutcome.Unavailable"/> (a dedicated server, or the system refused).</returns>
@@ -115,6 +117,9 @@ internal static class FolderPicker
             WarnOnce(problem);
             return new FolderPickResult(FolderPickOutcome.Refused, null);
         }
+        // The shell takes backslashes only: a forward-slashed C:/... would silently open the picker somewhere
+        // else, so the path is normalized before it goes anywhere near one (#542, James).
+        initialPath = FolderRules.ShellPath(initialPath);
         if (!IsGameClient()) return new FolderPickResult(FolderPickOutcome.Unavailable, null);
         if (!HasFocus())
         {
@@ -297,20 +302,28 @@ internal static class FolderRules
         if (path.Length > FolderPicker.MaxLength) return $"a path is at most {FolderPicker.MaxLength} characters";
         foreach (var c in path)
             if (c < ' ' || c == '\x7f' || char.IsControl(c)) return "a path has no control characters";
-        if (!Rooted(path)) return "a path that is not absolute (C:\\..., \\\\server\\share or /)";
+        if (!Rooted(path)) return "a path that is not a drive path or a share (C:\\... or \\\\server\\share)";
         return null;
     }
 
-    /// <summary>Windows-rooted: a drive root (<c>C:\</c> or <c>C:/</c>), a UNC share (<c>\\server</c> or
-    /// <c>//server</c>) or a leading slash. Deliberately not <see cref="System.IO.Path.IsPathRooted(string?)"/>: the
-    /// tests run on any OS and the path is always a Windows one (under Proton a mod passes what the OS gives; no
-    /// Z:\ rewriting happens here).</summary>
+    /// <summary>A Windows drive path (<c>C:\...</c> or <c>C:/...</c>) or a share (<c>\\server\share</c> or
+    /// <c>//server/share</c>). A single leading separator is not a folder — it means the root of whatever drive is
+    /// current (#542, James) — so <c>/...</c> and <c>\...</c> are refused. Deliberately not
+    /// <see cref="System.IO.Path.IsPathRooted(string?)"/>: the tests run on any OS and the path is always a Windows
+    /// one (under Proton a mod passes what the OS gives; no Z:\ rewriting happens here).</summary>
     internal static bool Rooted(string path)
     {
         if (path.Length == 0) return false;
-        if (path[0] is '/' or '\\') return true;
+        // A share: two separators (\\server\share, //server/share); a single one is the current drive's root.
+        if (path.Length >= 2 && (path[0] is '/' or '\\') && (path[1] is '/' or '\\')) return true;
+        // A drive path: C:\... or C:/...
         return path.Length >= 3 && path[0] is >= 'A' and <= 'Z' or >= 'a' and <= 'z' && path[1] == ':' && path[2] is '/' or '\\';
     }
+
+    /// <summary>The shell form of <paramref name="path"/>: <c>/</c> becomes <c>\</c> before the path goes to
+    /// <c>SHCreateItemFromParsingName</c> — the shell does not take a forward-slashed drive path (<c>C:/...</c>) and
+    /// would silently open the picker somewhere else (#542, James).</summary>
+    internal static string? ShellPath(string? path) => path?.Replace('/', '\\');
 }
 
 // The COM interfaces of the picker, laid out as shobjidl.h has them (the same order the .NET Framework's own

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Client.OpenFolderDialog (Kiln.Client Client.OpenFolderDialog.cs, 1.0.4) without a game: the path rules (an absolute
-// Windows path or null/empty for the picker's own place, 2048 characters, no control characters, Windows-rooted on any
-// OS), and the steps on fakes: refused before any picker, no picker without a game client or without the focus, the
-// picked path rides along, Cancelled passes through, one picker at a time, and a refusal's log line never quoting the
-// path. The Win32 picker itself (IFileOpenDialog on its STA thread) needs a game; these are its seams.
+// Client.OpenFolderDialog (Kiln.Client Client.OpenFolderDialog.cs, 1.1.0) without a game: the path rules (a drive
+// path or a share, or null/empty for the picker's own place; 2048 characters, no control characters, a single leading
+// slash refused, forward slashes turned into backslashes), and the steps on fakes: refused before any picker, no
+// picker without a game client or without the focus, the picked path rides along, Cancelled passes through, one
+// picker at a time, and a refusal's log line never quoting the path. The Win32 picker itself (IFileOpenDialog on its
+// STA thread) needs a game; these are its seams.
 using Xunit;
 
 namespace Kiln.BlockTests;
@@ -43,8 +44,9 @@ public sealed class ClientOpenFolderDialogTests : IDisposable
     [InlineData("")]
     [InlineData(@"C:\Mods")]
     [InlineData(@"D:\My Mods\picturecraft")]  // spaces are a folder's business, not a command line's
+    [InlineData(@"C:/Mods/picturecraft")]  // forward slashes: normalized before the shell sees them (#542)
     [InlineData(@"\\server\share\mods")]
-    [InlineData("/home/player/.config")]
+    [InlineData(@"//server/share/mods")]
     [InlineData(@"C:\日本語\mod")]
     public void Allowed_paths(string? path) => Assert.Null(FolderRules.Problem(path));
 
@@ -52,6 +54,9 @@ public sealed class ClientOpenFolderDialogTests : IDisposable
     [InlineData("Mods\\relative")]
     [InlineData(@"C:Mods")]  // drive-relative: not a root
     [InlineData("relative\\path")]
+    [InlineData("/")]  // a single leading slash: the root of whatever drive is current, not a folder (#542)
+    [InlineData(@"\")]
+    [InlineData("/home/player/.config")]  // looks like a Linux path; the shell would read it as \home\...
     [InlineData("C:\0mods")]
     [InlineData("C:\\mods\n\tamed")]
     [InlineData("C:\\mods\u007f")]
@@ -72,12 +77,31 @@ public sealed class ClientOpenFolderDialogTests : IDisposable
     [InlineData(@"c:\mods", true)]
     [InlineData(@"\\server\share", true)]
     [InlineData(@"//server/share", true)]
-    [InlineData(@"/", true)]
-    [InlineData(@"\", true)]
+    [InlineData(@"/", false)]  // a single leading slash: the current drive's root, not a folder (#542)
+    [InlineData(@"\", false)]
+    [InlineData(@"/mods", false)]
     [InlineData(@"C:Mods", false)]
     [InlineData("Mods", false)]
     [InlineData("", false)]
-    public void Rooted_is_the_Windows_rule_on_any_OS(string path, bool rooted) => Assert.Equal(rooted, FolderRules.Rooted(path));
+    public void Rooted_is_a_drive_path_or_a_share_on_any_OS(string path, bool rooted) => Assert.Equal(rooted, FolderRules.Rooted(path));
+
+    [Fact]
+    public void Forward_slashes_become_backslashes_in_the_shell_form()
+    {
+        // #542: the shell does not take C:/... and would silently open the picker somewhere else
+        Assert.Equal(@"C:\Mods", FolderRules.ShellPath(@"C:/Mods"));
+        Assert.Equal(@"\\server\share", FolderRules.ShellPath(@"//server/share"));
+        Assert.Equal(@"C:\Mods", FolderRules.ShellPath(@"C:\Mods"));  // already the shell form
+        Assert.Null(FolderRules.ShellPath(null));
+    }
+
+    [Fact]
+    public async Task The_picker_gets_the_backslash_form_of_a_forward_slashed_path()
+    {
+        await Client.OpenFolderDialog(@"C:/Mods");
+        Assert.Equal([@"C:\Mods"], _asked);  // normalized before the picker (and the shell) see it (#542)
+        Assert.Empty(_warnings);
+    }
 
     [Fact]
     public async Task Picked_rides_the_paths_along_and_the_picker_gets_the_initial_path()
