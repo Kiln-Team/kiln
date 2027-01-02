@@ -4,7 +4,7 @@
 //! is being prepared how far it is, from the lines its tools print (`modelcook: model 3 of 14`). A number here never
 //! goes back and errs to be behind: a mod counts as far as what its recipes say there is to make, never further.
 
-use crate::cook::{CookJob, CookReason};
+use crate::cook_job::{CookJob, CookReason};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -105,7 +105,7 @@ fn expected_items(folder: &Path) -> u64 {
         crate::jsonc::parse(std::str::from_utf8(&bytes).ok()?.trim_start_matches('\u{feff}')).ok()
     };
     let mut items = 0u64;
-    for recipe in crate::cook::recipes(folder) {
+    for recipe in crate::cook_job::recipes(folder) {
         let mut of_recipe = 0u64;
         for step in read(&recipe).iter().filter_map(|doc| doc["steps"].as_array()).flatten() {
             of_recipe = of_recipe.saturating_add(match step["op"].as_str() {

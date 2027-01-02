@@ -12,7 +12,7 @@
 //! A runtime that writes no progress.json (0.2.0-dev.26 and older) gives no runtime steps: once its boot.json is there
 //! the timeline says `legacy` and the window shows what it showed before, and nothing is kept.
 
-use crate::cook::CookJob;
+use crate::cook_job::CookJob;
 use crate::cook_track::{Board, CookNow, Doing};
 use crate::game::GameInstall;
 use crate::paths::DataDirs;

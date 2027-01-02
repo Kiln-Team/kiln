@@ -1314,7 +1314,7 @@ fn a_joined_background_cook_is_shown_as_it_is_between_its_lines() {
 }
 
 /// A mod of a cook, as the launcher's cook tells of it.
-fn cook_job(id: &str, identity: &str, name: &str) -> crate::cook::CookJob {
-    crate::cook::CookJob { id: id.into(), name: name.into(), folder: std::path::PathBuf::from("no-such-folder"), package: None,
-        identity: identity.into(), kiln: None, reason: Some(crate::cook::CookReason::NotCooked), last: None }
+fn cook_job(id: &str, identity: &str, name: &str) -> crate::cook_job::CookJob {
+    crate::cook_job::CookJob { id: id.into(), name: name.into(), folder: std::path::PathBuf::from("no-such-folder"), package: None,
+        identity: identity.into(), kiln: None, reason: Some(crate::cook_job::CookReason::NotCooked), last: None }
 }
