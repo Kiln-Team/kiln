@@ -1258,6 +1258,12 @@ fn until_the_mods_are_read_the_bar_waits_and_no_time_is_named() {
     l.cook_unplanned();
     l.plan_over();
     assert!(read(&l, BASE + 1_000).estimate.left_ms.is_some());
+    // the cook is over, whoever forgot to say that the plan is: the rest of the start has its number
+    let mut l = LauncherStart::new(BASE, Some(vec![]), Some(KILN.into()), Some(FP.into()));
+    l.cook_unplanned();
+    l.cook_done(BASE + 2_000);
+    l.begin("profile", BASE + 2_000);
+    assert!(read(&l, BASE + 2_500).estimate.left_ms.is_some());
     // a start without a cook is never waiting for a plan
     let mut l = LauncherStart::new(BASE, None, Some(KILN.into()), Some(FP.into()));
     l.cook_unplanned();

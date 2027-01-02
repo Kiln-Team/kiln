@@ -1559,7 +1559,7 @@ pub fn timeline(i: &Inputs) -> Option<Timeline> {
     }
     // which mods are due is not known yet (after an update of the game all of them may be): a number and a bar from what
     // earlier starts took would stand far ahead of the work once mods turn out to be due
-    if l.is_some_and(|l| l.board.now().unplanned) {
+    if out.iter().any(|s| s.state == StepState::Running && s.cook.as_ref().is_some_and(|c| c.unplanned)) {
         est.left_ms = None;
         est.by_time = false;
         est.slow = None;
